@@ -168,8 +168,8 @@ Chooses one of the **8 control algorithms**—see **[Calibration types & algorit
   - An **Aqara `SRTS-A01`** left on its external input keeps regulating on the last written temperature if the room sensor stops reporting; with this option off, Better Thermostat automatically switches it to its internal sensor during `sensor_fallback` / `hold`, whereas with this option on it leaves the selector untouched.
 
 #### `Predictive disturbance learning` *(Default: `Off`)*
-- **What it does:** Only used by `MPC v2`. Without it, MPC v2 plans with the current disturbance estimate only. With it, Better Thermostat learns recurring heat gains (occupancy, cooking, sunshine) in half-hour buckets and hands the expected gain of the next two hours to the plan, so the valve is held back before a known gain arrives.
-- **What it needs:** The weather entity's hourly forecast for the solar part, and a few days of clean MPC v2 cycles before it helps. Leave it off until your room shows a recurring daily gain. The `MPC v2 Predicted Disturbance` sensor shows what the profile expects for the current step.
+- **What it does:** Offered for every TRV, whatever its make, but only acts while its `Calibration mode` is `(AI) MPC v2 (QP + Kalman, experimental)`; the other modes ignore it. MPC v2 otherwise plans with the current disturbance estimate only. With this option on, Better Thermostat learns recurring heat gains (occupancy, cooking, the sun) in half-hour buckets and gives the expected gain of the next two hours to the plan, so it can hold the valve back before a known gain arrives.
+- **What to keep in mind:** It needs the weather entity's hourly forecast for the solar part and a few days of clean MPC v2 cycles before it helps. Leave it off until your room shows a recurring daily gain. The *MPC v2 Predicted Disturbance* sensor shows what the profile expects for the current step.
 
 ---
 
