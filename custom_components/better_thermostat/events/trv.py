@@ -61,11 +61,13 @@ from custom_components.better_thermostat.utils.helpers import (
     published_in_whole_fahrenheit,
     read_bound_celsius,
     read_setpoint_celsius,
+    regulation_target,
     resolve_inbound_setpoint,
     resolve_state_change_event,
     room_mode_intent,
     setpoint_at_minimum,
     setpoint_echo_window,
+    target_offset_of,
 )
 from custom_components.better_thermostat.utils.hvac_action import parse_hvac_action
 from custom_components.better_thermostat.utils.scheduler import request_control_cycle
@@ -1055,6 +1057,8 @@ async def trigger_trv_change(
     # either channel wrote: the cooling channel's own write is no more a user
     # press than the heating channel's is.
     _cooling_owns = cooling_owns_dual_role_report(self, entity_id, _org_trv_state.state)
+    _is_no_off_device = advanced_flag(advanced, CONF_NO_OFF_SYSTEM_MODE)
+    target_offset = target_offset_of(self)
     if entity_id == dual_role_entity_id(self):
         _known_values = (
             trv.commanded_setpoint,
@@ -1077,7 +1081,26 @@ async def trigger_trv_change(
         log_source="trigger_trv_change()",
         # A report the cooling channel owns is bounded by the cooling range.
         cooling=_cooling_owns,
+        echo_offset=(0.0 if _cooling_owns else target_offset),
     )
+    # The echo comparison shifts the minimum by the offset and can land on a
+    # write; a no-off device's own minimum is only an echo of a write of that
+    # exact value.
+    if (
+        _setpoint is not None
+        and _setpoint.is_echo
+        and mode_settled
+        and _is_no_off_device
+        and not child_lock
+        and _setpoint.raw == trv.min_temp
+    ):
+        _setpoint = _setpoint._replace(
+            is_echo=any(
+                isinstance(known, (int, float))
+                and abs(_setpoint.raw - known) < setpoint_echo_window(_step)
+                for known in _known_values
+            )
+        )
     # Only the reported value counts here: a turn beyond BT's range that the
     # clamp brings onto a neighbour's write is still a turn.
     if (
@@ -1092,8 +1115,17 @@ async def trigger_trv_change(
         # A device that took a write of its published maximum and holds one
         # step less reports the write as it took it, not a press at the knob.
         _written_maximum = trv.commanded_setpoint
-        if not _setpoint.is_echo and trv.learn_setpoint_ceiling(
-            _written_maximum, _setpoint.raw, _step
+        # An offset that pushed the target past the maximum clamped the write
+        # there, so a step below it is the user's press, not the device's hold.
+        _clamped_by_offset = (
+            bool(target_offset)
+            and self.heat_target_temperature is not None
+            and self.heat_target_temperature + target_offset > trv.max_temp
+        )
+        if (
+            not _setpoint.is_echo
+            and not _clamped_by_offset
+            and trv.learn_setpoint_ceiling(_written_maximum, _setpoint.raw, _step)
         ):
             _LOGGER.debug(
                 "better_thermostat %s: TRV %s holds %s for its published maximum "
@@ -1105,7 +1137,6 @@ async def trigger_trv_change(
                 trv.setpoint_ceiling,
             )
             _setpoint = _setpoint._replace(is_echo=True)
-    _is_no_off_device = advanced_flag(advanced, CONF_NO_OFF_SYSTEM_MODE)
     # An AUTO the mode decoding ignores says nothing about the room, so the
     # setpoint it carries, typically the device's own schedule, is not adopted
     # either. A swapped device decodes AUTO as HEAT and never matches. The
@@ -1153,7 +1184,17 @@ async def trigger_trv_change(
                 _raw_heating_setpoint, trv.confirmed_write_id
             )
         if _accept_user_setpoint:
-            if _setpoint.clamped:
+            _reported_display_target = _raw_heating_setpoint - target_offset
+            _bounded_heating_setpoint = (
+                self._bound_target_to_range(_reported_display_target)
+                if target_offset and not _cooling_owns
+                else _new_heating_setpoint
+            )
+            if (
+                _setpoint.clamped
+                if _cooling_owns or not target_offset
+                else _bounded_heating_setpoint != _reported_display_target
+            ):
                 _LOGGER.warning(
                     "better_thermostat %s: New TRV %s setpoint outside of range, overwriting it",
                     self.device_name,
@@ -1211,9 +1252,9 @@ async def trigger_trv_change(
                 # it, so a knob turn on a radiator valve cannot move the
                 # cooler's target.
                 _adopted_heating_setpoint = self._clamp_inbound_heat_target(
-                    _new_heating_setpoint
+                    _bounded_heating_setpoint
                 )
-                if _adopted_heating_setpoint != _new_heating_setpoint:
+                if _adopted_heating_setpoint != _bounded_heating_setpoint:
                     # A user turning the knob up step by step would collect one
                     # warning per press, so yielding to the cooling target is an
                     # INFO: the range clamp above and the ordering fallback below
@@ -1223,9 +1264,9 @@ async def trigger_trv_change(
                         "clear the cooling target %.2f, keeping %.2f",
                         self.device_name,
                         entity_id,
-                        _new_heating_setpoint,
+                        _raw_heating_setpoint,
                         self.cool_target_temperature,
-                        _adopted_heating_setpoint,
+                        _adopted_heating_setpoint + target_offset,
                     )
                 _LOGGER.debug(
                     "better_thermostat %s: TRV %s decoded TRV target temp changed from %s to %s",
@@ -1413,18 +1454,18 @@ def convert_outbound_states(
         if defers_to_bound_sensor(self.hass, entity_id):
             # The TRV controls the room on the sensor bound to it, so any
             # calibration would work against its own control.
-            _new_heating_setpoint = self.heat_target_temperature
+            _new_heating_setpoint = regulation_target(self)
 
         elif _calibration_output == CalibrationOutput.LOCAL_BASED:
             _new_local_calibration = calculate_calibration_local(self, entity_id)
-            _new_heating_setpoint = self.heat_target_temperature
+            _new_heating_setpoint = regulation_target(self)
 
         elif _calibration_output in (
             CalibrationOutput.TARGET_TEMP_BASED,
             CalibrationOutput.DIRECT_VALVE_BASED,
         ):
             if _calibration_mode == CalibrationMode.NO_CALIBRATION:
-                _new_heating_setpoint = self.heat_target_temperature
+                _new_heating_setpoint = regulation_target(self)
             else:
                 _new_heating_setpoint = calculate_calibration_setpoint(self, entity_id)
             _new_local_calibration = None
@@ -1438,7 +1479,7 @@ def convert_outbound_states(
                 self.device_name,
                 advanced.get(CONF_CALIBRATION),
             )
-            _new_heating_setpoint = self.heat_target_temperature
+            _new_heating_setpoint = regulation_target(self)
             _new_local_calibration = None
 
         # System mode handling - applies to ALL calibration modes including fallback
