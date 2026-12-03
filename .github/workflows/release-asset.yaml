@@ -52,7 +52,8 @@ jobs:
           written="$(jq -r .version manifest.json)"
           if [ "$written" != "$TAG" ]; then
             echo "::notice::manifest.json said $written, shipping it as $TAG"
-            jq --indent 2 --arg version "$TAG" '.version = $version' manifest.json > "$RUNNER_TEMP/manifest.json"
+            jq --indent 2 --arg version "$TAG" '.version = $version' manifest.json \
+              > "$RUNNER_TEMP/manifest.json"
             mv "$RUNNER_TEMP/manifest.json" manifest.json
           fi
           zip -r -X -q "$RUNNER_TEMP/$FILENAME" .
