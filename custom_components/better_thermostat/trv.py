@@ -87,10 +87,14 @@ class UnreadReport:
         The state the report replaced, ``None`` when the device had none
     hvac_mode_before : str | None
         The mode the device is judged to have held before the report
+    held_state : bool
+        Whether every report held since is a state read in place of a report
+        that crossed a release or a take-back, whose setpoint is no turn
     """
 
     state_before: State | None
     hvac_mode_before: str | None
+    held_state: bool = False
 
 
 @dataclass(frozen=True)

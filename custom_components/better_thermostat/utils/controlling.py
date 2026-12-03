@@ -1614,6 +1614,7 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
                 request_cycle=False,
                 prior_hvac_mode=prior_hvac_mode,
                 handovers=handovers,
+                held_state=unread.held_state,
             )
         except Exception:
             _LOGGER.exception(

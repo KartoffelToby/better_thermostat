@@ -8,6 +8,7 @@ convert thermostat states and prepare outbound payloads.
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import datetime
 import logging
 from typing import TYPE_CHECKING, NotRequired, TypedDict
@@ -147,6 +148,7 @@ def _hold_report(
     new_state: State,
     *,
     copied: bool = False,
+    held_state: bool = False,
 ) -> None:
     """Park a report that arrives while a control cycle holds the handler off.
 
@@ -169,8 +171,13 @@ def _hold_report(
     switches the device off or brings it back. A report ``copied`` from a
     neighbour's write is no turn, and the end of the cycle could no longer
     tell once the neighbour has moved on.
+
+    A ``held_state`` report stands in for one that crossed a release or a
+    take-back. The end of the cycle reads it as such as long as no report of
+    the device's own was held since, so the setpoint it shows is no turn.
     """
     unread = trv.unread_report
+    only_held_states = held_state and (unread is None or unread.held_state)
     previous_setpoint = _held_setpoint(self, old_state)
     returned = previous_setpoint is None
     moved_after_return = _held_setpoint(
@@ -205,7 +212,7 @@ def _hold_report(
         and _held_setpoint(self, new_state) not in (None, previous_setpoint)
     ):
         trv.held_turn = (old_state, new_state)
-    trv.unread_report = unread
+    trv.unread_report = replace(unread, held_state=only_held_states)
 
 
 def sibling_setpoint_writes(self: BetterThermostat, entity_id: str) -> list[float]:
@@ -891,6 +898,7 @@ async def trigger_trv_change(
             old_state,
             new_state,
             copied=_note_copied_report(self, trv, entity_id, new_state),
+            held_state=held_state,
         )
         if _main_change or _range_changed:
             trv.temperature_moved_while_held = True

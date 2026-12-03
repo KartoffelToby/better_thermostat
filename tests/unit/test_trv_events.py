@@ -6135,6 +6135,54 @@ class TestReportsCrossingAHandover:
 
         assert mock_bt.heat_target_temperature == 19.0
 
+    async def _held_in_place_of_a_report_a_cycle_holds(self, bt, scope):
+        """Read a crossed report while a cycle holds the handler off.
+
+        The TRV was gone at the take-back and came back at 25.0 before the
+        report was read, so the state held in its place shows 25.0.
+        """
+        event, arrived = await self._released_with_a_report_on_its_way(bt, scope)
+        bt.hass.states.get.return_value = _make_state(STATE_UNAVAILABLE)
+        await _hand_over(bt, scope, False)
+        self._live(bt, 25.0)
+        bt.ignore_states = True
+        await trigger_trv_change(bt, event, handovers=arrived)
+
+    @pytest.mark.parametrize("scope", RELEASE_SCOPES)
+    @pytest.mark.asyncio
+    async def test_the_state_a_cycle_held_in_place_of_the_report_is_no_turn(
+        self, mock_bt, scope
+    ):
+        """The end of the cycle reads the held state as no turn either."""
+        await self._held_in_place_of_a_report_a_cycle_holds(mock_bt, scope)
+        mock_bt.ignore_states = False
+
+        await read_reports_held_during_cycle(mock_bt)
+
+        assert mock_bt.heat_target_temperature == 19.0
+
+    @pytest.mark.parametrize("scope", RELEASE_SCOPES)
+    @pytest.mark.asyncio
+    async def test_a_turn_the_cycle_held_after_the_held_state_is_the_rooms_target(
+        self, mock_bt, scope
+    ):
+        """A turn the TRV reports after the held state is read as a press."""
+        await self._held_in_place_of_a_report_a_cycle_holds(mock_bt, scope)
+        turned = self._live(mock_bt, 22.0)
+        await trigger_trv_change(
+            mock_bt,
+            _make_event(
+                mock_bt,
+                new_state=turned,
+                old_state=_make_state(attributes={"temperature": 25.0}),
+            ),
+        )
+        mock_bt.ignore_states = False
+
+        await read_reports_held_during_cycle(mock_bt)
+
+        assert mock_bt.heat_target_temperature == 22.0
+
     @pytest.mark.parametrize("scope", RELEASE_SCOPES)
     @pytest.mark.asyncio
     async def test_a_take_back_while_a_held_turn_is_read_crosses_the_next_report(
