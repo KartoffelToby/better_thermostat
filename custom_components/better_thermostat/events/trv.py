@@ -454,6 +454,10 @@ def _adopt_reported_range(
         trv.min_temp,
         trv.max_temp,
     )
+    # A setpoint the device held in place of its old maximum says nothing
+    # about the one it publishes now, and the next write of it finds out.
+    if _ceiling != trv.max_temp:
+        trv.held_ceiling = None
     trv.min_temp = _floor
     trv.max_temp = _ceiling
     return True
@@ -738,6 +742,14 @@ async def trigger_trv_change(
     if event.context == self.context and _reports_only_own_writes(
         self, trv, entity_id, old_state, new_state
     ):
+        # A write the device first held one step lower can still arrive in
+        # full, and a device holding it holds its published maximum.
+        if not cooling_owns_dual_role_report(self, entity_id, _org_trv_state.state):
+            _echoed_setpoint = read_setpoint_celsius(
+                self, new_state, TRV_SETPOINT_KEYS, "trigger_trv_change()"
+            )
+            if _echoed_setpoint is not None:
+                trv.lift_setpoint_ceiling(_echoed_setpoint)
         _note_copied_report(self, trv, entity_id, new_state)
         if _range_changed and request_cycle:
             self.async_write_ha_state()

@@ -6478,3 +6478,54 @@ class TestHeldSetpointCeiling:
 
         assert trv.setpoint_ceiling == ceiling
         assert setpoint_on_device_grid(mock_bt, ENTITY_ID, published) == ceiling
+
+    @pytest.mark.asyncio
+    async def test_the_full_write_arriving_under_bts_context_lifts_the_ceiling(
+        self, mock_bt
+    ):
+        """A device that takes the maximum after all holds its maximum.
+
+        The device dropped to the step before it confirmed the maximum, so the
+        write of the maximum is still on the wire. Its report then carries
+        BT's own write under BT's context and is read as an echo, and it still
+        shows the device holding more than the step.
+        """
+        trv = self._heading_for_the_maximum(mock_bt)
+        await self._report(
+            mock_bt, self._state(self.MAXIMUM, "idle"), self._state(self.HELD)
+        )
+        assert trv.setpoint_ceiling == self.HELD
+
+        full = self._state(self.MAXIMUM)
+        mock_bt.hass.states.get.side_effect = None
+        mock_bt.hass.states.get.return_value = full
+        event = _make_event(mock_bt, new_state=full, old_state=self._state(self.HELD))
+        event.context = mock_bt.context
+        with patch(
+            "custom_components.better_thermostat.events.trv.convert_inbound_states",
+            return_value=HVACMode.HEAT,
+        ):
+            await trigger_trv_change(mock_bt, event)
+
+        assert mock_bt.heat_target_temperature == self.ROOM_TARGET
+        assert trv.setpoint_ceiling == self.MAXIMUM
+        assert setpoint_on_device_grid(mock_bt, ENTITY_ID, self.MAXIMUM) == self.MAXIMUM
+
+    @pytest.mark.asyncio
+    async def test_a_maximum_published_again_is_learned_anew(self, mock_bt):
+        """A maximum that moves away and back no longer carries the old step."""
+        trv = self._heading_for_the_maximum(mock_bt)
+        trv.remember_setpoint_confirmed(self.MAXIMUM, trv.last_setpoint_write_id)
+        await self._report(
+            mock_bt, self._state(self.MAXIMUM, "idle"), self._state(self.HELD)
+        )
+
+        for previous, published in ((self.MAXIMUM, 31.0), (31.0, self.MAXIMUM)):
+            await self._report(
+                mock_bt,
+                self._state(self.HELD, max_temp=previous),
+                self._state(self.HELD, current_temperature=18.4, max_temp=published),
+            )
+
+        assert trv.max_temp == self.MAXIMUM
+        assert trv.setpoint_ceiling == self.MAXIMUM
