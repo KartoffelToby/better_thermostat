@@ -6529,3 +6529,24 @@ class TestHeldSetpointCeiling:
 
         assert trv.max_temp == self.MAXIMUM
         assert trv.setpoint_ceiling == self.MAXIMUM
+
+    @pytest.mark.asyncio
+    async def test_a_new_minimum_keeps_the_learned_step(self, mock_bt):
+        """A range that moves only at the bottom leaves the maximum's step."""
+        trv = self._heading_for_the_maximum(mock_bt)
+        trv.remember_setpoint_confirmed(self.MAXIMUM, trv.last_setpoint_write_id)
+        await self._report(
+            mock_bt, self._state(self.MAXIMUM, "idle"), self._state(self.HELD)
+        )
+        trv.min_temp = 5.0
+
+        await self._report(
+            mock_bt,
+            self._state(self.HELD, min_temp=5.0, max_temp=self.MAXIMUM),
+            self._state(
+                self.HELD, current_temperature=18.4, min_temp=7.0, max_temp=self.MAXIMUM
+            ),
+        )
+
+        assert trv.min_temp == 7.0
+        assert trv.setpoint_ceiling == self.HELD
