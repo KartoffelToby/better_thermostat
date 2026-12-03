@@ -30,8 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 1.9 is the line users run until 2.0 is released.
-        line: [develop, "1.9"]
+        line: [develop]
         tag: [stable, beta, dev]
 
     steps:
