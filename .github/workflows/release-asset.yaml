@@ -26,6 +26,8 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
     steps:
@@ -38,20 +40,36 @@ jobs:
         run: |
           filename="$(jq -r '.filename // "better_thermostat.zip"' hacs.json)"
           echo "filename=$filename" >> "$GITHUB_OUTPUT"
-      - name: Compare the manifest version with the tag
-        run: |
-          version="$(jq -r .version custom_components/better_thermostat/manifest.json)"
-          if [ "$version" != "$TAG" ]; then
-            echo "::warning::manifest.json says $version, the release tag is $TAG"
-          fi
       - name: Build the ZIP
         working-directory: custom_components/better_thermostat
         env:
           FILENAME: ${{ steps.asset.outputs.filename }}
         run: |
           find . -name '__pycache__' -prune -exec rm -rf {} +
+          # Home Assistant shows the manifest version, so it carries the tag
+          # that HACS offers, whatever the tagged commit had written there.
+          jq -e '.domain == "better_thermostat"' manifest.json > /dev/null
+          written="$(jq -r .version manifest.json)"
+          if [ "$written" != "$TAG" ]; then
+            echo "::notice::manifest.json said $written, shipping it as $TAG"
+            jq --indent 2 --arg version "$TAG" '.version = $version' manifest.json > "$RUNNER_TEMP/manifest.json"
+            mv "$RUNNER_TEMP/manifest.json" manifest.json
+          fi
           zip -r -X -q "$RUNNER_TEMP/$FILENAME" .
-          unzip -l "$RUNNER_TEMP/$FILENAME" manifest.json
+          shipped="$(unzip -p "$RUNNER_TEMP/$FILENAME" manifest.json | jq -r .version)"
+          if [ "$shipped" != "$TAG" ]; then
+            echo "::error::the ZIP ships version $shipped instead of $TAG"
+            exit 1
+          fi
+          if unzip -Z1 "$RUNNER_TEMP/$FILENAME" | grep -E '(^|/)(tests?|__pycache__)/'; then
+            echo "::error::the ZIP carries test or bytecode files"
+            exit 1
+          fi
+          (cd "$RUNNER_TEMP" && sha256sum "$FILENAME") >> "$GITHUB_STEP_SUMMARY"
+      - name: Attest where the ZIP was built
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/${{ steps.asset.outputs.filename }}
       - name: Attach the ZIP to the release
         env:
           GH_TOKEN: ${{ github.token }}
