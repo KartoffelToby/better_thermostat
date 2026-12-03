@@ -125,7 +125,15 @@ class ModelFixTrv(Protocol):
 
     @property
     def last_valve_percent(self) -> float | None:
-        """Valve opening last commanded, or None before the first write."""
+        """Valve opening last commanded, or None while none is on record.
+
+        Nothing is on record before the first write, nor after a quirk
+        forgot a write the device did not take.
+        """
+        ...
+
+    def forget_valve_write(self) -> None:
+        """Forget the valve opening last commanded, so the next cycle writes it."""
         ...
 
 

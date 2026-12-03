@@ -432,6 +432,15 @@ class Trv:
         ):
             self.extra.pop(key, None)
 
+    def forget_valve_write(self) -> None:
+        """Forget the valve position last recorded as written.
+
+        A quirk calls this when a position it reported as taken did not
+        reach the device after all. With no position on record, the next
+        control cycle writes the valve whether or not its target moved.
+        """
+        self.last_valve_percent = None
+
     def consume_accept_next_internal_temperature(self) -> bool:
         """Return and clear the one-shot accept-next-internal-temperature flag.
 
