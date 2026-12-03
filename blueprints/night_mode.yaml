@@ -2,7 +2,9 @@ blueprint:
   name: Better Thermostat Night mode
   description: >
     Set BT Thermostats to the Sleep preset when a Schedule event is active,
-    and restore the None (normal) preset when the schedule ends.
+    and restore the None (normal) preset when the schedule ends. At the end
+    only thermostats still in the Sleep preset are switched, so a preset set
+    during the night (e.g. Away from the presence blueprint) stays.
     Requires the Sleep preset to be enabled in your Better Thermostat configuration.
   domain: automation
   source_url: https://github.com/KartoffelToby/better_thermostat/blob/master/blueprints/night_mode.yaml
@@ -26,6 +28,9 @@ blueprint:
 mode: queued
 max_exceeded: silent
 
+variables:
+  thermostat_target: !input thermostat_target
+
 trigger:
   - platform: state
     entity_id: !input night_times_schedule
@@ -47,7 +52,47 @@ action:
           preset_mode: sleep
         target: !input thermostat_target
     else:
+      # The thermostats behind the target (entities, devices, areas, floors,
+      # labels) that are still in Sleep. A preset set during the night, e.g.
+      # Away, is left as it is.
+      - variables:
+          sleep_thermostats: >
+            {% set ns = namespace(entities=[], devices=[], areas=[]) %}
+            {% set target = thermostat_target if thermostat_target is mapping
+               else {} %}
+            {% for key, value in target.items() %}
+              {% set ids = value.split(',') | map('trim') | list
+                 if value is string else (value or []) | list %}
+              {% if key == 'entity_id' %}
+                {% set ns.entities = ns.entities + ids %}
+              {% elif key == 'device_id' %}
+                {% set ns.devices = ns.devices + ids %}
+              {% elif key == 'area_id' %}
+                {% set ns.areas = ns.areas + ids %}
+              {% elif key == 'floor_id' %}
+                {% for floor in ids %}
+                  {% set ns.areas = ns.areas + floor_areas(floor) | list %}
+                {% endfor %}
+              {% elif key == 'label_id' %}
+                {% for label in ids %}
+                  {% set ns.entities = ns.entities + label_entities(label) | list %}
+                  {% set ns.devices = ns.devices + label_devices(label) | list %}
+                  {% set ns.areas = ns.areas + label_areas(label) | list %}
+                {% endfor %}
+              {% endif %}
+            {% endfor %}
+            {% for area in ns.areas %}
+              {% set ns.entities = ns.entities + area_entities(area) | list %}
+            {% endfor %}
+            {% for device in ns.devices %}
+              {% set ns.entities = ns.entities + device_entities(device) | list %}
+            {% endfor %}
+            {{ ns.entities | select('match', 'climate[.]') | unique
+               | select('is_state_attr', 'preset_mode', 'sleep') | list }}
+      - condition: template
+        value_template: "{{ sleep_thermostats | count > 0 }}"
       - service: climate.set_preset_mode
         data:
           preset_mode: none
-        target: !input thermostat_target
+        target:
+          entity_id: "{{ sleep_thermostats }}"

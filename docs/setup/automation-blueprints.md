@@ -105,7 +105,9 @@ A combined blueprint with two optional alerts:
 
 Activates the **Sleep preset** on one or more Better Thermostat devices while a
 [Schedule helper](https://www.home-assistant.io/integrations/schedule/) is active,
-and restores the normal (`none`) preset when the schedule ends.
+and restores the normal (`none`) preset when the schedule ends. At the end only
+the thermostats still in Sleep switch back; a thermostat that went to another
+preset during the night, such as Away, keeps it.
 
 The Sleep preset temperature is configured directly in the Better Thermostat
 settings — no temperature input is needed here.
@@ -128,11 +130,15 @@ settings — no temperature input is needed here.
 
 Activates the **Away preset** on Better Thermostat devices when all tracked
 persons or device trackers are away from home, and restores a configurable
-preset (default: `none`) when someone arrives back.
+preset (default: `none`) when the first person arrives back. Only that first
+arrival counts: when one person stays home and another comes back, the
+thermostats are left alone. The arrival switches only the thermostats that are
+still in Away; one that went to another preset while the house was empty keeps
+it.
 
 A configurable departure delay prevents short absences (e.g. walking the dog)
 from unnecessarily switching the heating. If someone returns during the delay,
-the pending switch to Away is cancelled and the home preset is restored. After
+the pending switch to Away is cancelled and the preset stays as it is. After
 the delay expires, presence is re-checked once more, and the Away preset is
 only applied if still nobody is home. Attribute-only updates of the presence
 entities (e.g. a new GPS position) do not restart the delay.
@@ -157,6 +163,21 @@ entities (e.g. a new GPS position) do not restart the delay.
 
 > **Tip:** For multi-person households, select all person entities: the
 > blueprint treats the list as an OR (anyone home = stay normal).
+
+#### Night mode and presence together
+
+Each of the two blueprints only undoes its own preset. The night mode ends
+Sleep, the presence blueprint ends Away, and neither touches a thermostat the
+other one has switched:
+
+- One person is home when the night starts and another comes back later:
+  Sleep stays.
+- Everybody leaves during the night: Away replaces Sleep, and the end of the
+  night window leaves Away in place.
+- Everybody is out when the night starts: the night mode sets Sleep over Away,
+  so the first arrival finds no thermostat in Away and Sleep stays. The night
+  mode then restores `none` when the window ends, even if the house is still
+  empty.
 
 [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FKartoffelToby%2Fbetter_thermostat%2Fblob%2Fmaster%2Fblueprints%2Fpresence_away_preset.yaml)
 

@@ -29,7 +29,13 @@ from homeassistant.components.blueprint.models import Blueprint, BlueprintInputs
 from homeassistant.components.blueprint.schemas import BLUEPRINT_SCHEMA
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import ServiceCall
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import (
+    area_registry as ar,
+    device_registry as dr,
+    entity_registry as er,
+    floor_registry as fr,
+    label_registry as lr,
+)
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.validation_errors import ValidationErrors
 from homeassistant.setup import async_setup_component
@@ -673,17 +679,31 @@ async def preset_calls_fixture(hass):
     return async_mock_service(hass, "climate", "set_preset_mode")
 
 
-async def _set_up_presence_away(hass, away_delay=10):
-    hass.states.async_set("person.a", "home")
+async def _set_up_presence_away(
+    hass, away_delay=10, *, persons=("person.a",), target=None, home_preset="none"
+):
+    for person in persons:
+        hass.states.async_set(person, "home")
     await _set_up_blueprint(
         hass,
         PRESENCE_AWAY,
         {
-            "thermostat_target": {"entity_id": "climate.bt_test"},
-            "presence_entities": ["person.a"],
+            "thermostat_target": target or {"entity_id": "climate.bt_test"},
+            "presence_entities": list(persons),
             "away_delay": away_delay,
+            "home_preset": home_preset,
         },
     )
+
+
+def _set_preset(hass, entity_id, preset):
+    """Report *preset* as the current preset of the climate entity."""
+    hass.states.async_set(entity_id, "heat", {"preset_mode": preset})
+
+
+def _restored(calls) -> list[tuple[str, list[str]]]:
+    """Return each preset call as (preset, targeted entity ids)."""
+    return [(call.data["preset_mode"], call.data["entity_id"]) for call in calls]
 
 
 async def test_presence_away_applies_away_after_the_delay(hass, freezer, preset_calls):
@@ -715,8 +735,10 @@ async def test_presence_away_is_not_applied_when_someone_returns_during_the_dela
     """A return inside the delay cancels the pending Away.
 
     The arrival has to be handled while the Away run is still waiting, and
-    once the delay expires no Away may follow: the house is occupied.
+    once the delay expires no Away may follow: the house is occupied. Away
+    was never applied, so the arrival has no preset to restore either.
     """
+    _set_preset(hass, "climate.bt_test", "none")
     await _set_up_presence_away(hass)
 
     hass.states.async_set("person.a", "not_home")
@@ -725,10 +747,249 @@ async def test_presence_away_is_not_applied_when_someone_returns_during_the_dela
 
     hass.states.async_set("person.a", "home")
     await _settle(hass)
-    assert _presets(preset_calls) == ["none"]
+    assert _presets(preset_calls) == []
 
     await _advance(hass, freezer, timedelta(minutes=10))
-    assert _presets(preset_calls) == ["none"]
+    assert _presets(preset_calls) == []
+
+
+@pytest.mark.parametrize("left_for", ["not_home", "work", "unavailable"])
+async def test_presence_first_arrival_restores_the_home_preset(
+    hass, preset_calls, left_for
+):
+    """The first person back ends Away with the configured home preset.
+
+    Leaving for a zone or dropping out reads as not home, so the return from
+    any of them is an arrival.
+    """
+    _set_preset(hass, "climate.bt_test", "away")
+    await _set_up_presence_away(
+        hass, persons=("person.a", "person.b"), home_preset="comfort"
+    )
+    hass.states.async_set("person.a", left_for)
+    hass.states.async_set("person.b", "not_home")
+    await _settle(hass)
+    preset_calls.clear()
+
+    hass.states.async_set("person.a", "home")
+    await _settle(hass)
+
+    assert _restored(preset_calls) == [("comfort", ["climate.bt_test"])]
+
+
+async def test_presence_arrival_while_someone_is_home_changes_nothing(
+    hass, preset_calls
+):
+    """A second person coming home leaves the preset to whoever set it.
+
+    One person stayed home while the other was out, and the night mode put
+    the thermostats into Sleep meanwhile. The return of the other person is
+    not the end of an empty house and must not end Sleep.
+    """
+    await _set_up_presence_away(hass, persons=("person.a", "person.b"))
+    hass.states.async_set("person.b", "not_home")
+    await _settle(hass)
+    _set_preset(hass, "climate.bt_test", "sleep")
+
+    hass.states.async_set("person.b", "home")
+    await _settle(hass)
+
+    assert preset_calls == []
+
+
+async def test_presence_arrival_while_someone_is_home_keeps_a_manual_away(
+    hass, preset_calls
+):
+    """Only the arrival into an empty house restores the home preset.
+
+    Away set by hand while somebody is home is not the blueprint's to undo
+    when another person comes back.
+    """
+    await _set_up_presence_away(hass, persons=("person.a", "person.b"))
+    hass.states.async_set("person.b", "not_home")
+    await _settle(hass)
+    _set_preset(hass, "climate.bt_test", "away")
+
+    hass.states.async_set("person.b", "home")
+    await _settle(hass)
+
+    assert preset_calls == []
+
+
+async def test_presence_first_arrival_keeps_a_preset_set_while_away(
+    hass, freezer, preset_calls
+):
+    """A preset that replaced Away while the house was empty stays.
+
+    The night mode switching to Sleep after everybody left is not undone by
+    the first arrival.
+    """
+    await _set_up_presence_away(hass, away_delay=0)
+    hass.states.async_set("person.a", "not_home")
+    await _settle(hass)
+    assert _presets(preset_calls) == ["away"]
+    _set_preset(hass, "climate.bt_test", "sleep")
+
+    hass.states.async_set("person.a", "home")
+    await _settle(hass)
+
+    assert _presets(preset_calls) == ["away"]
+
+
+async def test_presence_first_arrival_restores_only_the_thermostats_in_away(
+    hass, preset_calls
+):
+    """A device target is resolved to its thermostats, and only Away ends.
+
+    The thermostat that left Away while the house was empty keeps its preset.
+    An entity of the device outside the climate domain is not targeted,
+    although it reports the same preset.
+    """
+    entry = MockConfigEntry(domain=DOMAIN)
+    entry.add_to_hass(hass)
+    device_ids = []
+    for object_id in ("living_room", "bedroom"):
+        device = dr.async_get(hass).async_get_or_create(
+            config_entry_id=entry.entry_id, identifiers={(DOMAIN, object_id)}
+        )
+        for domain in ("climate", "fan"):
+            er.async_get(hass).async_get_or_create(
+                domain,
+                DOMAIN,
+                f"{object_id}_{domain}",
+                suggested_object_id=object_id,
+                config_entry=entry,
+                device_id=device.id,
+            )
+        device_ids.append(device.id)
+    _set_preset(hass, "climate.living_room", "away")
+    _set_preset(hass, "climate.bedroom", "sleep")
+    hass.states.async_set("fan.living_room", "on", {"preset_mode": "away"})
+    await _set_up_presence_away(hass, target={"device_id": device_ids})
+    hass.states.async_set("person.a", "not_home")
+
+    hass.states.async_set("person.a", "home")
+    await _settle(hass)
+
+    assert _restored(preset_calls) == [("none", ["climate.living_room"])]
+
+
+@pytest.mark.parametrize("kind", ["area_id", "floor_id", "label_id"])
+async def test_presence_first_arrival_resolves_area_floor_and_label_targets(
+    hass, preset_calls, kind
+):
+    """The thermostats in Away are found behind every kind of target.
+
+    The living room thermostat is in the area through its device; the
+    bedroom thermostat is assigned to the area and carries the label itself.
+    """
+    entry = MockConfigEntry(domain=DOMAIN)
+    entry.add_to_hass(hass)
+    floor = fr.async_get(hass).async_create("Ground floor")
+    area = ar.async_get(hass).async_create("Living room", floor_id=floor.floor_id)
+    label = lr.async_get(hass).async_create("Heating")
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={(DOMAIN, "living_room")}
+    )
+    dr.async_get(hass).async_update_device(device.id, area_id=area.id)
+    er.async_get(hass).async_get_or_create(
+        "climate",
+        DOMAIN,
+        "living_room",
+        suggested_object_id="living_room",
+        config_entry=entry,
+        device_id=device.id,
+    )
+    bedroom = er.async_get(hass).async_get_or_create(
+        "climate", DOMAIN, "bedroom", suggested_object_id="bedroom", config_entry=entry
+    )
+    er.async_get(hass).async_update_entity(
+        bedroom.entity_id, area_id=area.id, labels={label.label_id}
+    )
+    _set_preset(hass, "climate.living_room", "away")
+    _set_preset(hass, "climate.bedroom", "away")
+    target = {
+        "area_id": [area.id],
+        "floor_id": [floor.floor_id],
+        "label_id": [label.label_id],
+    }
+    expected = {
+        "area_id": ["climate.bedroom", "climate.living_room"],
+        "floor_id": ["climate.bedroom", "climate.living_room"],
+        "label_id": ["climate.bedroom"],
+    }
+    await _set_up_presence_away(hass, target={kind: target[kind]})
+    hass.states.async_set("person.a", "not_home")
+
+    hass.states.async_set("person.a", "home")
+    await _settle(hass)
+
+    [(preset, entity_ids)] = _restored(preset_calls)
+    assert preset == "none"
+    assert sorted(entity_ids) == expected[kind]
+
+
+# ── Night mode ───────────────────────────────────────────────────────────────
+
+NIGHT_MODE = BLUEPRINTS_DIR / "night_mode.yaml"
+
+
+async def _set_up_night_mode(hass, schedule_state):
+    hass.states.async_set("schedule.night", schedule_state)
+    await _set_up_blueprint(
+        hass,
+        NIGHT_MODE,
+        {
+            "night_times_schedule": "schedule.night",
+            "thermostat_target": {
+                "entity_id": ["climate.living_room", "climate.bedroom"]
+            },
+        },
+    )
+
+
+async def test_night_mode_starts_sleep_on_every_thermostat(hass, preset_calls):
+    """The start of the night window sets Sleep on the whole target."""
+    await _set_up_night_mode(hass, "off")
+
+    hass.states.async_set("schedule.night", "on")
+    await _settle(hass)
+
+    assert _restored(preset_calls) == [
+        ("sleep", ["climate.living_room", "climate.bedroom"])
+    ]
+
+
+async def test_night_mode_end_restores_only_the_thermostats_in_sleep(
+    hass, preset_calls
+):
+    """The end of the night window undoes Sleep and nothing else.
+
+    A thermostat the presence blueprint switched to Away during the night
+    stays in Away.
+    """
+    await _set_up_night_mode(hass, "on")
+    _set_preset(hass, "climate.living_room", "sleep")
+    _set_preset(hass, "climate.bedroom", "away")
+
+    hass.states.async_set("schedule.night", "off")
+    await _settle(hass)
+
+    assert _restored(preset_calls) == [("none", ["climate.living_room"])]
+
+
+async def test_night_mode_end_without_a_thermostat_in_sleep_changes_nothing(
+    hass, preset_calls
+):
+    """With no thermostat left in Sleep the end of the night calls nothing."""
+    await _set_up_night_mode(hass, "on")
+    _set_preset(hass, "climate.living_room", "away")
+    _set_preset(hass, "climate.bedroom", "comfort")
+
+    hass.states.async_set("schedule.night", "off")
+    await _settle(hass)
+
+    assert preset_calls == []
 
 
 async def test_presence_away_delay_is_not_restarted_by_attribute_updates(
