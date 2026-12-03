@@ -10,10 +10,11 @@ Solves over ``u = [u_0, …, u_{N-1}]``:
 where ``I_k`` is the predicted integrated tracking error. Hard constraints
 ``u ∈ [u_min, u_max]`` and ``|Δu| ≤ Δu_max`` are encoded directly.
 
-DAQP (dense active-set) is used when its native wheel is available.  Home
-Assistant's Alpine-based images cannot install that wheel on every supported
-architecture, so a small interior-point solver using only NumPy finds the
-same optimum under the same hard valve constraints everywhere else.
+DAQP (dense active-set) is used when its native wheel is installed.  PyPI
+carries no DAQP wheel for musl on x86_64, the platform of Home Assistant OS
+and the container image on amd64 hardware, so a small interior-point solver
+using only NumPy finds the same optimum under the same hard valve constraints
+wherever DAQP is missing.
 """
 
 from __future__ import annotations
@@ -36,8 +37,9 @@ def _try_import_daqp() -> ModuleType | None:
     """Return the optional DAQP module, or ``None`` when it is unavailable.
 
     ``daqp`` is an optional dependency — it is not a manifest requirement
-    (it has no aarch64 wheel for the HA Python) and may be absent, and it ships
-    no type stubs; importing it by name via ``importlib`` keeps the static
+    (without a musl x86_64 wheel, installing it on Home Assistant OS on amd64
+    hardware would mean compiling it from source) and may be absent, and it
+    ships no type stubs; importing it by name via ``importlib`` keeps the static
     checkers from resolving (and flagging) it. The wrapping function also
     avoids ``reportConstantRedefinition`` on the module-level result flags,
     which are written once at import.
