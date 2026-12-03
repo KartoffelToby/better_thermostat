@@ -8,9 +8,9 @@ Run everything through `uv`: `uv sync --frozen` once, then `uv run pytest tests`
 directly picks up the wrong environment, and `-p no:homeassistant` errors the
 integration suite out.
 
-Pull requests target `develop`; a fix wanted on the maintenance line `1.9` gets
-a second pull request there. `master` carries releases and takes no feature or
-fix pull requests; nothing goes onto any of the three directly.
+Pull requests target `develop`. `master` carries releases and takes no feature
+or fix pull requests; nothing goes onto either directly. `1.9` gets no more
+pull requests.
 
 The Python floor is 3.14.2, inherited from Home Assistant, so the tree writes
 `except TypeError, ValueError:` without parentheses.
@@ -19,9 +19,9 @@ reads as Python 2 to you, the grammar you learned predates October 2025: run
 `uv run python -VV` before reporting it. Adding the parentheses back has been
 proposed twice and declined twice.
 
-Beyond the tests, CI holds four recorded files against the tree:
-`.blind-except-budget.json`, `.restated-contract-budget.json`,
-`.coverage-floors.json` and `.forward-port-gaps.json`. `CONTRIBUTING.md` says
+Beyond the tests, CI holds three recorded files against the tree:
+`.blind-except-budget.json`, `.restated-contract-budget.json` and
+`.coverage-floors.json`. `CONTRIBUTING.md` says
 what each one guards. The two naming checks have no recorded file: the tree
 carries no rejected spelling from `glossary.toml` and no PEP 8 finding outside
 the exceptions `pyproject.toml` declares, and one is enough to fail either.
