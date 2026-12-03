@@ -158,6 +158,9 @@ def mock_bt():
     bt._applied_target = lambda value, **kwargs: BetterThermostat._applied_target(
         bt, value, **kwargs
     )
+    bt._record_manual_targets = lambda **kwargs: (
+        BetterThermostat._record_manual_targets(bt, **kwargs)
+    )
     return bt
 
 

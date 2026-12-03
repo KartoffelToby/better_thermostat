@@ -5474,6 +5474,84 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             get_cool_temperature_bounds(self)[1],
         )
 
+    def _record_manual_targets(self, *, heating: bool, cooling: bool) -> None:
+        """Take the targets the user just set as manual targets.
+
+        A user sets a target through the entity or at a device itself. If a
+        specific preset (Comfort, Eco, …) is active and the heating or the
+        cooling target the user set does not match the preset's stored
+        temperature for that channel, the preset is left (back to
+        PRESET_NONE) and the targets in force are kept. The preset's own
+        Number entities do not overwrite their stored temperatures from here:
+        the heating one updates its stored temperature before it funnels
+        through :meth:`async_set_temperature`, so the values match and the
+        preset stays active, and the cooling one sets the cooling target
+        without passing through here.
+
+        Leaving the preset this way discards the targets saved on entering
+        it, for cooling as for heating: a later return to PRESET_NONE keeps
+        what the user set rather than bringing back the targets from before
+        the preset.
+
+        In PRESET_NONE the heating target in force is recorded as the stored
+        manual temperature. The specific presets are managed through their
+        own Number entities and are not overwritten by a manual target.
+
+        Parameters
+        ----------
+        heating : bool
+            whether the user set the heating target, directly or through the
+            ordering of the pair
+        cooling : bool
+            whether the user set the cooling target
+        """
+        if self.preset_mgr.mode != PRESET_NONE:
+            deviating_target = None
+            if heating:
+                applied = self.heat_target_temperature
+                preset_stored = self.preset_mgr.get_temperature(self.preset_mgr.mode)
+                if (
+                    preset_stored is None
+                    or abs(applied - self._applied_target(preset_stored)) > 1e-3
+                ):
+                    deviating_target = applied
+            if (
+                deviating_target is None
+                and cooling
+                and self.cooler_entity_id is not None
+                and self.cool_target_temperature is not None
+            ):
+                applied = float(self.cool_target_temperature)
+                preset_stored = self._preset_cool_temperatures.get(self.preset_mgr.mode)
+                if (
+                    preset_stored is None
+                    or abs(applied - self._preset_cool_target(preset_stored)) > 1e-3
+                ):
+                    deviating_target = applied
+            if deviating_target is not None:
+                old_preset = self.preset_mgr.mode
+                self.preset_mgr.deactivate()
+                self._advance_preset_region()
+                self._preset_cool_temperature = None
+                _LOGGER.debug(
+                    "better_thermostat %s: Deactivated preset %s due to manual target temperature change to %s",
+                    self.device_name,
+                    old_preset,
+                    deviating_target,
+                )
+
+        if heating:
+            applied = self.heat_target_temperature
+            old_value = self.preset_mgr.record_manual_change(applied)
+            if old_value is not None:
+                _LOGGER.debug(
+                    "better_thermostat %s: Updated stored preset temperature for %s from %s to %s due to manual change",
+                    self.device_name,
+                    self.preset_mgr.mode,
+                    old_value,
+                    applied,
+                )
+
     @override
     async def async_set_temperature(self, **kwargs: Any) -> None:
         """Set new target temperature."""
@@ -5611,68 +5689,12 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             or self.heat_target_temperature != _heating_target_before
         )
 
-        # If a specific preset (Comfort, Eco, …) is active and the user manually
-        # changes the heating or the cooling target to a value that does not
-        # match the preset's stored temperature for that channel, deactivate
-        # the preset (return to PRESET_NONE) while keeping the new manual
-        # targets. The preset's own Number entities do not overwrite their
-        # stored temperatures from here: the heating one updates its stored
-        # temperature before it funnels through this method, so the values
-        # match and the preset stays active, and the cooling one sets the
-        # cooling target without passing through here.
-        if self.preset_mgr.mode != PRESET_NONE:
-            _deviating_target = None
-            if _heating_target_set:
-                applied = self.heat_target_temperature
-                preset_stored = self.preset_mgr.get_temperature(self.preset_mgr.mode)
-                if (
-                    preset_stored is None
-                    or abs(applied - self._applied_target(preset_stored)) > 1e-3
-                ):
-                    _deviating_target = applied
-            if (
-                _deviating_target is None
-                and _new_setpointhigh is not None
-                and self.cooler_entity_id is not None
-                and self.cool_target_temperature is not None
-            ):
-                applied = float(self.cool_target_temperature)
-                preset_stored = self._preset_cool_temperatures.get(self.preset_mgr.mode)
-                if (
-                    preset_stored is None
-                    or abs(applied - self._preset_cool_target(preset_stored)) > 1e-3
-                ):
-                    _deviating_target = applied
-            if _deviating_target is not None:
-                old_preset = self.preset_mgr.mode
-                self.preset_mgr.deactivate()
-                self._advance_preset_region()
-                # The manual targets replace the ones saved on entering the
-                # preset, for cooling as for heating: a later return to
-                # PRESET_NONE keeps what the user set here.
-                self._preset_cool_temperature = None
-                _LOGGER.debug(
-                    "better_thermostat %s: Deactivated preset %s due to manual target temperature change to %s",
-                    self.device_name,
-                    old_preset,
-                    _deviating_target,
-                )
-
-        # If the user manually changes the temperature while in PRESET_NONE (Manual),
-        # record it as the stored manual temperature. Specific presets (Comfort, Eco,
-        # etc.) are managed via separate Number entities and must NOT be overwritten
-        # by manual setpoint changes.
-        if _heating_target_set:
-            applied = self.heat_target_temperature
-            old_value = self.preset_mgr.record_manual_change(applied)
-            if old_value is not None:
-                _LOGGER.debug(
-                    "better_thermostat %s: Updated stored preset temperature for %s from %s to %s due to manual change",
-                    self.device_name,
-                    self.preset_mgr.mode,
-                    old_value,
-                    applied,
-                )
+        # A heating target the payload or the ordering set and a cooling
+        # target the payload set are manual targets: they leave a preset they
+        # do not match and the heating one is recorded.
+        self._record_manual_targets(
+            heating=_heating_target_set, cooling=_new_setpointhigh is not None
+        )
 
         if _heating_target_set:
             _supersede_held_reports(self, snapshot_setpoints=True)
