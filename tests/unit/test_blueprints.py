@@ -778,7 +778,7 @@ async def test_presence_first_arrival_restores_the_home_preset(
 
 
 async def test_presence_arrival_while_someone_is_home_changes_nothing(
-    hass, preset_calls
+    hass, freezer, preset_calls
 ):
     """A second person coming home leaves the preset to whoever set it.
 
@@ -788,7 +788,7 @@ async def test_presence_arrival_while_someone_is_home_changes_nothing(
     """
     await _set_up_presence_away(hass, persons=("person.a", "person.b"))
     hass.states.async_set("person.b", "not_home")
-    await _settle(hass)
+    await _advance(hass, freezer, timedelta(minutes=30))
     _set_preset(hass, "climate.bt_test", "sleep")
 
     hass.states.async_set("person.b", "home")
@@ -798,7 +798,7 @@ async def test_presence_arrival_while_someone_is_home_changes_nothing(
 
 
 async def test_presence_arrival_while_someone_is_home_keeps_a_manual_away(
-    hass, preset_calls
+    hass, freezer, preset_calls
 ):
     """Only the arrival into an empty house restores the home preset.
 
@@ -807,8 +807,56 @@ async def test_presence_arrival_while_someone_is_home_keeps_a_manual_away(
     """
     await _set_up_presence_away(hass, persons=("person.a", "person.b"))
     hass.states.async_set("person.b", "not_home")
-    await _settle(hass)
+    await _advance(hass, freezer, timedelta(minutes=30))
     _set_preset(hass, "climate.bt_test", "away")
+
+    hass.states.async_set("person.b", "home")
+    await _settle(hass)
+
+    assert preset_calls == []
+
+
+@pytest.mark.parametrize("apart", [timedelta(0), timedelta(minutes=4)])
+async def test_presence_arrivals_close_together_restore_the_home_preset(
+    hass, freezer, preset_calls, apart
+):
+    """People who come back together end Away.
+
+    Each arrival's run may see the other person already home, so each run
+    on its own ends Away. An arrival counts as joining somebody at home only
+    once that person has been home for more than five minutes.
+    """
+    await _set_up_presence_away(hass, away_delay=0, persons=("person.a", "person.b"))
+    hass.states.async_set("person.a", "not_home")
+    hass.states.async_set("person.b", "not_home")
+    await _advance(hass, freezer, timedelta(hours=2))
+    _set_preset(hass, "climate.bt_test", "away")
+    preset_calls.clear()
+
+    hass.states.async_set("person.a", "home")
+    await _advance(hass, freezer, apart)
+    # The second run alone has to end Away, as when it finds the first
+    # person home before that person's run got to look.
+    _set_preset(hass, "climate.bt_test", "away")
+    preset_calls.clear()
+    hass.states.async_set("person.b", "home")
+    await _settle(hass)
+
+    assert _restored(preset_calls) == [("none", ["climate.bt_test"])]
+
+
+async def test_presence_arrival_after_someone_settled_in_changes_nothing(
+    hass, freezer, preset_calls
+):
+    """Somebody home for more than five minutes makes the next arrival a joiner."""
+    await _set_up_presence_away(hass, away_delay=0, persons=("person.a", "person.b"))
+    hass.states.async_set("person.a", "not_home")
+    hass.states.async_set("person.b", "not_home")
+    await _advance(hass, freezer, timedelta(hours=2))
+    hass.states.async_set("person.a", "home")
+    await _advance(hass, freezer, timedelta(minutes=6))
+    _set_preset(hass, "climate.bt_test", "away")
+    preset_calls.clear()
 
     hass.states.async_set("person.b", "home")
     await _settle(hass)

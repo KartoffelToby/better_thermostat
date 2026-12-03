@@ -154,15 +154,21 @@ action:
 
       # ── First arrival → restore preset ────────────────────────────────────
       # Reached only while someone is home. The change counts as the first
-      # arrival when the triggering entity is the only one home; another
-      # person arriving while somebody is home leaves the thermostats alone.
+      # arrival unless another presence entity has been home for more than
+      # five minutes: people coming back together reach home a few moments
+      # apart, and each of their runs sees the others already home. Another
+      # person arriving while somebody has been home for longer leaves the
+      # thermostats alone.
       - conditions:
           - condition: template
             value_template: >
               {% set entities = presence_entities if presence_entities is iterable
                  and presence_entities is not string else [presence_entities] %}
-              {{ entities | reject('eq', trigger.entity_id) | map('states')
-                 | select('in', ['home', 'on']) | list | count == 0 }}
+              {% set others = entities | reject('eq', trigger.entity_id) | list %}
+              {{ states | selectattr('entity_id', 'in', others)
+                 | selectattr('state', 'in', ['home', 'on'])
+                 | selectattr('last_changed', 'lt', now() - timedelta(minutes=5))
+                 | list | count == 0 }}
         sequence:
           # The thermostats behind the target that are still in Away,
           # resolved the way Home Assistant resolves a service target:

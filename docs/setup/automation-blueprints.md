@@ -132,7 +132,8 @@ Activates the **Away preset** on Better Thermostat devices when all tracked
 persons or device trackers are away from home, and restores a configurable
 preset (default: `none`) when the first person arrives back. Only that first
 arrival counts: when one person stays home and another comes back, the
-thermostats are left alone. The arrival switches only the thermostats that are
+thermostats are left alone. People who come back within five minutes of each
+other count as one arrival. The arrival switches only the thermostats that are
 still in Away; one that went to another preset while the house was empty keeps
 it.
 
