@@ -274,7 +274,7 @@ def test_standby_after_a_host_reboot_keeps_tracking_the_room():
     _, debug, _ = _cycle(params, state, now=_UPTIME_AFTER_REBOOT_S + 60.0, room=20.6)
 
     assert debug["dt_s"] == 60.0
-    assert state.last_tune_ts == 0.0
+    assert state.last_tune_ts == _UPTIME_AFTER_REBOOT_S
 
 
 def test_auto_tune_reads_no_overshoot_across_a_host_reboot():
