@@ -116,7 +116,7 @@ Some Matter thermostats, such as the Eve Thermo, can be bound to a room temperat
 
 - In setup and options, the thermostat accepts only the calibration mode **No Calibration**, and it is preselected. Any other mode would put a second control loop on top of the thermostat's own and is refused. A new thermostat starts on the calibration type **Target Temperature Based**.
 - Better Thermostat sends the target temperature unchanged, also for an entry configured before the binding.
-- Better Thermostat never writes or resets the thermostat's temperature offset. The offset shifts the bound sensor's reading on the device, so keep it at the value you set.
+- Better Thermostat never writes or resets the thermostat's temperature offset. While remote sensing is on, the Eve Thermo ignores that offset and regulates on the bound sensor's reading unchanged, so correct a wrong room reading on the sensor itself. The offset applies again once the thermostat falls back to its own sensor.
 
 While that binary sensor is unavailable, Better Thermostat still sends the target unchanged and leaves the offset alone; setup and options only insist on No Calibration while it is on. Window and door detection, grouping, presets and the rest of Better Thermostat keep working.
 
