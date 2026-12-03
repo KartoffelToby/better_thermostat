@@ -31,6 +31,7 @@ from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import ServiceCall
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 import homeassistant.helpers.config_validation as cv
+from homeassistant.helpers.validation_errors import ValidationErrors
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from homeassistant.util.yaml import loader as yaml_loader
@@ -288,7 +289,7 @@ async def test_weekly_schedule_rejects_an_empty_string_input(hass):
     is nowhere to normalise the value before Home Assistant validates it. It
     is also not reachable through the UI, since saving is what fails.
     """
-    with pytest.raises(vol.Invalid, match="neither a valid entity ID"):
+    with pytest.raises(ValidationErrors, match="neither a valid entity ID"):
         await _validate_weekly_schedule(
             hass, {"presence_entity": "", "pause_switch": ""}
         )
