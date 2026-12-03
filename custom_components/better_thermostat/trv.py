@@ -21,7 +21,6 @@ from homeassistant.core import State
 from custom_components.better_thermostat.core.calibrator import CalibratorHealth
 from custom_components.better_thermostat.core.offset_limit import OffsetAtLimit
 from custom_components.better_thermostat.model_fixes.model_quirks import (
-    quirk_ignores_calibration_offset,
     quirk_writes_valve,
 )
 from custom_components.better_thermostat.model_fixes.types import (
@@ -151,6 +150,10 @@ class Trv:
     adapter: TrvAdapter
     # The model-quirk module ``load_model_quirks`` imported for the model.
     model_quirks: ModelQuirks
+    # Whether the model's quirk says this TRV ignores its calibration offset,
+    # answered where the quirks are loaded: the answer may read the entity
+    # registry, which this record has no access to.
+    calibration_offset_ignored: bool = False
     # Integration that owns the physical thermostat entity.
     integration: str = "unknown"
     # What BT writes to calibrate the TRV; None when the configuration
@@ -230,11 +233,20 @@ class Trv:
     # it reports another setpoint, so each report of it until then is BT's
     # write as well, after the other TRV's records have moved on from it.
     copied_setpoint: float | None = None
+    # How often the record of the room temperature sent to the device was
+    # dropped. A quirk compares it across its write: a write that outlasted a
+    # drop records nothing, so the next room temperature still goes out.
+    external_temperature_writes_forgotten: int = 0
     # The id the last setpoint write went out under. Each write's watchdog
     # holds the id of its own write, so the confirmation retires that command
     # and the ones before it, never a write made while the wait ran, and a
     # watchdog whose id is no longer the last one has been superseded.
     last_setpoint_write_id: int = 0
+    # Highest monotonic sequence id issued across watched control writes and
+    # unwatched echo records, so an echo added while a control watchdog waits
+    # outlives that watchdog's confirmation without advancing
+    # ``last_setpoint_write_id`` or making the watchdog look superseded.
+    last_setpoint_echo_id: int = 0
     # The highest write id a confirmation has already covered. Handing a
     # shared device over releases the heating channel's pending confirmation
     # without stopping its watchdog, so two can run at once and answer out of
@@ -283,6 +295,10 @@ class Trv:
     # hides the turn from the state the end of the cycle reads, so the turn
     # is read first.
     held_turn: tuple[State, State] | None = None
+    # Whether the current control cycle sent a mode write that switches this
+    # TRV on from ``off``. While set, multi-step wake-up setpoint reports
+    # during the cycle are judged against off rather than taken as a press.
+    switched_on_during_cycle: bool = False
     # ``last_calibration`` is the command the adapter actually put on the
     # wire, after its own clamp to the device's declared offset range;
     # ``last_calibration_requested`` is the value asked for before that
@@ -373,14 +389,27 @@ class Trv:
         """Whether a report held off by a control cycle is still to be read."""
         return self.unread_report is not None
 
+    def forget_held_reports(self) -> None:
+        """Forget the reports a control cycle held off for its end to read.
+
+        They were sent while the device was the user's, and nothing it held
+        then becomes the room's once it is taken back.
+        """
+        self.unread_report = None
+        self.held_turn = None
+        self.temperature_moved_while_held = False
+        self.switched_on_during_cycle = False
+
     def forget_external_temperature_writes(self) -> None:
         """Forget what the quirks last sent the device as the room temperature.
 
         Another controller may send the device a temperature of its own once
         the device is the user's, so a value sent before says nothing about
         what the device regulates on when it comes back. The next room
-        temperature goes out whether or not it moved.
+        temperature goes out whether or not it moved, and a write still on
+        the wire leaves no record of itself.
         """
+        self.external_temperature_writes_forgotten += 1
         for key in (
             "_zwa021_external_temperature_last_sent",
             "_zwa021_external_temperature_sent_at",
@@ -404,6 +433,28 @@ class Trv:
         self.accept_next_internal_temperature = False
         return accepted
 
+    def _next_setpoint_id(self) -> int:
+        """Issue the next strictly monotonic id across writes and echoes."""
+        next_id = (
+            max(
+                self.last_setpoint_write_id,
+                self.last_setpoint_echo_id,
+                self.confirmed_write_id,
+            )
+            + 1
+        )
+        self.last_setpoint_echo_id = next_id
+        return next_id
+
+    def _append_pending_setpoint(self, value: float, write_id: int) -> None:
+        """Append ``(value, write_id)`` to the bounded pending-echo list."""
+        self.pending_setpoints = [
+            pending for pending in self.pending_setpoints if pending.value != value
+        ]
+        self.pending_setpoints.append(PendingSetpoint(value, write_id))
+        if len(self.pending_setpoints) > ECHO_SETPOINTS_LIMIT:
+            del self.pending_setpoints[0]
+
     def remember_setpoint_written(self, value: float | None) -> int:
         """Add a written setpoint to the values a report may echo.
 
@@ -425,16 +476,26 @@ class Trv:
         """
         if value is None:
             return self.last_setpoint_write_id
-        self.last_setpoint_write_id += 1
-        self.pending_setpoints = [
-            pending for pending in self.pending_setpoints if pending.value != value
-        ]
-        self.pending_setpoints.append(
-            PendingSetpoint(value, self.last_setpoint_write_id)
-        )
-        if len(self.pending_setpoints) > ECHO_SETPOINTS_LIMIT:
-            del self.pending_setpoints[0]
-        return self.last_setpoint_write_id
+        write_id = self._next_setpoint_id()
+        self.last_setpoint_write_id = write_id
+        self._append_pending_setpoint(value, write_id)
+        return write_id
+
+    def remember_setpoint_echo(self, value: float) -> None:
+        """Record a setpoint left on the device as an echo candidate.
+
+        Issues a sequence id strictly greater than any active watchdog's write
+        id without advancing ``last_setpoint_write_id``, so the active watchdog
+        is neither treated as superseded nor able to retire this echo when it
+        confirms; only a subsequent write confirmation retires it.
+
+        Parameters
+        ----------
+        value : float
+            the setpoint in °C that may still arrive in a delayed report
+        """
+        echo_id = self._next_setpoint_id()
+        self._append_pending_setpoint(value, echo_id)
 
     def echo_setpoint_values(self) -> list[float]:
         """List the setpoints still on the wire, oldest write first.
@@ -520,7 +581,7 @@ class Trv:
         offset_write = (
             declared.offset_write
             and (offset_entity or not declared.offset_needs_entity)
-            and not quirk_ignores_calibration_offset(self.model_quirks)
+            and not self.calibration_offset_ignored
         )
         valve_write = declared.valve_write and (
             valve_entity or not declared.valve_needs_entity
