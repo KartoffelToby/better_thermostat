@@ -122,8 +122,8 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
             )
 
         # 1. Local calibration -> 0, unless the TRV regulates on a remote
-        # sensor bound to it: that offset shifts the room temperature the
-        # TRV controls on, and it is the user's.
+        # sensor bound to it: that offset is the user's, for the TRV's own
+        # sensor it falls back to.
         cal_entity = find_entity(
             ["number"],
             ["local_temperature_calibration", "local_calibration", "calibration"],

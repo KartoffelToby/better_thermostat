@@ -650,8 +650,8 @@ async def set_calibration_offset(
     would be computed on top of it.
 
     The offset of a TRV that regulates on a remote sensor bound to it is
-    the user's: it shifts the room temperature the TRV controls on, and is
-    not written either.
+    the user's, for the TRV's own sensor it falls back to, and is not
+    written either.
 
     Parameters
     ----------
