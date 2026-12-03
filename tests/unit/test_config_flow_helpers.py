@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from homeassistant.const import CONF_NAME, UnitOfTemperature
 from homeassistant.core import State
 import pytest
+import voluptuous as vol
 
 from custom_components.better_thermostat.adapters.base import DeviceChannels
 from custom_components.better_thermostat.adapters.types import TrvAdapter
@@ -103,9 +104,10 @@ def _offered_calibration_mode(stored):
         has_auto=False,
         system_unit=UnitOfTemperature.CELSIUS,
     )
-    return next(
-        marker.default() for marker in fields if marker == CONF_CALIBRATION_MODE
-    )
+    marker = next(marker for marker in fields if marker == CONF_CALIBRATION_MODE)
+    assert isinstance(marker, vol.Required)
+    assert callable(marker.default)
+    return marker.default()
 
 
 def test_a_retired_pid_balance_mode_becomes_the_pid_calibration_mode():

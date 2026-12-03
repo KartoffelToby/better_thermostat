@@ -172,6 +172,7 @@ def test_heaters_are_preserved_when_the_form_is_redisplayed():
 
     heater_marker = next(marker for marker in fields if marker == CONF_THERMOSTAT)
 
+    assert heater_marker.description is not None
     assert heater_marker.description["suggested_value"] == [
         "climate.trv",
         "climate.trv_2",

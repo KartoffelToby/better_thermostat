@@ -11,6 +11,9 @@ import { sidebar } from "./src/sidebar.mjs";
 // https://astro.build/config
 export default defineConfig({
   site: "https://better-thermostat.org",
+  // The component styles rely on the zero specificity of :where() scoping
+  // to stay below Starlight's own rules.
+  scopedStyleStrategy: "where",
 
   // src/content/docs is a symlink to the repository's docs/ directory.
   // Resolving imports from the link's path lets those pages import the
