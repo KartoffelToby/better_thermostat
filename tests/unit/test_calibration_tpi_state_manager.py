@@ -36,6 +36,7 @@ def _make_bt(state_mgr: _TpiStateStub) -> ThermostatStandIn:
     bt.room_temperature = 20.0
     bt.window_open = False
     bt.contact_open = False
+    bt.call_for_heat = True
     bt.bt_hvac_mode = "heat"
     bt.clock = FakeClock()
     bt.outdoor_sensor_entity_id = None
