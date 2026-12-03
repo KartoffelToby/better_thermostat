@@ -867,6 +867,50 @@ class TestAccumulationTracking:
 
         mock_bt.control_queue_task.put_nowait.assert_not_called()
 
+    @pytest.mark.asyncio
+    async def test_a_repeated_reading_adds_no_drift(self, mock_bt):
+        """A sensor that sends the same small offset again and again is held
+        for the plateau window: the repeats are no further move.
+        """
+        mock_bt.room_temperature = 20.0
+
+        with patch(
+            "custom_components.better_thermostat.events.temperature.async_call_later",
+            MagicMock(),
+        ):
+            for _ in range(6):
+                await trigger_temperature_change(
+                    mock_bt, _make_event(State(SENSOR_ID, "20.05"))
+                )
+                assert mock_bt.room_temperature == 20.0
+                assert mock_bt.accum_delta == 0.05
+
+        mock_bt.control_queue_task.put_nowait.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_a_further_move_after_a_repeat_still_adds_up(self, mock_bt):
+        """A repeat between two moves in the same direction leaves the sum of
+        the moves: 0.05 and 0.06 above the committed value reach 0.11.
+        """
+        mock_bt.room_temperature = 20.0
+
+        with patch(
+            "custom_components.better_thermostat.events.temperature.async_call_later",
+            MagicMock(),
+        ):
+            for reading in ("20.05", "20.05"):
+                await trigger_temperature_change(
+                    mock_bt, _make_event(State(SENSOR_ID, reading))
+                )
+            assert mock_bt.room_temperature == 20.0
+
+            await trigger_temperature_change(
+                mock_bt, _make_event(State(SENSOR_ID, "20.06"))
+            )
+
+        assert mock_bt.room_temperature == 20.06
+        mock_bt.control_queue_task.put_nowait.assert_called_once()
+
 
 # ---------------------------------------------------------------------------
 # 6. Plateau logic
