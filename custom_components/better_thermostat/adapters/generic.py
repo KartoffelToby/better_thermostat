@@ -12,6 +12,7 @@ import logging
 from typing import TYPE_CHECKING, Final
 
 from homeassistant.components.number.const import SERVICE_SET_VALUE
+from homeassistant.exceptions import HomeAssistantError
 
 from ..model_fixes.model_quirks import offset_from_device
 from ..utils.const import CalibrationOutput
@@ -645,8 +646,20 @@ async def set_calibration_offset(
                 # after it. The mode goes out the way every TRV mode write
                 # does: through the model quirk where it handles the mode,
                 # otherwise through the mode channel, which retries, reports
-                # and paces a refusal.
-                await write_hvac_mode(self, entity_id, last_hvac_mode)
+                # and paces a refusal. A quirk's refused service call does
+                # not reach the offset channel, which would write the offset
+                # again.
+                try:
+                    await write_hvac_mode(self, entity_id, last_hvac_mode)
+                except HomeAssistantError as err:
+                    _LOGGER.warning(
+                        "better_thermostat %s: TRV %s refused the mode %s "
+                        "sent again after its offset: %s",
+                        self.device_name,
+                        entity_id,
+                        last_hvac_mode,
+                        err,
+                    )
 
         return True
     else:

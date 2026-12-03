@@ -16,6 +16,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.core import State
+from homeassistant.exceptions import HomeAssistantError
 import pytest
 
 from custom_components.better_thermostat.adapters import (
@@ -547,6 +548,32 @@ class TestModeAfterAnOffsetWrite:
 
         assert result is True
         adapter_mode_write.assert_awaited_once_with(mock_self, ENTITY_ID, "heat")
+
+    @pytest.mark.parametrize("adapter", ENTITY_ADAPTERS)
+    @pytest.mark.asyncio
+    async def test_a_refused_quirk_mode_write_keeps_the_offset_written(
+        self, adapter, caplog
+    ):
+        """A quirk's refused mode call is logged, the offset still counts.
+
+        The offset channel retries a write that raises, so an error from the
+        mode sent after the offset would write the offset again.
+        """
+        mock_self = _mock_self_reporting("auto", last_hvac_mode="heat")
+        mock_self.real_trvs[ENTITY_ID].model_quirks = SimpleNamespace(
+            override_set_hvac_mode=AsyncMock(
+                side_effect=HomeAssistantError("preset refused")
+            )
+        )
+
+        with (
+            patch.object(generic.asyncio, "sleep", AsyncMock()),
+            caplog.at_level(logging.WARNING),
+        ):
+            result = await adapter.set_calibration_offset(mock_self, ENTITY_ID, -2.0)
+
+        assert result is True
+        assert "refused the mode heat sent again after its offset" in caplog.text
 
 
 class TestNoOffsetChannelReportsFalse:
