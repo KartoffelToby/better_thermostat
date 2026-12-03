@@ -1365,29 +1365,33 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             model=self.model,
             sw_version=VERSION,
         )
-
-        if self.hass and self.all_trvs:
-            main_trv_id = self.all_trvs[0].get("trv")
-            if main_trv_id:
-                ent_reg = er.async_get(self.hass)
-                dev_reg = dr.async_get(self.hass)
-                trv_ent = ent_reg.async_get(main_trv_id)
-                if trv_ent and trv_ent.device_id:
-                    # Only a real device can be a via device: the
-                    # registry rejects a child device, and a composite
-                    # id stands for a set of devices, not one.
-                    trv_dev = dev_reg.async_get(
-                        trv_ent.device_id,
-                        include_child_devices=False,
-                        include_composite_devices=False,
-                    )
-                    # The registry refuses a device as its own via device,
-                    # which is what a TRV entity sitting on this very BT
-                    # device would ask for.
-                    if trv_dev and (DOMAIN, self.unique_id) not in trv_dev.identifiers:
-                        info["via_device_id"] = trv_dev.id
-
+        via_device_id = self._main_trv_device_id()
+        if via_device_id is not None:
+            info.via_device_id = via_device_id
         return info
+
+    def _main_trv_device_id(self) -> str | None:
+        """Return the registry id of the main TRV's device, if it can be a via device."""
+        if not self.hass or not self.all_trvs:
+            return None
+        main_trv_id = self.all_trvs[0].get("trv")
+        if not main_trv_id:
+            return None
+        trv_ent = er.async_get(self.hass).async_get(main_trv_id)
+        if not trv_ent or not trv_ent.device_id:
+            return None
+        # Only a real device can be a via device: the registry rejects a
+        # child device, and a composite id stands for a set of devices, not one.
+        trv_dev = dr.async_get(self.hass).async_get(
+            trv_ent.device_id,
+            include_child_devices=False,
+            include_composite_devices=False,
+        )
+        # The registry refuses a device as its own via device, which is what a
+        # TRV entity sitting on this very BT device would ask for.
+        if trv_dev is None or (DOMAIN, self.unique_id) in trv_dev.identifiers:
+            return None
+        return trv_dev.id
 
     def __init__(
         self,
