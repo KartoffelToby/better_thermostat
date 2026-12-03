@@ -17,6 +17,7 @@ Because Better Thermostat talks through Home Assistant entities rather than dire
 | **Homematic(IP) Local / OpenCCU** | ✅ All TRVs | ✅ Yes (via `select.*_temperature_offset` once un-ignored) | ❌ Not writable | Un-ignore `TEMPERATURE_OFFSET` in OpenCCU ([instructions](/configuration/#homematicip--openccu-enabling-offset-based-calibration)) and keep the **HomematicIP** 10-minute duty-cycle option enabled. |
 | **Z-Wave JS** | ✅ All TRVs | ✅ When exposed as a `number` entity (including `0.1 °C` / `0.01 °C` config parameters once enabled) | ✅ **Eurotronic Spirit Z / Aeotec `ZWA021`** | On `ZWA021`, Better Thermostat supports parameter 8 local offsets and engages *Manufacturer Specific* mode when `Direct Valve Based` is chosen. |
 | **tado° / deCONZ / Matter / Generic `climate`** | ✅ All TRVs | ✅ tado°, deCONZ, and any device exposing an offset entity | ❌ Usually not exposed | Works out of the box (Matter remote-sensing bindings automatically select `No Calibration`). |
+| **Ramses RF** | ✅ Heating Zones| ❌ Not supported | ❌ Not exposed | See [RAMSES RF](#ramses-rf) section for details |
 
 ---
 
@@ -142,6 +143,28 @@ Use Home Assistant's native **Shelly** integration with a compatible Shelly BLU 
    - **Unavailable devices and outages:** An unavailable valve `number` does not cause Better Thermostat to fall back to setpoint or HVAC commands; normal write budgets and retry handling apply. Restore the gateway connection or reload the Shelly integration after a firmware update if its entities do not recover.
 5. **Switching back to Shelly's built-in temperature control (own thermostat):**
    - First set Better Thermostat to **`off`**, wait until the valve reports **`0 %`**, and stop any other automation that writes the valve. Re-enable automatic temperature control inside Shelly, wait for Home Assistant to refresh the device's entities, and then set **`Calibration type`** in Better Thermostat to **`Target Temperature Based`** (and **`Calibration mode`** to **`No Calibration`** if you want Better Thermostat to pass its target unchanged and write the room temperature to Shelly's **External temperature** `number`; see [Room temperature written to the TRV](#room-temperature-written-to-the-trv)). Never flip Shelly's internal control mode while Better Thermostat is actively driving the valve.
+
+---
+
+## RAMSES RF
+
+- Only the Evohome heating-zone `climate` entities provided by the [RAMSES RF](https://github.com/ramses-rf/ramses_cc) are supported. Choose the individual zone (e.g. `climate.controller_42_123456_room`), **not** the system-controller entity.
+- Heating setpoints use `ramses_cc.set_zone_mode` with `permanent_override`, so an Evohome schedule change or RAMSES RF defaults do not replace
+the requested temperature.
+- An explicit **OFF** request uses the zone's configured minimum setpoint.
+- The adapter has a hard dependency on zone configuration received from the Evohome controller via RAMSES RF message 000A. Zone configuration may not be available immediately after Home Assistant starts. Until the required configuration is received, the adapter withholds control commands rather than relying on default temperature limits. If the configuration remains unavailable, verify that ramses_cc has received the zone configuration from the controller by reviewing the entity state in
+Home Assistant.
+- Use `ramses_cc.send_packet` action (should be enabled in integration `Settings` - `Advanced features`) to explicitly request zone configuration from the
+controller via [000A packet](https://github.com/ramses-rf/ramses_protocol/wiki/000A:-Zone-Configuration):
+
+   ```yaml
+   action: ramses_cc.send_packet
+      data:
+         device_id: "42:123456"   # controller identifier
+         verb: "RQ"
+         code: "000A"
+         payload: "00"            # zone identifier
+   ```
 
 ---
 

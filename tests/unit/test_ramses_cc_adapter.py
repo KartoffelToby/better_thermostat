@@ -64,7 +64,7 @@ async def test_off_sends_permanent_override_at_zone_minimum(adapter_env):
     )
 
 
-@pytest.mark.parametrize("temperature", [5.0, 13.5, 31.5, 35.0])
+@pytest.mark.parametrize("temperature", [5.5, 13.5, 31.5, 35.0])
 async def test_temperature_sends_permanent_override(adapter_env, temperature):
     host, hass, _ = adapter_env
     await ramses_cc.set_temperature(host, ENTITY_ID, temperature)
@@ -95,9 +95,7 @@ async def test_unavailable_zone_defers_writes(adapter_env, state):
     hass.services.async_call.assert_not_awaited()
 
 
-@pytest.mark.parametrize(
-    "attrs", [{}, {"config": {"min_temp": 5, "max_temp": 35}}, {"zone_index": 0}]
-)
+@pytest.mark.parametrize("attrs", [{}, {"config": {"min_temp": 5, "max_temp": 35}}])
 async def test_invalid_zone_metadata_rejected(adapter_env, attrs):
     host, hass, _ = adapter_env
     hass.states.get.return_value = State(ENTITY_ID, "heat", attrs)
@@ -121,7 +119,7 @@ async def test_invalid_zone_bounds_rejected(adapter_env, bounds):
     hass.services.async_call.assert_not_awaited()
 
 
-@pytest.mark.parametrize("temperature", [4.5, 35.5, math.nan, math.inf])
+@pytest.mark.parametrize("temperature", [math.nan, math.inf, -math.inf])
 async def test_invalid_setpoints_rejected(adapter_env, temperature):
     host, hass, _ = adapter_env
     with pytest.raises(HomeAssistantError) as exc:
@@ -139,12 +137,91 @@ async def test_wrong_integration_rejected(adapter_env):
     hass.services.async_call.assert_not_awaited()
 
 
-async def test_missing_ramses_service_rejected(adapter_env):
+async def test_missing_ramses_service_withholds_write(adapter_env):
     host, hass, _ = adapter_env
     hass.services.has_service.return_value = False
+    with pytest.raises(WriteWithheldError):
+        await ramses_cc.set_temperature(host, ENTITY_ID, 18.0)
+    hass.services.async_call.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "attrs", [{"zone_index": 0}, {"zone_index": 0, "config": {"min_temp": 5}}]
+)
+async def test_zone_config_not_ready_withholds_write(adapter_env, attrs):
+    host, hass, _ = adapter_env
+    hass.states.get.return_value = State(ENTITY_ID, "heat", attrs)
+    with pytest.raises(WriteWithheldError):
+        await ramses_cc.set_temperature(host, ENTITY_ID, 18.0)
+    hass.services.async_call.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("temperature", "expected"), [(4.5, 5.5), (5.0, 5.5), (5.2, 5.5), (35.5, 35.0)]
+)
+async def test_heating_setpoints_clamped(adapter_env, temperature, expected):
+    host, hass, _ = adapter_env
+    await ramses_cc.set_temperature(host, ENTITY_ID, temperature)
+    assert hass.services.async_call.await_args.args[2]["setpoint"] == expected
+
+
+async def test_exposed_limits_override_zone_config_for_heating(adapter_env):
+    host, hass, _ = adapter_env
+    hass.states.get.return_value = State(
+        ENTITY_ID,
+        "heat",
+        {**ZONE_ATTRS, "setpoint_bounds": {"min_temp": 7.0, "max_temp": 30.0}},
+    )
+    await ramses_cc.set_temperature(host, ENTITY_ID, 6.0)
+    assert hass.services.async_call.await_args.args[2]["setpoint"] == 7.0
+
+    hass.services.async_call.reset_mock()
+    await ramses_cc.set_temperature(host, ENTITY_ID, 33.0)
+    assert hass.services.async_call.await_args.args[2]["setpoint"] == 30.0
+
+    hass.services.async_call.reset_mock()
+    await ramses_cc.set_hvac_mode(host, ENTITY_ID, "off")
+    assert hass.services.async_call.await_args.args[2]["setpoint"] == 5.0
+
+
+async def test_exposed_min_below_off_threshold_still_stays_above_off(adapter_env):
+    host, hass, _ = adapter_env
+    hass.states.get.return_value = State(
+        ENTITY_ID, "heat", {**ZONE_ATTRS, "min_temp": 4.0, "max_temp": 30.0}
+    )
+    await ramses_cc.set_temperature(host, ENTITY_ID, 4.0)
+    assert hass.services.async_call.await_args.args[2]["setpoint"] == 5.5
+
+
+async def test_heating_uses_advertised_temperature_step(adapter_env):
+    host, hass, _ = adapter_env
+    hass.states.get.return_value = State(
+        ENTITY_ID, "heat", {**ZONE_ATTRS, "target_temp_step": 1.0}
+    )
+    await ramses_cc.set_temperature(host, ENTITY_ID, 5.0)
+    assert hass.services.async_call.await_args.args[2]["setpoint"] == 6.0
+
+
+@pytest.mark.parametrize("step", [0, -1, math.inf, "bad"])
+async def test_invalid_temperature_step_rejected(adapter_env, step):
+    host, hass, _ = adapter_env
+    hass.states.get.return_value = State(
+        ENTITY_ID, "heat", {**ZONE_ATTRS, "target_temp_step": step}
+    )
     with pytest.raises(HomeAssistantError) as exc:
         await ramses_cc.set_temperature(host, ENTITY_ID, 18.0)
-    assert exc.value.translation_key == "ramses_service_unavailable"
+    assert exc.value.translation_key == "ramses_invalid_zone_bounds"
+    hass.services.async_call.assert_not_awaited()
+
+
+async def test_no_heating_range_above_off_threshold_rejected(adapter_env):
+    host, hass, _ = adapter_env
+    hass.states.get.return_value = State(
+        ENTITY_ID, "heat", {"zone_index": 0, "config": {"min_temp": 5, "max_temp": 5.3}}
+    )
+    with pytest.raises(HomeAssistantError) as exc:
+        await ramses_cc.set_temperature(host, ENTITY_ID, 5.0)
+    assert exc.value.translation_key == "ramses_invalid_zone_bounds"
     hass.services.async_call.assert_not_awaited()
 
 
