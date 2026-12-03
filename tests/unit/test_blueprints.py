@@ -929,6 +929,120 @@ async def test_presence_first_arrival_resolves_area_floor_and_label_targets(
     assert sorted(entity_ids) == expected[kind]
 
 
+def _bt_device_with_thermostats(hass, object_ids, *, hidden=()):
+    """Register one device carrying a climate entity per object id."""
+    entry = MockConfigEntry(domain=DOMAIN)
+    entry.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={(DOMAIN, "room")}
+    )
+    for object_id in object_ids:
+        er.async_get(hass).async_get_or_create(
+            "climate",
+            DOMAIN,
+            object_id,
+            suggested_object_id=object_id,
+            config_entry=entry,
+            device_id=device.id,
+            hidden_by=er.RegistryEntryHider.USER if object_id in hidden else None,
+        )
+        _set_preset(hass, f"climate.{object_id}", "away")
+    return device.id
+
+
+async def test_presence_first_arrival_leaves_out_the_excluded_thermostats(
+    hass, preset_calls
+):
+    """A thermostat in the target's exclude block keeps Away.
+
+    Home Assistant subtracts the exclude block from the target, so the
+    departure never set Away on it through this blueprint.
+    """
+    device_id = _bt_device_with_thermostats(hass, ("living_room", "bedroom"))
+    await _set_up_presence_away(
+        hass,
+        target={
+            "device_id": [device_id],
+            "exclude": {"entity_id": ["climate.bedroom"]},
+        },
+    )
+    hass.states.async_set("person.a", "not_home")
+
+    hass.states.async_set("person.a", "home")
+    await _settle(hass)
+
+    assert _restored(preset_calls) == [("none", ["climate.living_room"])]
+
+
+async def test_presence_first_arrival_leaves_out_hidden_entities_of_a_device(
+    hass, preset_calls
+):
+    """A hidden thermostat comes along with a device only when named itself.
+
+    Home Assistant leaves hidden entities out of a device, area or label
+    target, but targets a hidden entity listed by its id.
+    """
+    device_id = _bt_device_with_thermostats(
+        hass, ("living_room", "spare", "named"), hidden=("spare", "named")
+    )
+    await _set_up_presence_away(
+        hass, target={"device_id": [device_id], "entity_id": ["climate.named"]}
+    )
+    hass.states.async_set("person.a", "not_home")
+
+    hass.states.async_set("person.a", "home")
+    await _settle(hass)
+
+    [(preset, entity_ids)] = _restored(preset_calls)
+    assert preset == "none"
+    assert sorted(entity_ids) == ["climate.living_room", "climate.named"]
+
+
+async def test_presence_first_arrival_expands_the_all_target(hass, preset_calls):
+    """``entity_id: all`` stands for every climate entity in Away."""
+    _set_preset(hass, "climate.living_room", "away")
+    _set_preset(hass, "climate.bedroom", "comfort")
+    await _set_up_presence_away(hass, target={"entity_id": "all"})
+    hass.states.async_set("person.a", "not_home")
+
+    hass.states.async_set("person.a", "home")
+    await _settle(hass)
+
+    assert _restored(preset_calls) == [("none", ["climate.living_room"])]
+
+
+def _resolver(path: Path, variable: str) -> str:
+    """Return the template a blueprint resolves its thermostats with."""
+    found: list[str] = []
+
+    def walk(node: object) -> None:
+        if isinstance(node, dict):
+            variables = node.get("variables")
+            if isinstance(variables, dict) and variable in variables:
+                found.append(variables[variable])
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(yaml.load(path.read_text(encoding="utf-8"), Loader=_BlueprintLoader))
+    assert len(found) == 1, found
+    return found[0]
+
+
+def test_both_blueprints_resolve_their_target_alike():
+    """The night mode and the presence blueprint share one target resolver.
+
+    The two copies differ in the preset they look for and nothing else, so
+    a fix to how a target is resolved reaches both.
+    """
+    night = _resolver(NIGHT_MODE, "sleep_thermostats")
+    presence = _resolver(PRESENCE_AWAY, "away_thermostats")
+
+    assert night.replace("'sleep'", "'away'") == presence
+
+
 # ── Night mode ───────────────────────────────────────────────────────────────
 
 NIGHT_MODE = BLUEPRINTS_DIR / "night_mode.yaml"

@@ -179,6 +179,12 @@ other one has switched:
   mode then restores `none` when the window ends, even if the house is still
   empty.
 
+To find the thermostats still in their preset, both blueprints resolve the
+target themselves: entities, devices, areas, floors, labels, `all` and an
+`exclude` block, as the target picker writes them. A target written by hand in
+YAML with entity registry IDs in place of entity IDs is not resolved, and the
+end of the night or the first arrival then switches no thermostat back.
+
 [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FKartoffelToby%2Fbetter_thermostat%2Fblob%2Fmaster%2Fblueprints%2Fpresence_away_preset.yaml)
 
 ---
