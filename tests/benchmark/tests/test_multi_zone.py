@@ -383,8 +383,20 @@ def test_the_metrics_score_only_the_phase_after_the_warmup():
     metrics = zone_metrics([0.0, 30.0, 60.0], [21.0, 21.0, 21.0], facade, 30.0)
 
     assert metrics.spread_K == pytest.approx(2.125)
-    assert metrics.delivered_heat_K == pytest.approx(1.0)
+    assert metrics.delivered_heat_K == pytest.approx(0.5)
     assert metrics.valve_travel_percent == pytest.approx(5.0)
+
+
+def test_heat_is_integrated_up_to_the_endpoint_and_no_further():
+    """Each sample holds until the next one; the last sample is the endpoint."""
+    facade = _facade(_case(), [20.0, 20.0], [20.0, 20.0])
+    facade.zone_samples = [[20.0, 20.0]] * 3
+    facade.valve_samples = [[0.0, 0.0]] * 3
+    facade.heat_samples = [1.0, 2.0, 100.0]
+
+    metrics = zone_metrics([0.0, 30.0, 90.0], [21.0] * 3, facade, 0.0)
+
+    assert metrics.delivered_heat_K == pytest.approx(0.5 + 2.0)
 
 
 def test_excess_is_the_worst_zones_mean_beyond_each_band():

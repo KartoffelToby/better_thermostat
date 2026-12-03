@@ -413,7 +413,9 @@ def zone_metrics(
             for i, zone in enumerate(zones):
                 deviation = abs(zone - setpoints[index]) - band
                 excess[phase][band_index][i] += max(0.0, deviation)
-        heat += facade.heat_samples[index] * STEP_S / 60.0
+        # Each sample holds until the next; the run's endpoint holds no time.
+        if index + 1 < len(t_s):
+            heat += facade.heat_samples[index] * (t_s[index + 1] - t) / 60.0
         valves = facade.valve_samples[index]
         if previous is not None:
             travel += sum(abs(a - b) for a, b in zip(valves, previous, strict=True))
