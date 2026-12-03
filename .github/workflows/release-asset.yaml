@@ -1,0 +1,59 @@
+name: Release asset
+
+# HACS installs the ZIP that `hacs.json` names (`zip_release`), so every
+# release needs it attached. GitHub counts downloads of release assets, which
+# the tag archives HACS would fetch otherwise do not get.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to build and attach the ZIP for"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - name: Read the asset name from hacs.json
+        id: asset
+        run: |
+          filename="$(jq -r '.filename // "better_thermostat.zip"' hacs.json)"
+          echo "filename=$filename" >> "$GITHUB_OUTPUT"
+      - name: Compare the manifest version with the tag
+        run: |
+          version="$(jq -r .version custom_components/better_thermostat/manifest.json)"
+          if [ "$version" != "$TAG" ]; then
+            echo "::warning::manifest.json says $version, the release tag is $TAG"
+          fi
+      - name: Build the ZIP
+        working-directory: custom_components/better_thermostat
+        env:
+          FILENAME: ${{ steps.asset.outputs.filename }}
+        run: |
+          find . -name '__pycache__' -prune -exec rm -rf {} +
+          zip -r -X -q "$RUNNER_TEMP/$FILENAME" .
+          unzip -l "$RUNNER_TEMP/$FILENAME" manifest.json
+      - name: Attach the ZIP to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FILENAME: ${{ steps.asset.outputs.filename }}
+        run: gh release upload "$TAG" "$RUNNER_TEMP/$FILENAME" --clobber --repo "$GITHUB_REPOSITORY"
