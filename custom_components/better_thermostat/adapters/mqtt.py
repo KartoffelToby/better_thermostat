@@ -46,7 +46,9 @@ __all__ = (
 _LOGGER = logging.getLogger(__name__)
 
 # Zigbee2MQTT: offset and valve position via discovered number entities.
-CAPABILITIES = AdapterCapabilities(offset_write=True, valve_write=True)
+CAPABILITIES = AdapterCapabilities(
+    offset_write=True, valve_write=True, restores_mode_after_offset=True
+)
 
 # The preset a device offers for "the setpoint is whatever was written to me",
 # tried in order. Home Assistant's MQTT climate entity inserts ``none`` into

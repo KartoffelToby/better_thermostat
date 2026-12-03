@@ -6,13 +6,11 @@ used by Better Thermostat when a device-specific adapter does not exist.
 
 from __future__ import annotations
 
-import asyncio
 from itertools import pairwise
 import logging
 from typing import TYPE_CHECKING, Final
 
 from homeassistant.components.number.const import SERVICE_SET_VALUE
-from homeassistant.exceptions import HomeAssistantError
 
 from ..model_fixes.model_quirks import offset_from_device
 from ..utils.const import CalibrationOutput
@@ -24,7 +22,6 @@ from ..utils.helpers import (
     supports_single_target_temperature,
     supports_temperature_range,
 )
-from ..utils.retry import DeviceCallTimeoutError
 from .base import (
     AdapterCapabilities,
     DeviceChannels,
@@ -39,7 +36,6 @@ from .base import (
     reserved_published_values,
     wait_for_calibration_entity_or_timeout,
 )
-from .delegate import write_hvac_mode
 from .types import AdapterHost, AdapterProbeHost
 
 if TYPE_CHECKING:
@@ -49,7 +45,9 @@ _LOGGER = logging.getLogger(__name__)
 
 # Generic HA climate entities: offset via a discovered number entity,
 # no valve-position channel.
-CAPABILITIES = AdapterCapabilities(offset_write=True, valve_write=False)
+CAPABILITIES = AdapterCapabilities(
+    offset_write=True, valve_write=False, restores_mode_after_offset=True
+)
 
 # What a calibration entity is taken to offer while it declares nothing
 # itself. An entity that publishes no ``min``, ``max`` or ``step`` and an
@@ -634,34 +632,6 @@ async def set_calibration_offset(
         self.real_trvs[entity_id].last_calibration = offset_from_device(
             self, entity_id, calibration_offset
         )
-        last_hvac_mode = self.real_trvs[entity_id].last_hvac_mode
-        if last_hvac_mode is not None and last_hvac_mode != "off":
-            # Some heads drop out of their mode when their offset is written,
-            # so the mode is sent again once the head had time to report.
-            # A head still in the mode is not told it again: a mode write
-            # makes some heads fall back to a setpoint of their own.
-            await asyncio.sleep(3)
-            reported = self.hass.states.get(entity_id)
-            if reported is None or reported.state != last_hvac_mode:
-                # The offset is on the wire whatever happens to the mode
-                # after it. The mode goes out the way every TRV mode write
-                # does: through the model quirk where it handles the mode,
-                # otherwise through the mode channel, which retries, reports
-                # and paces a refusal. A refused or unanswered mode write does
-                # not reach the offset channel, which would count the offset
-                # as not written and write it again.
-                try:
-                    await write_hvac_mode(self, entity_id, last_hvac_mode)
-                except (HomeAssistantError, DeviceCallTimeoutError) as err:
-                    _LOGGER.warning(
-                        "better_thermostat %s: TRV %s did not take the mode %s "
-                        "sent again after its offset: %s",
-                        self.device_name,
-                        entity_id,
-                        last_hvac_mode,
-                        err,
-                    )
-
         return True
     else:
         return False

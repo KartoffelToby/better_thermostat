@@ -361,7 +361,7 @@ class TestTheOffsetIsWrittenInTheHeatersConvention:
             seen_while_waiting.append(trv.last_calibration)
 
         bt.hass.services.async_call = AsyncMock(side_effect=write_and_look)
-        monkeypatch.setattr(generic.asyncio, "sleep", wait_and_look)
+        monkeypatch.setattr(delegate.asyncio, "sleep", wait_and_look)
 
         assert await delegate.set_calibration_offset(bt, ENTITY_ID, 1.0)
 

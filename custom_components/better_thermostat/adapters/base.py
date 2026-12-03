@@ -54,6 +54,9 @@ class AdapterCapabilities:
     valve_only : bool
         Whether Direct Valve Based uses the valve as its only actuator,
         leaving the device's thermostat settings and reports independent.
+    restores_mode_after_offset : bool
+        Whether a head that drops out of its mode on an offset write gets
+        the last mode sent again once the offset is written.
     """
 
     offset_write: bool = False
@@ -63,6 +66,7 @@ class AdapterCapabilities:
     offset_needs_entity: bool = True
     valve_needs_entity: bool = True
     valve_only: bool = False
+    restores_mode_after_offset: bool = False
 
 
 @dataclass(frozen=True)

@@ -11,6 +11,7 @@ later write is clamped against them, so the three getters have one return
 type and one answer for a device that declares nothing.
 """
 
+import asyncio
 import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -33,6 +34,7 @@ from custom_components.better_thermostat.adapters import (
 from custom_components.better_thermostat.adapters.base import (
     wait_for_calibration_entity_or_timeout,
 )
+from custom_components.better_thermostat.utils import retry
 from custom_components.better_thermostat.utils.const import CalibrationOutput
 from custom_components.better_thermostat.utils.retry import DeviceCallTimeoutError
 from tests.factories import (
@@ -465,6 +467,21 @@ def _mock_self_reporting(hvac_mode, last_hvac_mode):
     return mock_self
 
 
+async def _write_offset_through_the_delegate(mock_self, adapter):
+    """Write an offset the way the control cycle does, through the delegate.
+
+    The delegate's guards for a disabled calibration entity and a bound
+    sensor read registries the stand-in does not carry; neither applies to
+    the TRV written here.
+    """
+    mock_self.real_trvs[ENTITY_ID].adapter = adapter
+    with (
+        patch.object(delegate, "calibration_entity_disabled", return_value=False),
+        patch.object(delegate, "defers_to_bound_sensor", return_value=False),
+    ):
+        return await delegate.set_calibration_offset(mock_self, ENTITY_ID, -2.0)
+
+
 class TestModeAfterAnOffsetWrite:
     """The mode follows an offset write only to a head that left it.
 
@@ -472,6 +489,8 @@ class TestModeAfterAnOffsetWrite:
     the mode Better Thermostat last sent them back. A head still in that mode
     is not told it again, because a mode write makes some heads fall back to
     a setpoint of their own, which would then read as a press at the device.
+    The mode goes out once the offset is written and recorded, so nothing
+    that happens to the mode undoes the offset.
     """
 
     @pytest.mark.parametrize("adapter", ENTITY_ADAPTERS)
@@ -480,12 +499,12 @@ class TestModeAfterAnOffsetWrite:
         """Only the offset goes out to a head that kept its mode."""
         mock_self = _mock_self_reporting("heat_cool", last_hvac_mode="heat_cool")
         with (
-            patch.object(generic.asyncio, "sleep", AsyncMock()),
+            patch.object(delegate.asyncio, "sleep", AsyncMock()),
             patch.object(
-                generic, "write_hvac_mode", autospec=True, return_value=True
+                delegate, "write_hvac_mode", autospec=True, return_value=True
             ) as mode_write,
         ):
-            result = await adapter.set_calibration_offset(mock_self, ENTITY_ID, -2.0)
+            result = await _write_offset_through_the_delegate(mock_self, adapter)
 
         assert result is True
         mode_write.assert_not_awaited()
@@ -496,12 +515,12 @@ class TestModeAfterAnOffsetWrite:
         """The last mode sent goes out again to a head that reports another."""
         mock_self = _mock_self_reporting("auto", last_hvac_mode="heat")
         with (
-            patch.object(generic.asyncio, "sleep", AsyncMock()),
+            patch.object(delegate.asyncio, "sleep", AsyncMock()),
             patch.object(
-                generic, "write_hvac_mode", autospec=True, return_value=True
+                delegate, "write_hvac_mode", autospec=True, return_value=True
             ) as mode_write,
         ):
-            result = await adapter.set_calibration_offset(mock_self, ENTITY_ID, -2.0)
+            result = await _write_offset_through_the_delegate(mock_self, adapter)
 
         assert result is True
         mode_write.assert_awaited_once_with(mock_self, ENTITY_ID, "heat")
@@ -522,12 +541,12 @@ class TestModeAfterAnOffsetWrite:
         )
 
         with (
-            patch.object(generic.asyncio, "sleep", AsyncMock()),
+            patch.object(delegate.asyncio, "sleep", AsyncMock()),
             patch.object(
                 delegate, "set_hvac_mode", autospec=True, return_value=True
             ) as adapter_mode_write,
         ):
-            result = await adapter.set_calibration_offset(mock_self, ENTITY_ID, -2.0)
+            result = await _write_offset_through_the_delegate(mock_self, adapter)
 
         assert result is True
         quirk_mode_write.assert_awaited_once_with(mock_self, ENTITY_ID, "heat")
@@ -540,12 +559,12 @@ class TestModeAfterAnOffsetWrite:
         mock_self = _mock_self_reporting("auto", last_hvac_mode="heat")
 
         with (
-            patch.object(generic.asyncio, "sleep", AsyncMock()),
+            patch.object(delegate.asyncio, "sleep", AsyncMock()),
             patch.object(
                 delegate, "set_hvac_mode", autospec=True, return_value=True
             ) as adapter_mode_write,
         ):
-            result = await adapter.set_calibration_offset(mock_self, ENTITY_ID, -2.0)
+            result = await _write_offset_through_the_delegate(mock_self, adapter)
 
         assert result is True
         adapter_mode_write.assert_awaited_once_with(mock_self, ENTITY_ID, "heat")
@@ -574,13 +593,46 @@ class TestModeAfterAnOffsetWrite:
         )
 
         with (
-            patch.object(generic.asyncio, "sleep", AsyncMock()),
+            patch.object(delegate.asyncio, "sleep", AsyncMock()),
             caplog.at_level(logging.WARNING),
         ):
-            result = await adapter.set_calibration_offset(mock_self, ENTITY_ID, -2.0)
+            result = await _write_offset_through_the_delegate(mock_self, adapter)
 
         assert result is True
+        assert mock_self.real_trvs[ENTITY_ID].last_calibration_requested == -2.0
         assert "did not take the mode heat sent again after its offset" in caplog.text
+
+    @pytest.mark.parametrize("adapter", ENTITY_ADAPTERS)
+    @pytest.mark.asyncio
+    async def test_a_slow_mode_write_leaves_the_offset_written(self, adapter):
+        """The mode write runs past the offset write's deadline, the offset counts.
+
+        The offset write is bounded by a device-call deadline. The mode sent
+        after it is not part of that write, so a mode write that takes longer
+        than the deadline neither cancels the written offset nor marks the
+        offset channel out of reach.
+        """
+        mock_self = _mock_self_reporting("auto", last_hvac_mode="heat")
+
+        async def slow_mode_write(*_args: object) -> bool:
+            # A loop timer rather than a sleep: the suite shortens sleeps.
+            answered = asyncio.get_running_loop().create_future()
+            asyncio.get_running_loop().call_later(0.05, answered.set_result, True)
+            return await answered
+
+        with (
+            patch.object(retry, "DEVICE_CALL_TIMEOUT_S", 0.01),
+            patch.object(delegate, "OFFSET_MODE_SETTLE_S", 0.0),
+            patch.object(
+                delegate, "write_hvac_mode", autospec=True, side_effect=slow_mode_write
+            ),
+        ):
+            result = await _write_offset_through_the_delegate(mock_self, adapter)
+
+        trv = mock_self.real_trvs[ENTITY_ID]
+        assert result is True
+        assert trv.last_calibration_requested == -2.0
+        assert "offset" not in trv.unreachable_write_channels
 
 
 class TestNoOffsetChannelReportsFalse:

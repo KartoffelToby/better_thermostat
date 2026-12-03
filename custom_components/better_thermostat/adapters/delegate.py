@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable, Mapping
 import contextlib
 from dataclasses import dataclass
@@ -11,6 +12,7 @@ import math
 import time
 from typing import TYPE_CHECKING, Final, Literal, NamedTuple
 
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.importlib import async_import_module
 from homeassistant.util import dt as dt_util
 
@@ -710,7 +712,55 @@ async def set_calibration_offset(
         )
         return False
     self.real_trvs[entity_id].last_calibration_requested = float(calibration_offset)
+    if _adapter(self, entity_id).CAPABILITIES.restores_mode_after_offset:
+        await restore_mode_after_offset(self, entity_id)
     return True
+
+
+# Seconds a head gets to report its mode after an offset write.
+OFFSET_MODE_SETTLE_S: Final = 3.0
+
+
+async def restore_mode_after_offset(self: AdapterHost, entity_id: str) -> None:
+    """Send the last mode again to a head that left it on an offset write.
+
+    Some heads drop out of their mode when their offset is written, so the
+    mode is sent again once the head had time to report. A head still in
+    the mode is not told it again: a mode write makes some heads fall back
+    to a setpoint of their own.
+
+    The offset is written and recorded before this runs, outside the offset
+    channel's write and its deadline, so nothing that happens to the mode
+    turns the offset into one that was not written. The mode goes out the
+    way every TRV mode write does, through :func:`write_hvac_mode`. A refused
+    or unanswered mode write is logged; the next control cycle sends the
+    mode again.
+
+    Parameters
+    ----------
+    self : BetterThermostat
+        The Better Thermostat climate entity instance
+    entity_id : str
+        Entity ID of the TRV whose offset was written
+    """
+    last_hvac_mode = self.real_trvs[entity_id].last_hvac_mode
+    if last_hvac_mode is None or last_hvac_mode == "off":
+        return
+    await asyncio.sleep(OFFSET_MODE_SETTLE_S)
+    reported = self.hass.states.get(entity_id)
+    if reported is not None and reported.state == last_hvac_mode:
+        return
+    try:
+        await write_hvac_mode(self, entity_id, last_hvac_mode)
+    except (HomeAssistantError, DeviceCallTimeoutError) as err:
+        _LOGGER.warning(
+            "better_thermostat %s: TRV %s did not take the mode %s "
+            "sent again after its offset: %s",
+            self.device_name,
+            entity_id,
+            last_hvac_mode,
+            err,
+        )
 
 
 type ValveWrite = Callable[[BetterThermostat, str, int], Awaitable[bool | None]]
