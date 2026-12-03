@@ -279,7 +279,11 @@ the hours after a setpoint change it helps only from about 1.5 K. Heat
 delivered rises by 0.3 to 1.6 %. A cold-zone TRV that reads too warm hides
 part of the difference from the split, so its benefit starts later.
 Sticky valves and the TRV report interval leave the comfort result about
-where it is.
+where it is. The TRV report interval and the cold TRV's bias act on the
+split only.
+The controller sees a fresh reading of the room every step, the same in
+both arms, so the sweep compares the two arms but does not reproduce the
+controller's absolute behaviour in production.
 
 The rooms are synthetic, have two zones and are not fitted to a measured
 room. Read the table as where the split can pay off. Whether a real room
