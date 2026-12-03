@@ -1133,6 +1133,7 @@ async def trigger_trv_change(
                     self.cool_target_temperature,
                     _adopted_cooling_setpoint,
                 )
+                _heating_target_before = self.heat_target_temperature
                 self.cool_target_temperature = _adopted_cooling_setpoint
                 # The turn takes the place of the cooling channel's last write
                 # as what the device holds, so the cycle compares the cooling
@@ -1145,6 +1146,12 @@ async def trigger_trv_change(
                 _cooler_sent.pop("temperature_settled", None)
                 # Residual tie-break only, the counterpart of the one below.
                 self._enforce_heat_below_cool()
+                # A turn at the device is a manual target like one set through
+                # the entity: it leaves a preset it does not match.
+                self._record_manual_targets(
+                    heating=self.heat_target_temperature != _heating_target_before,
+                    cooling=True,
+                )
             else:
                 # What the TRV reports speaks for the heating channel alone: a
                 # value that would cross the cooling target is lowered below
@@ -1184,6 +1191,10 @@ async def trigger_trv_change(
                 # what moves it further — that move is what brings it back inside
                 # the range.
                 self._enforce_cool_above_heat()
+                # A turn at the device is a manual target like one set through
+                # the entity: it leaves a preset it does not match, and in
+                # PRESET_NONE it is recorded as the manual temperature.
+                self._record_manual_targets(heating=True, cooling=False)
 
             _main_change = True
         elif (
