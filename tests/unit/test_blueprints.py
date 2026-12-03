@@ -845,6 +845,24 @@ async def test_presence_arrivals_close_together_restore_the_home_preset(
     assert _restored(preset_calls) == [("none", ["climate.bt_test"])]
 
 
+async def test_presence_departure_while_a_newcomer_is_home_changes_nothing(
+    hass, freezer, preset_calls
+):
+    """Somebody leaving is no arrival, however briefly the others are home."""
+    await _set_up_presence_away(hass, away_delay=0, persons=("person.a", "person.b"))
+    hass.states.async_set("person.b", "not_home")
+    await _advance(hass, freezer, timedelta(minutes=30))
+    hass.states.async_set("person.b", "home")
+    await _advance(hass, freezer, timedelta(minutes=2))
+    _set_preset(hass, "climate.bt_test", "away")
+    preset_calls.clear()
+
+    hass.states.async_set("person.a", "not_home")
+    await _settle(hass)
+
+    assert preset_calls == []
+
+
 async def test_presence_arrival_after_someone_settled_in_changes_nothing(
     hass, freezer, preset_calls
 ):

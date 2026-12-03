@@ -153,13 +153,18 @@ action:
                   message: "🏠 Nobody home – thermostats switched to Away preset."
 
       # ── First arrival → restore preset ────────────────────────────────────
-      # Reached only while someone is home. The change counts as the first
-      # arrival unless another presence entity has been home for more than
+      # Reached only while someone is home, and taken only on an arrival: a
+      # departure while somebody stays home is not one. The arrival counts as
+      # the first unless another presence entity has been home for more than
       # five minutes: people coming back together reach home a few moments
       # apart, and each of their runs sees the others already home. Another
       # person arriving while somebody has been home for longer leaves the
       # thermostats alone.
       - conditions:
+          - condition: template
+            value_template: >
+              {{ trigger.to_state is not none
+                 and trigger.to_state.state in ['home', 'on'] }}
           - condition: template
             value_template: >
               {% set entities = presence_entities if presence_entities is iterable
