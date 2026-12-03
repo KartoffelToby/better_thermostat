@@ -1571,6 +1571,10 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
         held_turn = trv.held_turn
         trv.held_turn = None
         state = self.hass.states.get(entity_id)
+        # Both reports below are read as of this state, so a release or a
+        # take-back while the first is read makes the second a report that
+        # crossed it.
+        handovers = trv.handovers
         if trv_report_is_unreadable(self, entity_id, state):
             continue
         held_report = Event(
@@ -1601,6 +1605,7 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
                     request_cycle=False,
                     prior_hvac_mode=turned_from.state,
                     earlier_turn=True,
+                    handovers=handovers,
                 )
             await trigger_trv_change(
                 self,
@@ -1608,6 +1613,7 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
                 mode_settled=trv.system_mode_received is False,
                 request_cycle=False,
                 prior_hvac_mode=prior_hvac_mode,
+                handovers=handovers,
             )
         except Exception:
             _LOGGER.exception(

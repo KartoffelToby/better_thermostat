@@ -38,7 +38,7 @@ from custom_components.better_thermostat.events.trv import (
     reports_written_setpoint,
     trigger_trv_change,
 )
-from custom_components.better_thermostat.trv import Trv, WithdrawnHvacMode
+from custom_components.better_thermostat.trv import Trv, UnreadReport, WithdrawnHvacMode
 from custom_components.better_thermostat.utils.const import (
     CONF_HOMEMATICIP,
     CalibrationMode,
@@ -6113,6 +6113,62 @@ class TestReportsCrossingAHandover:
         await read_reports_held_during_cycle(mock_bt)
 
         assert mock_bt.heat_target_temperature == 19.0
+
+    @pytest.mark.parametrize("scope", RELEASE_SCOPES)
+    @pytest.mark.asyncio
+    async def test_the_state_read_in_place_of_the_report_is_no_turn(
+        self, mock_bt, scope
+    ):
+        """The state held in place of an overtaken report sets no room target.
+
+        The TRV was gone at the take-back, so nothing it held was cached as
+        its copy, and it came back at 25.0 before the overtaken report was
+        read. The state it came back with is read without becoming the
+        room's target, as the report of its return is.
+        """
+        event, arrived = await self._released_with_a_report_on_its_way(mock_bt, scope)
+        mock_bt.hass.states.get.return_value = _make_state(STATE_UNAVAILABLE)
+        await _hand_over(mock_bt, scope, False)
+        self._live(mock_bt, 25.0)
+
+        await trigger_trv_change(mock_bt, event, handovers=arrived)
+
+        assert mock_bt.heat_target_temperature == 19.0
+
+    @pytest.mark.parametrize("scope", RELEASE_SCOPES)
+    @pytest.mark.asyncio
+    async def test_a_take_back_while_a_held_turn_is_read_crosses_the_next_report(
+        self, mock_bt, scope
+    ):
+        """Both reports a cycle held are read under the count of one state.
+
+        A turn the cycle held is read first when the state at the end of the
+        cycle hides it. A take-back while that turn is read makes the report
+        read after it one that crossed the take-back.
+        """
+        await _hand_over(mock_bt, scope, True)
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        trv.unread_report = UnreadReport(
+            state_before=_make_state(), hvac_mode_before=HVACMode.HEAT
+        )
+        trv.held_turn = (_make_state(), _make_state(attributes={"temperature": 25.0}))
+        mock_bt.hass.states.get.return_value = _make_state(HVACMode.OFF)
+        held_under = trv.handovers
+        counts: list[int | None] = []
+
+        async def read(_bt, _event, **kwargs):
+            counts.append(kwargs.get("handovers"))
+            if len(counts) == 1:
+                await _hand_over(mock_bt, scope, False)
+
+        with patch(
+            "custom_components.better_thermostat.utils.controlling.trigger_trv_change",
+            side_effect=read,
+        ):
+            await read_reports_held_during_cycle(mock_bt)
+
+        assert counts == [held_under, held_under]
+        assert trv.handovers != held_under
 
     @pytest.mark.parametrize("removed", [False, True], ids=["held", "removed"])
     @pytest.mark.parametrize("scope", RELEASE_SCOPES)

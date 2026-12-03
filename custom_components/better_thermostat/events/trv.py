@@ -624,6 +624,7 @@ async def trigger_trv_change(
     prior_hvac_mode: str | None = None,
     earlier_turn: bool = False,
     handovers: int | None = None,
+    held_state: bool = False,
 ) -> None:
     """Trigger a change in the trv state.
 
@@ -642,6 +643,11 @@ async def trigger_trv_change(
     of the TRV was sent by a device someone else held, and nothing of it is
     read: the state Home Assistant holds is read in its place, as a report
     that changes nothing.
+
+    ``held_state`` reads such a stand-in. Its setpoint is no turn: a turn
+    made since the handover reaches the handler as a report of its own, and
+    one made before it was the user's. The setpoint is never adopted, so
+    what the TRV holds is read without becoming the room's target.
     """
     if self.startup_running:
         return
@@ -1074,7 +1080,7 @@ async def trigger_trv_change(
         _raw_heating_setpoint = _setpoint.raw
         _new_heating_setpoint = _setpoint.value
         _is_echo = _setpoint.is_echo
-        _accept_user_setpoint = accepts_user_setpoint(
+        _accept_user_setpoint = not held_state and accepts_user_setpoint(
             trv, is_echo=_is_echo, child_lock=child_lock, was_off=_was_off
         )
         if _was_off and trv.hvac_mode != HVACMode.OFF and not _is_echo:
@@ -1284,6 +1290,7 @@ async def _read_held_state_instead(
         mode_settled=mode_settled,
         request_cycle=request_cycle,
         handovers=trv.handovers,
+        held_state=True,
     )
 
 
