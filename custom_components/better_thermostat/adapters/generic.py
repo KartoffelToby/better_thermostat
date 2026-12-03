@@ -37,7 +37,7 @@ from .base import (
     reserved_published_values,
     wait_for_calibration_entity_or_timeout,
 )
-from .delegate import set_hvac_mode as delegate_set_hvac_mode
+from .delegate import write_hvac_mode
 from .types import AdapterHost, AdapterProbeHost
 
 if TYPE_CHECKING:
@@ -642,10 +642,11 @@ async def set_calibration_offset(
             reported = self.hass.states.get(entity_id)
             if reported is None or reported.state != last_hvac_mode:
                 # The offset is on the wire whatever happens to the mode
-                # after it. The mode goes out through the mode channel,
-                # which retries, reports and paces a refusal like any other
-                # mode write.
-                await delegate_set_hvac_mode(self, entity_id, last_hvac_mode)
+                # after it. The mode goes out the way every TRV mode write
+                # does: through the model quirk where it handles the mode,
+                # otherwise through the mode channel, which retries, reports
+                # and paces a refusal.
+                await write_hvac_mode(self, entity_id, last_hvac_mode)
 
         return True
     else:

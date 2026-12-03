@@ -28,6 +28,7 @@ from ..model_fixes.model_quirks import (
     lowest_applied_calibration_offset,
     offset_from_device,
     offset_to_device,
+    override_set_hvac_mode,
 )
 from ..model_fixes.types import ValveChannelQuirk, ValveQuirk
 from ..utils.retry import (
@@ -386,6 +387,44 @@ async def set_hvac_mode(self: AdapterHost, entity_id: str, hvac_mode: str) -> bo
     except Exception:  # noqa: BLE001 - _write_on_channel logged the failure
         return False
     return True
+
+
+async def write_hvac_mode(self: AdapterHost, entity_id: str, hvac_mode: str) -> bool:
+    """Put an hvac mode on the TRV the way its model takes it.
+
+    Every TRV mode write goes through here. A model quirk's
+    ``override_set_hvac_mode`` is asked first, since some models reach a
+    mode through a write of their own, a preset for instance, and take the
+    plain mode as something else. Only a quirk that answers it did not
+    handle the mode leaves it to :func:`set_hvac_mode`.
+
+    Parameters
+    ----------
+    self : BetterThermostat
+        The Better Thermostat climate entity instance
+    entity_id : str
+        Entity ID of the TRV to write to
+    hvac_mode : str
+        The mode to switch the TRV to
+
+    Returns
+    -------
+    bool
+        True when the quirk handled the mode or the adapter's write went
+        out, False when the device is released or every adapter attempt
+        raised
+
+    Raises
+    ------
+    DeviceCallTimeoutError
+        When the quirk's or the adapter's write did not return within
+        ``DEVICE_CALL_TIMEOUT_S``
+    """
+    if device_released(self, entity_id):
+        return False
+    if await override_set_hvac_mode(self, entity_id, hvac_mode) is not False:
+        return True
+    return await set_hvac_mode(self, entity_id, hvac_mode)
 
 
 # A path a TRV write goes out through, the key its reachability is kept

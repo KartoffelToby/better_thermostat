@@ -86,17 +86,20 @@ KE100_QUIRK = importlib.import_module(
 )
 
 # All delegate / helper functions that control_trv calls.  We patch them at the
-# *controlling* module level because that is where they are imported.
+# *controlling* module level because that is where they are imported. The two
+# halves of a TRV mode write are patched in the delegate, where
+# ``write_hvac_mode`` calls them.
 _CTRL = "custom_components.better_thermostat.utils.controlling"
 _HELPERS = "custom_components.better_thermostat.utils.helpers"
+_DELEGATE = "custom_components.better_thermostat.adapters.delegate"
 _PATCHES = {
     "convert_outbound_states": f"{_CTRL}.convert_outbound_states",
-    "set_hvac_mode": f"{_CTRL}.set_hvac_mode",
+    "set_hvac_mode": f"{_DELEGATE}.set_hvac_mode",
     "set_temperature": f"{_CTRL}.set_temperature",
     "set_calibration_offset": f"{_CTRL}.set_calibration_offset",
     "set_valve": f"{_CTRL}.set_valve",
     "get_calibration_offset": f"{_CTRL}.get_calibration_offset",
-    "override_set_hvac_mode": f"{_CTRL}.override_set_hvac_mode",
+    "override_set_hvac_mode": f"{_DELEGATE}.override_set_hvac_mode",
     "override_set_temperature": f"{_CTRL}.override_set_temperature",
 }
 
@@ -747,6 +750,47 @@ class TestControlTrvAvailablePath:
             mock_set_temperature.assert_awaited_once_with(
                 mock_self, "climate.trv1", 22.0
             )
+
+    @pytest.mark.asyncio
+    async def test_set_hvac_mode_quirk_skips_generic_adapter(self):
+        """A model quirk that handles the mode suppresses the adapter call.
+
+        The mode counts as sent: the quirk's write is not a refusal.
+        """
+        mock_self = _make_mock_self(
+            trv_state=HVACMode.OFF,
+            trv_attrs={"temperature": 20.0},
+            call_for_heat=True,
+            heat_target_temperature=22.0,
+            real_trvs={
+                "climate.trv1": _default_trv_config(
+                    hvac_modes=[HVACMode.OFF, HVACMode.HEAT],
+                    hvac_mode=HVACMode.OFF,
+                    last_hvac_mode=HVACMode.OFF,
+                )
+            },
+        )
+
+        with (
+            patch(
+                _PATCHES["override_set_hvac_mode"], autospec=True, return_value=True
+            ) as mock_override_mode,
+            patch(
+                _PATCHES["override_set_temperature"], autospec=True, return_value=False
+            ),
+            patch(_PATCHES["set_hvac_mode"], autospec=True) as mock_set_mode,
+            patch(_PATCHES["set_temperature"], autospec=True),
+            patch("asyncio.sleep", new=AsyncMock()),
+        ):
+            await control_trv(mock_self, "climate.trv1")
+
+            mock_override_mode.assert_awaited_once_with(
+                mock_self, "climate.trv1", HVACMode.HEAT
+            )
+            mock_set_mode.assert_not_awaited()
+            trv = mock_self.real_trvs["climate.trv1"]
+            assert trv.last_hvac_mode == HVACMode.HEAT
+            assert trv.last_hvac_mode_sent == HVACMode.HEAT
 
     @pytest.mark.asyncio
     async def test_set_temperature_quirk_skips_generic_adapter(self):

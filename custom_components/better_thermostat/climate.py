@@ -76,9 +76,9 @@ from .adapters.delegate import (
     get_min_calibration_offset,
     init,
     load_adapter,
-    set_hvac_mode as adapter_set_hvac_mode,
     set_temperature as adapter_set_temperature,
     set_valve as adapter_set_valve,
+    write_hvac_mode,
 )
 from .core.clock import Clock
 from .core.containers import BtConfig, BtRuntime
@@ -4241,7 +4241,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 if device_released(self, entity_id):
                     return
                 mode_serviced.add(entity_id)
-                await adapter_set_hvac_mode(self, entity_id, mode)
+                await write_hvac_mode(self, entity_id, mode)
 
             # Run 2× open/close + restore
             await run_valve_maintenance(

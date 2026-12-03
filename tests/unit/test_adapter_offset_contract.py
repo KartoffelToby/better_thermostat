@@ -12,6 +12,7 @@ type and one answer for a device that declares nothing.
 """
 
 import logging
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.core import State
@@ -20,6 +21,7 @@ import pytest
 from custom_components.better_thermostat.adapters import (
     base,
     deconz,
+    delegate,
     generic,
     mqtt,
     shelly,
@@ -475,11 +477,11 @@ class TestModeAfterAnOffsetWrite:
     async def test_a_head_still_in_its_mode_is_not_told_it_again(self, adapter):
         """Only the offset goes out to a head that kept its mode."""
         mock_self = _mock_self_reporting("heat_cool", last_hvac_mode="heat_cool")
-        mode_write = AsyncMock(return_value=True)
-
         with (
             patch.object(generic.asyncio, "sleep", AsyncMock()),
-            patch.object(generic, "delegate_set_hvac_mode", mode_write),
+            patch.object(
+                generic, "write_hvac_mode", autospec=True, return_value=True
+            ) as mode_write,
         ):
             result = await adapter.set_calibration_offset(mock_self, ENTITY_ID, -2.0)
 
@@ -491,16 +493,60 @@ class TestModeAfterAnOffsetWrite:
     async def test_a_head_that_left_its_mode_gets_it_back(self, adapter):
         """The last mode sent goes out again to a head that reports another."""
         mock_self = _mock_self_reporting("auto", last_hvac_mode="heat")
-        mode_write = AsyncMock(return_value=True)
-
         with (
             patch.object(generic.asyncio, "sleep", AsyncMock()),
-            patch.object(generic, "delegate_set_hvac_mode", mode_write),
+            patch.object(
+                generic, "write_hvac_mode", autospec=True, return_value=True
+            ) as mode_write,
         ):
             result = await adapter.set_calibration_offset(mock_self, ENTITY_ID, -2.0)
 
         assert result is True
         mode_write.assert_awaited_once_with(mock_self, ENTITY_ID, "heat")
+
+    @pytest.mark.parametrize("adapter", ENTITY_ADAPTERS)
+    @pytest.mark.asyncio
+    async def test_a_model_quirk_writes_the_mode_it_handles(self, adapter):
+        """A quirk that handles the mode writes it, the adapter does not.
+
+        Some models reach a mode through a preset and take the plain mode as
+        something else, so the mode sent again goes the way the control
+        cycle sends it.
+        """
+        mock_self = _mock_self_reporting("auto", last_hvac_mode="heat")
+        quirk_mode_write = AsyncMock(return_value=True)
+        mock_self.real_trvs[ENTITY_ID].model_quirks = SimpleNamespace(
+            override_set_hvac_mode=quirk_mode_write
+        )
+
+        with (
+            patch.object(generic.asyncio, "sleep", AsyncMock()),
+            patch.object(
+                delegate, "set_hvac_mode", autospec=True, return_value=True
+            ) as adapter_mode_write,
+        ):
+            result = await adapter.set_calibration_offset(mock_self, ENTITY_ID, -2.0)
+
+        assert result is True
+        quirk_mode_write.assert_awaited_once_with(mock_self, ENTITY_ID, "heat")
+        adapter_mode_write.assert_not_awaited()
+
+    @pytest.mark.parametrize("adapter", ENTITY_ADAPTERS)
+    @pytest.mark.asyncio
+    async def test_a_model_without_a_mode_quirk_gets_the_adapter_write(self, adapter):
+        """The default quirk leaves the mode to the adapter's write."""
+        mock_self = _mock_self_reporting("auto", last_hvac_mode="heat")
+
+        with (
+            patch.object(generic.asyncio, "sleep", AsyncMock()),
+            patch.object(
+                delegate, "set_hvac_mode", autospec=True, return_value=True
+            ) as adapter_mode_write,
+        ):
+            result = await adapter.set_calibration_offset(mock_self, ENTITY_ID, -2.0)
+
+        assert result is True
+        adapter_mode_write.assert_awaited_once_with(mock_self, ENTITY_ID, "heat")
 
 
 class TestNoOffsetChannelReportsFalse:
