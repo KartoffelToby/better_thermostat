@@ -155,6 +155,11 @@ asyncio_mode = "auto"
 # Seconds a single test may run. The slowest takes about ten; a hung one
 # fails with its traceback instead of running into the CI job's limit.
 timeout = 120
+# Home Assistant puts httpx2 in place of httpx on its import and refuses once
+# httpx is loaded. pytest loads the installed plugins in an order the install
+# decides, and respx, which pytest-homeassistant brings along, imports httpx,
+# so Home Assistant's plugin loads first.
+addopts = ["-p", "pytest_homeassistant"]
 filterwarnings = [
     # Upstream Home Assistant warning triggered during test imports.
     "ignore:Inheritance class HomeAssistantApplication from web\\.Application is discouraged:DeprecationWarning",
