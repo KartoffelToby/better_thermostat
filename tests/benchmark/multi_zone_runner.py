@@ -33,8 +33,11 @@ from custom_components.better_thermostat.utils.calibration.mpc import (
 
 from . import schedules
 from .actuator import Actuator, ActuatorParams
+from .adapters.base import ControllerAdapter
+from .adapters.mpc_adapter import MpcAdapter
+from .adapters.mpc_v2_adapter import MpcV2Adapter
 from .multi_zone_plant import MultiZonePlant, MultiZonePlantParams, settled_state_at
-from .runner import _drive_adapter, _make_adapter
+from .runner import _drive_adapter
 from .scenarios import (
     S07_OUTDOOR_STEP_COLD,
     S14_NIGHTLY_SETBACK,
@@ -73,7 +76,13 @@ SCENARIOS: dict[str, ScenarioConfig] = {
         S15_DAILY_CYCLE,
     )
 }
-CONTROLLERS = ("mpc", "mpc_v2")
+# Production passes MPC v2 no applied valve for a room with several TRVs, so
+# the controller here gets none either.
+CONTROLLER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
+    "mpc": MpcAdapter,
+    "mpc_v2": lambda: MpcV2Adapter(applied_valve_known=False),
+}
+CONTROLLERS = tuple(CONTROLLER_FACTORIES)
 
 # Seconds a TRV may stay silent after its reading changed. Reporting differs
 # by model and firmware, so the sweep spans it.
@@ -93,8 +102,10 @@ SPREAD_BINS_K = (
     (1.5, 2.5),
     (2.5, math.inf),
 )
-# A cold-zone TRV counts as reading correctly within this error, in K.
-ACCURATE_BIAS_K = 0.25
+# Fixed bias of the cold-zone TRV up to which it counts as unbiased, in K.
+# Its reading still carries its radiator's share.
+UNBIASED_K = 0.25
+UNBIASED_LABEL = f"bias within ±{UNBIASED_K} K"
 _BOOTSTRAP_SAMPLES = 2000
 
 
@@ -211,17 +222,22 @@ class ZoneMetrics:
         suffered most, away from setpoint changes.
     transition_excess_K : tuple[float, ...]
         The same within :data:`TRANSITION_S` after a setpoint change.
-    energy_K_h : float
-        Heat the radiators delivered to the room.
+    delivered_heat_K : float
+        Heat the radiators delivered to the room, in room-K.
     valve_travel_percent : float
-        Summed movement of all valves.
+        Summed change of every valve's effective opening, in percent. A valve
+        that moves without passing water, such as one inside its deadband,
+        adds nothing.
+    has_transition : bool
+        Whether the scored phase holds a setpoint change.
     """
 
     spread_K: float
     steady_excess_K: tuple[float, ...]
     transition_excess_K: tuple[float, ...]
-    energy_K_h: float
+    delivered_heat_K: float
     valve_travel_percent: float
+    has_transition: bool = True
 
 
 class _MultiZoneFacade:
@@ -380,7 +396,7 @@ def zone_metrics(
     }
     samples = {"steady": 0, "transition": 0}
     spreads: list[float] = []
-    energy = 0.0
+    heat = 0.0
     travel = 0.0
     previous: list[float] | None = None
     changed_at_s = -math.inf
@@ -397,7 +413,7 @@ def zone_metrics(
             for i, zone in enumerate(zones):
                 deviation = abs(zone - setpoints[index]) - band
                 excess[phase][band_index][i] += max(0.0, deviation)
-        energy += facade.heat_samples[index] * STEP_S / 60.0
+        heat += facade.heat_samples[index] * STEP_S / 60.0
         valves = facade.valve_samples[index]
         if previous is not None:
             travel += sum(abs(a - b) for a, b in zip(valves, previous, strict=True))
@@ -411,8 +427,9 @@ def zone_metrics(
         spread_K=statistics.fmean(spreads),
         steady_excess_K=_worst("steady"),
         transition_excess_K=_worst("transition"),
-        energy_K_h=energy,
+        delivered_heat_K=heat,
         valve_travel_percent=travel,
+        has_transition=samples["transition"] > 0,
     )
 
 
@@ -453,7 +470,7 @@ def run_case(
     )
     facade = _MultiZoneFacade(plant, case, split)
     series = _drive_adapter(
-        _make_adapter(controller, None),
+        CONTROLLER_FACTORIES[controller](),
         facade,
         scenario,
         STEP_S,
@@ -501,7 +518,11 @@ def sweep_units(rooms: int, seed: int = 0) -> list[tuple[str, str, int, ZoneCase
 
 @dataclass(frozen=True)
 class RoomEffect:
-    """The split's mean effect in one room, over controllers and scenarios."""
+    """The split's mean effect in one room, over controllers and scenarios.
+
+    The transition change averages only the runs with a setpoint change, and
+    is NaN for a room without one.
+    """
 
     case: ZoneCase
     even_spread_K: float
@@ -509,8 +530,8 @@ class RoomEffect:
     steady_change_K: tuple[float, ...]
     transition_change_K: tuple[float, ...]
     even_steady_K: tuple[float, ...]
-    even_energy_K_h: float
-    split_energy_K_h: float
+    even_heat_K: float
+    split_heat_K: float
     even_travel_percent: float
     split_travel_percent: float
 
@@ -523,11 +544,18 @@ def _mean_of(pairs: list[PairedRun], read: Callable[[PairedRun], float]) -> floa
 def _room_effect(pairs: list[PairedRun]) -> RoomEffect:
     """Average the paired runs of one room."""
 
-    def _per_band(read: Callable[[PairedRun, int], float]) -> tuple[float, ...]:
+    def _per_band(
+        read: Callable[[PairedRun, int], float], over: list[PairedRun] = pairs
+    ) -> tuple[float, ...]:
+        if not over:
+            return tuple(math.nan for _ in COMFORT_BANDS_K)
         return tuple(
-            statistics.fmean(read(pair, band) for pair in pairs)
+            statistics.fmean(read(pair, band) for pair in over)
             for band in range(len(COMFORT_BANDS_K))
         )
+
+    # Both runs of a pair follow the same setpoint schedule.
+    with_transition = [pair for pair in pairs if pair.even.has_transition]
 
     return RoomEffect(
         case=pairs[0].case,
@@ -537,11 +565,12 @@ def _room_effect(pairs: list[PairedRun]) -> RoomEffect:
             lambda p, b: p.split.steady_excess_K[b] - p.even.steady_excess_K[b]
         ),
         transition_change_K=_per_band(
-            lambda p, b: p.split.transition_excess_K[b] - p.even.transition_excess_K[b]
+            lambda p, b: p.split.transition_excess_K[b] - p.even.transition_excess_K[b],
+            with_transition,
         ),
         even_steady_K=_per_band(lambda p, b: p.even.steady_excess_K[b]),
-        even_energy_K_h=_mean_of(pairs, lambda p: p.even.energy_K_h),
-        split_energy_K_h=_mean_of(pairs, lambda p: p.split.energy_K_h),
+        even_heat_K=_mean_of(pairs, lambda p: p.even.delivered_heat_K),
+        split_heat_K=_mean_of(pairs, lambda p: p.split.delivered_heat_K),
         even_travel_percent=_mean_of(pairs, lambda p: p.even.valve_travel_percent),
         split_travel_percent=_mean_of(pairs, lambda p: p.split.valve_travel_percent),
     )
@@ -583,24 +612,47 @@ def summarise(
     effects : list[RoomEffect]
         The rooms to summarise, at least one.
     read : Callable[[RoomEffect], float]
-        The change to summarise; a negative change is an improvement.
+        The change to summarise; a negative change is an improvement. Rooms
+        where it is NaN are left out of the change's statistics.
 
     Returns
     -------
     dict[str, float]
         Room count, mean change with its 95 % interval, the 10th to 90th
         percentile over the rooms, the shares of rooms that improved and
-        worsened, and the change in energy and valve travel in percent.
+        worsened, and the change in delivered heat and valve travel in
+        percent. A change against a zero baseline is NaN.
     """
-    changes = [read(effect) for effect in effects]
-    low, high = bootstrap_interval(changes)
-    p10, p90 = np.percentile(changes, [10, 90])
-    even_energy = sum(e.even_energy_K_h for e in effects)
+    changes = [c for c in (read(effect) for effect in effects) if not math.isnan(c)]
+    even_heat = sum(e.even_heat_K for e in effects)
     even_travel = sum(e.even_travel_percent for e in effects)
-    return {
+    summary = {
         "rooms": float(len(effects)),
         "even_spread_K": statistics.fmean(e.even_spread_K for e in effects),
         "split_spread_K": statistics.fmean(e.split_spread_K for e in effects),
+        "heat_change_percent": _percent_change(
+            sum(e.split_heat_K for e in effects), even_heat
+        ),
+        "travel_change_percent": _percent_change(
+            sum(e.split_travel_percent for e in effects), even_travel
+        ),
+    }
+    if not changes:
+        return summary | dict.fromkeys(
+            (
+                "mean_change_K",
+                "interval_low_K",
+                "interval_high_K",
+                "p10_K",
+                "p90_K",
+                "improved",
+                "worsened",
+            ),
+            math.nan,
+        )
+    low, high = bootstrap_interval(changes)
+    p10, p90 = np.percentile(changes, [10, 90])
+    return summary | {
         "mean_change_K": statistics.fmean(changes),
         "interval_low_K": low,
         "interval_high_K": high,
@@ -608,11 +660,17 @@ def summarise(
         "p90_K": float(p90),
         "improved": statistics.fmean(float(c < -1e-3) for c in changes),
         "worsened": statistics.fmean(float(c > 1e-3) for c in changes),
-        "energy_change_percent": 100.0
-        * (sum(e.split_energy_K_h for e in effects) / even_energy - 1.0),
-        "travel_change_percent": 100.0
-        * (sum(e.split_travel_percent for e in effects) / max(1e-9, even_travel) - 1.0),
     }
+
+
+def _percent_change(value: float, baseline: float) -> float:
+    """Return the change from ``baseline`` to ``value`` in percent.
+
+    A zero baseline has no relative change, so the result is NaN.
+    """
+    if baseline == 0.0:
+        return math.nan
+    return 100.0 * (value / baseline - 1.0)
 
 
 def by_spread(effects: list[RoomEffect]) -> dict[str, list[RoomEffect]]:
@@ -627,9 +685,9 @@ def by_spread(effects: list[RoomEffect]) -> dict[str, list[RoomEffect]]:
 
 
 def reading_class(case: ZoneCase) -> str:
-    """Name what the cold zone's TRV tells the split about its zone."""
-    if abs(case.cold_trv_bias_K) <= ACCURATE_BIAS_K:
-        return "accurate"
+    """Name the fixed bias of the cold zone's TRV."""
+    if abs(case.cold_trv_bias_K) <= UNBIASED_K:
+        return UNBIASED_LABEL
     return "reads too warm" if case.cold_trv_bias_K > 0.0 else "reads too cold"
 
 
@@ -650,7 +708,7 @@ def _print_table(
     print(
         f"{'group':>16} {'rooms':>5} {'spread':>12} {'change K':>9} "
         f"{'95 % interval':>18} {'p10..p90':>16} {'better':>7} {'worse':>6} "
-        f"{'energy':>7} {'travel':>7}"
+        f"{'heat':>7} {'opening travel':>14}"
     )
     for label, members in groups.items():
         row = summarise(members, read)
@@ -661,9 +719,14 @@ def _print_table(
             f"[{row['interval_low_K']:>+7.3f},{row['interval_high_K']:>+7.3f}] "
             f"[{row['p10_K']:>+6.3f},{row['p90_K']:>+6.3f}] "
             f"{row['improved']:>7.0%} {row['worsened']:>6.0%} "
-            f"{row['energy_change_percent']:>+6.1f}% "
-            f"{row['travel_change_percent']:>+6.1f}%"
+            f"{_percent_cell(row['heat_change_percent']):>7} "
+            f"{_percent_cell(row['travel_change_percent']):>14}"
         )
+
+
+def _percent_cell(value: float) -> str:
+    """Format a percent change, or ``n/a`` for one without a baseline."""
+    return "n/a" if math.isnan(value) else f"{value:+.1f}%"
 
 
 def _grouped(
@@ -678,22 +741,23 @@ def _grouped(
 
 def print_report(effects: list[RoomEffect]) -> None:
     """Print how the split's effect depends on the room."""
-    accurate = [e for e in effects if reading_class(e.case) == "accurate"]
+    unbiased = [e for e in effects if reading_class(e.case) == UNBIASED_LABEL]
+    cohort = f"cold TRV {UNBIASED_LABEL}"
     _print_table("All rooms, steady, 0.5 K band", {"all": effects})
-    _print_table("By zone spread, accurate readings", by_spread(accurate))
-    _print_table("By zone spread, all readings", by_spread(effects))
+    _print_table(f"By zone spread, {cohort}", by_spread(unbiased))
+    _print_table("By zone spread, any cold TRV bias", by_spread(effects))
     for band_index, band in enumerate(COMFORT_BANDS_K):
         _print_table(
-            f"By zone spread, accurate readings, steady, {band} K band",
-            by_spread(accurate),
+            f"By zone spread, {cohort}, steady, {band} K band",
+            by_spread(unbiased),
             lambda e, b=band_index: e.steady_change_K[b],
         )
     _print_table(
-        "By zone spread, accurate readings, setpoint transitions, 0.5 K band",
-        by_spread(accurate),
+        f"By zone spread, {cohort}, setpoint transitions, 0.5 K band",
+        by_spread(unbiased),
         lambda e: e.transition_change_K[PRIMARY_BAND_INDEX],
     )
-    _print_table("By cold TRV reading", _grouped(effects, reading_class))
+    _print_table("By cold TRV bias", _grouped(effects, reading_class))
     _print_table(
         "By valve",
         _grouped(effects, lambda c: "sticky" if c.sticky_valves else "ideal"),
@@ -715,6 +779,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--workers", type=int, default=None, help="Worker processes.")
     parser.add_argument("--json", type=Path, default=None, help="File for every run.")
     args = parser.parse_args(argv)
+    if args.rooms < 1:
+        parser.error(f"--rooms must be at least 1, got {args.rooms}")
 
     units = sweep_units(args.rooms, args.seed)
     with ProcessPoolExecutor(max_workers=args.workers) as pool:

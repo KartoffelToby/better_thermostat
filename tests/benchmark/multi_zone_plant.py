@@ -16,6 +16,12 @@ import numpy as np
 # The integrator's longest step. Strong air exchange makes the zones the
 # fastest states of the plant.
 _MAX_SUBSTEP_S = 10.0
+# Largest share of the plant's fastest rate one Euler step may cover. Explicit
+# Euler decays only below 2; this keeps a margin.
+_MAX_STEP_RATE = 0.5
+# A steady-state matrix conditioned worse than this leaves a zone without a
+# temperature to settle at.
+_MAX_CONDITION = 1e12
 
 
 @dataclass(frozen=True)
@@ -79,6 +85,26 @@ class MultiZonePlantParams:
     def n_zones(self) -> int:
         """Number of air zones, each with one radiator."""
         return len(self.gain_heaters)
+
+    @property
+    def max_substep_s(self) -> float:
+        """Longest Euler step, in seconds, that keeps every mode decaying.
+
+        Bounds the plant's fastest rate by the largest absolute row sum of its
+        linear dynamics, with every valve open.
+        """
+        tau_zone_min = self.tau_room_min / self.n_zones
+        exchange = self.air_exchange * (self.n_zones - 1)
+        fastest_per_min = max(
+            *(
+                (2.0 * (coupling + exchange) + share) / tau_zone_min
+                for coupling, share in zip(
+                    self.coupling_rad_zone, self.loss_shares, strict=True
+                )
+            ),
+            *((gain + 2.0) / self.tau_rad_min for gain in self.gain_heaters),
+        )
+        return min(_MAX_SUBSTEP_S, 60.0 * _MAX_STEP_RATE / fastest_per_min)
 
 
 @dataclass
@@ -156,7 +182,7 @@ class MultiZonePlant:
                 f"expected {self.params.n_zones}"
             )
         T_water = self.params.T_water if flow_temperature is None else flow_temperature
-        substeps = math.ceil(dt_s / _MAX_SUBSTEP_S)
+        substeps = math.ceil(dt_s / self.params.max_substep_s)
         for _ in range(substeps):
             self._integrate(
                 dt_s / substeps / 60.0,
@@ -220,6 +246,12 @@ def steady_state(
     -------
     MultiZonePlantState
         The settled zone and radiator temperatures.
+
+    Raises
+    ------
+    ValueError
+        If a zone exchanges no heat with the outdoors, the other zones or an
+        open radiator, so no single state is settled.
     """
     n = params.n_zones
     matrix = np.zeros((2 * n, 2 * n))
@@ -238,6 +270,11 @@ def steady_state(
         matrix[n + i, i] = 1.0
         matrix[n + i, n + i] = -(gain + 1.0)
         constants[n + i] = -gain * params.T_water
+    if np.linalg.cond(matrix) > _MAX_CONDITION:
+        raise ValueError(
+            "a zone is cut off from the outdoors, the other zones and every open "
+            "radiator, so it settles at no single temperature"
+        )
     solution = np.linalg.solve(matrix, constants)
     return MultiZonePlantState(
         T_zones=[float(value) for value in solution[:n]],
@@ -254,7 +291,8 @@ def settled_state_at(
     """Return the settled state whose room sensor reads ``setpoint``.
 
     Every radiator gets the same opening, found by bisection. A setpoint
-    outside what the radiators reach settles at the nearest opening.
+    outside what the radiators reach settles at the opening whose reading
+    comes nearest.
 
     Parameters
     ----------
@@ -272,12 +310,31 @@ def settled_state_at(
     MultiZonePlantState
         The settled zone and radiator temperatures.
     """
+
+    def _settled(opening: float) -> tuple[MultiZonePlantState, float]:
+        state = steady_state(params, [opening] * params.n_zones, T_outdoor)
+        reading = sum(w * t for w, t in zip(sensor_weights, state.T_zones, strict=True))
+        return state, reading
+
+    closed, closed_reading = _settled(0.0)
+    opened, opened_reading = _settled(1.0)
+    if (
+        not min(closed_reading, opened_reading)
+        < setpoint
+        < max(closed_reading, opened_reading)
+    ):
+        nearest_closed = abs(closed_reading - setpoint) <= abs(
+            opened_reading - setpoint
+        )
+        return closed if nearest_closed else opened
+    # Opening a radiator warms the room unless the outdoors is warmer than
+    # the flow, so the bisection follows the endpoints' order.
+    warms = opened_reading > closed_reading
     low, high = 0.0, 1.0
     for _ in range(50):
         opening = (low + high) / 2.0
-        state = steady_state(params, [opening] * params.n_zones, T_outdoor)
-        reading = sum(w * t for w, t in zip(sensor_weights, state.T_zones, strict=True))
-        if reading < setpoint:
+        _, reading = _settled(opening)
+        if (reading < setpoint) == warms:
             low = opening
         else:
             high = opening

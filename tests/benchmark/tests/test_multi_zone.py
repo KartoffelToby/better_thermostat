@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import math
 
 import pytest
 
+from custom_components.better_thermostat.utils.calibration.mpc_v2 import MpcV2Input
 from tests.benchmark import multi_zone_runner
+from tests.benchmark.adapters import mpc_v2_adapter
+from tests.benchmark.adapters.base import BenchmarkContext
+from tests.benchmark.adapters.mpc_v2_adapter import MpcV2Adapter
 from tests.benchmark.multi_trv_plant import (
     MultiTrvPlant,
     MultiTrvPlantParams,
@@ -21,10 +26,12 @@ from tests.benchmark.multi_zone_plant import (
 )
 from tests.benchmark.multi_zone_runner import (
     COMFORT_BANDS_K,
+    CONTROLLER_FACTORIES,
     SCENARIOS,
     STEP_S,
     TRANSITION_S,
     TRV_REPORT_INTERVALS_S,
+    UNBIASED_LABEL,
     WARMUP_S,
     PairedRun,
     RoomEffect,
@@ -34,6 +41,7 @@ from tests.benchmark.multi_zone_runner import (
     _run_pair,
     bootstrap_interval,
     by_spread,
+    main,
     reading_class,
     room_effects,
     run_case,
@@ -65,17 +73,27 @@ def _facade(case: ZoneCase, T_zones, T_rads, split=True) -> _MultiZoneFacade:
     return _MultiZoneFacade(plant, case, split)
 
 
-def _metrics(change: float = 0.0, spread: float = 1.0) -> ZoneMetrics:
+def _metrics(
+    change: float = 0.0, spread: float = 1.0, has_transition: bool = True
+) -> ZoneMetrics:
+    transition = 2.0 * change if has_transition else 0.0
     return ZoneMetrics(
         spread_K=spread,
         steady_excess_K=(change, change, change),
-        transition_excess_K=(2.0 * change, 2.0 * change, 2.0 * change),
-        energy_K_h=10.0,
+        transition_excess_K=(transition, transition, transition),
+        delivered_heat_K=10.0,
         valve_travel_percent=100.0,
+        has_transition=has_transition,
     )
 
 
-def _effect(change: float, spread: float = 1.0, bias: float = 0.0) -> RoomEffect:
+def _effect(
+    change: float,
+    spread: float = 1.0,
+    bias: float = 0.0,
+    even_heat: float = 10.0,
+    even_travel: float = 100.0,
+) -> RoomEffect:
     return RoomEffect(
         case=_case(cold_trv_bias_K=bias),
         even_spread_K=spread,
@@ -83,10 +101,10 @@ def _effect(change: float, spread: float = 1.0, bias: float = 0.0) -> RoomEffect
         steady_change_K=(change, change, change),
         transition_change_K=(change, change, change),
         even_steady_K=(1.0, 1.0, 1.0),
-        even_energy_K_h=10.0,
-        split_energy_K_h=11.0,
-        even_travel_percent=100.0,
-        split_travel_percent=150.0,
+        even_heat_K=even_heat,
+        split_heat_K=1.1 * even_heat,
+        even_travel_percent=even_travel,
+        split_travel_percent=1.5 * even_travel,
     )
 
 
@@ -142,10 +160,14 @@ def test_more_air_exchange_narrows_the_spread():
 
 
 def test_unlimited_exchange_is_the_single_room_node():
-    """Without a spread the plant is the multi-TRV plant it generalises."""
+    """Without a spread the plant is the multi-TRV plant it generalises.
+
+    The zones start apart, lose heat in different shares and get different
+    valves, so only the exchange can hold them together.
+    """
     zones = MultiZonePlant(
-        MultiZonePlantParams(air_exchange=500.0),
-        MultiZonePlantState([20.0, 20.0], [20.0, 20.0]),
+        MultiZonePlantParams(loss_shares=(0.7, 0.3), air_exchange=500.0),
+        MultiZonePlantState([18.0, 22.0], [20.0, 20.0]),
     )
     room = MultiTrvPlant(
         MultiTrvPlantParams(
@@ -155,11 +177,69 @@ def test_unlimited_exchange_is_the_single_room_node():
     )
 
     for _ in range(2_000):
-        zones.step(5.0, [0.4, 0.4], 0.0)
-        room.step(5.0, [0.4, 0.4], 0.0)
+        zones.step(5.0, [0.2, 0.6], 0.0)
+        room.step(5.0, [0.2, 0.6], 0.0)
 
-    assert zones.state.T_zones[0] == pytest.approx(room.state.T_room, abs=0.01)
-    assert zones.state.T_zones[1] == pytest.approx(room.state.T_room, abs=0.01)
+    T_zones = zones.state.T_zones
+    assert abs(T_zones[1] - T_zones[0]) < 0.05
+    assert sum(T_zones) / 2.0 == pytest.approx(room.state.T_room, abs=0.01)
+
+
+def test_weak_exchange_lets_unequal_zones_drift_apart():
+    """The same inputs without a strong exchange leave a gap the test above rules out."""
+    zones = MultiZonePlant(
+        MultiZonePlantParams(loss_shares=(0.7, 0.3), air_exchange=1.0),
+        MultiZonePlantState([18.0, 22.0], [20.0, 20.0]),
+    )
+
+    for _ in range(2_000):
+        zones.step(5.0, [0.2, 0.6], 0.0)
+
+    assert abs(zones.state.T_zones[1] - zones.state.T_zones[0]) > 0.5
+
+
+def test_a_fast_exchange_decays_whatever_the_step():
+    """The integrator shortens its step to the plant's fastest rate."""
+    plant = MultiZonePlant(
+        MultiZonePlantParams(air_exchange=2000.0),
+        MultiZonePlantState([21.0, 19.0], [21.0, 19.0]),
+    )
+
+    plant.step(10.0, [0.0, 0.0], 20.0)
+
+    assert abs(plant.state.T_zones[0] - plant.state.T_zones[1]) < 2.0
+    assert plant.state.T_zones[0] >= plant.state.T_zones[1]
+
+
+def test_the_sampled_rooms_keep_the_longest_step():
+    """The sweep's rooms integrate as before; only faster plants step shorter."""
+    assert all(case.plant.max_substep_s == 10.0 for case in sample_rooms(200))
+    assert MultiZonePlantParams(air_exchange=2000.0).max_substep_s < 10.0
+
+
+def test_a_zone_cut_off_from_everything_has_no_steady_state():
+    """A zone without a heat path to anything may settle anywhere."""
+    isolated = MultiZonePlantParams(loss_shares=(1.0, 0.0), air_exchange=0.0)
+
+    with pytest.raises(ValueError, match="settles at no single temperature"):
+        steady_state(isolated, [0.0, 0.0], 0.0)
+
+
+def test_a_settled_state_is_found_when_opening_cools_the_room():
+    """With the outdoors warmer than the flow, the bisection runs the other way."""
+    state = settled_state_at(MultiZonePlantParams(), (0.5, 0.5), 72.0, 75.0)
+
+    assert sum(state.T_zones) / 2.0 == pytest.approx(72.0, abs=1e-6)
+
+
+@pytest.mark.parametrize(("setpoint", "opening"), [(-5.0, 0.0), (90.0, 1.0)])
+def test_an_unreachable_setpoint_settles_at_the_nearest_end(setpoint, opening):
+    """A target beyond the radiators' reach takes the end that comes closest."""
+    params = MultiZonePlantParams()
+
+    state = settled_state_at(params, (0.5, 0.5), setpoint, 0.0)
+
+    assert state == steady_state(params, [opening, opening], 0.0)
 
 
 def test_the_settled_state_puts_the_room_sensor_on_the_setpoint():
@@ -303,7 +383,7 @@ def test_the_metrics_score_only_the_phase_after_the_warmup():
     metrics = zone_metrics([0.0, 30.0, 60.0], [21.0, 21.0, 21.0], facade, 30.0)
 
     assert metrics.spread_K == pytest.approx(2.125)
-    assert metrics.energy_K_h == pytest.approx(1.0)
+    assert metrics.delivered_heat_K == pytest.approx(1.0)
     assert metrics.valve_travel_percent == pytest.approx(5.0)
 
 
@@ -320,6 +400,7 @@ def test_excess_is_the_worst_zones_mean_beyond_each_band():
         tuple(2.0 - band for band in COMFORT_BANDS_K)
     )
     assert metrics.transition_excess_K == (0.0, 0.0, 0.0)
+    assert not metrics.has_transition
 
 
 def test_a_setpoint_change_opens_a_transition_that_ends_on_time():
@@ -335,6 +416,7 @@ def test_a_setpoint_change_opens_a_transition_that_ends_on_time():
 
     assert metrics.transition_excess_K[1] == pytest.approx(1.5)
     assert metrics.steady_excess_K[1] == pytest.approx(0.0)
+    assert metrics.has_transition
 
 
 def test_the_split_narrows_a_cold_corner_when_the_readings_show_it():
@@ -433,6 +515,50 @@ def test_a_room_is_one_sample_however_many_runs_it_holds():
     assert effects[0].transition_change_K[0] == pytest.approx(4.0)
 
 
+def test_a_run_without_a_setpoint_change_leaves_the_transition_mean_alone():
+    """Only runs with a transition say what the split does in one."""
+    case = _case()
+    runs = [
+        PairedRun("mpc", "a", 0, case, _metrics(1.0), _metrics(2.0)),
+        PairedRun(
+            "mpc",
+            "b",
+            0,
+            case,
+            _metrics(1.0, has_transition=False),
+            _metrics(2.0, has_transition=False),
+        ),
+        PairedRun("mpc", "c", 0, case, _metrics(1.0), _metrics(1.0)),
+    ]
+
+    effect = room_effects(runs)[0]
+
+    assert effect.transition_change_K[0] == pytest.approx(1.0)
+    assert effect.steady_change_K[0] == pytest.approx(2.0 / 3.0)
+
+
+def test_a_room_without_any_setpoint_change_has_no_transition_change():
+    """No transition is not the same as a transition that changed nothing."""
+    case = _case()
+    runs = [
+        PairedRun(
+            "mpc",
+            "a",
+            0,
+            case,
+            _metrics(1.0, has_transition=False),
+            _metrics(2.0, has_transition=False),
+        )
+    ]
+
+    effect = room_effects(runs)[0]
+    row = summarise([effect, _effect(-0.5)], lambda e: e.transition_change_K[0])
+
+    assert all(math.isnan(change) for change in effect.transition_change_K)
+    assert row["rooms"] == 2.0
+    assert row["mean_change_K"] == pytest.approx(-0.5)
+
+
 def test_every_run_of_a_room_counts_towards_its_means():
     """The spread of a room is the mean over all of its runs."""
     case = _case()
@@ -463,8 +589,72 @@ def test_the_summary_counts_improved_and_worsened_rooms():
     assert row["rooms"] == 4.0
     assert row["improved"] == 0.5
     assert row["worsened"] == 0.25
-    assert row["energy_change_percent"] == pytest.approx(10.0)
+    assert row["heat_change_percent"] == pytest.approx(10.0)
     assert row["travel_change_percent"] == pytest.approx(50.0)
+
+
+def test_a_zero_baseline_has_no_percent_change():
+    """No heat and no travel in the even arm leave the change undefined."""
+    row = summarise([_effect(-0.5, even_heat=0.0, even_travel=0.0)])
+
+    assert math.isnan(row["heat_change_percent"])
+    assert math.isnan(row["travel_change_percent"])
+    assert row["mean_change_K"] == pytest.approx(-0.5)
+
+
+def test_a_summary_with_no_defined_change_keeps_heat_and_travel():
+    """Rooms without the change still report their heat and travel."""
+    row = summarise([_effect(math.nan)])
+
+    assert row["rooms"] == 1.0
+    assert math.isnan(row["mean_change_K"])
+    assert row["heat_change_percent"] == pytest.approx(10.0)
+
+
+@pytest.mark.parametrize("rooms", ["0", "-3"])
+def test_a_sweep_needs_at_least_one_room(rooms, capsys):
+    """An empty sweep is refused before any run starts."""
+    with pytest.raises(SystemExit) as excinfo:
+        main(["--rooms", rooms])
+
+    assert excinfo.value.code == 2
+    assert "--rooms must be at least 1" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("adapter", "expected"),
+    [(CONTROLLER_FACTORIES["mpc_v2"], None), (MpcV2Adapter, 37.0)],
+)
+def test_mpc_v2_gets_no_applied_valve_in_a_multi_trv_room(
+    adapter, expected, monkeypatch
+):
+    """Production passes no applied valve for a room with several TRVs.
+
+    A single-TRV adapter still feeds back the valve the plant received.
+    """
+    seen: list[MpcV2Input] = []
+    compute = mpc_v2_adapter.compute_mpc_v2
+
+    def _recording(inp, params, *, state, now):
+        seen.append(inp)
+        return compute(inp, params, state=state, now=now)
+
+    monkeypatch.setattr(mpc_v2_adapter, "compute_mpc_v2", _recording)
+
+    adapter().step(
+        BenchmarkContext(
+            t=0.0,
+            dt=30.0,
+            target_temperature=21.0,
+            room_temperature=20.0,
+            raw_room_temperature=20.0,
+            trv_temperature=22.0,
+            outdoor_temperature=5.0,
+            last_valve_percent=37.0,
+        )
+    )
+
+    assert [inp.applied_valve_percent for inp in seen] == [expected]
 
 
 def test_rooms_are_grouped_by_their_even_command_spread():
@@ -485,12 +675,12 @@ def test_a_spread_on_a_band_edge_belongs_to_the_upper_band(spread, expected):
 @pytest.mark.parametrize(
     ("bias", "expected"),
     [
-        (0.25, "accurate"),
-        (-0.25, "accurate"),
+        (0.25, UNBIASED_LABEL),
+        (-0.25, UNBIASED_LABEL),
         (0.26, "reads too warm"),
         (-0.26, "reads too cold"),
     ],
 )
-def test_a_reading_is_classed_by_its_error(bias, expected):
-    """The class names what the cold TRV tells the split."""
+def test_a_reading_is_classed_by_its_bias(bias, expected):
+    """The class names the cold TRV's fixed bias, not its reading's accuracy."""
     assert reading_class(replace(_case(), cold_trv_bias_K=bias)) == expected
