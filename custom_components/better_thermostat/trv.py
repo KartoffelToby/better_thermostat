@@ -34,6 +34,7 @@ from custom_components.better_thermostat.utils.const import (
 )
 from custom_components.better_thermostat.utils.entry_schema import TrvAdvanced
 from custom_components.better_thermostat.utils.helpers import (
+    SETPOINT_MATCH_TOLERANCE,
     configured_calibration_output,
     device_offers_mode,
 )
@@ -113,6 +114,22 @@ class BudgetRetry:
     task: asyncio.Task[None] = field(repr=False, compare=False)
 
 
+@dataclass(frozen=True)
+class HeldCeiling:
+    """The highest setpoint a device holds below the maximum it publishes.
+
+    Attributes
+    ----------
+    published : float
+        The maximum in °C the device published when it held less
+    held : float
+        The setpoint in °C the device held instead of that maximum
+    """
+
+    published: float
+    held: float
+
+
 @dataclass
 class PendingSetpoint:
     """A setpoint on the wire that the device has not confirmed yet.
@@ -174,6 +191,12 @@ class Trv:
     # that publishes none.
     max_temp: float = 30.0
     min_temp: float | None = None
+    # The setpoint the device held when Better Thermostat wrote its published
+    # maximum, where the device holds one step less. Writes go out at that
+    # value for as long as the device publishes the same maximum. ``None``
+    # while no such shortfall has been seen or the device held a higher
+    # setpoint since.
+    held_ceiling: HeldCeiling | None = None
     # The bounds the device last published while it heated, in °C and as
     # published, before any model quirk raises the minimum. The room's heating
     # range reads them for a device that is off or in another mode, where an
@@ -590,6 +613,69 @@ class Trv:
         """
         self.commanded_setpoint = value
         self.remember_setpoint_confirmed(value, self.confirmed_write_id)
+
+    @property
+    def setpoint_ceiling(self) -> float:
+        """Return the highest setpoint in °C a write to the device carries.
+
+        That is the published maximum, or the setpoint the device held in its
+        place while it still publishes that maximum.
+        """
+        ceiling = self.held_ceiling
+        if ceiling is None or ceiling.published != self.max_temp:
+            return self.max_temp
+        return ceiling.held
+
+    def learn_setpoint_ceiling(
+        self, written: float | None, held: float, step: float
+    ) -> bool:
+        """Record a device holding one step less than its published maximum.
+
+        A device can publish a maximum it does not hold: it acknowledges a
+        write of that maximum, then reports and holds the setpoint one step
+        below it. That report is the write as the device took it, so it
+        becomes the setpoint Better Thermostat holds the device to and the
+        ceiling of every later write, which then goes out at the value the
+        device holds.
+
+        Parameters
+        ----------
+        written : float | None
+            the setpoint in °C Better Thermostat wrote, or ``None`` when it
+            has written none
+        held : float
+            the setpoint in °C the device reports holding
+        step : float
+            the device's setpoint step in °C
+
+        Returns
+        -------
+        bool
+            True when the write was the published maximum and the device
+            holds up to one step less, which is then recorded
+        """
+        if written is None or abs(written - self.max_temp) > SETPOINT_MATCH_TOLERANCE:
+            return False
+        shortfall = self.max_temp - held
+        if not SETPOINT_MATCH_TOLERANCE < shortfall <= step + SETPOINT_MATCH_TOLERANCE:
+            return False
+        self.held_ceiling = HeldCeiling(published=self.max_temp, held=held)
+        self.remember_setpoint_held(held)
+        return True
+
+    def lift_setpoint_ceiling(self, held: float) -> None:
+        """Drop the learned ceiling once the device holds a setpoint above it.
+
+        Parameters
+        ----------
+        held : float
+            the setpoint in °C the device reports holding
+        """
+        if (
+            self.held_ceiling is not None
+            and held > self.held_ceiling.held + SETPOINT_MATCH_TOLERANCE
+        ):
+            self.held_ceiling = None
 
     def capabilities(self) -> TrvCapabilities:
         """Effective capabilities: adapter declaration ∩ discovered surface."""

@@ -454,6 +454,10 @@ def _adopt_reported_range(
         trv.min_temp,
         trv.max_temp,
     )
+    # A setpoint the device held in place of its old maximum says nothing
+    # about the one it publishes now, and the next write of it finds out.
+    if _ceiling != trv.max_temp:
+        trv.held_ceiling = None
     trv.min_temp = _floor
     trv.max_temp = _ceiling
     return True
@@ -738,6 +742,14 @@ async def trigger_trv_change(
     if event.context == self.context and _reports_only_own_writes(
         self, trv, entity_id, old_state, new_state
     ):
+        # A write the device first held one step lower can still arrive in
+        # full, and a device holding it holds its published maximum.
+        if not cooling_owns_dual_role_report(self, entity_id, _org_trv_state.state):
+            _echoed_setpoint = read_setpoint_celsius(
+                self, new_state, TRV_SETPOINT_KEYS, "trigger_trv_change()"
+            )
+            if _echoed_setpoint is not None:
+                trv.lift_setpoint_ceiling(_echoed_setpoint)
         _note_copied_report(self, trv, entity_id, new_state)
         if _range_changed and request_cycle:
             self.async_write_ha_state()
@@ -1052,6 +1064,24 @@ async def trigger_trv_change(
         and not _setpoint.is_echo
     ):
         _setpoint = _setpoint._replace(is_echo=True)
+    if _setpoint is not None and not _cooling_owns:
+        trv.lift_setpoint_ceiling(_setpoint.raw)
+        # A device that took a write of its published maximum and holds one
+        # step less reports the write as it took it, not a press at the knob.
+        _written_maximum = trv.commanded_setpoint
+        if not _setpoint.is_echo and trv.learn_setpoint_ceiling(
+            _written_maximum, _setpoint.raw, _step
+        ):
+            _LOGGER.debug(
+                "better_thermostat %s: TRV %s holds %s for its published maximum "
+                "%s, writing at most %s from now on",
+                self.device_name,
+                entity_id,
+                _setpoint.raw,
+                _written_maximum,
+                trv.setpoint_ceiling,
+            )
+            _setpoint = _setpoint._replace(is_echo=True)
     _is_no_off_device = advanced_flag(advanced, CONF_NO_OFF_SYSTEM_MODE)
     # An AUTO the mode decoding ignores says nothing about the room, so the
     # setpoint it carries, typically the device's own schedule, is not adopted
