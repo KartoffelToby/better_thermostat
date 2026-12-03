@@ -258,11 +258,12 @@ reads, how often a TRV reports, sticky valves and where the room sensor
 hangs. The room, not the run, is the sample behind each interval.
 
 The table shows 1,500 rooms at seed 0, for the rooms whose cold-zone TRV
-reads within 0.25 K. The change is the split minus the even command, in
+carries a fixed bias within ±0.25 K. Its reading still includes its
+radiator's share. The change is the split minus the even command, in
 the mean excess beyond 0.5 K around the setpoint in the zone that suffers
 most, away from setpoint changes. A negative change is an improvement.
 
-| Zone spread, even command | Rooms | Change (K) | 95 % interval (K) | Rooms improved | Valve travel |
+| Zone spread, even command | Rooms | Change (K) | 95 % interval (K) | Rooms improved | Opening travel |
 | ------------------------- | ----: | ---------: | ----------------- | -------------: | -----------: |
 | 0.0–0.2 K                 |   120 |     +0.059 | +0.049 to +0.069  |            5 % |       +22 % |
 | 0.2–0.4 K                 |    67 |     +0.057 | +0.039 to +0.078  |           13 % |       +24 % |
