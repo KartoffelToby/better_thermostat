@@ -1052,6 +1052,24 @@ async def trigger_trv_change(
         and not _setpoint.is_echo
     ):
         _setpoint = _setpoint._replace(is_echo=True)
+    if _setpoint is not None and not _cooling_owns:
+        trv.lift_setpoint_ceiling(_setpoint.raw)
+        # A device that took a write of its published maximum and holds one
+        # step less reports the write as it took it, not a press at the knob.
+        _written_maximum = trv.commanded_setpoint
+        if not _setpoint.is_echo and trv.learn_setpoint_ceiling(
+            _written_maximum, _setpoint.raw, _step
+        ):
+            _LOGGER.debug(
+                "better_thermostat %s: TRV %s holds %s for its published maximum "
+                "%s, writing at most %s from now on",
+                self.device_name,
+                entity_id,
+                _setpoint.raw,
+                _written_maximum,
+                trv.setpoint_ceiling,
+            )
+            _setpoint = _setpoint._replace(is_echo=True)
     _is_no_off_device = advanced_flag(advanced, CONF_NO_OFF_SYSTEM_MODE)
     # An AUTO the mode decoding ignores says nothing about the room, so the
     # setpoint it carries, typically the device's own schedule, is not adopted

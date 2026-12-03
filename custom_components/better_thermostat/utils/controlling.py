@@ -3790,14 +3790,21 @@ async def check_target_temperature(
             _timeout = 0
             _settled = _confirming
             break
+        # A device found to hold less than its published maximum while the
+        # wait ran confirms the write with the setpoint it holds instead.
+        _expected_setpoint = (
+            None
+            if _awaited_setpoint is None
+            else min(_awaited_setpoint, trv.setpoint_ceiling)
+        )
         if matches_any_setpoint(
             as_published_setpoint(
-                _awaited_setpoint, _trv_state, self.hass.config.units.temperature_unit
+                _expected_setpoint, _trv_state, self.hass.config.units.temperature_unit
             ),
             _current_set_temperatures,
         ):
             if _confirming:
-                trv.remember_setpoint_confirmed(_awaited_setpoint, _awaited_write_id)
+                trv.remember_setpoint_confirmed(_expected_setpoint, _awaited_write_id)
                 if trv.last_setpoint_write_id == _awaited_write_id:
                     clear_unapplied_setpoint(self, entity_id)
                 _timeout = 0
@@ -3832,15 +3839,24 @@ async def check_target_temperature(
             # write as a device with a lower ceiling than it publishes took
             # it, so that value coming back is no press. The write stays the
             # command and on the wire: the device may still apply it, and the
-            # next cycle still finds the device off the command. A device
-            # valve maintenance drove elsewhere meanwhile reports that drive,
-            # which answers no write.
+            # next cycle still finds the device off the command. A write of
+            # the published maximum held one step lower is the exception: that
+            # step is the device's ceiling, and later writes go out at it. A
+            # device valve maintenance drove elsewhere meanwhile reports that
+            # drive, which answers no write.
             _held_setpoint = read_setpoint_celsius(
                 self, _trv_state, TRV_SETPOINT_KEYS, "check_target_temperature()"
             )
             if (
                 _held_setpoint is not None
                 and trv.commanded_setpoint == _awaited_setpoint
+                and not trv.learn_setpoint_ceiling(
+                    _awaited_setpoint,
+                    _held_setpoint,
+                    normalize_step(
+                        trv.target_temp_step or self.bt_target_temperature_step
+                    ),
+                )
             ):
                 trv.remember_setpoint_confirmed(_held_setpoint, trv.confirmed_write_id)
             _timeout = 0
