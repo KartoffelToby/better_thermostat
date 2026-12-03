@@ -48,6 +48,7 @@ def build_bt(
     bt.weather_entity_id = None
     bt.window_open = False
     bt.contact_open = False
+    bt.call_for_heat = True
     bt.temperature_slope = None
     bt.heating_power = 0.04
     bt.heat_loss_rate = 0.02
