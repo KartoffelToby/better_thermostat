@@ -38,11 +38,11 @@ from custom_components.better_thermostat.adapters.delegate import (
     calibration_entity_disabled,
     get_calibration_offset,
     set_calibration_offset,
-    set_hvac_mode,
     set_temperature,
     set_valve,
     setpoint_on_device_grid,
     valve_channel_available,
+    write_hvac_mode,
 )
 from custom_components.better_thermostat.adapters.valve_entity import (
     ValveEntityRange,
@@ -75,7 +75,6 @@ from custom_components.better_thermostat.events.trv import (
 )
 from custom_components.better_thermostat.model_fixes.model_quirks import (
     offset_from_device,
-    override_set_hvac_mode,
     override_set_temperature,
     trv_report_is_unreadable,
     trv_state_unknown_as_available,
@@ -3140,14 +3139,10 @@ async def control_trv(
                     _mode_refused = False
                     _mode_unanswered = False
                     try:
-                        _tvr_has_quirk = await override_set_hvac_mode(
-                            self, entity_id, _new_hvac_mode
+                        _mode_refused = (
+                            await write_hvac_mode(self, entity_id, _new_hvac_mode)
+                            is False
                         )
-                        if _tvr_has_quirk is False:
-                            _mode_refused = (
-                                await set_hvac_mode(self, entity_id, _new_hvac_mode)
-                                is False
-                            )
                     except DeviceCallTimeoutError:
                         _mode_unanswered = True
                     if _mode_refused and not _mode_unanswered:

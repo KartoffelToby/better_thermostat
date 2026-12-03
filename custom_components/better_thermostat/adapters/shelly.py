@@ -51,7 +51,12 @@ _LOGGER = logging.getLogger(__name__)
 
 # Shelly: the offset rides on a discovered calibration entity as on any
 # climate entity, the valve on the BLU TRV's valve number entity.
-CAPABILITIES = AdapterCapabilities(offset_write=True, valve_write=True, valve_only=True)
+CAPABILITIES = AdapterCapabilities(
+    offset_write=True,
+    valve_write=True,
+    valve_only=True,
+    restores_mode_after_offset=True,
+)
 
 # The Shelly integration keys a BLU TRV's entities on its ``blutrv:<id>``
 # component, so the unique ID of its valve number carries that key.

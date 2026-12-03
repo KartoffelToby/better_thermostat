@@ -30,6 +30,7 @@ from custom_components.better_thermostat.trv import UnreadReport
 from tests.factories import ThermostatStandIn, trv_record
 
 _CLIMATE = "custom_components.better_thermostat.climate"
+_DELEGATE = "custom_components.better_thermostat.adapters.delegate"
 _NEXT = datetime(2026, 1, 8, 12, 0, tzinfo=UTC)
 
 
@@ -139,7 +140,7 @@ async def test_maintenance_restored_setpoint_arms_confirmation_watchdog(bt):
         patch(f"{_CLIMATE}.build_trv_snapshots", _snapshots()),
         patch(f"{_CLIMATE}.run_valve_maintenance", _setpoint_exercise),
         patch(f"{_CLIMATE}.adapter_set_temperature", _fake_set_temperature),
-        patch(f"{_CLIMATE}.adapter_set_hvac_mode", AsyncMock()),
+        patch(f"{_CLIMATE}.write_hvac_mode", autospec=True, return_value=True),
         patch(f"{_CLIMATE}.compute_next_maintenance", MagicMock(return_value=_NEXT)),
     ):
         await BetterThermostat._run_valve_maintenance(bt, ["climate.trv"])
@@ -557,6 +558,43 @@ def _exercise_every_channel():
 
 
 @pytest.mark.parametrize(
+    ("quirk_handles", "adapter_writes"),
+    [
+        pytest.param(True, 0, id="quirk_handles_the_mode"),
+        pytest.param(False, 1, id="quirk_leaves_the_mode"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_run_writes_the_mode_through_the_model_quirk(
+    bt, quirk_handles, adapter_writes
+):
+    """A maintenance mode write goes the way the control cycle sends one.
+
+    The model quirk is asked first, and only a quirk that leaves the mode
+    hands it to the adapter.
+    """
+    bt._temperature_lock = asyncio.Lock()
+    quirk_mode_write = AsyncMock(return_value=quirk_handles)
+    bt.real_trvs["climate.trv"].model_quirks = SimpleNamespace(
+        override_set_hvac_mode=quirk_mode_write
+    )
+    with (
+        patch(f"{_CLIMATE}.build_trv_snapshots", _snapshots()),
+        patch(f"{_CLIMATE}.run_valve_maintenance", _exercise_every_channel()),
+        patch(f"{_CLIMATE}.compute_next_maintenance", MagicMock(return_value=_NEXT)),
+        patch(f"{_CLIMATE}.adapter_set_valve", AsyncMock(return_value=True)),
+        patch(f"{_CLIMATE}.adapter_set_temperature", AsyncMock()),
+        patch(
+            f"{_DELEGATE}.set_hvac_mode", autospec=True, return_value=True
+        ) as adapter_mode_write,
+    ):
+        await BetterThermostat._run_valve_maintenance(bt, ["climate.trv"])
+
+    quirk_mode_write.assert_awaited_once_with(bt, "climate.trv", HVACMode.HEAT)
+    assert adapter_mode_write.await_count == adapter_writes
+
+
+@pytest.mark.parametrize(
     ("released", "writes"),
     [pytest.param(True, 0, id="released"), pytest.param(False, 1, id="held")],
 )
@@ -577,7 +615,7 @@ async def test_a_run_writes_nothing_while_the_devices_are_released(
         patch(f"{_CLIMATE}.compute_next_maintenance", MagicMock(return_value=_NEXT)),
         patch(f"{_CLIMATE}.adapter_set_valve", AsyncMock(return_value=True)) as valve,
         patch(f"{_CLIMATE}.adapter_set_temperature", AsyncMock()) as setpoint,
-        patch(f"{_CLIMATE}.adapter_set_hvac_mode", AsyncMock()) as mode,
+        patch(f"{_CLIMATE}.write_hvac_mode", autospec=True, return_value=True) as mode,
     ):
         await BetterThermostat._run_valve_maintenance(bt, ["climate.trv"])
     assert (valve.await_count, setpoint.await_count, mode.await_count) == (
@@ -625,7 +663,7 @@ async def test_a_run_writes_nothing_to_a_trv_released_on_its_own(bt):
         patch(f"{_CLIMATE}.compute_next_maintenance", MagicMock(return_value=_NEXT)),
         patch(f"{_CLIMATE}.adapter_set_valve", AsyncMock(return_value=True)) as valve,
         patch(f"{_CLIMATE}.adapter_set_temperature", AsyncMock()) as setpoint,
-        patch(f"{_CLIMATE}.adapter_set_hvac_mode", AsyncMock()) as mode,
+        patch(f"{_CLIMATE}.write_hvac_mode", autospec=True, return_value=True) as mode,
     ):
         await BetterThermostat._run_valve_maintenance(
             bt, ["climate.trv", "climate.other"]
