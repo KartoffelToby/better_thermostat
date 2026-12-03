@@ -86,7 +86,7 @@ If you selected multiple TRVs on Screen 1, Screen 2 repeats once **for each TRV*
 - **(AI) Time Based (Default)**: **Recommended for most users.** A smart algorithm that learns and adjusts to keep the temperature stable.
 - **TPI Controller**: Turns the temperature error into a duty cycle and holds the valve open by that share.
 - **(AI) MPC v2 (QP + Kalman, experimental)**: An experimental predictive controller. It sets the valve directly with Direct Valve Based and otherwise steers through the target temperature or the offset.
-  *(Leave **`MPC v2 room size`** on `Auto` unless you want a fixed `Small`, `Medium`, or `Large` starting profile.)*
+  *(Leave **`MPC v2 room size`** on `Auto`, which learns your room's model, unless you want a fixed `Small`, `Medium`, or `Large` model that is not learned.)*
 - **PID Controller**: A mathematical approach that constantly adjusts the valve. Best for advanced users.
 - **Aggressive**: Heats up faster by pushing the radiator harder while heating, but might overshoot your target temperature.
 - **External Sensor Offset Only**: Basic mode. It just syncs the temperature from your room sensor to the radiator.
