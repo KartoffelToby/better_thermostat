@@ -10,10 +10,11 @@ from collections.abc import Callable, Coroutine
 from dataclasses import replace
 from datetime import datetime, timedelta
 import logging
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
 from homeassistant.components.climate.const import HVACAction, HVACMode
-from homeassistant.const import STATE_UNAVAILABLE, UnitOfTemperature
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfTemperature
 from homeassistant.core import State
 from homeassistant.util import dt as dt_util
 from homeassistant.util.async_ import create_eager_task
@@ -2200,6 +2201,7 @@ class TestTargetTempAdoption:
             pytest.param("confirms", id="peer_confirms_the_new_setpoint"),
             pytest.param("pending", id="peer_has_not_confirmed_it_yet"),
             pytest.param("unavailable", id="peer_dropped_out_before_the_write"),
+            pytest.param("unknown", id="peer_reads_unknown_before_the_write"),
         ],
     )
     async def test_a_turn_back_to_the_previous_room_setpoint_is_a_press(
@@ -2225,15 +2227,15 @@ class TestTargetTempAdoption:
 
         trv.commanded_setpoint = 22.0
         trv.remember_setpoint_confirmed(22.0, trv.remember_setpoint_written(22.0))
-        if peer_state != "unavailable":
+        if peer_state not in ("unavailable", "unknown"):
             peer.commanded_setpoint = 22.0
             write_id = peer.remember_setpoint_written(22.0)
             if peer_state == "confirms":
                 peer.remember_setpoint_confirmed(22.0, write_id)
         reported = _make_state(attributes={"temperature": 21.0})
         mock_bt.hass.states.get.side_effect = lambda entity_id: (
-            _make_state(STATE_UNAVAILABLE, attributes={"temperature": 21.0})
-            if entity_id == PEER_ID and peer_state == "unavailable"
+            _make_state(peer_state, attributes={"temperature": 21.0})
+            if entity_id == PEER_ID and peer_state in ("unavailable", "unknown")
             else reported
         )
         event = _make_event(
@@ -2248,6 +2250,49 @@ class TestTargetTempAdoption:
             await trigger_trv_change(mock_bt, event)
 
         assert mock_bt.heat_target_temperature == 21.0
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("operates_while_unknown", "expected_target"),
+        [
+            pytest.param(True, 19.0, id="model_operates_while_unknown"),
+            pytest.param(False, 25.0, id="model_is_gone_while_unknown"),
+        ],
+    )
+    async def test_a_peer_reading_unknown_counts_by_its_model(
+        self, mock_bt, operates_while_unknown, expected_target
+    ):
+        """A peer reading ``unknown`` keeps its writes when its model operates so.
+
+        BT writes the peer 25.0 and the peer's state reads ``unknown``. This
+        TRV reports 25.0. A model that operates while ``unknown`` took the
+        write, so the report is its copy and the room target stays 19.0. On
+        any other model the peer is gone, and 25.0 is a turn.
+        """
+        peer = _room_with_a_copying_peer(mock_bt)
+        peer.model_quirks = SimpleNamespace(
+            trv_state_unknown_as_available=lambda _host, _entity_id: (
+                operates_while_unknown
+            )
+        )
+        reported = _make_state(attributes={"temperature": 25.0})
+        mock_bt.hass.states.get.side_effect = lambda entity_id: (
+            _make_state(STATE_UNKNOWN, attributes={"temperature": 25.0})
+            if entity_id == PEER_ID
+            else reported
+        )
+        event = _make_event(
+            mock_bt,
+            new_state=reported,
+            old_state=_make_state(attributes={"temperature": 22.0}),
+        )
+        with patch(
+            "custom_components.better_thermostat.events.trv.convert_inbound_states",
+            return_value=HVACMode.HEAT,
+        ):
+            await trigger_trv_change(mock_bt, event)
+
+        assert mock_bt.heat_target_temperature == expected_target
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(

@@ -66,7 +66,6 @@ from custom_components.better_thermostat.utils.helpers import (
     room_mode_intent,
     setpoint_at_minimum,
     setpoint_echo_window,
-    state_is_live,
 )
 from custom_components.better_thermostat.utils.hvac_action import parse_hvac_action
 from custom_components.better_thermostat.utils.scheduler import request_control_cycle
@@ -233,8 +232,11 @@ def sibling_setpoint_writes(self: BetterThermostat, entity_id: str) -> list[floa
     confirmation of a command since replaced does not count: a neighbour
     that has not yet taken the room's new setpoint still confirms the
     previous one, which is the value a user turns back to.
-    An unavailable neighbour takes no write and copies none, and its command
-    is the one from before it dropped out, so it counts with no value.
+
+    A neighbour whose state is unreadable (missing, unavailable, or
+    ``unknown`` on a model that does not operate while ``unknown``) takes no
+    write and copies none, and its command is the one from before it dropped
+    out, so it counts with no value.
 
     Parameters
     ----------
@@ -247,14 +249,16 @@ def sibling_setpoint_writes(self: BetterThermostat, entity_id: str) -> list[floa
     -------
     list[float]
         The last command, the setpoint confirmed for it and the writes still
-        on the wire of every other available TRV the room controls, in °C.
+        on the wire of every other readable TRV the room controls, in °C.
     """
     values: list[float] = []
     for sibling_id, sibling in self.real_trvs.items():
         if (
             sibling_id == entity_id
             or device_released(self, sibling_id)
-            or not state_is_live(self.hass.states.get(sibling_id))
+            or trv_report_is_unreadable(
+                self, sibling_id, self.hass.states.get(sibling_id)
+            )
         ):
             continue
         confirmed = (
