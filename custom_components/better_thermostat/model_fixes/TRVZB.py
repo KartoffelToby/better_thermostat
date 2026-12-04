@@ -26,6 +26,7 @@ from custom_components.better_thermostat.model_fixes.types import (
     ValveReading,
     ValveReadingsQuirk,
 )
+from custom_components.better_thermostat.utils.clock import wait_for_ha_timer
 from custom_components.better_thermostat.utils.helpers import (
     device_released,
     external_temperature_input_value,
@@ -506,7 +507,7 @@ async def override_set_valve(self: ModelFixHost, entity_id: str, percent: int) -
 
             async def _delayed_set() -> None:
                 try:
-                    await asyncio.sleep(float(_TRVZB_CLOSE_BUMP_DELAY_S))
+                    await wait_for_ha_timer(self.hass, float(_TRVZB_CLOSE_BUMP_DELAY_S))
                     if _still_current() is None:
                         return
                     if await maybe_set_sonoff_valve_percent(

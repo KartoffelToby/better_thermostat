@@ -30,6 +30,7 @@ from .conftest import (
     BT_ENTITY,
     DOMAIN,
     WRITE_BUDGET,
+    advance_on_timers,
     make_entry,
     profile_id,
     set_room_sensor,
@@ -156,6 +157,7 @@ async def _virtual_room(hass, fake_trv):
 
     with (
         patch("asyncio.sleep", new=virtual_sleep),
+        advance_on_timers(clock),
         patch.object(type(fake_trv), "async_set_temperature", receive),
     ):
         bt.clock = clock
@@ -316,13 +318,16 @@ async def test_a_user_change_reaches_a_backed_off_head_at_the_normal_pace(
     the head's own reports in between may stretch that, but by minutes, not
     by the hour the run would wait.
     """
-    _bt, _entry, head = stubborn_room
+    bt, _entry, head = stubborn_room
     ticks = _ReconcileTicks(hass)
 
     await _set_target(hass, _NEW_TARGET)
     await _write_until(hass, head, ticks, SETPOINT_UNAPPLIED_WRITES_LIMIT + 2)
 
     writes = len(head.writes)
+    # The user turns the target a moment after the last write; on virtual
+    # time nothing else moves the clock while the write's watchdog waits.
+    bt.clock.t += 1.0
     await _set_target(hass, _NEW_TARGET - 1.0)
     assert await wait_for(hass, lambda: len(head.writes) > writes)
     gap = head.writes[writes][0] - head.writes[writes - 1][0]

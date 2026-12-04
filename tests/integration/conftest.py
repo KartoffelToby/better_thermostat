@@ -15,7 +15,7 @@ flattened by accident.
 import asyncio
 import contextlib
 from dataclasses import dataclass
-from typing import TypedDict, override
+from typing import Protocol, TypedDict, override
 from unittest.mock import PropertyMock, patch
 
 import probatio as vol
@@ -53,7 +53,7 @@ from homeassistant.components.number import (
 from homeassistant.components.select import DOMAIN as SELECT_DOMAIN, SelectEntity
 from homeassistant.config_entries import ConfigFlow
 from homeassistant.const import ATTR_TEMPERATURE, EVENT_CALL_SERVICE, UnitOfTemperature
-from homeassistant.core import Context
+from homeassistant.core import Context, callback
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.setup import async_setup_component
@@ -63,6 +63,7 @@ from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 
 from custom_components.better_thermostat import BetterThermostatConfigEntry
 from custom_components.better_thermostat.climate import BetterThermostat
+from custom_components.better_thermostat.utils import clock as clock_module
 from custom_components.better_thermostat.utils.const import (
     DEFAULT_AVAILABILITY_GUARD_GRACE_SECONDS,
 )
@@ -179,14 +180,22 @@ def _cancel_pending_setpoint_copies():
     _PENDING_SETPOINT_COPIES.clear()
 
 
+# Wall-clock seconds per second of a wait on Home Assistant's timer.
+TIMER_SCALE = 0.001
+_REAL_CALL_LATER = clock_module.async_call_later
+
+
 @pytest.fixture(autouse=True)
 def _compressed_sleeps():
-    """Compress asyncio sleeps so the entity runs in test time.
+    """Compress sleeps and waits so the entity runs in test time.
 
-    The integration sleeps real intervals (startup settle, write
-    propagation, poll loops). The replacement keeps the scheduling
-    semantics — it always yields to the event loop — without the wall
-    time.
+    The integration waits real intervals (startup settle, write
+    propagation, confirmation windows), through ``asyncio.sleep`` in the
+    retry ladder and through Home Assistant's timer everywhere else. A
+    sleep returns after a few milliseconds and keeps yielding to the loop.
+    A timer wait fires after a thousandth of its delay, so waits of
+    different lengths keep their order and a deadline a test raises out of
+    reach stays out of reach.
     """
     real_sleep = asyncio.sleep
 
@@ -194,7 +203,42 @@ def _compressed_sleeps():
         await real_sleep(0.005 if delay and delay > 0 else 0)
         return result
 
-    with patch("asyncio.sleep", new=fast):
+    def fast_call_later(hass, delay, action):
+        return _REAL_CALL_LATER(hass, max(delay, 0) * TIMER_SCALE, action)
+
+    with (
+        patch("asyncio.sleep", new=fast),
+        patch.object(clock_module, "async_call_later", new=fast_call_later),
+    ):
+        yield
+
+
+class VirtualClock(Protocol):
+    """A test clock whose ``t`` counts the seconds of device time passed."""
+
+    t: float
+
+
+@contextlib.contextmanager
+def advance_on_timers(clock: VirtualClock):
+    """Advance ``clock`` by every Home Assistant timer wait as it fires.
+
+    A test running the entity on virtual time advances the clock by each
+    ``asyncio.sleep``. A wait on Home Assistant's timer fires compressed,
+    so the clock moves on by the full delay when the wait fires.
+    """
+    compressed_call_later = clock_module.async_call_later
+
+    def virtual_call_later(hass, delay, action):
+        @callback
+        def _fire(now):
+            if delay and delay > 0:
+                clock.t += delay
+            action(now)
+
+        return compressed_call_later(hass, delay, _fire)
+
+    with patch.object(clock_module, "async_call_later", new=virtual_call_later):
         yield
 
 

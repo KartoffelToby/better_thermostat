@@ -176,11 +176,11 @@ class TestTriggerDoorChange:
         assert asyncio.all_tasks() == tasks_before
         assert bt.kernel_state.door.phase == WindowPhase.OPENING
 
-        async def fake_sleep(seconds):
+        async def fake_sleep(_hass, seconds):
             bt.clock.advance(seconds)
 
         with (
-            patch(f"{_CONTACT}.asyncio.sleep", side_effect=fake_sleep),
+            patch(f"{_CONTACT}.wait_for_ha_timer", side_effect=fake_sleep),
             patch(_LOGBOOK, new_callable=AsyncMock) as logbook,
             patch(f"{_CONTACT}.request_control_cycle") as kick,
         ):
@@ -309,10 +309,10 @@ class TestDoorQueue:
         # The sensor reads 'off' again by the time the wait elapses.
         bt.hass.states.get.return_value.state = "off"
 
-        async def fake_sleep(seconds):
+        async def fake_sleep(_hass, seconds):
             bt.clock.advance(seconds)
 
-        with patch(f"{_CONTACT}.asyncio.sleep", side_effect=fake_sleep):
+        with patch(f"{_CONTACT}.wait_for_ha_timer", side_effect=fake_sleep):
             await _run_queue_once(bt)
 
         assert bt.kernel_state.door.phase == WindowPhase.CLOSED
@@ -341,13 +341,13 @@ class TestDoorQueue:
 
         slept = []
 
-        async def fake_sleep(seconds):
+        async def fake_sleep(_hass, seconds):
             slept.append(seconds)
             bt.clock.advance(seconds)
             # The user raises the delay while the first wait runs.
             bt.door_open_delay_seconds = 30
 
-        with patch(f"{_CONTACT}.asyncio.sleep", side_effect=fake_sleep):
+        with patch(f"{_CONTACT}.wait_for_ha_timer", side_effect=fake_sleep):
             await _run_queue_once(bt)
 
         assert slept == [5, 25]
@@ -365,10 +365,10 @@ class TestDoorQueue:
         # The sensor reads 'on' again by the time the wait elapses.
         bt.hass.states.get.return_value.state = "on"
 
-        async def fake_sleep(seconds):
+        async def fake_sleep(_hass, seconds):
             bt.clock.advance(seconds)
 
-        with patch(f"{_CONTACT}.asyncio.sleep", side_effect=fake_sleep):
+        with patch(f"{_CONTACT}.wait_for_ha_timer", side_effect=fake_sleep):
             await _run_queue_once(bt)
 
         assert bt.kernel_state.door.phase == WindowPhase.OPEN
@@ -387,7 +387,7 @@ class TestDoorQueue:
 
         sleeps = []
 
-        async def fake_sleep(seconds):
+        async def fake_sleep(_hass, seconds):
             sleeps.append(seconds)
             if len(sleeps) == 1:
                 # The sensor flips closed at t0+10 and reopens at t0+20
@@ -406,7 +406,7 @@ class TestDoorQueue:
                 bt.clock.advance(seconds)
 
         with (
-            patch(f"{_CONTACT}.asyncio.sleep", side_effect=fake_sleep),
+            patch(f"{_CONTACT}.wait_for_ha_timer", side_effect=fake_sleep),
             patch(_LOGBOOK, new_callable=AsyncMock) as logbook,
             patch(f"{_CONTACT}.request_control_cycle") as kick,
         ):
@@ -430,11 +430,11 @@ class TestDoorQueue:
         await trigger_door_change(bt, _event("on"))
         assert bt.door_queue_task.qsize() == 3
 
-        async def fake_sleep(seconds):
+        async def fake_sleep(_hass, seconds):
             bt.clock.advance(seconds)
 
         with (
-            patch(f"{_CONTACT}.asyncio.sleep", side_effect=fake_sleep),
+            patch(f"{_CONTACT}.wait_for_ha_timer", side_effect=fake_sleep),
             patch(_LOGBOOK, new_callable=AsyncMock) as logbook,
             patch(f"{_CONTACT}.request_control_cycle") as kick,
         ):
@@ -485,11 +485,11 @@ async def test_cancellation_during_processing_propagates():
     await trigger_door_change(bt, _event("on"))
     entered_sleep = asyncio.Event()
 
-    async def fake_sleep(_seconds):
+    async def fake_sleep(_hass, _seconds):
         entered_sleep.set()
         await asyncio.Future()  # cancelled by task cancellation
 
-    with patch(f"{_CONTACT}.asyncio.sleep", side_effect=fake_sleep):
+    with patch(f"{_CONTACT}.wait_for_ha_timer", side_effect=fake_sleep):
         task = asyncio.create_task(door_queue(bt))
         await entered_sleep.wait()
         task.cancel()
