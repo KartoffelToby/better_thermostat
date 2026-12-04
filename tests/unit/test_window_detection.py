@@ -282,11 +282,11 @@ class TestTurningDetectionOn:
         await set_window_detection(bt, True)
         bt.control_queue_task.get_nowait()
 
-        async def fake_sleep(seconds):
+        async def fake_sleep(_hass, seconds):
             bt.clock.advance(seconds)
 
         with (
-            patch(f"{_CONTACT}.asyncio.sleep", side_effect=fake_sleep),
+            patch(f"{_CONTACT}.wait_for_ha_timer", side_effect=fake_sleep),
             patch(_LOGBOOK, new_callable=AsyncMock) as logbook,
         ):
             await _run_window_queue_once(bt)

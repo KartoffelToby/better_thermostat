@@ -297,6 +297,9 @@ STAND_IN_DEFAULTS: dict[str, Callable[[], object]] = {
     # thermostat configured without a temperature step and without an
     # availability guard, before Home Assistant assigned it a unique id.
     "flight_recorder": FlightRecorder,
+    "control_hold_changed": asyncio.Event,
+    # The constructor builds a system clock; the stand-in's stands still.
+    "clock": FakeClock,
     "task_manager": TaskManager,
     "bt_target_temperature_step": lambda: None,
     "availability_guard_entity_id": lambda: None,
@@ -311,6 +314,12 @@ _PROPERTY_SOURCES = {
     "_config_entry_id": "_unique_id",
     "native_current_temperature": "room_temperature",
 }
+
+
+# What holds the control loop on the entity; setting one wakes the loop.
+_CONTROL_HOLDS = frozenset(
+    {"ignore_states", "kernel_state", "in_maintenance", "startup_running"}
+)
 
 
 class ThermostatStandIn(MagicMock):
@@ -346,6 +355,17 @@ class ThermostatStandIn(MagicMock):
                 "instead of letting MagicMock invent a truthy value"
             )
         return super().__getattr__(name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        """Set an attribute and wake a held control loop, as the entity does.
+
+        On the entity, ``ignore_states`` and ``kernel_state`` set the event in
+        their setters and the other holds derive from ``kernel_state``. A test
+        sets the derived holds directly, so they wake the loop as well.
+        """
+        super().__setattr__(name, value)
+        if name in _CONTROL_HOLDS:
+            self.control_hold_changed.set()
 
     def _get_child_mock(self, **kw):
         """Build children as plain mocks; only the thermostat itself is strict.
@@ -583,3 +603,12 @@ def make_entity_registry(*entries: er.RegistryEntry) -> MagicMock:
     registry.entities = items
     registry.async_get.side_effect = items.get
     return registry
+
+
+async def wall_clock_wait(_hass: object, seconds: float) -> None:
+    """Stand in for ``wait_for_ha_timer`` against a mocked ``hass``.
+
+    A mocked ``hass`` runs no timer, so the wait would never end. This one
+    waits the seconds on the event loop instead, which a test keeps short.
+    """
+    await asyncio.sleep(seconds)

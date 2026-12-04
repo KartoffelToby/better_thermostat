@@ -2146,12 +2146,14 @@ class TestOffIntentClosesTheValve:
 
         delays = []
 
-        async def _sleep(seconds):
+        async def _sleep(_hass, seconds):
             delays.append(seconds)
 
         for coro, name in captured:
             if "budget_retry" in (name or ""):
-                with patch("asyncio.sleep", new=AsyncMock(side_effect=_sleep)):
+                with patch(
+                    f"{_CTRL}.wait_for_ha_timer", new=AsyncMock(side_effect=_sleep)
+                ):
                     await coro
             else:
                 coro.close()
@@ -2214,12 +2216,14 @@ class TestOffIntentClosesTheValve:
             await control_trv(mock_self, "climate.trv1")
         delays: list[float] = []
 
-        async def _sleep(seconds):
+        async def _sleep(_hass, seconds):
             delays.append(seconds)
 
         for coro, name in captured:
             if "budget_retry" in (name or ""):
-                with patch("asyncio.sleep", new=AsyncMock(side_effect=_sleep)):
+                with patch(
+                    f"{_CTRL}.wait_for_ha_timer", new=AsyncMock(side_effect=_sleep)
+                ):
                     await coro
             else:
                 coro.close()
@@ -3207,7 +3211,10 @@ class TestRaceConditionLockCoverage:
                 _PATCHES["override_set_hvac_mode"], autospec=True, return_value=False
             ),
             patch(_PATCHES["set_hvac_mode"], autospec=True),
-            patch("asyncio.sleep", new=AsyncMock(side_effect=record_lock_state)),
+            patch(
+                f"{_CTRL}.wait_for_ha_timer",
+                new=AsyncMock(side_effect=record_lock_state),
+            ),
         ):
             mock_convert.return_value = {
                 "temperature": 22.0,
@@ -4905,12 +4912,14 @@ class TestHomematicIPWritePacing:
         """
         delays = []
 
-        async def _sleep(seconds):
+        async def _sleep(_hass, seconds):
             delays.append(seconds)
 
         for coro, name, task in created:
             if name == f"bt_budget_retry_{entity_id}" and not task.cancel.called:
-                with patch("asyncio.sleep", new=AsyncMock(side_effect=_sleep)):
+                with patch(
+                    f"{_CTRL}.wait_for_ha_timer", new=AsyncMock(side_effect=_sleep)
+                ):
                     await coro
             else:
                 coro.close()
@@ -5310,11 +5319,11 @@ class TestModeWritePacing:
         """Run the queued budget retries; return how long each waits."""
         delays = []
 
-        async def _sleep(seconds):
+        async def _sleep(_hass, seconds):
             delays.append(seconds)
 
         for coro, _name in self._retries:
-            with patch("asyncio.sleep", new=AsyncMock(side_effect=_sleep)):
+            with patch(f"{_CTRL}.wait_for_ha_timer", new=AsyncMock(side_effect=_sleep)):
                 await coro
         self._retries.clear()
         return delays

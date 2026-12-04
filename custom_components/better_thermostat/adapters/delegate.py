@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Awaitable, Callable, Mapping
 import contextlib
 from dataclasses import dataclass
@@ -33,6 +32,7 @@ from ..model_fixes.model_quirks import (
     override_set_hvac_mode,
 )
 from ..model_fixes.types import ValveChannelQuirk, ValveQuirk
+from ..utils.clock import wait_for_ha_timer
 from ..utils.retry import (
     DeviceCallTimeoutError,
     WriteWithheldError,
@@ -749,7 +749,7 @@ async def restore_mode_after_offset(self: AdapterHost, entity_id: str) -> None:
     last_hvac_mode = self.real_trvs[entity_id].last_hvac_mode
     if last_hvac_mode is None or last_hvac_mode == "off":
         return
-    await asyncio.sleep(OFFSET_MODE_SETTLE_S)
+    await wait_for_ha_timer(self.hass, OFFSET_MODE_SETTLE_S)
     reported = self.hass.states.get(entity_id)
     if reported is not None and reported.state == last_hvac_mode:
         return

@@ -332,8 +332,9 @@ class TestStartupUnloadBailout:
         bt.startup_running = True
         bt._check_entities_ready.return_value = False
 
-        async def fake_sleep(_seconds):
+        async def fake_wait(_hass, _entity_ids, _seconds):
             bt.is_removed = True
+            return False
 
         with (
             # Each pass of the wait branch reports on the critical entities;
@@ -344,8 +345,8 @@ class TestStartupUnloadBailout:
                 new_callable=AsyncMock,
             ),
             patch(
-                "custom_components.better_thermostat.climate.asyncio.sleep",
-                side_effect=fake_sleep,
+                "custom_components.better_thermostat.climate.wait_for_change",
+                side_effect=fake_wait,
             ) as mock_sleep,
         ):
             await asyncio.wait_for(BetterThermostat.startup(bt), timeout=1)
@@ -3067,7 +3068,8 @@ class TestStartupControlSync:
         with (
             patch(f"{_CLIMATE}.await_critical_entities", AsyncMock()),
             patch(f"{_CLIMATE}.check_critical_entities", AsyncMock()),
-            patch(f"{_CLIMATE}.asyncio.sleep", AsyncMock()),
+            patch(f"{_CLIMATE}.wait_for_ha_timer", AsyncMock()),
+            patch(f"{_CLIMATE}.wait_for_change", AsyncMock(return_value=False)),
         ):
             await BetterThermostat._finalize_startup(bt)
 
@@ -3166,7 +3168,8 @@ async def _run_finalize_startup(bt):
         patch(f"{_CLIMATE}.async_track_state_change_event", MagicMock()),
         patch(f"{_CLIMATE}.async_track_time_interval", MagicMock()),
         patch(f"{_CLIMATE}.async_track_time_change", MagicMock()),
-        patch(f"{_CLIMATE}.asyncio.sleep", AsyncMock()),
+        patch(f"{_CLIMATE}.wait_for_ha_timer", AsyncMock()),
+        patch(f"{_CLIMATE}.wait_for_change", AsyncMock(return_value=False)),
     ):
         await BetterThermostat._finalize_startup(bt)
 
@@ -3210,7 +3213,8 @@ class TestStartupStopsOnceTheEntityIsGone:
             patch(f"{_CLIMATE}.async_track_state_change_event", MagicMock()),
             patch(f"{_CLIMATE}.async_track_time_interval", MagicMock()),
             patch(f"{_CLIMATE}.async_track_time_change", MagicMock()),
-            patch(f"{_CLIMATE}.asyncio.sleep", AsyncMock()),
+            patch(f"{_CLIMATE}.wait_for_ha_timer", AsyncMock()),
+            patch(f"{_CLIMATE}.wait_for_change", AsyncMock(return_value=False)),
         ):
             await BetterThermostat._finalize_startup(bt)
 
@@ -3836,7 +3840,8 @@ class TestFinalizeStartupOnADualRoleEntity:
             patch(f"{_CLIMATE}.await_optional_sensors", AsyncMock()),
             patch(f"{_CLIMATE}.check_and_update_degraded_mode", AsyncMock()),
             patch(f"{_CLIMATE}.async_track_time_interval", MagicMock()),
-            patch(f"{_CLIMATE}.asyncio.sleep", AsyncMock()),
+            patch(f"{_CLIMATE}.wait_for_ha_timer", AsyncMock()),
+            patch(f"{_CLIMATE}.wait_for_change", AsyncMock(return_value=False)),
             patch(f"{_CLIMATE}.async_track_state_change_event") as track,
         ):
             await BetterThermostat._finalize_startup(bt)
