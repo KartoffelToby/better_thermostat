@@ -312,6 +312,7 @@ async def trigger_cooler_change(
                     self.heat_target_temperature,
                     _adopted_cooling_setpoint,
                 )
+            _heating_target_before = self.heat_target_temperature
             self.cool_target_temperature = _adopted_cooling_setpoint
             # The press takes the place of BT's last write as what the device
             # holds, and the reading is the device's answer to it: a later
@@ -330,6 +331,12 @@ async def trigger_cooler_change(
             # moves it further — that move is what brings it back inside the
             # range.
             self._enforce_heat_below_cool()
+            # A press on the cooler is a manual target like one set through
+            # the entity: it leaves a preset it does not match.
+            self._record_manual_targets(
+                heating=self.heat_target_temperature != _heating_target_before,
+                cooling=True,
+            )
             _main_change = True
         elif _reported_moved:
             # A setpoint change arrived from the cooler but was not adopted as

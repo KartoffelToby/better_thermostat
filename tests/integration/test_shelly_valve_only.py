@@ -373,6 +373,11 @@ async def test_flow_requires_an_algorithm_with_valve_output(
     if options:
         assert result.get("errors", {}) == {}
         assert result["type"] is FlowResultType.CREATE_ENTRY
+        # Saving the options reloads the entry in a task of its own. A test
+        # that ends first leaves the reload to add the thermostat while Home
+        # Assistant stops, after the stop has cancelled the background tasks,
+        # and the new control queue outlives the test.
+        await hass.async_block_till_done()
     else:
         assert result["step_id"] == "confirm"
         # The BLU reports HEAT only, so setup retains the existing confirmation.

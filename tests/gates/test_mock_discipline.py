@@ -49,6 +49,7 @@ ANSWER_IS_READ = frozenset(
         "override_set_temperature",
         "override_set_valve",
         "get_calibration_offset",
+        "write_hvac_mode",
     }
 )
 

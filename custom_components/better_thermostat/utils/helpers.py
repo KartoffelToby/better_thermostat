@@ -535,8 +535,9 @@ def regulates_on_bound_sensor(hass: HomeAssistant, trv_entity_id: str) -> bool |
 
     A Matter thermostat bound to a room temperature sensor takes its
     LocalTemperature from that sensor and controls the room on it. Its
-    local temperature calibration then shifts the room temperature the
-    thermostat controls on, so it belongs to the user and is never written.
+    local temperature calibration belongs to the user and is never written:
+    it applies to the thermostat's own sensor, which the thermostat falls
+    back to when the bound sensor stops reporting.
 
     Parameters
     ----------

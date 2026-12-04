@@ -28,6 +28,7 @@ from homeassistant.helpers import entity_registry as er
 import pytest
 
 from custom_components.better_thermostat.adapters import delegate, generic
+from custom_components.better_thermostat.climate import _refresh_trv_model
 from custom_components.better_thermostat.core.clock import FakeClock
 from custom_components.better_thermostat.core.decide import running_kernel_state
 from custom_components.better_thermostat.core.fsm.control_mode import (
@@ -79,18 +80,26 @@ IGNORED_OFFSET_QUIRK = importlib.import_module(
     "custom_components.better_thermostat.model_fixes.20480"
 )
 
+# The Kasa KE100, which ignores its offset over Matter only.
+KE100_QUIRK = importlib.import_module(
+    "custom_components.better_thermostat.model_fixes.KE100"
+)
+
 # All delegate / helper functions that control_trv calls.  We patch them at the
-# *controlling* module level because that is where they are imported.
+# *controlling* module level because that is where they are imported. The two
+# halves of a TRV mode write are patched in the delegate, where
+# ``write_hvac_mode`` calls them.
 _CTRL = "custom_components.better_thermostat.utils.controlling"
 _HELPERS = "custom_components.better_thermostat.utils.helpers"
+_DELEGATE = "custom_components.better_thermostat.adapters.delegate"
 _PATCHES = {
     "convert_outbound_states": f"{_CTRL}.convert_outbound_states",
-    "set_hvac_mode": f"{_CTRL}.set_hvac_mode",
+    "set_hvac_mode": f"{_DELEGATE}.set_hvac_mode",
     "set_temperature": f"{_CTRL}.set_temperature",
     "set_calibration_offset": f"{_CTRL}.set_calibration_offset",
     "set_valve": f"{_CTRL}.set_valve",
     "get_calibration_offset": f"{_CTRL}.get_calibration_offset",
-    "override_set_hvac_mode": f"{_CTRL}.override_set_hvac_mode",
+    "override_set_hvac_mode": f"{_DELEGATE}.override_set_hvac_mode",
     "override_set_temperature": f"{_CTRL}.override_set_temperature",
 }
 
@@ -741,6 +750,47 @@ class TestControlTrvAvailablePath:
             mock_set_temperature.assert_awaited_once_with(
                 mock_self, "climate.trv1", 22.0
             )
+
+    @pytest.mark.asyncio
+    async def test_set_hvac_mode_quirk_skips_generic_adapter(self):
+        """A model quirk that handles the mode suppresses the adapter call.
+
+        The mode counts as sent: the quirk's write is not a refusal.
+        """
+        mock_self = _make_mock_self(
+            trv_state=HVACMode.OFF,
+            trv_attrs={"temperature": 20.0},
+            call_for_heat=True,
+            heat_target_temperature=22.0,
+            real_trvs={
+                "climate.trv1": _default_trv_config(
+                    hvac_modes=[HVACMode.OFF, HVACMode.HEAT],
+                    hvac_mode=HVACMode.OFF,
+                    last_hvac_mode=HVACMode.OFF,
+                )
+            },
+        )
+
+        with (
+            patch(
+                _PATCHES["override_set_hvac_mode"], autospec=True, return_value=True
+            ) as mock_override_mode,
+            patch(
+                _PATCHES["override_set_temperature"], autospec=True, return_value=False
+            ),
+            patch(_PATCHES["set_hvac_mode"], autospec=True) as mock_set_mode,
+            patch(_PATCHES["set_temperature"], autospec=True),
+            patch("asyncio.sleep", new=AsyncMock()),
+        ):
+            await control_trv(mock_self, "climate.trv1")
+
+            mock_override_mode.assert_awaited_once_with(
+                mock_self, "climate.trv1", HVACMode.HEAT
+            )
+            mock_set_mode.assert_not_awaited()
+            trv = mock_self.real_trvs["climate.trv1"]
+            assert trv.last_hvac_mode == HVACMode.HEAT
+            assert trv.last_hvac_mode_sent == HVACMode.HEAT
 
     @pytest.mark.asyncio
     async def test_set_temperature_quirk_skips_generic_adapter(self):
@@ -3362,7 +3412,10 @@ class TestGroupedTrvCalibration:
         write the delegate refuses, and queue a catch-up cycle behind it.
         """
         entity_id = "climate.trv_1"
-        mock_bt_grouped.real_trvs[entity_id].model_quirks = IGNORED_OFFSET_QUIRK
+        trv = mock_bt_grouped.real_trvs[entity_id]
+        trv.model_quirks = IGNORED_OFFSET_QUIRK
+        # Set where the quirks are loaded, as for every TRV.
+        trv.calibration_offset_ignored = True
 
         mock_trv_state = MagicMock()
         mock_trv_state.state = "heat"
@@ -3391,6 +3444,70 @@ class TestGroupedTrvCalibration:
 
             await control_trv(mock_bt_grouped, entity_id)
 
+            mock_get_offset.assert_not_called()
+            mock_set_calibration_offset.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("platform", "pursued"), [("matter", False), ("tplink", True)]
+    )
+    async def test_the_offset_of_a_ke100_is_pursued_off_matter_only(
+        self, mock_bt_grouped, platform, pursued
+    ):
+        """A KE100 is read and written an offset through TP-Link, not over Matter.
+
+        The answer is settled the way initialisation settles it, from the
+        TRV's entity registry entry, and the cycle follows it.
+        """
+        entity_id = "climate.trv_1"
+        trv = mock_bt_grouped.real_trvs[entity_id]
+        trv.model = "KE100"
+        trv.model_quirks = KE100_QUIRK
+
+        mock_bt_grouped.hass.states.get.return_value = State(
+            entity_id, "heat", {"temperature": 21.0}
+        )
+
+        registry = make_entity_registry(
+            make_registry_entry(entity_id, platform=platform)
+        )
+        with (
+            patch.object(er, "async_get", return_value=registry),
+            patch(
+                "custom_components.better_thermostat.climate.get_device_model",
+                autospec=True,
+                return_value="KE100",
+            ),
+        ):
+            await _refresh_trv_model(mock_bt_grouped, entity_id)
+
+        with (
+            patch(
+                _PATCHES["get_calibration_offset"], autospec=True, return_value=2.0
+            ) as mock_get_offset,
+            patch(_PATCHES["convert_outbound_states"]) as mock_convert,
+            patch(
+                _PATCHES["set_calibration_offset"], autospec=True, return_value=True
+            ) as mock_set_calibration_offset,
+            patch(_PATCHES["set_temperature"], autospec=True),
+            patch(_PATCHES["set_hvac_mode"], autospec=True),
+            patch(_PATCHES["set_valve"], autospec=True, return_value=True),
+            patch("asyncio.sleep", new_callable=AsyncMock),
+        ):
+            mock_convert.return_value = {
+                "temperature": 21.0,
+                "local_temperature_calibration": 3.0,
+                "local_temperature": 20.0,
+                "system_mode": "heat",
+            }
+
+            await control_trv(mock_bt_grouped, entity_id)
+
+        if pursued:
+            mock_get_offset.assert_awaited_once()
+            mock_set_calibration_offset.assert_awaited_once_with(
+                mock_bt_grouped, entity_id, 3.0
+            )
+        else:
             mock_get_offset.assert_not_called()
             mock_set_calibration_offset.assert_not_called()
 
@@ -5051,6 +5168,79 @@ class TestPressesDuringACycle:
 
         mock_set_hvac.assert_called_once()
         assert mock_set_hvac.call_args[0][2] == HVACMode.OFF
+
+    def test_wake_up_after_cycle_switch_on_is_not_treated_as_a_user_turn(self):
+        """A setpoint moved after a switch-on from off does not pause setpoint writes."""
+        trv = self._pressed_trv(before=HVACMode.HEAT)
+        trv.unread_report = UnreadReport(
+            state_before=State(
+                "climate.trv1", HVACMode.HEAT, attributes={"temperature": 7.0}
+            ),
+            hvac_mode_before=HVACMode.OFF,
+        )
+        mock_self = _make_mock_self(
+            trv_state=HVACMode.HEAT,
+            trv_attrs={"temperature": 25.5},
+            real_trvs={"climate.trv1": trv},
+        )
+        assert _setpoint_turned_during_cycle(mock_self, "climate.trv1") is False
+
+        trv.unread_report = UnreadReport(
+            state_before=State(
+                "climate.trv1", HVACMode.HEAT, attributes={"temperature": 7.0}
+            ),
+            hvac_mode_before=HVACMode.HEAT,
+        )
+        trv.switched_on_during_cycle = True
+        assert _setpoint_turned_during_cycle(mock_self, "climate.trv1") is False
+
+    @pytest.mark.asyncio
+    async def test_control_trv_refreshes_setpoints_after_switching_mode_on(self):
+        """A setpoint change during mode switch-on is corrected in the same cycle."""
+        trv = _default_trv_config(
+            last_hvac_mode=HVACMode.OFF,
+            hvac_mode=HVACMode.OFF,
+            commanded_setpoint=22.0,
+            system_mode_received=True,
+        )
+        mock_self = _make_mock_self(
+            trv_state=HVACMode.OFF,
+            trv_attrs={"temperature": 22.0},
+            heat_target_temperature=22.0,
+            real_trvs={"climate.trv1": trv},
+        )
+        live_state = State(
+            "climate.trv1", HVACMode.OFF, attributes={"temperature": 22.0}
+        )
+        mock_self.hass.states.get.side_effect = lambda _entity_id: live_state
+
+        async def _switch_on(_bt, _entity_id, mode):
+            nonlocal live_state
+            if mode == HVACMode.HEAT:
+                live_state = State(
+                    "climate.trv1", HVACMode.HEAT, attributes={"temperature": 25.5}
+                )
+            return True
+
+        with (
+            patch(_PATCHES["convert_outbound_states"]) as mock_convert,
+            patch(
+                _PATCHES["override_set_hvac_mode"], autospec=True, return_value=False
+            ),
+            patch(_PATCHES["set_hvac_mode"], autospec=True, side_effect=_switch_on),
+            patch(
+                _PATCHES["override_set_temperature"], autospec=True, return_value=False
+            ),
+            patch(_PATCHES["set_temperature"], autospec=True) as mock_set_temperature,
+            patch("asyncio.sleep", new=AsyncMock()),
+        ):
+            mock_convert.return_value = {
+                "temperature": 22.0,
+                "system_mode": HVACMode.HEAT,
+            }
+            assert await control_trv(mock_self, "climate.trv1") is True
+
+        mock_set_temperature.assert_awaited_once_with(mock_self, "climate.trv1", 22.0)
 
 
 # ---------------------------------------------------------------------------

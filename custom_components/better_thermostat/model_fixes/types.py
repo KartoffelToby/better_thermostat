@@ -125,7 +125,15 @@ class ModelFixTrv(Protocol):
 
     @property
     def last_valve_percent(self) -> float | None:
-        """Valve opening last commanded, or None before the first write."""
+        """Valve opening last commanded, or None while none is on record.
+
+        Nothing is on record before the first write, nor after a quirk
+        forgot a write the device did not take.
+        """
+        ...
+
+    def forget_valve_write(self) -> None:
+        """Forget the valve opening last commanded, so the next cycle writes it."""
         ...
 
 
@@ -215,6 +223,16 @@ class ModelFixHost(Protocol):
         ...
 
     @property
+    def window_sensor_entity_id(self) -> str | None:
+        """Entity id of the window sensor, if one is configured."""
+        ...
+
+    @property
+    def door_sensor_entity_id(self) -> str | None:
+        """Entity id of the door sensor, if one is configured."""
+        ...
+
+    @property
     def real_trvs(self) -> Mapping[str, ModelFixTrv]:
         """Per-TRV records, keyed by climate entity id."""
         ...
@@ -245,6 +263,19 @@ class OffsetConventionHost(Protocol):
     @property
     def real_trvs(self) -> Mapping[str, ModelFixTrv]:
         """Per-TRV records, keyed by climate entity id."""
+        ...
+
+
+class RegistryHost(Protocol):
+    """Surface a quirk reads Home Assistant's registries through.
+
+    The config flow asks some quirks before any thermostat exists, so this
+    asks for no more than a flow provides.
+    """
+
+    @property
+    def hass(self) -> HomeAssistant:
+        """Home Assistant core the caller is attached to."""
         ...
 
 
@@ -368,10 +399,15 @@ class OffsetRangeQuirk(Protocol):
 
 @runtime_checkable
 class IgnoredOffsetQuirk(Protocol):
-    """A quirk that knows its device ignores its calibration offset."""
+    """A quirk that knows when its device ignores its calibration offset.
 
-    CALIBRATION_OFFSET_IGNORED: Final[bool]
-    """Whether the device leaves every offset written to it unapplied."""
+    The answer may depend on how the device is paired: the same model can
+    apply its offset through one integration and ignore it through another.
+    """
+
+    def calibration_offset_ignored(self, host: RegistryHost, entity_id: str, /) -> bool:
+        """Whether the device leaves every offset written to it unapplied."""
+        ...
 
 
 @runtime_checkable

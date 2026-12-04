@@ -111,6 +111,7 @@ def _make_bt(state_mgr: _StateStub, trv_temperature: float | None) -> Thermostat
     bt.window_open = False
     bt.door_open = False
     bt.contact_open = False
+    bt.call_for_heat = True
     bt.contact_sensed_open = False
     bt.bt_hvac_mode = "heat"
     bt.outdoor_sensor_entity_id = None
@@ -261,6 +262,7 @@ def test_reid_sample_flags_an_open_window_with_window_detection_off() -> None:
     bt.room_temperature = 20.5
     bt.window_open = True
     bt.contact_open = False
+    bt.call_for_heat = True
     bt.contact_sensed_open = True
 
     _record_mpc_v2_reid_sample(

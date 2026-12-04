@@ -60,6 +60,7 @@ class MpcV2Adapter(ControlCycleGate):
         params: MpcV2Params | None = None,
         key: str | None = None,
         configure_flow_temperature: bool = False,
+        applied_valve_known: bool = True,
     ) -> None:
         params = params if params is not None else MpcV2Params(plant=make_plant_prior())
         # The controller reads the plant prior by reference, so a private copy
@@ -67,6 +68,7 @@ class MpcV2Adapter(ControlCycleGate):
         # caller's object.
         self._params = replace(params, plant=replace(params.plant))
         self._configure_flow_temperature = configure_flow_temperature
+        self._applied_valve_known = applied_valve_known
         if configure_flow_temperature:
             self.name = "mpc_v2+flow_temperature"
         self._state = MpcV2State()
@@ -91,7 +93,9 @@ class MpcV2Adapter(ControlCycleGate):
 
         The valve the plant received on the previous step goes in as
         ``applied_valve_percent``, as production passes the last confirmed write
-        of a single direct-valve TRV.
+        of a single direct-valve TRV. An adapter built with
+        ``applied_valve_known=False`` passes ``None`` instead, as production
+        does for a room with several TRVs.
         """
         if (
             self._configure_flow_temperature
@@ -106,7 +110,9 @@ class MpcV2Adapter(ControlCycleGate):
             outdoor_temperature=ctx.outdoor_temperature,
             window_open=ctx.window_open,
             heating_allowed=True,
-            applied_valve_percent=ctx.last_valve_percent,
+            applied_valve_percent=(
+                ctx.last_valve_percent if self._applied_valve_known else None
+            ),
             bt_name="benchmark",
             entity_id="bench_trv",
         )

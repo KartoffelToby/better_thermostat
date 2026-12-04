@@ -25,6 +25,7 @@ from custom_components.better_thermostat.model_fixes.types import (
     OffsetConventionHost,
     OffsetRangeQuirk,
     QuirkLoaderHost,
+    RegistryHost,
     SetpointOffsetQuirk,
     UnknownStateQuirk,
     ValveQuirk,
@@ -39,7 +40,10 @@ _LOGGER = logging.getLogger(__name__)
 # module that drives them instead. The Eurotronic Spirit Z and the Aeotec
 # ZWA021 are one device sold under two names, so one module covers both.
 # ZVIDAR Z-TRV-V01 is a clone of the same device and drives its valve the same
-# way, so it resolves onto that module too. Zigbee2MQTT drives the Danfoss
+# way, so it resolves onto that module too. The Eurotronic Stella Z is an
+# older device of its own, but it takes valve positions through the same
+# manufacturer-specific thermostat mode and Multilevel Switch, so Z-Wave JS's
+# ``STELLA Z`` resolves onto that module as well. Zigbee2MQTT drives the Danfoss
 # Ally 014G2463, the Popp 701721 and the Hive UK7004240 through the
 # definition of the Danfoss Ally 014G2461, under their own model names. ZHA
 # names the same devices eTRV0100, eTRV0101 and eTRV0103 (Danfoss), eT093WRO
@@ -58,8 +62,16 @@ _LOGGER = logging.getLogger(__name__)
 # ZHA names a device with the model string it reports itself: the Bosch
 # BTH-RA RBSH-TRV0-ZB-EU or RBSH-TRV1-ZB-EU, the BTH-RM RBSH-RTH0-BAT-ZB-EU,
 # the BTH-RM230Z RBSH-RTH0-ZB-EU and the Aqara SRTS-A01 lumi.airrtc.agl001.
+#
+# Zigbee2MQTT names the Aqara Radiator thermostat W600 WT-A03E. It exposes
+# the same ``sensor`` selector (``internal``/``external``) and
+# ``external_temperature_input`` number as the SRTS-A01, so it resolves onto
+# that module. The W600 falls back to its own sensor after 75 minutes without
+# a written temperature; the 30-minute keepalive stays inside that window.
+# Under Matter the W600 reports the product id 18437 and has its own module.
 _QUIRK_MODULE_ALIASES = {
     "Spirit": "ZWA021",
+    "STELLA Z": "ZWA021",
     "Z-TRV-V01": "ZWA021",
     "014G2463": "014G2461",
     "701721": "014G2461",
@@ -90,6 +102,7 @@ _QUIRK_MODULE_ALIASES = {
     "RBSH-RTH0-BAT-ZB-EU": "BTH-RM",
     "RBSH-RTH0-ZB-EU": "BTH-RM230Z",
     "lumi.airrtc.agl001": "SRTS-A01",
+    "WT-A03E": "SRTS-A01",
 }
 
 
@@ -222,27 +235,35 @@ def quirk_writes_valve(model_quirks: object) -> bool:
     return isinstance(model_quirks, ValveQuirk)
 
 
-def quirk_ignores_calibration_offset(model_quirks: object) -> bool:
-    """Answer whether a model's quirk declares that its device ignores the offset.
+def quirk_ignores_calibration_offset(
+    model_quirks: object, host: RegistryHost, entity_id: str
+) -> bool:
+    """Answer whether a model's quirk says that this TRV ignores its offset.
 
     A device that takes the offset into its entity and leaves it out of
     the temperature it reports and regulates on cannot be calibrated by
-    offset: every correction written to it stays without effect.
+    offset: every correction written to it stays without effect. Whether a
+    device does may depend on the integration it is paired through, so the
+    quirk is asked about the TRV itself.
 
     Parameters
     ----------
     model_quirks : object
-        Quirk module loaded for a TRV.
+        Quirk module loaded for the TRV.
+    host : RegistryHost
+        Caller providing Home Assistant access, a thermostat or a flow.
+    entity_id : str
+        Entity id of the TRV.
 
     Returns
     -------
     bool
-        True when the module declares ``CALIBRATION_OFFSET_IGNORED``.
+        True when the module defines ``calibration_offset_ignored`` and it
+        answers True for this TRV.
     """
-    return (
-        isinstance(model_quirks, IgnoredOffsetQuirk)
-        and model_quirks.CALIBRATION_OFFSET_IGNORED
-    )
+    if not isinstance(model_quirks, IgnoredOffsetQuirk):
+        return False
+    return model_quirks.calibration_offset_ignored(host, entity_id)
 
 
 def lowest_applied_calibration_offset(
