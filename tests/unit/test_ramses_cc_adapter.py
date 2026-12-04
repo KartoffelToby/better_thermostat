@@ -156,51 +156,78 @@ async def test_zone_config_not_ready_withholds_write(adapter_env, attrs):
     hass.services.async_call.assert_not_awaited()
 
 
-@pytest.mark.parametrize(
-    ("temperature", "expected"), [(4.5, 5.5), (5.0, 5.5), (5.2, 5.5), (35.5, 35.0)]
-)
-async def test_heating_setpoints_clamped(adapter_env, temperature, expected):
+@pytest.mark.parametrize("temperature", [4.5, 5.0, 5.2, 35.5])
+async def test_out_of_range_heating_setpoints_withheld(adapter_env, temperature):
+    """The adapter must not silently clamp heating commands."""
     host, hass, _ = adapter_env
-    await ramses_cc.set_temperature(host, ENTITY_ID, temperature)
-    assert hass.services.async_call.await_args.args[2]["setpoint"] == expected
+
+    with pytest.raises(WriteWithheldError):
+        await ramses_cc.set_temperature(host, ENTITY_ID, temperature)
+
+    hass.services.async_call.assert_not_awaited()
 
 
-async def test_exposed_limits_override_zone_config_for_heating(adapter_env):
+@pytest.mark.parametrize("temperature", [6.0, 33.0])
+async def test_exposed_limits_enforced_for_heating(adapter_env, temperature):
+    """Heating writes must respect controller-reported setpoint bounds."""
     host, hass, _ = adapter_env
     hass.states.get.return_value = State(
         ENTITY_ID,
         "heat",
         {**ZONE_ATTRS, "setpoint_bounds": {"min_temp": 7.0, "max_temp": 30.0}},
     )
-    await ramses_cc.set_temperature(host, ENTITY_ID, 6.0)
-    assert hass.services.async_call.await_args.args[2]["setpoint"] == 7.0
 
-    hass.services.async_call.reset_mock()
-    await ramses_cc.set_temperature(host, ENTITY_ID, 33.0)
-    assert hass.services.async_call.await_args.args[2]["setpoint"] == 30.0
+    with pytest.raises(WriteWithheldError):
+        await ramses_cc.set_temperature(host, ENTITY_ID, temperature)
 
-    hass.services.async_call.reset_mock()
+    hass.services.async_call.assert_not_awaited()
+
+
+async def test_exposed_limits_do_not_affect_explicit_off(adapter_env):
+    """Explicit OFF must still use config.min_temp."""
+    host, hass, _ = adapter_env
+    hass.states.get.return_value = State(
+        ENTITY_ID,
+        "heat",
+        {**ZONE_ATTRS, "setpoint_bounds": {"min_temp": 7.0, "max_temp": 30.0}},
+    )
+
     await ramses_cc.set_hvac_mode(host, ENTITY_ID, "off")
+
     assert hass.services.async_call.await_args.args[2]["setpoint"] == 5.0
 
 
-async def test_exposed_min_below_off_threshold_still_stays_above_off(adapter_env):
+async def test_exposed_min_below_off_threshold_enforces_heating_floor(adapter_env):
+    """Heating must remain above the RAMSES OFF threshold."""
     host, hass, _ = adapter_env
     hass.states.get.return_value = State(
         ENTITY_ID,
         "heat",
         {**ZONE_ATTRS, "setpoint_bounds": {"min_temp": 4.0, "max_temp": 30.0}},
     )
-    await ramses_cc.set_temperature(host, ENTITY_ID, 4.0)
+
+    with pytest.raises(WriteWithheldError):
+        await ramses_cc.set_temperature(host, ENTITY_ID, 5.0)
+
+    hass.services.async_call.assert_not_awaited()
+
+    await ramses_cc.set_temperature(host, ENTITY_ID, 5.5)
     assert hass.services.async_call.await_args.args[2]["setpoint"] == 5.5
 
 
 async def test_heating_uses_advertised_temperature_step(adapter_env):
+    """The heating minimum must account for the RF temperature step."""
     host, hass, _ = adapter_env
     hass.states.get.return_value = State(
         ENTITY_ID, "heat", {**ZONE_ATTRS, "target_temp_step": 1.0}
     )
-    await ramses_cc.set_temperature(host, ENTITY_ID, 5.0)
+
+    with pytest.raises(WriteWithheldError):
+        await ramses_cc.set_temperature(host, ENTITY_ID, 5.5)
+
+    hass.services.async_call.assert_not_awaited()
+
+    await ramses_cc.set_temperature(host, ENTITY_ID, 6.0)
     assert hass.services.async_call.await_args.args[2]["setpoint"] == 6.0
 
 
@@ -238,4 +265,28 @@ async def test_unsupported_write_channels_do_nothing(adapter_env):
     host, hass, _ = adapter_env
     assert await ramses_cc.set_valve(host, ENTITY_ID, 50.0) is None
     assert await ramses_cc.set_calibration_offset(host, ENTITY_ID, 1.0) is False
+    hass.services.async_call.assert_not_awaited()
+
+
+async def test_changed_bounds_withhold_previous_heating_setpoint(adapter_env):
+    """A bounds change must not silently modify an existing command."""
+    host, hass, _ = adapter_env
+
+    # Initial bounds allow 6°C.
+    await ramses_cc.set_temperature(host, ENTITY_ID, 6.0)
+    assert hass.services.async_call.await_args.args[2]["setpoint"] == 6.0
+
+    hass.services.async_call.reset_mock()
+
+    # Controller updates its minimum to 7°C.
+    hass.states.get.return_value = State(
+        ENTITY_ID,
+        "heat",
+        {**ZONE_ATTRS, "setpoint_bounds": {"min_temp": 7.0, "max_temp": 30.0}},
+    )
+
+    # The original 6°C command is now invalid.
+    with pytest.raises(WriteWithheldError):
+        await ramses_cc.set_temperature(host, ENTITY_ID, 6.0)
+
     hass.services.async_call.assert_not_awaited()

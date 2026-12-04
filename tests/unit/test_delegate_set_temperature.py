@@ -5,17 +5,23 @@ by has to be a Celsius step. The step a device publishes in its state is in the
 device's own unit and is therefore not one of them.
 """
 
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.const import UnitOfTemperature
-from homeassistant.core import State
+from homeassistant.core import Context, State
 import pytest
 
+from custom_components.better_thermostat.adapters import delegate, ramses_cc
 from custom_components.better_thermostat.adapters.delegate import (
     set_temperature,
     setpoint_on_device_grid,
 )
-from tests.factories import ThermostatStandIn, trv_record
+from tests.factories import (
+    ThermostatStandIn,
+    make_entity_registry,
+    make_registry_entry,
+    trv_record,
+)
 
 ENTITY_ID = "climate.trv"
 
@@ -209,10 +215,7 @@ async def test_ramses_heating_floor_is_recorded_and_dispatched(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("requested", "expected"),
-    [(6.0, 7.0), (33.0, 30.0)],
-)
+@pytest.mark.parametrize(("requested", "expected"), [(6.0, 7.0), (33.0, 30.0)])
 async def test_ramses_uses_live_bounds_instead_of_cached_limits(
     bt, requested, expected
 ):
@@ -228,9 +231,97 @@ async def test_ramses_uses_live_bounds_instead_of_cached_limits(
     trv.target_temp_step = 0.5
 
     bounds = ramses_cc.ZoneBounds(heat_off=5.0, heat_min=7.0, heat_max=30.0)
-    with patch.object(ramses_cc, "resolve_zone_bounds", return_value=bounds):
+
+    with patch.object(
+        ramses_cc, "resolve_zone_bounds", return_value=bounds
+    ) as mock_resolver:
         assert setpoint_on_device_grid(bt, ENTITY_ID, requested) == expected
         await set_temperature(bt, ENTITY_ID, requested)
 
+    mock_resolver.assert_called()
+    assert all(
+        call.args == (bt.hass, ENTITY_ID) and not call.kwargs
+        for call in mock_resolver.call_args_list
+    )
+
     assert trv.commanded_setpoint == expected
     trv.adapter.set_temperature.assert_awaited_once_with(bt, ENTITY_ID, expected)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("min_at_write", "expected_payload"),
+    [
+        (7.0, 7.0),  # Bounds unchanged: send normalized setpoint
+        (8.0, None),  # Bounds changed: withhold the write
+    ],
+)
+async def test_ramses_delegate_service_payload_on_bounds_change(
+    bt, min_at_write, expected_payload
+):
+    """The adapter must never send a different setpoint than BT recorded."""
+    trv = bt.real_trvs[ENTITY_ID]
+    trv.integration = "ramses_cc"
+    trv.adapter = ramses_cc
+    trv.min_temp = 5.0  # Stale cached minimum
+    trv.max_temp = 35.0
+    trv.target_temp_step = 0.5
+
+    bt.context = Context()
+    bt.hass.config.units.temperature_unit = UnitOfTemperature.CELSIUS
+    bt.hass.services.has_service.return_value = True
+    bt.hass.services.async_call = AsyncMock()
+
+    registry = make_entity_registry(
+        make_registry_entry(ENTITY_ID, platform="ramses_cc")
+    )
+
+    def zone_state(min_temp):
+        return State(
+            ENTITY_ID,
+            "heat",
+            {
+                "zone_index": 0,
+                "config": {"min_temp": 5.0, "max_temp": 35.0},
+                "setpoint_bounds": {"min_temp": min_temp, "max_temp": 30.0},
+                "target_temp_step": 0.5,
+            },
+        )
+
+    # Delegate initially sees a heating minimum of 7°C.
+    bt.hass.states.get.return_value = zone_state(7.0)
+
+    original_write = delegate._write_on_channel
+
+    async def write_after_bounds_change(host, entity_id, channel, what, write, value):
+        # Simulate controller bounds changing before dispatch.
+        bt.hass.states.get.return_value = zone_state(min_at_write)
+        return await original_write(host, entity_id, channel, what, write, value)
+
+    with (
+        patch.object(ramses_cc.er, "async_get", return_value=registry),
+        patch.object(
+            delegate, "_write_on_channel", side_effect=write_after_bounds_change
+        ),
+    ):
+        await set_temperature(bt, ENTITY_ID, 6.0)
+
+    # Delegate normalized 6°C to 7°C before recording.
+    assert trv.commanded_setpoint == 7.0
+
+    if expected_payload is None:
+        # Updated bounds invalidate the recorded command.
+        bt.hass.services.async_call.assert_not_awaited()
+    else:
+        # RAMSES receives exactly the recorded command.
+        bt.hass.services.async_call.assert_awaited_once_with(
+            "ramses_cc",
+            "set_zone_mode",
+            {
+                "entity_id": ENTITY_ID,
+                "mode": "permanent_override",
+                "setpoint": expected_payload,
+            },
+            blocking=True,
+            context=bt.context,
+        )

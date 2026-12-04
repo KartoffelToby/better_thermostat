@@ -175,9 +175,11 @@ async def set_zone_override(
                     "temperature": str(temperature),
                 },
             )
-        # Match the entity's advertised bounds, while remaining above the
-        # RAMSES minimum that would be interpreted as OFF.
-        temperature = max(bounds.heat_min, min(temperature, bounds.heat_max))
+
+        if temperature < bounds.heat_min or temperature > bounds.heat_max:
+            raise WriteWithheldError(
+                f"{entity_id}: RAMSES RF heating bounds changed before write"
+            )
     else:
         raise HomeAssistantError(
             translation_domain=DOMAIN,
