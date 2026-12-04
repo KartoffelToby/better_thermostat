@@ -7,6 +7,7 @@ device's own unit and is therefore not one of them.
 
 from unittest.mock import AsyncMock, MagicMock
 
+from homeassistant.const import UnitOfTemperature
 from homeassistant.core import State
 import pytest
 
@@ -162,3 +163,46 @@ def test_a_target_that_is_not_finite_is_compared_as_it_is(bt, target):
     held = setpoint_on_device_grid(bt, ENTITY_ID, target)
 
     assert held is target
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("off_min", "exposed_min", "requested", "expected"),
+    [
+        (5.0, 5.0, 5.0, 5.5),  # Standard zone
+        (6.0, 6.0, 6.0, 6.5),  # Custom OFF threshold
+        (5.0, 7.0, 7.0, 7.0),  # Exposed min above OFF threshold
+        (5.0, 4.0, 5.0, 5.5),  # Exposed min below OFF threshold
+        (5.0, 5.0, 6.0, 6.0),  # Normal heating
+    ],
+)
+async def test_ramses_heating_floor_is_recorded_and_dispatched(
+    bt, off_min, exposed_min, requested, expected
+):
+    """RAMSES heating writes and recorded setpoints use the same floor."""
+    trv = bt.real_trvs[ENTITY_ID]
+    trv.integration = "ramses_cc"
+    trv.min_temp = exposed_min
+    trv.target_temp_step = 0.5
+
+    bt.hass.config.units.temperature_unit = UnitOfTemperature.CELSIUS
+    bt.hass.states.get.return_value = State(
+        ENTITY_ID,
+        "heat",
+        attributes={
+            "config": {"min_temp": off_min, "max_temp": 35.0},
+            "target_temp_step": 0.5,
+        },
+    )
+
+    async def verify_recorded_before_write(_bt, _entity_id, value):
+        assert vars(trv)[_RECORDED_SETPOINT_FIELD] == value
+
+    trv.adapter.set_temperature.side_effect = verify_recorded_before_write
+
+    assert setpoint_on_device_grid(bt, ENTITY_ID, requested) == expected
+
+    await set_temperature(bt, ENTITY_ID, requested)
+
+    assert vars(trv)[_RECORDED_SETPOINT_FIELD] == expected
+    trv.adapter.set_temperature.assert_awaited_once_with(bt, ENTITY_ID, expected)
