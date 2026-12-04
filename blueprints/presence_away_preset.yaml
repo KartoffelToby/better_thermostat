@@ -2,7 +2,11 @@ blueprint:
   name: "Better Thermostat: Away preset when nobody is home"
   description: >
     Automatically activates the Away preset on Better Thermostat devices when
-    no one is home, and restores the normal (None) preset when someone arrives.
+    no one is home, and restores the normal (None) preset when the first person
+    arrives back. On that arrival only thermostats still in the Away preset are
+    switched, so a preset set meanwhile (e.g. Sleep from the night mode
+    blueprint) stays. An arrival while somebody else is already home changes
+    nothing.
     Uses any combination of person entities, device trackers, or a binary
     sensor (e.g. a group-based occupancy sensor) to determine presence.
     Requires the Away preset, and the preset chosen for arrival if it is not
@@ -51,7 +55,9 @@ blueprint:
 
     home_preset:
       name: Preset when home
-      description: Preset to restore when someone arrives home.
+      description: >
+        Preset to restore when the first person arrives home, on the
+        thermostats that are still in the Away preset.
       default: none
       selector:
         select:
@@ -84,6 +90,7 @@ blueprint:
 mode: restart
 
 variables:
+  thermostat_target: !input thermostat_target
   notify_target: !input notify_target
   enable_notify: !input enable_notify
   presence_entities: !input presence_entities
@@ -145,15 +152,93 @@ action:
                   title: "Better Thermostat – Away mode"
                   message: "🏠 Nobody home – thermostats switched to Away preset."
 
-      # ── Someone home → restore preset ─────────────────────────────────────
+      # ── First arrival → restore preset ────────────────────────────────────
+      # Reached only while someone is home, and taken only on an arrival: a
+      # departure while somebody stays home is not one. The arrival counts as
+      # the first unless another presence entity has been home for more than
+      # five minutes: people coming back together reach home a few moments
+      # apart, and each of their runs sees the others already home. Another
+      # person arriving while somebody has been home for longer leaves the
+      # thermostats alone.
       - conditions:
           - condition: template
-            value_template: "{{ anyone_home }}"
+            value_template: >
+              {{ trigger.to_state is not none
+                 and trigger.to_state.state in ['home', 'on'] }}
+          - condition: template
+            value_template: >
+              {% set entities = presence_entities if presence_entities is iterable
+                 and presence_entities is not string else [presence_entities] %}
+              {% set others = entities | reject('eq', trigger.entity_id) | list %}
+              {{ states | selectattr('entity_id', 'in', others)
+                 | selectattr('state', 'in', ['home', 'on'])
+                 | selectattr('last_changed', 'lt', now() - timedelta(minutes=5))
+                 | list | count == 0 }}
         sequence:
+          # The thermostats behind the target that are still in Away,
+          # resolved the way Home Assistant resolves a service target:
+          # entities (or all), devices, areas, floors and labels, without the
+          # hidden entities a device, area or label brings along, and without
+          # the exclude block. A preset set while the house was empty, e.g.
+          # Sleep, is left as it is.
+          - variables:
+              away_thermostats: >
+                {% set target = thermostat_target if thermostat_target is mapping
+                   else {} %}
+                {% set exclude = target.get('exclude')
+                   if target.get('exclude') is mapping else {} %}
+                {% set ns = namespace(selected=[], excluded=[]) %}
+                {% for part in [target, exclude] %}
+                  {% set r = namespace(direct=[], indirect=[], devices=[], areas=[]) %}
+                  {% for key, value in part.items() if key != 'exclude' %}
+                    {% set ids = value.split(',') | map('trim') | list
+                       if value is string else (value or []) | list %}
+                    {% if key == 'entity_id' %}
+                      {% if 'all' in ids %}
+                        {% set r.direct = r.direct
+                           + states.climate | map(attribute='entity_id') | list %}
+                      {% else %}
+                        {% set r.direct = r.direct + ids %}
+                      {% endif %}
+                    {% elif key == 'device_id' %}
+                      {% set r.devices = r.devices + ids %}
+                    {% elif key == 'area_id' %}
+                      {% set r.areas = r.areas + ids %}
+                    {% elif key == 'floor_id' %}
+                      {% for floor in ids %}
+                        {% set r.areas = r.areas + floor_areas(floor) | list %}
+                      {% endfor %}
+                    {% elif key == 'label_id' %}
+                      {% for label in ids %}
+                        {% set r.indirect = r.indirect + label_entities(label) | list %}
+                        {% set r.devices = r.devices + label_devices(label) | list %}
+                        {% set r.areas = r.areas + label_areas(label) | list %}
+                      {% endfor %}
+                    {% endif %}
+                  {% endfor %}
+                  {% for area in r.areas %}
+                    {% set r.indirect = r.indirect + area_entities(area) | list %}
+                  {% endfor %}
+                  {% for device in r.devices %}
+                    {% set r.indirect = r.indirect + device_entities(device) | list %}
+                  {% endfor %}
+                  {% if loop.first %}
+                    {% set ns.selected = r.direct
+                       + r.indirect | reject('is_hidden_entity') | list %}
+                  {% else %}
+                    {% set ns.excluded = r.direct + r.indirect %}
+                  {% endif %}
+                {% endfor %}
+                {{ ns.selected | reject('in', ns.excluded) | select('match', 'climate[.]')
+                   | unique | select('is_state_attr', 'preset_mode', 'away') | list }}
+          - condition: template
+            value_template: "{{ away_thermostats | count > 0 }}"
+
           - service: climate.set_preset_mode
             data:
               preset_mode: !input home_preset
-            target: !input thermostat_target
+            target:
+              entity_id: "{{ away_thermostats }}"
 
           - if:
               - condition: template

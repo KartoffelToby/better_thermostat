@@ -489,7 +489,7 @@ def _compute_mpc_balance(
                 tolerance_K=self.tolerance,
                 temperature_slope_K_per_min=self.temperature_slope,
                 window_open=self.contact_open,
-                heating_allowed=True,
+                heating_allowed=self.call_for_heat,
                 bt_name=self.device_name,
                 entity_id=entity_id,
                 outdoor_temperature=_get_current_outdoor_temperature(self),
@@ -932,7 +932,7 @@ def _compute_mpc_v2_balance(
                     room_temperature=mpc_room_temperature,
                     trv_temperature=trv_state.current_temperature,
                     window_open=self.contact_open,
-                    heating_allowed=True,
+                    heating_allowed=self.call_for_heat,
                     bt_name=self.device_name,
                     entity_id=entity_id,
                     outdoor_temperature=outdoor_temperature,
@@ -1040,7 +1040,7 @@ def _compute_tpi_balance(
                 target_temperature=self.heat_target_temperature,
                 outdoor_temperature=_get_current_outdoor_temperature(self),
                 window_open=self.contact_open,
-                heating_allowed=True,
+                heating_allowed=self.call_for_heat,
                 bt_name=self.device_name,
                 entity_id=entity_id,
             ),
@@ -1088,7 +1088,11 @@ def _compute_pid_balance(
 
     state_mgr = self.state_mgr
 
-    if self.contact_open is True or self.bt_hvac_mode == HVACMode.OFF:
+    if (
+        self.contact_open is True
+        or self.bt_hvac_mode == HVACMode.OFF
+        or not self.call_for_heat
+    ):
         # Standby: no actuation, but the measurement chain keeps
         # following the room so control resumes bump-free (the first
         # post-standby cycle sees a fresh measurement and a small dt

@@ -41,7 +41,9 @@ if TYPE_CHECKING:
 class QuirkScratchpad(TypedDict, total=False):
     """Write state the quirk modules keep on a TRV record.
 
-    Each key belongs to the one quirk module that reads and writes it.
+    Each key belongs to the one quirk module that reads and writes it. The
+    record of what went out as the room temperature is forgotten when the TRV
+    is released, see ``Trv.forget_external_temperature_writes``.
     """
 
     _trvzb_valve_bump_seq: int
@@ -52,6 +54,12 @@ class QuirkScratchpad(TypedDict, total=False):
 
     _zwa021_valve_mode_engaged: bool
     """Whether the ZWA021 manufacturer-specific valve mode went through."""
+
+    _zwa021_external_temperature_last_sent: float
+    """Last room temperature reported to the ZWA021, in °C."""
+
+    _zwa021_external_temperature_sent_at: float
+    """Monotonic time of the last report, for the periodic refresh."""
 
     _danfoss_external_sensor_celsius: float
     """Room temperature the Danfoss Ally external room sensor input was last
@@ -81,6 +89,21 @@ class ModelFixTrv(Protocol):
         ...
 
     @property
+    def integration(self) -> str:
+        """Integration that owns the physical TRV."""
+        ...
+
+    @property
+    def local_temperature_calibration_entity(self) -> str | None:
+        """Discovered entity that publishes this TRV's local offset."""
+        ...
+
+    @local_temperature_calibration_entity.setter
+    def local_temperature_calibration_entity(self, value: str | None) -> None:
+        """Cache the discovered local offset entity."""
+        ...
+
+    @property
     def model(self) -> str:
         """Device model string."""
         ...
@@ -91,13 +114,26 @@ class ModelFixTrv(Protocol):
         ...
 
     @property
+    def external_temperature_writes_forgotten(self) -> int:
+        """How often the record of the room temperature sent was dropped."""
+        ...
+
+    @property
     def model_quirks(self) -> ModelQuirks:
         """Quirk module loaded for the TRV."""
         ...
 
     @property
     def last_valve_percent(self) -> float | None:
-        """Valve opening last commanded, or None before the first write."""
+        """Valve opening last commanded, or None while none is on record.
+
+        Nothing is on record before the first write, nor after a quirk
+        forgot a write the device did not take.
+        """
+        ...
+
+    def forget_valve_write(self) -> None:
+        """Forget the valve opening last commanded, so the next cycle writes it."""
         ...
 
 
@@ -187,6 +223,16 @@ class ModelFixHost(Protocol):
         ...
 
     @property
+    def window_sensor_entity_id(self) -> str | None:
+        """Entity id of the window sensor, if one is configured."""
+        ...
+
+    @property
+    def door_sensor_entity_id(self) -> str | None:
+        """Entity id of the door sensor, if one is configured."""
+        ...
+
+    @property
     def real_trvs(self) -> Mapping[str, ModelFixTrv]:
         """Per-TRV records, keyed by climate entity id."""
         ...
@@ -217,6 +263,19 @@ class OffsetConventionHost(Protocol):
     @property
     def real_trvs(self) -> Mapping[str, ModelFixTrv]:
         """Per-TRV records, keyed by climate entity id."""
+        ...
+
+
+class RegistryHost(Protocol):
+    """Surface a quirk reads Home Assistant's registries through.
+
+    The config flow asks some quirks before any thermostat exists, so this
+    asks for no more than a flow provides.
+    """
+
+    @property
+    def hass(self) -> HomeAssistant:
+        """Home Assistant core the caller is attached to."""
         ...
 
 
@@ -340,10 +399,15 @@ class OffsetRangeQuirk(Protocol):
 
 @runtime_checkable
 class IgnoredOffsetQuirk(Protocol):
-    """A quirk that knows its device ignores its calibration offset."""
+    """A quirk that knows when its device ignores its calibration offset.
 
-    CALIBRATION_OFFSET_IGNORED: Final[bool]
-    """Whether the device leaves every offset written to it unapplied."""
+    The answer may depend on how the device is paired: the same model can
+    apply its offset through one integration and ignore it through another.
+    """
+
+    def calibration_offset_ignored(self, host: RegistryHost, entity_id: str, /) -> bool:
+        """Whether the device leaves every offset written to it unapplied."""
+        ...
 
 
 @runtime_checkable
