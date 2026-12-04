@@ -55,6 +55,7 @@ from custom_components.better_thermostat.utils.controlling import (
     SETPOINT_RETRY_BACKOFF_MAX_S,
     SETPOINT_UNAPPLIED_WRITES_LIMIT,
     TaskManager,
+    _held_report_control_inputs,
     _mode_switched_during_cycle,
     _schedule_budget_retry,
     _setpoint_turned_during_cycle,
@@ -5972,3 +5973,18 @@ class TestUnappliedSetpointRun:
         mock_self.devices_errors = ["climate.other"]
 
         assert get_device_errors(mock_self) == ["climate.other", self.HEAD]
+
+
+def test_a_target_offset_change_is_a_changed_control_input():
+    """A cycle that saw the offset move acts on the report it read afterwards."""
+    entity = ThermostatStandIn()
+    entity.heat_target_temperature = 21.0
+    entity.cool_target_temperature = None
+    entity.bt_hvac_mode = HVACMode.HEAT
+    entity.target_offset = 0.0
+    trv = trv_record(entity_id="climate.trv")
+
+    before = _held_report_control_inputs(entity, trv)
+    entity.target_offset = 1.0
+
+    assert _held_report_control_inputs(entity, trv) != before
