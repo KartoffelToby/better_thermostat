@@ -51,22 +51,11 @@ class ZoneBounds(NamedTuple):
     heat_max: float
 
 
-def validate_zone(hass: HomeAssistant, entity_id: str) -> ZoneBounds:
-    """Validate the zone, preserving RAMSES RF's distinct OFF threshold."""
-    entry = er.async_get(hass).async_get(entity_id)
+def resolve_zone_bounds(hass: HomeAssistant, entity_id: str) -> ZoneBounds:
+    """Resolve heating bounds."""
     state = hass.states.get(entity_id)
-    if (
-        entry is None
-        or entry.platform != "ramses_cc"
-        or state is None
-        or state.domain != "climate"
-        or state.attributes.get("zone_index") is None
-    ):
-        raise HomeAssistantError(
-            translation_domain=DOMAIN,
-            translation_key="ramses_invalid_zone",
-            translation_placeholders={"entity": entity_id},
-        )
+    if state is None:
+        raise WriteWithheldError(f"{entity_id}: RAMSES RF zone state is not ready")
 
     # Zone entities may become available before their configuration (000A) is received.
     # Config is required to determine the HVAC OFF threshold.
@@ -121,10 +110,30 @@ def validate_zone(hass: HomeAssistant, entity_id: str) -> ZoneBounds:
             translation_placeholders={"entity": entity_id},
         )
 
+    return ZoneBounds(heat_off, effective_min, heat_max)
+
+
+def validate_zone(hass: HomeAssistant, entity_id: str) -> ZoneBounds:
+    """Check zone identity, limits, and write-service readiness."""
+    entry = er.async_get(hass).async_get(entity_id)
+    state = hass.states.get(entity_id)
+    if (
+        entry is None
+        or entry.platform != "ramses_cc"
+        or state is None
+        or state.domain != "climate"
+        or state.attributes.get("zone_index") is None
+    ):
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="ramses_invalid_zone",
+            translation_placeholders={"entity": entity_id},
+        )
+
+    bounds = resolve_zone_bounds(hass, entity_id)
     if not hass.services.has_service("ramses_cc", "set_zone_mode"):
         raise WriteWithheldError(f"{entity_id}: RAMSES RF set_zone_mode is not ready")
-
-    return ZoneBounds(heat_off, effective_min, heat_max)
+    return bounds
 
 
 async def get_info(self: AdapterProbeHost, entity_id: str) -> DeviceChannels:

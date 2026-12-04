@@ -328,26 +328,26 @@ def _onto_device_grid(
     except TypeError, ValueError, OverflowError:
         rounded = float(t)
 
-    # Clamp to the device range once startup has read its minimum
+    # Clamp to the device range once startup has read its minimum.
     trv = self.real_trvs.get(entity_id)
     if trv is not None and trv.min_temp is not None:
         low = float(trv.min_temp)
         high = float(trv.max_temp)
+
+        if trv.integration == "ramses_cc":
+            from .ramses_cc import resolve_zone_bounds
+
+            try:
+                bounds = resolve_zone_bounds(self.hass, entity_id)
+                low, high = bounds.heat_min, bounds.heat_max
+            except WriteWithheldError:
+                # Config (000A) is pending; the adapter will withhold the write.
+                pass
+
         if rounded < low:
             rounded = low
         elif rounded > high:
             rounded = high
-
-        # RAMSES interprets setpoints <= config.min_temp as HVAC OFF.
-        # Keep heating above that threshold.
-        # Ref: https://github.com/ramses-rf/ramses_cc/blob/a9d0598c720f64f907b32b1e05b5f60ff4064044/custom_components/ramses_cc/climate.py#L844-L853
-        if trv.integration == "ramses_cc":
-            state = self.hass.states.get(entity_id)
-            config = state.attributes.get("config") if state else None
-
-            if isinstance(config, Mapping) and config.get("min_temp") is not None:
-                heat_off = float(config["min_temp"])
-                rounded = max(rounded, heat_off + step)
 
     return rounded, step
 

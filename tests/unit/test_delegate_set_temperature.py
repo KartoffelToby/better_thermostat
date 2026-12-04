@@ -206,3 +206,31 @@ async def test_ramses_heating_floor_is_recorded_and_dispatched(
 
     assert vars(trv)[_RECORDED_SETPOINT_FIELD] == expected
     trv.adapter.set_temperature.assert_awaited_once_with(bt, ENTITY_ID, expected)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("requested", "expected"),
+    [(6.0, 7.0), (33.0, 30.0)],
+)
+async def test_ramses_uses_live_bounds_instead_of_cached_limits(
+    bt, requested, expected
+):
+    """Record and dispatch live RAMSES limits, not the cached TRV limits."""
+    from unittest.mock import patch
+
+    from custom_components.better_thermostat.adapters import ramses_cc
+
+    trv = bt.real_trvs[ENTITY_ID]
+    trv.integration = "ramses_cc"
+    trv.min_temp = 5.0  # Stale: actual RAMSES minimum is 7.0.
+    trv.max_temp = 35.0  # Stale: actual RAMSES maximum is 30.0.
+    trv.target_temp_step = 0.5
+
+    bounds = ramses_cc.ZoneBounds(heat_off=5.0, heat_min=7.0, heat_max=30.0)
+    with patch.object(ramses_cc, "resolve_zone_bounds", return_value=bounds):
+        assert setpoint_on_device_grid(bt, ENTITY_ID, requested) == expected
+        await set_temperature(bt, ENTITY_ID, requested)
+
+    assert trv.commanded_setpoint == expected
+    trv.adapter.set_temperature.assert_awaited_once_with(bt, ENTITY_ID, expected)
