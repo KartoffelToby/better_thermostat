@@ -220,14 +220,14 @@ class TestValveWrite:
 
     @pytest.mark.asyncio
     async def test_a_close_goes_out_without_the_trvzb_bump(self, monkeypatch):
-        """Closing from 60 to 20 writes 20 once, with no opening step before it."""
+        """Closing from 60 to 0 writes 0 once, with no opening step before it."""
         mock_self = _make_self()
         mock_self.real_trvs[ENTITY].last_valve_percent = 60
         monkeypatch.setattr(trvzb.er, "async_get", lambda hass: mock_self._registry)
 
-        assert await trv_zbt.override_set_valve(mock_self, ENTITY, 20) is True
+        assert await trv_zbt.override_set_valve(mock_self, ENTITY, 0) is True
 
-        assert _number_writes(mock_self) == [(HEATING_VALVE, 20), (IDLE_VALVE, 20)]
+        assert _number_writes(mock_self) == [(HEATING_VALVE, 0), (IDLE_VALVE, 0)]
 
     def test_the_readings_name_both_numbers(self, monkeypatch):
         """Both numbers are compared against the position that was written."""

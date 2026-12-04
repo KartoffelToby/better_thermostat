@@ -310,7 +310,10 @@ def observe_standby(
     and ``pid_last_time`` keep following the room. The first cycle after
     control resumes then sees a fresh measurement and a small ``dt`` —
     no derivative kick and no one-step integral jump computed from an
-    hours-old timestamp. The integral itself stays frozen.
+    hours-old timestamp. The integral itself stays frozen. Auto-tuning
+    starts over as it does after a learning pause: the side of the target
+    it compares against is dropped and its minimum interval restarts, so no
+    tuning step compares a reading from before the standby with one after.
     """
     room_temperature = inp_room_temperature
     if inp_room_temperature_filtered is not None:
@@ -324,6 +327,8 @@ def observe_standby(
     else:
         state.pid_last_meas = room_temperature
     state.pid_last_time = now
+    state.last_delta_sign = None
+    state.last_tune_ts = now
     return state
 
 

@@ -14,10 +14,12 @@ from homeassistant.helpers import entity_registry as er
 
 from custom_components.better_thermostat.model_fixes.types import (
     DEFAULT_VALVE_MAINTENANCE_INTERVAL_HOURS,
+    IgnoredOffsetQuirk,
     InitialTweakQuirk,
     MaintenanceIntervalQuirk,
     ModelFixHost,
     ModelQuirks,
+    RegistryHost,
     UnknownStateQuirk,
 )
 
@@ -52,6 +54,24 @@ def trv_state_unknown_as_available(self: ModelFixHost, entity_id: str) -> bool:
     bool
         False: an entity that says nothing about its device leaves the
         device unaccounted for.
+    """
+    return False
+
+
+def calibration_offset_ignored(self: RegistryHost, entity_id: str) -> bool:
+    """Answer whether the TRV ignores the calibration offset written to it.
+
+    Parameters
+    ----------
+    self : RegistryHost
+        Caller providing Home Assistant access. Unused by the default policy.
+    entity_id : str
+        Entity ID of the TRV. Unused by the default policy.
+
+    Returns
+    -------
+    bool
+        False: a device publishing an offset entity applies the offset.
     """
     return False
 
@@ -102,8 +122,8 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
             )
 
         # 1. Local calibration -> 0, unless the TRV regulates on a remote
-        # sensor bound to it: that offset shifts the room temperature the
-        # TRV controls on, and it is the user's.
+        # sensor bound to it: that offset is the user's, for the TRV's own
+        # sensor it falls back to.
         cal_entity = find_entity(
             ["number"],
             ["local_temperature_calibration", "local_calibration", "calibration"],
@@ -203,10 +223,17 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
         # 3. Away / Window detection -> Off
         if device_released(self, entity_id):
             return
-        # Window detection disable the interal trv window detection, its handled by better_thermostat
-        win_entity = find_entity(
-            ["switch"],
-            ["window_detection", "window_open", "window open", "open_window"],
+        # The TRV's own window detection gives way to a window or door sensor
+        # Better Thermostat watches. Without one it is the only detection the
+        # room has, and it stays as the user set it.
+        win_entity = (
+            find_entity(
+                ["switch"],
+                ["window_detection", "window_open", "window open", "open_window"],
+            )
+            if self.window_sensor_entity_id is not None
+            or self.door_sensor_entity_id is not None
+            else None
         )
         if win_entity:
             try:
@@ -276,9 +303,11 @@ class _Surface:
     VALVE_MAINTENANCE_INTERVAL_HOURS = VALVE_MAINTENANCE_INTERVAL_HOURS
     initial_tweak = staticmethod(initial_tweak)
     trv_state_unknown_as_available = staticmethod(trv_state_unknown_as_available)
+    calibration_offset_ignored = staticmethod(calibration_offset_ignored)
 
 
 _MODEL_QUIRKS: ModelQuirks = _Surface()
 _INITIAL_TWEAK_QUIRK: InitialTweakQuirk = _Surface()
 _MAINTENANCE_INTERVAL_QUIRK: MaintenanceIntervalQuirk = _Surface()
 _UNKNOWN_STATE_QUIRK: UnknownStateQuirk = _Surface()
+_IGNORED_OFFSET_QUIRK: IgnoredOffsetQuirk = _Surface()

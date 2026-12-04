@@ -112,6 +112,7 @@ def _make_bt(*, real_trvs: dict[str, Trv], unique_id: str = "bt_test") -> Any:
         # The real entity derives these from both contacts; the dispatcher
         # reads the combined flags, so the stand-in has to carry them too.
         contact_open=False,
+        call_for_heat=True,
         contact_sensed_open=False,
         kernel_state=SimpleNamespace(
             control_mode=SimpleNamespace(mode=ControlMode.OPTIMAL)

@@ -249,6 +249,10 @@ async def test_the_flow_accepts_only_no_calibration_for_a_bound_trv(
     assert result["step_id" if not options else "type"] == (
         "confirm" if not options else FlowResultType.CREATE_ENTRY
     )
+    # Saving the options reloads the entry in a task of its own; the reload
+    # has to finish before the test ends, or it adds the thermostat while
+    # Home Assistant stops and leaves its control queue running.
+    await hass.async_block_till_done()
 
 
 @pytest.mark.parametrize("fake_trv", [MATTER_OFFSET_TRV], indirect=True, ids=profile_id)
