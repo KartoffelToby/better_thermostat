@@ -328,10 +328,7 @@ class TestForcedZeroAddressesTheEntitysOwnDomain:
             calibration_entity, "unavailable", {"options": list(SELECT_OPTIONS)}
         )
 
-        with patch(
-            "custom_components.better_thermostat.adapters.base.asyncio.sleep",
-            AsyncMock(),
-        ):
+        with patch("asyncio.sleep", AsyncMock()):
             await base.wait_for_calibration_entity_or_timeout(
                 mock_self, ENTITY_ID, calibration_entity
             )
@@ -345,10 +342,7 @@ class TestForcedZeroAddressesTheEntitysOwnDomain:
         mock_self = _mock_self_with_select()
         mock_self.hass.states.get = lambda requested: None
 
-        with patch(
-            "custom_components.better_thermostat.adapters.base.asyncio.sleep",
-            AsyncMock(),
-        ):
+        with patch("asyncio.sleep", AsyncMock()):
             await base.wait_for_calibration_entity_or_timeout(
                 mock_self, ENTITY_ID, SELECT_CALIBRATION_ENTITY
             )
@@ -363,10 +357,7 @@ class TestForcedZeroAddressesTheEntitysOwnDomain:
             SELECT_CALIBRATION_ENTITY, "unavailable", {"options": ["-3k", "0k", "3k"]}
         )
 
-        with patch(
-            "custom_components.better_thermostat.adapters.base.asyncio.sleep",
-            AsyncMock(),
-        ):
+        with patch("asyncio.sleep", AsyncMock()):
             await base.wait_for_calibration_entity_or_timeout(
                 mock_self, ENTITY_ID, SELECT_CALIBRATION_ENTITY
             )
@@ -387,10 +378,7 @@ class TestForcedZeroAddressesTheEntitysOwnDomain:
             {"unit_of_measurement": "°F", "device_class": "temperature"},
         )
 
-        with patch(
-            "custom_components.better_thermostat.adapters.base.asyncio.sleep",
-            AsyncMock(),
-        ):
+        with patch("asyncio.sleep", AsyncMock()):
             await base.wait_for_calibration_entity_or_timeout(
                 mock_self, ENTITY_ID, CALIBRATION_ENTITY
             )
@@ -425,8 +413,7 @@ class TestNoZeroForReleasedDevices:
                 release_device(mock_self, ENTITY_ID, scope)
 
         with patch(
-            "custom_components.better_thermostat.adapters.base.asyncio.sleep",
-            AsyncMock(side_effect=released_during_the_third_wait),
+            "asyncio.sleep", AsyncMock(side_effect=released_during_the_third_wait)
         ):
             await base.wait_for_calibration_entity_or_timeout(
                 mock_self, ENTITY_ID, CALIBRATION_ENTITY
@@ -478,7 +465,7 @@ class TestModeAfterAnOffsetWrite:
         mode_write = AsyncMock(return_value=True)
 
         with (
-            patch.object(generic.asyncio, "sleep", AsyncMock()),
+            patch("asyncio.sleep", AsyncMock()),
             patch.object(generic, "delegate_set_hvac_mode", mode_write),
         ):
             result = await adapter.set_calibration_offset(mock_self, ENTITY_ID, -2.0)
@@ -494,7 +481,7 @@ class TestModeAfterAnOffsetWrite:
         mode_write = AsyncMock(return_value=True)
 
         with (
-            patch.object(generic.asyncio, "sleep", AsyncMock()),
+            patch("asyncio.sleep", AsyncMock()),
             patch.object(generic, "delegate_set_hvac_mode", mode_write),
         ):
             result = await adapter.set_calibration_offset(mock_self, ENTITY_ID, -2.0)

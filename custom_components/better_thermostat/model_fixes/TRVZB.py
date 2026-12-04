@@ -35,6 +35,7 @@ from custom_components.better_thermostat.utils.helpers import (
     state_is_assumed,
     state_is_live,
 )
+from custom_components.better_thermostat.utils.retry import pause
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -487,7 +488,7 @@ async def override_set_valve(self: ModelFixHost, entity_id: str, percent: int) -
 
             async def _delayed_set() -> None:
                 try:
-                    await asyncio.sleep(float(_TRVZB_CLOSE_BUMP_DELAY_S))
+                    await pause(float(_TRVZB_CLOSE_BUMP_DELAY_S))
                     if self.is_removed:
                         return
                     cur_state = self.real_trvs.get(entity_id)

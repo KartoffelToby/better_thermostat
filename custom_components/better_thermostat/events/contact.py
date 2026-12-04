@@ -36,6 +36,7 @@ from custom_components.better_thermostat.utils.helpers import (
     async_fire_logbook_entry,
     entry_issue_id,
 )
+from custom_components.better_thermostat.utils.retry import pause
 from custom_components.better_thermostat.utils.scheduler import request_control_cycle
 
 if TYPE_CHECKING:
@@ -339,7 +340,7 @@ async def _settle_contact_region(self: BetterThermostat, role: ContactRole) -> N
                 "opened" if region.phase == WindowPhase.OPENING else "closed",
                 remaining,
             )
-            await asyncio.sleep(remaining)
+            await pause(remaining)
         self.kernel_state = role.with_region(
             self.kernel_state,
             window_step(

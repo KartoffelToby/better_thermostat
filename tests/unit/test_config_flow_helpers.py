@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from homeassistant.const import CONF_NAME, UnitOfTemperature
 from homeassistant.core import State
 import pytest
+import voluptuous as vol
 
 from custom_components.better_thermostat.adapters.base import DeviceChannels
 from custom_components.better_thermostat.adapters.types import TrvAdapter
@@ -104,7 +105,10 @@ def _offered_calibration_mode(stored):
         system_unit=UnitOfTemperature.CELSIUS,
     )
     return next(
-        marker.default() for marker in fields if marker == CONF_CALIBRATION_MODE
+        marker.default()
+        for marker in fields
+        if isinstance(marker, vol.Required | vol.Optional)
+        and marker == CONF_CALIBRATION_MODE
     )
 
 

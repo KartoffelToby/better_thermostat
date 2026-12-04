@@ -149,6 +149,7 @@ from custom_components.better_thermostat.utils.retry import (
     DeviceCallTimeoutError,
     command_cancellation_as_disconnect,
     device_call_deadline,
+    pause,
 )
 from custom_components.better_thermostat.utils.scheduler import request_control_cycle
 from custom_components.better_thermostat.utils.snapshot import build_snapshot
@@ -480,7 +481,7 @@ def _schedule_budget_retry(
 
     async def _retry() -> None:
         try:
-            await asyncio.sleep(delay)
+            await pause(delay)
         finally:
             # A replacement retry owns the bookkeeping from here on.
             if trv.budget_retry is not None and trv.budget_retry.due_at == due_at:
@@ -676,7 +677,7 @@ def _schedule_anomaly_followup(self: BetterThermostat, now_monotonic: float) -> 
 
     async def _followup() -> None:
         try:
-            await asyncio.sleep(delay_seconds)
+            await pause(delay_seconds)
         except asyncio.CancelledError:
             return
         if self._anomaly_followup_due == due_at:
@@ -1374,7 +1375,7 @@ def _user_intent(self: BetterThermostat) -> _UserIntent:
 
 async def _requeue_failed_cycle(self: BetterThermostat, delay_seconds: float) -> None:
     """Request a control cycle once a failed cycle's pause has passed."""
-    await asyncio.sleep(delay_seconds)
+    await pause(delay_seconds)
     request_control_cycle(self)
 
 
@@ -1865,12 +1866,12 @@ async def control_queue(self: BetterThermostat) -> None:
         while True:
             if self.in_maintenance:
                 _end_offset_at_limit_runs(self, self.real_trvs)
-                await asyncio.sleep(1)
+                await pause(1)
                 continue
 
             if self.ignore_states or self.startup_running:
                 _end_offset_at_limit_runs(self, self.real_trvs)
-                await asyncio.sleep(1)
+                await pause(1)
                 continue
             else:
                 await self.control_queue_task.get()
@@ -3569,7 +3570,7 @@ async def control_trv(
         _stamp_heartbeat(self)
 
         # Let TRV state updates propagate before accepting new state events
-        await asyncio.sleep(TRV_STATE_SETTLE_S)
+        await pause(TRV_STATE_SETTLE_S)
         return True
     finally:
         if _suppression_owned:
@@ -3798,7 +3799,7 @@ async def check_system_mode(self: BetterThermostat, entity_id: str) -> bool:
                 _settled = True
                 break
             _confirming = True
-            await asyncio.sleep(WRITE_CONFIRM_SETTLE_SECONDS)
+            await pause(WRITE_CONFIRM_SETTLE_SECONDS)
             _timeout += int(WRITE_CONFIRM_SETTLE_SECONDS)
             continue
         _was_confirming = _confirming
@@ -3817,10 +3818,10 @@ async def check_system_mode(self: BetterThermostat, entity_id: str) -> bool:
             _timeout = 0
             _settled = _was_confirming
             break
-        await asyncio.sleep(1)
+        await pause(1)
         _timeout += 1
     if not _settled:
-        await asyncio.sleep(WRITE_CONFIRM_SETTLE_SECONDS)
+        await pause(WRITE_CONFIRM_SETTLE_SECONDS)
     trv.system_mode_received = True
     return True
 
@@ -3920,7 +3921,7 @@ async def check_target_temperature(
                 _settled = True
                 break
             _confirming = True
-            await asyncio.sleep(WRITE_CONFIRM_SETTLE_SECONDS)
+            await pause(WRITE_CONFIRM_SETTLE_SECONDS)
             _timeout += int(WRITE_CONFIRM_SETTLE_SECONDS)
             continue
         _was_confirming = _confirming
@@ -3962,10 +3963,10 @@ async def check_target_temperature(
             _timeout = 0
             _settled = _was_confirming
             break
-        await asyncio.sleep(1)
+        await pause(1)
         _timeout += 1
     if not _settled:
-        await asyncio.sleep(WRITE_CONFIRM_SETTLE_SECONDS)
+        await pause(WRITE_CONFIRM_SETTLE_SECONDS)
 
     if trv.last_setpoint_write_id == _awaited_write_id:
         trv.target_temperature_received = True
@@ -4065,9 +4066,9 @@ async def check_calibration(
                 )
                 _timeout = 0
                 break
-            await asyncio.sleep(1)
+            await pause(1)
             _timeout += 1
-        await asyncio.sleep(2)
+        await pause(2)
     finally:
         if trv.calibration_write_generation == generation:
             trv.calibration_received = True

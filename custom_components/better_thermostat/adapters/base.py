@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
@@ -23,6 +22,7 @@ from ..utils.helpers import (
     device_released,
     state_is_live,
 )
+from ..utils.retry import pause
 from .types import AdapterHost
 
 _LOGGER = logging.getLogger(__name__)
@@ -525,6 +525,6 @@ async def wait_for_calibration_entity_or_timeout(
                         exc_info=True,
                     )
                 return
-            await asyncio.sleep(5)
+            await pause(5)
             continue
         return

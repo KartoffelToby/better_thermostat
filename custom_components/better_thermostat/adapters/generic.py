@@ -6,7 +6,6 @@ used by Better Thermostat when a device-specific adapter does not exist.
 
 from __future__ import annotations
 
-import asyncio
 from itertools import pairwise
 import logging
 from typing import TYPE_CHECKING, Final
@@ -23,6 +22,7 @@ from ..utils.helpers import (
     supports_single_target_temperature,
     supports_temperature_range,
 )
+from ..utils.retry import pause
 from .base import (
     AdapterCapabilities,
     DeviceChannels,
@@ -638,7 +638,7 @@ async def set_calibration_offset(
             # so the mode is sent again once the head had time to report.
             # A head still in the mode is not told it again: a mode write
             # makes some heads fall back to a setpoint of their own.
-            await asyncio.sleep(3)
+            await pause(3)
             reported = self.hass.states.get(entity_id)
             if reported is None or reported.state != last_hvac_mode:
                 # The offset is on the wire whatever happens to the mode

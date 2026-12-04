@@ -284,7 +284,7 @@ from .utils.restore import (
     saved_cooling_target,
     saved_heating_target,
 )
-from .utils.retry import command_cancellation_as_disconnect
+from .utils.retry import command_cancellation_as_disconnect, pause
 from .utils.scheduler import request_control_cycle
 from .utils.state_manager import FilterState, StateManager, ThermalStats
 from .utils.telemetry import (
@@ -2375,7 +2375,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 # owns the rule for when waiting turns into reporting and
                 # stays quiet for the length of the grace window.
                 await check_critical_entities(self)
-                await asyncio.sleep(20)
+                await pause(20)
                 if self.is_removed:
                     return
                 continue
@@ -3561,7 +3561,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         """
         remaining = (grace_until - self.clock.now()).total_seconds()
         if remaining > 0:
-            await asyncio.sleep(remaining)
+            await pause(remaining)
         if self.is_removed:
             return
         try:
@@ -3661,7 +3661,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 )
 
         _LOGGER.debug("better_thermostat %s: sleeping 15s...", self.device_name)
-        await asyncio.sleep(15)
+        await pause(15)
         _LOGGER.debug(
             "better_thermostat %s: finding battery entities...", self.device_name
         )

@@ -151,6 +151,7 @@ class TestAnomalyEvidenceTracker:
     def test_sigma_arms_after_warmup_samples_and_freezes_when_held_or_anomalous(self):
         """Residual sigma stays None until warmup samples commit and freezes under holds or anomalies."""
         tracker = AnomalyEvidenceTracker()
+        evidence = None
         for step in range(DEFAULT_ARM_SAMPLES):
             t_mono = float((step + 1) * 60)
             alt_slope = -0.01 + (0.008 if step % 2 == 0 else -0.008)
@@ -191,6 +192,7 @@ class TestAnomalyEvidenceTracker:
         assert tracker.residual_samples == DEFAULT_ARM_SAMPLES
 
         # Extreme residual committed while learning_held=True or anomaly is SUSPECT leaves sigma frozen.
+        assert evidence is not None
         extreme_snap = make_snapshot(
             now_monotonic=3060.0,
             room_temperature=18.5,
@@ -339,6 +341,7 @@ class TestAnomalyEvidenceTracker:
     def test_windowed_room_slope_and_post_contact_flush(self):
         """Committed 3-minute room temperature window computes lag-free slope and suppresses post-contact EMA lag."""
         tracker = AnomalyEvidenceTracker()
+        ev = None
         for idx, temperature in enumerate((20.0, 20.0, 20.0, 19.6)):
             t_mono = float((idx + 1) * 60)
             ev, _ = tracker.observe_snapshot(
@@ -359,6 +362,7 @@ class TestAnomalyEvidenceTracker:
                 AnomalyState(),
             )
         # At t=240s, window spans t=60s (20.0) to t=240s (19.6): -0.4 K / 3 min = -0.1333 K/min.
+        assert ev is not None
         assert ev.slope_residual_kelvin_per_min == pytest.approx(-0.4 / 3.0, abs=0.01)
 
         # Rising room temperature reports positive slope immediately.

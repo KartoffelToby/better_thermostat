@@ -222,7 +222,7 @@ async def test_the_startup_zero_reaches_only_a_trv_known_to_regulate_on_its_own(
 
     with (
         patch.object(helpers.er, "async_get", return_value=_offset_registry()),
-        patch.object(base.asyncio, "sleep", AsyncMock()),
+        patch("asyncio.sleep", AsyncMock()),
     ):
         await base.wait_for_calibration_entity_or_timeout(host, TRV_ID, CALIBRATION_ID)
 

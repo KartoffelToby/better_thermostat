@@ -6,11 +6,11 @@ the Better Thermostat integration.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from typing import Final
 
 from ..utils.helpers import device_released
+from ..utils.retry import pause
 from .base import AdapterCapabilities
 from .generic import (
     discover_calibration_entity,
@@ -145,7 +145,7 @@ async def init(self: AdapterHost, entity_id: str) -> None:
 async def set_hvac_mode(self: AdapterHost, entity_id: str, hvac_mode: str) -> None:
     """Set new target hvac mode."""
     await generic_set_hvac_mode(self, entity_id, hvac_mode)
-    await asyncio.sleep(3)
+    await pause(3)
 
 
 async def set_valve(self: AdapterHost, entity_id: str, valve: float) -> None:
