@@ -23,6 +23,7 @@ from custom_components.better_thermostat.core.offset_limit import OffsetAtLimit
 from custom_components.better_thermostat.model_fixes.model_quirks import (
     quirk_ignores_calibration_offset,
     quirk_writes_valve,
+    requires_valve_only,
 )
 from custom_components.better_thermostat.model_fixes.types import (
     ModelQuirks,
@@ -519,7 +520,10 @@ class Trv:
         declared = self.adapter.CAPABILITIES if self.adapter is not None else None
         return bool(
             declared is not None
-            and declared.valve_only
+            and (
+                declared.valve_only
+                or requires_valve_only(self.model_quirks, self.adapter)
+            )
             and self.valve_position_entity
             and self.valve_position_writable
             and configured_calibration_output(self.advanced)
