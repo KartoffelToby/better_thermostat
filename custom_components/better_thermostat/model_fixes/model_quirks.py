@@ -606,6 +606,3 @@ def requires_valve_only(model_quirks: object, adapter: object) -> bool:
         isinstance(model_quirks, ValveOnlyQuirk)
         and model_quirks.requires_valve_only(adapter)
     )
-    return adapter_valve_only or integration in getattr(
-        quirks, "VALVE_ONLY_INTEGRATIONS", ()
-    )
