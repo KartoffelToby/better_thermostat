@@ -159,11 +159,11 @@ controller via [000A packet](https://github.com/ramses-rf/ramses_protocol/wiki/0
 
    ```yaml
    action: ramses_cc.send_packet
-      data:
-         device_id: "42:123456"   # controller identifier
-         verb: "RQ"
-         code: "000A"
-         payload: "00"            # zone identifier
+   data:
+      device_id: "42:123456"   # controller identifier
+      verb: "RQ"
+      code: "000A"
+      payload: "00"            # zone identifier
    ```
 
 ---

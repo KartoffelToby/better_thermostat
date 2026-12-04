@@ -187,7 +187,9 @@ async def test_exposed_limits_override_zone_config_for_heating(adapter_env):
 async def test_exposed_min_below_off_threshold_still_stays_above_off(adapter_env):
     host, hass, _ = adapter_env
     hass.states.get.return_value = State(
-        ENTITY_ID, "heat", {**ZONE_ATTRS, "min_temp": 4.0, "max_temp": 30.0}
+        ENTITY_ID,
+        "heat",
+        {**ZONE_ATTRS, "setpoint_bounds": {"min_temp": 4.0, "max_temp": 30.0}},
     )
     await ramses_cc.set_temperature(host, ENTITY_ID, 4.0)
     assert hass.services.async_call.await_args.args[2]["setpoint"] == 5.5
