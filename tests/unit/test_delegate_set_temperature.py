@@ -167,7 +167,7 @@ def test_a_target_that_is_not_finite_is_compared_as_it_is(bt, target):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("off_min", "exposed_min", "requested", "expected"),
+    ("min_off_temperature", "min_exposed_temperature", "requested", "expected"),
     [
         (5.0, 5.0, 5.0, 5.5),  # Standard zone
         (6.0, 6.0, 6.0, 6.5),  # Custom OFF threshold
@@ -177,12 +177,12 @@ def test_a_target_that_is_not_finite_is_compared_as_it_is(bt, target):
     ],
 )
 async def test_ramses_heating_floor_is_recorded_and_dispatched(
-    bt, off_min, exposed_min, requested, expected
+    bt, min_off_temperature, min_exposed_temperature, requested, expected
 ):
     """RAMSES heating writes and recorded setpoints use the same floor."""
     trv = bt.real_trvs[ENTITY_ID]
     trv.integration = "ramses_cc"
-    trv.min_temp = exposed_min
+    trv.min_temp = min_exposed_temperature
     trv.target_temp_step = 0.5
 
     bt.hass.config.units.temperature_unit = UnitOfTemperature.CELSIUS
@@ -190,7 +190,7 @@ async def test_ramses_heating_floor_is_recorded_and_dispatched(
         ENTITY_ID,
         "heat",
         attributes={
-            "config": {"min_temp": off_min, "max_temp": 35.0},
+            "config": {"min_temp": min_off_temperature, "max_temp": 35.0},
             "target_temp_step": 0.5,
         },
     )
