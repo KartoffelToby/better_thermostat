@@ -49,6 +49,7 @@ _LOGGER = logging.getLogger(__name__)
 # id leaves only that name, and it resolves onto the module of the id too.
 _QUIRK_MODULE_ALIASES = {
     "Spirit": "ZWA021",
+    "STELLA Z": "ZWA021",
     "Z-TRV-V01": "ZWA021",
     "014G2463": "014G2461",
     "701721": "014G2461",
