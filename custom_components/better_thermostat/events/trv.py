@@ -1083,6 +1083,7 @@ async def trigger_trv_change(
     if (
         _setpoint is not None
         and not earlier_turn
+        and not trv_report_is_unreadable(self, entity_id, new_state)
         and _note_copied_setpoint(self, trv, entity_id, _setpoint.raw)
         and not _setpoint.is_echo
     ):

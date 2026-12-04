@@ -2474,6 +2474,56 @@ class TestTargetTempAdoption:
         assert mock_bt.heat_target_temperature == 19.0
 
     @pytest.mark.asyncio
+    async def test_an_unavailable_event_read_after_recovery_leaves_the_copy(
+        self, mock_bt
+    ):
+        """An unavailable event's stale setpoint does not end the copy.
+
+        This TRV reports the peer's 25.0, and BT moves the peer on to 26.0. An
+        unavailable event that still names 22.0 arrives after the registry
+        shows the TRV back at 25.0. The TRV repeating 25.0 afterwards is no
+        press.
+        """
+        peer = _room_with_a_copying_peer(mock_bt)
+        await _report_setpoint(
+            mock_bt,
+            {"temperature": 22.0, "current_temperature": 18.0},
+            {"temperature": 25.0, "current_temperature": 18.0},
+        )
+        peer.commanded_setpoint = 26.0
+        peer.remember_setpoint_confirmed(26.0, peer.remember_setpoint_written(26.0))
+
+        mock_bt.hass.states.get.return_value = _make_state(
+            attributes={"temperature": 25.0, "current_temperature": 18.0}
+        )
+        stale = _make_state(
+            STATE_UNAVAILABLE,
+            attributes={"temperature": 22.0, "current_temperature": 18.0},
+        )
+        with patch(
+            "custom_components.better_thermostat.events.trv.convert_inbound_states",
+            return_value=HVACMode.HEAT,
+        ):
+            await trigger_trv_change(
+                mock_bt,
+                _make_event(
+                    mock_bt,
+                    new_state=stale,
+                    old_state=_make_state(
+                        attributes={"temperature": 25.0, "current_temperature": 18.0}
+                    ),
+                ),
+            )
+
+        await _report_setpoint(
+            mock_bt,
+            {"temperature": 25.0, "current_temperature": 18.0},
+            {"temperature": 25.0, "current_temperature": 18.5},
+        )
+        assert mock_bt.heat_target_temperature == 19.0
+        assert mock_bt.real_trvs[ENTITY_ID].copied_setpoint == 25.0
+
+    @pytest.mark.asyncio
     async def test_a_held_copy_is_not_read_as_a_turn_at_the_end_of_the_cycle(
         self, mock_bt
     ):
@@ -2580,6 +2630,36 @@ class TestTargetTempAdoption:
         await _hold(at_turn, repeated)
         await _hold(repeated, switched_off)
         mock_bt.ignore_states = False
+
+        await read_reports_held_during_cycle(mock_bt)
+
+        assert mock_bt.heat_target_temperature == 25.0
+
+    @pytest.mark.asyncio
+    async def test_a_visible_held_turn_is_no_copy_of_a_write_that_followed_it(
+        self, mock_bt
+    ):
+        """A held turn the device still shows stays a turn.
+
+        A cycle holds off a turn to 25.0 while the peer holds 24.0. BT then
+        writes the peer 25.0 before the cycle ends. The device still shows
+        25.0 when the cycle reads it, and the turn becomes the room target.
+        """
+        peer = _room_with_a_copying_peer(mock_bt)
+        peer.commanded_setpoint = 24.0
+        at_turn = _make_state(attributes={"temperature": 25.0})
+        mock_bt.hass.states.get.return_value = at_turn
+        mock_bt.ignore_states = True
+        await trigger_trv_change(
+            mock_bt,
+            _make_event(
+                mock_bt,
+                new_state=at_turn,
+                old_state=_make_state(attributes={"temperature": 22.0}),
+            ),
+        )
+        mock_bt.ignore_states = False
+        peer.commanded_setpoint = 25.0
 
         await read_reports_held_during_cycle(mock_bt)
 

@@ -1584,10 +1584,11 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
             context=Context(),
         )
         acted_on_before = _held_report_control_inputs(self, trv)
+        turn_hidden = held_turn is not None and _turn_hidden_by_later_report(
+            self, previous, state
+        )
         try:
-            if held_turn is not None and _turn_hidden_by_later_report(
-                self, previous, state
-            ):
+            if held_turn is not None and turn_hidden:
                 turned_from, turned_to = held_turn
                 await trigger_trv_change(
                     self,
@@ -1612,6 +1613,8 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
                 mode_settled=trv.system_mode_received is False,
                 request_cycle=False,
                 prior_hvac_mode=prior_hvac_mode,
+                earlier_turn=not turn_hidden
+                and _state_shows_held_turn(self, held_turn, state),
                 handovers=handovers,
                 held_state=unread.held_state,
             )
@@ -1638,6 +1641,26 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
             or _locked_device_moved(self, entity_id, trv, state)
         ):
             request_control_cycle(self)
+
+
+def _state_shows_held_turn(
+    self: BetterThermostat, held_turn: tuple[State, State] | None, state: State | None
+) -> bool:
+    """Return whether the state read at cycle end still shows a held turn.
+
+    The turn was no copy of a neighbour's write when it arrived. A write BT
+    sends a neighbour later in the cycle can land on the same value, so the
+    state that still shows the turn is read as the turn, not as a copy.
+    """
+    if held_turn is None:
+        return False
+    shown = read_setpoint_celsius(
+        self, state, TRV_SETPOINT_KEYS, "read_reports_held_during_cycle()"
+    )
+    turned_to = read_setpoint_celsius(
+        self, held_turn[1], TRV_SETPOINT_KEYS, "read_reports_held_during_cycle()"
+    )
+    return shown is not None and shown == turned_to
 
 
 def _turn_hidden_by_later_report(
