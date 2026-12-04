@@ -44,6 +44,7 @@ from .model_fixes.model_quirks import (
     load_model_quirks,
     quirk_ignores_calibration_offset,
     quirk_writes_valve,
+    requires_valve_only,
 )
 from .utils.advanced_flags import as_bool as _as_bool
 from .utils.const import (
@@ -1264,8 +1265,11 @@ async def _prepare_advanced_context(
         has_auto=_trv_supports_auto(flow, trv.entity_id),
         valve_only=(
             _adapter is not None
-            and _adapter.CAPABILITIES.valve_only
             and channels.valve_write
+            and (
+                _adapter.CAPABILITIES.valve_only
+                or await _model_requires_valve_only(flow, trv.entity_id, _adapter)
+            )
         ),
         bound_sensor=bound_sensor,
     )
@@ -2021,3 +2025,19 @@ def _stored_thermostats(value: object) -> dict[str, Mapping[str, object]]:
         and isinstance(entity_id := trv.get("trv"), str)
         and entity_id
     }
+
+async def _model_requires_valve_only(
+        flow: ConfigFlow | OptionsFlowHandler,
+        entity_id: str | None,
+        adapter: TrvAdapter,
+) -> bool:
+    """Check the valve-only policy for a device with a writable valve."""
+    if not entity_id:
+        return False
+    try:
+        model = await get_device_model(flow, entity_id)
+        quirks = await load_model_quirks(flow, model, entity_id)
+    except (RuntimeError, ValueError, TypeError, AttributeError, ImportError):
+        _LOGGER.debug("Valve-only quirk lookup failed for %s", entity_id, exc_info=True)
+        return False
+    return requires_valve_only(quirks, adapter)

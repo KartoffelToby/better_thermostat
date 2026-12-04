@@ -64,6 +64,7 @@ OPTIONAL = (
     "local_calibration_shifts_setpoint",
     "local_calibration_inverted",
     "valve_readings",
+    "requires_valve_only",
 )
 SURFACE = REQUIRED + OPTIONAL
 

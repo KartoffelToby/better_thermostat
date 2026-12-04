@@ -27,6 +27,7 @@ from custom_components.better_thermostat.model_fixes.types import (
     QuirkLoaderHost,
     SetpointOffsetQuirk,
     UnknownStateQuirk,
+    ValveOnlyQuirk,
     ValveQuirk,
     ValveReading,
     ValveReadingsQuirk,
@@ -186,6 +187,16 @@ def quirk_writes_valve(model_quirks: object) -> bool:
     """
     return isinstance(model_quirks, ValveQuirk)
 
+from typing import Protocol, runtime_checkable
+
+
+@runtime_checkable
+class _ValveOnlyQuirk(Protocol):
+    def requires_valve_only(self, integration: str | None, /) -> bool: ...
+
+
+def quirk_requires_valve_only(quirks: object, integration: str | None) -> bool:
+    return isinstance(quirks, _ValveOnlyQuirk) and quirks.requires_valve_only(integration)
 
 def quirk_ignores_calibration_offset(model_quirks: object) -> bool:
     """Answer whether a model's quirk declares that its device ignores the offset.
@@ -588,3 +599,10 @@ def lowest_setpoint(self: ModelFixHost, entity_id: str, min_temp: float) -> floa
             lowest,
         )
     return lowest
+
+def requires_valve_only(model_quirks: object, adapter: object) -> bool:
+    """Whether direct valve control must skip thermostat commands."""
+    return (
+        isinstance(model_quirks, ValveOnlyQuirk)
+        and model_quirks.requires_valve_only(adapter)
+    )
