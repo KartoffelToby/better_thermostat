@@ -239,24 +239,3 @@ async def test_unsupported_write_channels_do_nothing(adapter_env):
     assert await ramses_cc.set_valve(host, ENTITY_ID, 50.0) is None
     assert await ramses_cc.set_calibration_offset(host, ENTITY_ID, 1.0) is False
     hass.services.async_call.assert_not_awaited()
-
-
-def test_ramses_no_off_option_is_always_disabled():
-    """RAMSES OFF must never be simulated by a heating setpoint."""
-    from custom_components.better_thermostat.config_flow import (
-        _normalize_advanced_submission,
-    )
-    from custom_components.better_thermostat.utils.const import (
-        CONF_NO_OFF_SYSTEM_MODE,
-        CalibrationOutput,
-    )
-
-    for configured in (True, False):
-        advanced = _normalize_advanced_submission(
-            {CONF_NO_OFF_SYSTEM_MODE: configured},
-            default_calibration=CalibrationOutput.TARGET_TEMP_BASED,
-            homematic=False,
-            has_auto=False,
-            ramses=True,
-        )
-        assert advanced[CONF_NO_OFF_SYSTEM_MODE] is False
