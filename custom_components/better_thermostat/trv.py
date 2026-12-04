@@ -246,6 +246,11 @@ class Trv:
     # device may report it again at any time, so it stays a value BT itself
     # wrote even once later writes are in flight.
     confirmed_setpoint: float | None = None
+    # The command in °C that confirmation answered. A device may confirm a
+    # write in another form, such as one step lower, so the confirmation of
+    # the current command is told apart from one of a command since replaced
+    # by this value, not by ``confirmed_setpoint`` itself.
+    confirmed_command: float | None = None
     # The control-path writes since that confirmation, oldest write first. A
     # device that did not take the latest write still reports an earlier one,
     # so every one of them remains a value BT itself wrote.
@@ -552,7 +557,11 @@ class Trv:
         return [pending.value for pending in self.pending_setpoints]
 
     def remember_setpoint_confirmed(
-        self, value: float | None, through_write_id: int = 0
+        self,
+        value: float | None,
+        through_write_id: int = 0,
+        *,
+        answering: float | None = None,
     ) -> None:
         """Record the confirmed command and retire the writes it covers.
 
@@ -573,11 +582,18 @@ class Trv:
             retire the writes up to and including this id; the default
             retires nothing, for callers that confirm without having waited.
             A confirmation older than one already recorded is dropped
+        answering : float | None
+            the command in °C the device answered; ``None`` takes the current
+            ``commanded_setpoint``, for callers that confirm what the device
+            holds against the command in place
         """
         if through_write_id < self.confirmed_write_id:
             return
         self.confirmed_write_id = through_write_id
         self.confirmed_setpoint = value
+        self.confirmed_command = (
+            self.commanded_setpoint if answering is None else answering
+        )
         self.pending_setpoints = [
             pending
             for pending in self.pending_setpoints

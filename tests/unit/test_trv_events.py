@@ -2251,6 +2251,42 @@ class TestTargetTempAdoption:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
+        ("peer_moved_on", "expected_target"),
+        [
+            pytest.param(False, 19.0, id="held_form_of_the_current_write"),
+            pytest.param(True, 28.0, id="held_form_of_a_replaced_write"),
+        ],
+    )
+    async def test_a_peers_write_held_in_another_form_is_no_press(
+        self, mock_bt, peer_moved_on, expected_target
+    ):
+        """A copy of the form the peer holds BT's write in is BT's write.
+
+        BT writes the peer 29.0, which the peer holds as 28.0, and this TRV
+        then reports 28.0. While 29.0 is the peer's command, 28.0 is that
+        write as the peer took it, and the room target stays 19.0. Once BT
+        has commanded the peer 30.0, 28.0 answers a replaced command and is
+        a turn.
+        """
+        _add_homematicip_peer(mock_bt)
+        peer = mock_bt.real_trvs[PEER_ID]
+        peer.commanded_setpoint = 29.0
+        peer.remember_setpoint_written(29.0)
+        peer.remember_setpoint_confirmed(28.0, peer.confirmed_write_id)
+        if peer_moved_on:
+            peer.commanded_setpoint = 30.0
+            peer.remember_setpoint_written(30.0)
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        trv.commanded_setpoint = 22.0
+        trv.remember_setpoint_confirmed(22.0, trv.remember_setpoint_written(22.0))
+        mock_bt.hass.states.get.side_effect = None
+
+        await _report_setpoint(mock_bt, {"temperature": 22.0}, {"temperature": 28.0})
+
+        assert mock_bt.heat_target_temperature == expected_target
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
         "copy_under_bt_context",
         [
             pytest.param(False, id="copy_under_its_own_context"),

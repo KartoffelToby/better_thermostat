@@ -3799,7 +3799,9 @@ async def check_target_temperature(
             _current_set_temperatures,
         ):
             if _confirming:
-                trv.remember_setpoint_confirmed(_expected_setpoint, _awaited_write_id)
+                trv.remember_setpoint_confirmed(
+                    _expected_setpoint, _awaited_write_id, answering=_awaited_setpoint
+                )
                 if trv.last_setpoint_write_id == _awaited_write_id:
                     clear_unapplied_setpoint(self, entity_id)
                 _timeout = 0
