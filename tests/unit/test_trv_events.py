@@ -2195,6 +2195,62 @@ class TestTargetTempAdoption:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
+        "peer_state",
+        [
+            pytest.param("confirms", id="peer_confirms_the_new_setpoint"),
+            pytest.param("pending", id="peer_has_not_confirmed_it_yet"),
+            pytest.param("unavailable", id="peer_dropped_out_before_the_write"),
+        ],
+    )
+    async def test_a_turn_back_to_the_previous_room_setpoint_is_a_press(
+        self, mock_bt, peer_state
+    ):
+        """A turn back to the setpoint a neighbour still holds is adopted.
+
+        Both TRVs hold 21.0 and a turn at this TRV moves the room to 22.0.
+        The peer either confirms 22.0, still has the write on the wire, or
+        dropped out before BT could write it and holds its 21.0 command. A
+        turn back to 21.0 at this TRV moves the room target back each time.
+        """
+        _add_homematicip_peer(mock_bt)
+        mock_bt.heat_target_temperature = 21.0
+        peer = mock_bt.real_trvs[PEER_ID]
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        for each in (trv, peer):
+            each.commanded_setpoint = 21.0
+            each.remember_setpoint_confirmed(21.0, each.remember_setpoint_written(21.0))
+        mock_bt.hass.states.get.side_effect = None
+        await _report_setpoint(mock_bt, {"temperature": 21.0}, {"temperature": 22.0})
+        assert mock_bt.heat_target_temperature == 22.0
+
+        trv.commanded_setpoint = 22.0
+        trv.remember_setpoint_confirmed(22.0, trv.remember_setpoint_written(22.0))
+        if peer_state != "unavailable":
+            peer.commanded_setpoint = 22.0
+            write_id = peer.remember_setpoint_written(22.0)
+            if peer_state == "confirms":
+                peer.remember_setpoint_confirmed(22.0, write_id)
+        reported = _make_state(attributes={"temperature": 21.0})
+        mock_bt.hass.states.get.side_effect = lambda entity_id: (
+            _make_state(STATE_UNAVAILABLE, attributes={"temperature": 21.0})
+            if entity_id == PEER_ID and peer_state == "unavailable"
+            else reported
+        )
+        event = _make_event(
+            mock_bt,
+            new_state=reported,
+            old_state=_make_state(attributes={"temperature": 22.0}),
+        )
+        with patch(
+            "custom_components.better_thermostat.events.trv.convert_inbound_states",
+            return_value=HVACMode.HEAT,
+        ):
+            await trigger_trv_change(mock_bt, event)
+
+        assert mock_bt.heat_target_temperature == 21.0
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
         "copy_under_bt_context",
         [
             pytest.param(False, id="copy_under_its_own_context"),

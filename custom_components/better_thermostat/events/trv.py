@@ -66,6 +66,7 @@ from custom_components.better_thermostat.utils.helpers import (
     room_mode_intent,
     setpoint_at_minimum,
     setpoint_echo_window,
+    state_is_live,
 )
 from custom_components.better_thermostat.utils.hvac_action import parse_hvac_action
 from custom_components.better_thermostat.utils.scheduler import request_control_cycle
@@ -226,6 +227,14 @@ def sibling_setpoint_writes(self: BetterThermostat, entity_id: str) -> list[floa
     among the values Better Thermostat wrote. A TRV released to the user is
     not Better Thermostat's to write, so its values do not count.
 
+    Only values the neighbour is meant to hold now count: its last command
+    and the writes still on the wire. The setpoint it confirmed last stands
+    in only while no command is known. A neighbour that has not yet taken
+    the room's new setpoint still confirms the previous one, which is the
+    value a user turns back to, so that confirmation would swallow the turn.
+    An unavailable neighbour takes no write and copies none, and its command
+    is the one from before it dropped out, so it counts with no value.
+
     Parameters
     ----------
     self : BetterThermostat
@@ -236,20 +245,26 @@ def sibling_setpoint_writes(self: BetterThermostat, entity_id: str) -> list[floa
     Returns
     -------
     list[float]
-        The last command, the confirmed setpoint and the writes still on the
-        wire of every other TRV the room controls, in °C.
+        The last command, or the confirmed setpoint where no command is
+        known, and the writes still on the wire of every other available TRV
+        the room controls, in °C.
     """
     values: list[float] = []
     for sibling_id, sibling in self.real_trvs.items():
-        if sibling_id == entity_id or device_released(self, sibling_id):
+        if (
+            sibling_id == entity_id
+            or device_released(self, sibling_id)
+            or not state_is_live(self.hass.states.get(sibling_id))
+        ):
             continue
+        current = (
+            sibling.commanded_setpoint
+            if sibling.commanded_setpoint is not None
+            else sibling.confirmed_setpoint
+        )
         values += [
             value
-            for value in (
-                sibling.commanded_setpoint,
-                sibling.confirmed_setpoint,
-                *sibling.echo_setpoint_values(),
-            )
+            for value in (current, *sibling.echo_setpoint_values())
             if value is not None
         ]
     return values
