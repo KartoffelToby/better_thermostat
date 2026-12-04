@@ -40,7 +40,10 @@ _LOGGER = logging.getLogger(__name__)
 # module that drives them instead. The Eurotronic Spirit Z and the Aeotec
 # ZWA021 are one device sold under two names, so one module covers both.
 # ZVIDAR Z-TRV-V01 is a clone of the same device and drives its valve the same
-# way, so it resolves onto that module too. Zigbee2MQTT drives the Danfoss
+# way, so it resolves onto that module too. The Eurotronic Stella Z is an
+# older device of its own, but it takes valve positions through the same
+# manufacturer-specific thermostat mode and Multilevel Switch, so Z-Wave JS's
+# ``STELLA Z`` resolves onto that module as well. Zigbee2MQTT drives the Danfoss
 # Ally 014G2463, the Popp 701721 and the Hive UK7004240 through the
 # definition of the Danfoss Ally 014G2461, under their own model names. ZHA
 # names the same devices eTRV0100, eTRV0101 and eTRV0103 (Danfoss), eT093WRO
@@ -68,6 +71,7 @@ _LOGGER = logging.getLogger(__name__)
 # Under Matter the W600 reports the product id 18437 and has its own module.
 _QUIRK_MODULE_ALIASES = {
     "Spirit": "ZWA021",
+    "STELLA Z": "ZWA021",
     "Z-TRV-V01": "ZWA021",
     "014G2463": "014G2461",
     "701721": "014G2461",
