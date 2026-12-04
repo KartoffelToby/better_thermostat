@@ -551,6 +551,11 @@ class Trv:
             or not device_offers_mode(self.hvac_modes, HVACMode.OFF)
             or advanced_flag(self.advanced, CONF_NO_OFF_SYSTEM_MODE)
         )
+
+        # RAMSES RF always supports explicit OFF through its zone setpoint.
+        if self.integration == "ramses_cc":
+            no_off = False
+
         return TrvCapabilities(
             supports_offset_write=offset_write,
             supports_valve_write=valve_write or quirk_valve,
