@@ -15,7 +15,7 @@ Because Better Thermostat talks through Home Assistant entities rather than dire
 | **ZHA (Zigbee Home Automation)** | ✅ All TRVs | ⚠️ Device-dependent (many TRVs hide offset in ZHA) | ⚠️ Rarely exposed | Works reliably via `Target Temperature Based` even when ZHA only creates a `climate` entity. |
 | **Shelly (Native HA)** | ✅ Shelly TRV Gen1 (`SHTRV-01`) | ✅ Where exposed | ✅ **Shelly BLU TRV** (via BLU Gateway Gen3) | Disable Shelly's internal auto-temp mode on BLU TRVs to unlock writable valve control (see below). |
 | **Homematic(IP) Local / OpenCCU** | ✅ All TRVs | ✅ Yes (via `select.*_temperature_offset` once un-ignored) | ❌ Not writable | Un-ignore `TEMPERATURE_OFFSET` in OpenCCU ([instructions](/configuration/#homematicip--openccu-enabling-offset-based-calibration)) and keep the **HomematicIP** 10-minute duty-cycle option enabled. |
-| **Z-Wave JS** | ✅ All TRVs | ✅ When exposed as a `number` entity (including `0.1 °C` / `0.01 °C` config parameters once enabled) | ✅ **Eurotronic Spirit Z / Aeotec `ZWA021`** | On `ZWA021`, Better Thermostat supports parameter 8 local offsets and engages *Manufacturer Specific* mode when `Direct Valve Based` is chosen. |
+| **Z-Wave JS** | ✅ All TRVs | ✅ When exposed as a `number` entity (including `0.1 °C` / `0.01 °C` config parameters once enabled) | ✅ **Eurotronic Spirit Z / Aeotec `ZWA021`**, Eurotronic `STELLA Z` | On `ZWA021`, Better Thermostat supports parameter 8 local offsets and engages *Manufacturer Specific* mode when `Direct Valve Based` is chosen. |
 | **tado° / deCONZ / Matter / Generic `climate`** | ✅ All TRVs | ✅ tado°, deCONZ, and any device exposing an offset entity | ❌ Usually not exposed | Works out of the box (Matter remote-sensing bindings automatically select `No Calibration`). |
 
 ---
@@ -54,7 +54,7 @@ Better Thermostat automatically detects the device model in Home Assistant's Dev
 | **`SBTR-001AEU` (`Shelly BLU TRV`)** | **Shelly BLU TRV (via BLU Gateway)** | Dedicated **`Direct Valve Based`** adapter (`0–100 %` valve actuator, `25 %` emergency opening on total sensor loss), or writes your room temperature to `external_temperature` when used in **`No Calibration`** mode with Shelly's own thermostat enabled. See dedicated setup rules below. |
 | **`SHTRV-01`** | **Shelly TRV (Gen1 Wi-Fi)** | Prevents `4.0 °C` minimum-setpoint writes from unintentionally reporting back as the user turning the thermostat `off` (floors active closing writes one `0.5 °C` step above `4.0 °C`). |
 | **`SPZB0001`** | **Eurotronic Spirit Zigbee** | Supports **`Direct Valve Based`** (`0–100 %`) and safely clamps **`Offset Based`** writes to the hardware's `±5.0 °C` limit. |
-| **`ZWA021`** | **Eurotronic Spirit Z / Aeotec Z-Wave** | Automatically switches the TRV into its hidden Z-Wave *Manufacturer Specific* mode (`Multilevel Switch`) when **`Direct Valve Based`** is selected, and supports Z-Wave parameter 8 (`0.1 °C` tenths of a degree, skipping reserved `-128`) for **`Offset Based`** calibration once enabled in Home Assistant. When parameter 8 is set to `-128` and **`No Calibration`** is selected, reports your room temperature to the TRV (see [Room temperature written to the TRV](#room-temperature-written-to-the-trv)). |
+| **`ZWA021`** | **Eurotronic Spirit Z / Aeotec Z-Wave** | Automatically switches the TRV into its hidden Z-Wave *Manufacturer Specific* mode (`Multilevel Switch`) when **`Direct Valve Based`** is selected, and supports Z-Wave parameter 8 (`0.1 °C` tenths of a degree, skipping reserved `-128`) for **`Offset Based`** calibration once enabled in Home Assistant. When parameter 8 is set to `-128` and **`No Calibration`** is selected, reports your room temperature to the TRV (see [Room temperature written to the TRV](#room-temperature-written-to-the-trv)). The Eurotronic `STELLA Z` gets the same **`Direct Valve Based`** handling; it has no offset parameter. |
 | **`COZB0001`** | **Eurotronic Comet Zigbee** (also when it reports `SPZB0001`, as under ZHA: Better Thermostat recognizes it by its IEEE address) | Compensates for firmware that applies `local_temperature_calibration` to the internal setpoint instead of the reported temperature reading. |
 | **`SEA801-Zigbee` / `SEA802-Zigbee`** | **Saswell / Tuya OEM Zigbee TRVs, Nous `H1Z`** (through ZHA they report `TS0601`; Better Thermostat recognizes them by their manufacturer string) | Normalizes offset rounding quirks. *(Hardware has a small local offset window—switch to **`Target Temperature Based`** if the radiator sits in a hot pocket!)* |
 | **`BTH-RM` / `BTH-RM230Z`** | **Bosch Smart Home Thermostats** (ZHA: `RBSH-RTH0-BAT-ZB-EU` / `RBSH-RTH0-ZB-EU`) | Adapts temperature ranges and dual-setpoint climate handling. |
@@ -91,7 +91,7 @@ Models with dedicated built-in handling in Better Thermostat:
 - `TS0601` (through ZHA: a Saswell SEA801/SEA802 head gets its handling, every other Tuya TRV passes its calibration through unchanged)
 - `TS0601_thermostat` (also Immax `07732L`, Emos `P5630S`, THALEOS `HY368`)
 - `TV02-Zigbee` (also Moes `ZTRV-ZX-TV01-MS`, `TV01-ZB` and `ZTRV-ZX-TV02`, AlecoAir `HA-08_THERMO`, GIEX `TV06`, EKF `ETT-8`)
-- `ZWA021` (Eurotronic Spirit Z / Aeotec ZWA021, Z-Wave)
+- `ZWA021` (Eurotronic Spirit Z / Aeotec ZWA021, Z-Wave; also ZVIDAR `Z-TRV-V01` and Eurotronic `STELLA Z`)
 
 ---
 
@@ -116,7 +116,7 @@ Some Matter thermostats, such as the Eve Thermo, can be bound to a room temperat
 
 - In setup and options, the thermostat accepts only the calibration mode **No Calibration**, and it is preselected. Any other mode would put a second control loop on top of the thermostat's own and is refused. A new thermostat starts on the calibration type **Target Temperature Based**.
 - Better Thermostat sends the target temperature unchanged, also for an entry configured before the binding.
-- Better Thermostat never writes or resets the thermostat's temperature offset. The offset shifts the bound sensor's reading on the device, so keep it at the value you set.
+- Better Thermostat never writes or resets the thermostat's temperature offset. While remote sensing is on, the Eve Thermo ignores that offset and regulates on the bound sensor's reading unchanged, so correct a wrong room reading on the sensor itself. The offset applies again once the thermostat falls back to its own sensor.
 
 While that binary sensor is unavailable, Better Thermostat still sends the target unchanged and leaves the offset alone; setup and options only insist on No Calibration while it is on. Window and door detection, grouping, presets and the rest of Better Thermostat keep working.
 

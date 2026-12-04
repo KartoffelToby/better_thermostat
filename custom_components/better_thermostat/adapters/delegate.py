@@ -319,6 +319,9 @@ def _onto_device_grid(
 ) -> tuple[float, float]:
     """Round a finite setpoint onto the TRV's step and clamp it to its range.
 
+    The top of that range is the highest setpoint the device holds, which can
+    be one step below the maximum it publishes.
+
     Returns the value and the step it was rounded by.
     """
     t = temperature
@@ -334,7 +337,7 @@ def _onto_device_grid(
     trv = self.real_trvs.get(entity_id)
     if trv is not None and trv.min_temp is not None:
         low = float(trv.min_temp)
-        high = float(trv.max_temp)
+        high = float(trv.setpoint_ceiling)
         if rounded < low:
             rounded = low
         elif rounded > high:
@@ -650,8 +653,8 @@ async def set_calibration_offset(
     would be computed on top of it.
 
     The offset of a TRV that regulates on a remote sensor bound to it is
-    the user's: it shifts the room temperature the TRV controls on, and is
-    not written either.
+    the user's, for the TRV's own sensor it falls back to, and is not
+    written either.
 
     Parameters
     ----------
