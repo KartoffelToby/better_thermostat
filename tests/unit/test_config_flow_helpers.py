@@ -38,6 +38,7 @@ from custom_components.better_thermostat.config_flow import (
 )
 from custom_components.better_thermostat.utils.const import (
     CONF_CALIBRATION_MODE,
+    CONF_NO_OFF_SYSTEM_MODE,
     CONF_OFF_TEMPERATURE,
     CONF_TARGET_TEMP_MAX,
     CONF_TARGET_TEMP_MIN,
@@ -638,3 +639,32 @@ def test_only_stored_thermostats_with_an_entity_id_are_found():
     assert _stored_thermostats([found, {"trv": ""}, {"trv": 5}, "climate.b"]) == {
         "climate.a": found
     }
+
+
+@pytest.mark.parametrize("configured", [True, False])
+def test_ramses_no_off_option_is_always_disabled(configured):
+    """RAMSES must always use explicit HVAC OFF."""
+    advanced = _normalize_advanced_submission(
+        {CONF_NO_OFF_SYSTEM_MODE: configured},
+        default_calibration=CalibrationOutput.TARGET_TEMP_BASED,
+        homematic=False,
+        has_auto=False,
+        ramses=True,
+    )
+
+    assert advanced[CONF_NO_OFF_SYSTEM_MODE] is False
+
+
+@pytest.mark.parametrize("ramses", [True, False])
+def test_ramses_no_off_option_visibility(ramses):
+    """Only non-RAMSES thermostats may configure setpoint-based OFF."""
+    fields = _build_advanced_fields(
+        sources=[{CONF_NO_OFF_SYSTEM_MODE: True}],
+        default_calibration=CalibrationOutput.TARGET_TEMP_BASED,
+        homematic=False,
+        has_auto=False,
+        system_unit=UnitOfTemperature.CELSIUS,
+        ramses=ramses,
+    )
+
+    assert any(marker == CONF_NO_OFF_SYSTEM_MODE for marker in fields) is not ramses

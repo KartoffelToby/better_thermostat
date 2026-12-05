@@ -174,6 +174,7 @@ from .utils.const import (
     CONF_DOOR_SENSORS,
     CONF_HUMIDITY_SENSOR,
     CONF_MODEL,
+    CONF_NO_OFF_SYSTEM_MODE,
     CONF_OFF_TEMPERATURE,
     CONF_OUTDOOR_SENSOR,
     CONF_PRESETS,
@@ -1805,6 +1806,11 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
 
         for trv in self.all_trvs:
             _advanced: TrvAdvanced = trv.get("advanced", {})
+            # Older RAMSES entries may have setpoint-based OFF enabled.
+            # RAMSES has a distinct OFF command; never simulate it with HEAT.
+            if trv["integration"] == "ramses_cc":
+                _advanced = _advanced.copy()
+                _advanced[CONF_NO_OFF_SYSTEM_MODE] = False
             _adapter = await load_adapter(self, trv["integration"], trv["trv"])
             # The device registry names the model the quirks are loaded for;
             # the model configured for this TRV stands in when it names none.

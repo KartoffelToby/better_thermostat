@@ -20,7 +20,12 @@ from homeassistant.components.climate.const import (
     PRESET_SLEEP,
     HVACMode,
 )
-from homeassistant.const import CONF_NAME, STATE_UNAVAILABLE, UnitOfTemperature
+from homeassistant.const import (
+    CONF_NAME,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+    UnitOfTemperature,
+)
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import (
     config_validation as cv,
@@ -712,6 +717,7 @@ def _build_advanced_fields(
     channels: DeviceChannels | None = None,
     system_unit: str,
     bound_sensor: bool = False,
+    ramses: bool = False,
 ) -> OrderedDict[vol.Marker, object]:
     views = [_without_balance_mode(source) for source in sources if source is not None]
 
@@ -787,11 +793,13 @@ def _build_advanced_fields(
             CONF_PROTECT_OVERHEATING, default=get_bool(CONF_PROTECT_OVERHEATING, True)
         )
     ] = bool
-    ordered[
-        vol.Optional(
-            CONF_NO_OFF_SYSTEM_MODE, default=get_bool(CONF_NO_OFF_SYSTEM_MODE, False)
-        )
-    ] = bool
+    if not ramses:
+        ordered[
+            vol.Optional(
+                CONF_NO_OFF_SYSTEM_MODE,
+                default=get_bool(CONF_NO_OFF_SYSTEM_MODE, False),
+            )
+        ] = bool
     ordered[
         vol.Optional(
             CONF_HEAT_AUTO_SWAPPED, default=get_bool(CONF_HEAT_AUTO_SWAPPED, False)
@@ -824,6 +832,7 @@ def _normalize_advanced_submission(
     default_calibration: CalibrationOutput,
     default_calibration_mode: CalibrationMode = DEFAULT_CALIBRATION_MODE,
     homematic: bool,
+    ramses: bool = False,
     has_auto: bool,
 ) -> _AdvancedDraft:
     normalized: _AdvancedDraft = {
@@ -835,7 +844,9 @@ def _normalize_advanced_submission(
             default_calibration_mode,
         ),
         CONF_PROTECT_OVERHEATING: _as_bool(data.get(CONF_PROTECT_OVERHEATING), False),
-        CONF_NO_OFF_SYSTEM_MODE: _as_bool(data.get(CONF_NO_OFF_SYSTEM_MODE), False),
+        CONF_NO_OFF_SYSTEM_MODE: (
+            False if ramses else _as_bool(data.get(CONF_NO_OFF_SYSTEM_MODE), False)
+        ),
         CONF_HEAT_AUTO_SWAPPED: _as_bool(data.get(CONF_HEAT_AUTO_SWAPPED), False),
         CONF_VALVE_MAINTENANCE: _as_bool(data.get(CONF_VALVE_MAINTENANCE), False),
         CONF_CHILD_LOCK: _as_bool(data.get(CONF_CHILD_LOCK), False),
@@ -1448,6 +1459,17 @@ def _unusable_climate_error(
         if registry_entry is not None and is_bt_climate_entity(registry_entry):
             return bt_error, {placeholder: entity_id}
         state = hass.states.get(entity_id)
+        # RAMSES RF controller and ventilation entities are not heating zones.
+        # Do not infer an entity type from missing attributes at startup.
+        if (
+            field == CONF_THERMOSTAT
+            and registry_entry is not None
+            and registry_entry.platform == "ramses_cc"
+            and state is not None
+            and state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN)
+            and state.attributes.get("zone_index") is None
+        ):
+            return "ramses_requires_heating_zone", {placeholder: entity_id}
         if (
             entity_id in kept_ids
             or state is None
@@ -1579,6 +1601,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 default_calibration=ctx.default_calibration,
                 default_calibration_mode=ctx.default_calibration_mode,
                 homematic=ctx.homematic,
+                ramses=trv.integration == "ramses_cc",
                 has_auto=ctx.has_auto,
             )
             errors = _bound_sensor_errors(ctx, advanced_data) | _valve_only_errors(
@@ -1620,6 +1643,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             default_calibration=ctx.default_calibration,
             default_calibration_mode=ctx.default_calibration_mode,
             homematic=ctx.homematic,
+            ramses=trv.integration == "ramses_cc",
             has_auto=ctx.has_auto,
             channels=ctx.channels,
             system_unit=self.hass.config.units.temperature_unit,
@@ -1772,6 +1796,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 default_calibration=ctx.default_calibration,
                 default_calibration_mode=ctx.default_calibration_mode,
                 homematic=ctx.homematic,
+                ramses=trv.integration == "ramses_cc",
                 has_auto=ctx.has_auto,
             )
             errors = _bound_sensor_errors(ctx, advanced_data) | _valve_only_errors(
@@ -1854,6 +1879,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             default_calibration=ctx.default_calibration,
             default_calibration_mode=ctx.default_calibration_mode,
             homematic=ctx.homematic,
+            ramses=trv.integration == "ramses_cc",
             has_auto=ctx.has_auto,
             channels=ctx.channels,
             system_unit=self.hass.config.units.temperature_unit,

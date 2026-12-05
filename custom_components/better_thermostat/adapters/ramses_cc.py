@@ -1,0 +1,232 @@
+"""RAMSES RF adapter for Honeywell Evohome heating zones."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+import logging
+import math
+from typing import NamedTuple
+
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
+
+from ..utils.const import DOMAIN
+from ..utils.helpers import state_is_live
+from ..utils.retry import WriteWithheldError
+from .base import AdapterCapabilities, DeviceChannels
+from .generic import (
+    get_calibration_offset,
+    get_calibration_offset_step,
+    get_max_calibration_offset,
+    get_min_calibration_offset,
+    init,
+)
+from .types import AdapterHost, AdapterProbeHost
+
+__all__ = (
+    "CAPABILITIES",
+    "get_calibration_offset",
+    "get_calibration_offset_step",
+    "get_info",
+    "get_max_calibration_offset",
+    "get_min_calibration_offset",
+    "init",
+    "set_calibration_offset",
+    "set_hvac_mode",
+    "set_temperature",
+    "set_valve",
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+CAPABILITIES = AdapterCapabilities(offset_write=False, valve_write=False)
+
+
+class ZoneBounds(NamedTuple):
+    """The OFF threshold and valid heating range for a RAMSES heating zone."""
+
+    heat_off: float
+    heat_min: float
+    heat_max: float
+
+
+def resolve_zone_bounds(hass: HomeAssistant, entity_id: str) -> ZoneBounds:
+    """Resolve heating bounds."""
+    state = hass.states.get(entity_id)
+    if state is None:
+        raise WriteWithheldError(f"{entity_id}: RAMSES RF zone state is not ready")
+
+    # Zone entities may become available before their configuration (000A) is received.
+    # Config is required to determine the HVAC OFF threshold.
+    config = state.attributes.get("config")
+    if not isinstance(config, Mapping) or any(
+        config.get(key) is None for key in ("min_temp", "max_temp")
+    ):
+        raise WriteWithheldError(f"{entity_id}: RAMSES RF zone config is not ready")
+
+    # Prefer controller-reported setpoint bounds, falling back to config.
+    bounds = state.attributes.get("setpoint_bounds")
+    if bounds is not None and not isinstance(bounds, Mapping):
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="ramses_invalid_zone_bounds",
+            translation_placeholders={"entity": entity_id},
+        )
+
+    bounds = bounds or {}
+
+    try:
+        heat_off = float(config["min_temp"])
+        heat_min = float(bounds.get("min_temp", heat_off))
+        heat_max = float(bounds.get("max_temp", config["max_temp"]))
+        step = float(state.attributes.get("target_temp_step", 0.5))
+    except (TypeError, ValueError, OverflowError) as err:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="ramses_invalid_zone_bounds",
+            translation_placeholders={"entity": entity_id},
+        ) from err
+
+    if (
+        not all(math.isfinite(v) for v in (heat_off, heat_min, heat_max, step))
+        or heat_off >= heat_max
+        or heat_min >= heat_max
+        or step <= 0
+    ):
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="ramses_invalid_zone_bounds",
+            translation_placeholders={"entity": entity_id},
+        )
+
+    # setpoint <= config.min_temp makes RAMSES report HVAC OFF.
+    # Never use that threshold (or anything below it) for heating.
+    effective_min = max(heat_min, heat_off + step)
+    if effective_min <= heat_off or effective_min > heat_max:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="ramses_invalid_zone_bounds",
+            translation_placeholders={"entity": entity_id},
+        )
+
+    return ZoneBounds(heat_off, effective_min, heat_max)
+
+
+def validate_zone(hass: HomeAssistant, entity_id: str) -> ZoneBounds:
+    """Check zone identity, limits, and write-service readiness."""
+    entry = er.async_get(hass).async_get(entity_id)
+    state = hass.states.get(entity_id)
+    if (
+        entry is None
+        or entry.platform != "ramses_cc"
+        or state is None
+        or state.domain != "climate"
+        or state.attributes.get("zone_index") is None
+    ):
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="ramses_invalid_zone",
+            translation_placeholders={"entity": entity_id},
+        )
+
+    bounds = resolve_zone_bounds(hass, entity_id)
+    if not hass.services.has_service("ramses_cc", "set_zone_mode"):
+        raise WriteWithheldError(f"{entity_id}: RAMSES RF set_zone_mode is not ready")
+    return bounds
+
+
+async def get_info(self: AdapterProbeHost, entity_id: str) -> DeviceChannels:
+    """Get info from TRV."""
+    return DeviceChannels(offset_write=False, valve_write=False)
+
+
+async def set_zone_override(
+    self: AdapterHost, entity_id: str, hvac_mode: str, temperature: float | None
+) -> None:
+    """Set zone temperature and handle HVAC states.
+
+    The default behavior of RAMSES is to set the target temperature to 25
+    degrees Celsius when the 'heat' HVAC mode is selected. That leads to the
+    conflict between Better Thermostat and RAMSES. While the first one is
+    trying to set the desired temperature, RAMSES keeps switching it to
+    the default
+
+    The workaround is to use the 'set_zone_mode' action provided by RAMSES,
+    which allows setting permament overrides for the zone.
+    """
+
+    state = self.hass.states.get(entity_id)
+    if not state_is_live(state):
+        raise WriteWithheldError(f"{entity_id} is unavailable")
+
+    bounds = validate_zone(self.hass, entity_id)
+
+    if hvac_mode == "off":
+        # Only explicit OFF requests are allowed at config.min_temp.
+        temperature = bounds.heat_off
+    elif hvac_mode == "heat":
+        if temperature is None or not math.isfinite(temperature):
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="ramses_invalid_setpoint",
+                translation_placeholders={
+                    "entity": entity_id,
+                    "temperature": str(temperature),
+                },
+            )
+
+        if temperature < bounds.heat_min or temperature > bounds.heat_max:
+            raise WriteWithheldError(
+                f"{entity_id}: RAMSES RF heating bounds changed before write"
+            )
+    else:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="ramses_unsupported_hvac_mode",
+            translation_placeholders={"entity": entity_id, "mode": hvac_mode},
+        )
+    _LOGGER.debug(
+        "RAMSES %s: HVAC mode '%s' with permanent override %.1f°C",
+        entity_id,
+        hvac_mode,
+        temperature,
+    )
+
+    await self.hass.services.async_call(
+        "ramses_cc",
+        "set_zone_mode",
+        {"entity_id": entity_id, "mode": "permanent_override", "setpoint": temperature},
+        blocking=True,
+        context=self.context,
+    )
+
+
+async def set_hvac_mode(self: AdapterHost, entity_id: str, hvac_mode: str) -> None:
+    """Control heating without RAMSES RF's default 25°C."""
+
+    # Temperature is applied by set_temperature().
+    if hvac_mode == "heat":
+        return
+
+    await set_zone_override(self, entity_id, hvac_mode, None)
+
+
+async def set_temperature(
+    self: AdapterHost, entity_id: str, temperature: float
+) -> None:
+    """Apply calculated setpoint as permanent override."""
+
+    await set_zone_override(self, entity_id, "heat", temperature)
+
+
+async def set_valve(self: AdapterHost, entity_id: str, valve: float) -> None:
+    """Evohome zones expose no writable valve state."""
+    return None
+
+
+async def set_calibration_offset(
+    self: AdapterHost, entity_id: str, calibration_offset: float
+) -> bool:
+    """Evohome zones expose no writable calibration offset."""
+    return False
