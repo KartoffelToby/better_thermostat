@@ -1054,8 +1054,8 @@ def _build_user_fields(
             key,
             selector.NumberSelector(
                 selector.NumberSelectorConfig(
-                    min=-50,
-                    max=100,
+                    min=32 if system_unit == UnitOfTemperature.FAHRENHEIT else 0,
+                    max=95 if system_unit == UnitOfTemperature.FAHRENHEIT else 35,
                     step=0.5,
                     mode=selector.NumberSelectorMode.BOX,
                     unit_of_measurement=system_unit,

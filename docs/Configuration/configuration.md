@@ -58,7 +58,7 @@ Screen 1 configures the room, its sensors, its comfort deadband (`Tolerance`), a
 - **What happens when you change it:** Right after closing a winter window, a pocket of cold air lingers around your room sensor. Waiting 2–5 minutes lets room air mix back toward its true temperature so Better Thermostat doesn't blast an unnecessary overshoot spike.
 
 #### `Temperature to hold while a window is open` *(Optional)*
-- **What it does:** Instead of turning the TRVs off, holds this temperature while the window is open, for example `12` as frost protection. Leave it empty to turn off. A TRV that only takes a valve position closes its valve.
+- **What it does:** Instead of turning the TRVs off, holds this temperature while the window is open, for example `12` as frost protection. Leave it empty to turn off. The hold only lowers the setpoint (it never exceeds the room target) and is not used while there is no call for heat. A TRV that only takes a valve position closes its valve. A TRV with its own thermostat in a direct-valve calibration mode keeps the valve position it had when the window opened; if that was closed, its own control cannot open it, so the hold does not heat.
 
 #### `Door sensor` *(Optional)*
 - **What it does:** Works just like `Window sensor`, with its own independent timers so interior hallway doors can tolerate normal foot traffic while still pausing heating if a door is propped open ([Door sensor](/faq/door-sensor/)). Heating resumes once **every** configured window *and* door reports closed.

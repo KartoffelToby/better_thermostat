@@ -181,16 +181,22 @@ def _open_contact_setpoint(snapshot: WorldSnapshot, state: KernelState) -> float
 
     Each open contact brings its own configured temperature, or none, which
     means off. A contact without one turns the heating off; otherwise the
-    lowest of the open contacts' temperatures rules.
+    lowest of the open contacts' temperatures rules, capped at the room
+    target. Without heat demand the heating stays off.
     """
-    temperatures = []
+    configured = []
     if state.window.effective_open:
-        temperatures.append(snapshot.window_open_temperature)
+        configured.append(snapshot.window_open_temperature)
     if state.door.effective_open:
-        temperatures.append(snapshot.door_open_temperature)
-    if None in temperatures:
+        configured.append(snapshot.door_open_temperature)
+    temperatures = [value for value in configured if value is not None]
+    if len(temperatures) < len(configured):
         return None
-    return min(temperatures)
+    # The hold only ever lowers the setpoint: an open contact never heats
+    # more than a closed one, and never without heat demand.
+    if not snapshot.call_for_heat:
+        return None
+    return min([*temperatures, snapshot.heat_target_temperature])
 
 
 def decide(

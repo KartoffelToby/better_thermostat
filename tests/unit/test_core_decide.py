@@ -669,6 +669,22 @@ class TestOpenContactTemperature:
         )
         assert all(t.setpoint == 12.0 for t in desired.trvs.values())
 
+    def test_hold_never_exceeds_the_room_target(self):
+        """A hold temperature above the room target is capped at the target."""
+        desired, _ = decide(
+            make_snapshot(window_open_temperature=25.0, heat_target_temperature=10.0),
+            make_state(window=self.OPEN),
+        )
+        assert all(t.setpoint == 10.0 for t in desired.trvs.values())
+
+    def test_no_heat_demand_keeps_the_trvs_off(self):
+        """Without a call for heat an open contact does not start heating."""
+        desired, _ = decide(
+            make_snapshot(window_open_temperature=12.0, call_for_heat=False),
+            make_state(window=self.OPEN),
+        )
+        assert all(t.hvac_mode == HvacMode.OFF for t in desired.trvs.values())
+
     def test_detection_off_ignores_the_temperature(self):
         """With window detection off the target rules as usual."""
         desired, _ = decide(

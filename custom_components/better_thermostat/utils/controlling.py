@@ -2859,9 +2859,9 @@ async def control_trv(
             if _passthrough:
                 if trv_desired.hvac_mode != HVACMode.OFF:
                     _LOGGER.debug(
-                        "better_thermostat %s: control mode HOLD - locking %s on "
-                        "the last known target %s",
+                        "better_thermostat %s: %s - holding %s on target %s",
                         self.device_name,
+                        "open contact" if _open_setback else "control mode HOLD",
                         entity_id,
                         trv_desired.setpoint,
                     )

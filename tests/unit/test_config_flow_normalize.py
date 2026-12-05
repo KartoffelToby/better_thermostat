@@ -232,5 +232,5 @@ def test_a_cleared_open_temperature_stays_empty_when_the_form_is_redisplayed():
     first_open = _open_temperature_marker({})
     redisplay = _open_temperature_marker({CONF_NAME: "Living Room"})
 
-    assert first_open.description["suggested_value"] == 15.0
-    assert not redisplay.description
+    assert (first_open.description or {})["suggested_value"] == 15.0
+    assert not (redisplay.description or {})
