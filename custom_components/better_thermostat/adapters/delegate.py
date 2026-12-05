@@ -345,6 +345,11 @@ def _onto_device_grid(
             try:
                 bounds = resolve_zone_bounds(self.hass, entity_id)
                 low, high = bounds.heat_min, bounds.heat_max
+
+                # Preserve a learned ceiling for the current zone maximum.
+                ceiling = trv.held_ceiling
+                if ceiling is not None and ceiling.published == high:
+                    high = min(high, ceiling.held)
             except WriteWithheldError:
                 # Config (000A) is pending; the adapter will withhold the write.
                 pass

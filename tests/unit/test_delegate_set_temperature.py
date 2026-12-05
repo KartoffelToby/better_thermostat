@@ -325,3 +325,45 @@ async def test_ramses_delegate_service_payload_on_bounds_change(
             blocking=True,
             context=bt.context,
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("cached_max", "live_max", "held_max", "expected"),
+    [
+        (35.0, 30.0, None, 30.0),  # Live maximum
+        (30.0, 30.0, 29.5, 29.5),  # Learned ceiling
+        (30.0, 35.0, 29.5, 35.0),  # Old ceiling must not apply
+    ],
+)
+async def test_ramses_respects_learned_setpoint_ceiling(
+    bt, cached_max, live_max, held_max, expected
+):
+    """Preserve learned ceilings only for the current RAMSES maximum."""
+    trv = bt.real_trvs[ENTITY_ID]
+    trv.integration = "ramses_cc"
+    trv.min_temp = 5.0
+    trv.max_temp = cached_max
+    trv.target_temp_step = 0.5
+
+    bt.hass.config.units.temperature_unit = UnitOfTemperature.CELSIUS
+
+    if held_max is not None:
+        assert trv.learn_setpoint_ceiling(cached_max, held_max, 0.5)
+
+    bounds = ramses_cc.ZoneBounds(heat_off=5.0, heat_min=5.5, heat_max=live_max)
+
+    with patch.object(
+        ramses_cc, "resolve_zone_bounds", return_value=bounds
+    ) as mock_resolver:
+        assert setpoint_on_device_grid(bt, ENTITY_ID, 35.0) == expected
+        await set_temperature(bt, ENTITY_ID, 35.0)
+
+    mock_resolver.assert_called()
+    assert all(
+        call.args == (bt.hass, ENTITY_ID) and not call.kwargs
+        for call in mock_resolver.call_args_list
+    )
+
+    assert trv.commanded_setpoint == expected
+    trv.adapter.set_temperature.assert_awaited_once_with(bt, ENTITY_ID, expected)
