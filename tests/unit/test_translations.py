@@ -7,8 +7,10 @@ from collections.abc import Mapping
 import json
 from pathlib import Path
 import re
+from typing import Any
 
 from homeassistant.const import UnitOfTemperature
+from homeassistant.data_entry_flow import section
 import pytest
 import yaml
 
@@ -366,6 +368,10 @@ def test_selector_catalog_covers_every_option():
         CalibrationOutput,
         MpcV2PlantPreset,
     )
+    from custom_components.better_thermostat.utils.quick_setup_rules import (
+        RoomSize,
+        RoomType,
+    )
 
     catalog = _section(_load_json(TRANSLATIONS / "en.json"), "selector")
     expected = {
@@ -375,11 +381,23 @@ def test_selector_catalog_covers_every_option():
         "target_temp_min": set(_TARGET_TEMP_MIN_MAX_SELECTOR_TO_VALUE),
         "target_temp_max": set(_TARGET_TEMP_MIN_MAX_SELECTOR_TO_VALUE),
         "target_temp_step": set(_TARGET_TEMP_STEP_SELECTOR_TO_VALUE),
+        "room_type": {member.value for member in RoomType},
+        "room_size": {member.value for member in RoomSize},
     }
     for key, options in expected.items():
         assert set(_section(catalog, key, "options")) == options, (
             f"selector.{key} options and the catalog have drifted apart"
         )
+
+
+def _labelled_fields(step_catalog: dict[str, Any]) -> set[str]:
+    """Return the fields a step's catalog labels, a section's fields as ``section.field``."""
+    labelled = set(step_catalog.get("data", {}))
+    for key, section_catalog in step_catalog.get("sections", {}).items():
+        if "name" in section_catalog:
+            labelled.add(key)
+        labelled |= {f"{key}.{field}" for field in section_catalog.get("data", {})}
+    return labelled
 
 
 def _published_form_fields() -> dict[tuple[str, str], set[str]]:
@@ -388,11 +406,19 @@ def _published_form_fields() -> dict[tuple[str, str], set[str]]:
     from custom_components.better_thermostat.config_flow import (
         _build_advanced_fields,
         _build_user_fields,
+        _quick_schema,
     )
     from custom_components.better_thermostat.utils.const import CalibrationOutput
 
     def keys(fields) -> set[str]:
-        return {str(marker.schema) for marker in fields}
+        published: set[str] = set()
+        for marker, value in fields.items():
+            published.add(str(marker.schema))
+            if isinstance(value, section):
+                published |= {
+                    f"{marker.schema}.{inner.schema}" for inner in value.schema.schema
+                }
+        return published
 
     advanced = keys(
         _build_advanced_fields(
@@ -411,6 +437,7 @@ def _published_form_fields() -> dict[tuple[str, str], set[str]]:
             )
         ),
         ("config", "advanced"): advanced,
+        ("config", "quick"): keys(_quick_schema([]).schema),
         ("options", "user"): keys(
             _build_user_fields(
                 mode="update", current={}, system_unit=UnitOfTemperature.CELSIUS
@@ -421,15 +448,23 @@ def _published_form_fields() -> dict[tuple[str, str], set[str]]:
 
 
 @pytest.mark.parametrize("lang", ALL_LANGUAGES)
+def test_every_menu_option_has_a_label(lang: str):
+    """Each setup mode the config flow's menu offers is labelled in every language."""
+    from custom_components.better_thermostat.config_flow import SetupMode
+
+    menu = _section(_load_json(TRANSLATIONS / f"{lang}.json"), "config", "step", "menu")
+    assert set(_section(menu, "menu_options")) == {mode.value for mode in SetupMode}
+
+
+@pytest.mark.parametrize("lang", ALL_LANGUAGES)
 def test_every_form_field_has_a_label(lang: str):
     """Each field a settings form shows is labelled in every language."""
     catalog = _load_json(TRANSLATIONS / f"{lang}.json")
     unlabelled = {
-        f"{section}.step.{step}": sorted(
-            published
-            - set(_section(_section(catalog, section, "step", step).get("data", {})))
+        f"{flow}.step.{step}": sorted(
+            published - _labelled_fields(_section(catalog, flow, "step", step))
         )
-        for (section, step), published in _published_form_fields().items()
+        for (flow, step), published in _published_form_fields().items()
     }
     assert {step: keys for step, keys in unlabelled.items() if keys} == {}
 
@@ -522,21 +557,28 @@ def test_flow_step_texts_are_localized(lang: str):
     assert not untranslated, f"{lang}.json shows English step texts: {untranslated}"
 
 
-# Help texts that explain a dropdown with one ***label*** line per option.
+# Help texts that explain a dropdown with one ***label*** line per option:
+# (flow, step, field) and the selector whose labels the help text names.
 OPTION_HELP_TEXTS = {
-    "calibration": "calibration_output",
-    "calibration_mode": "calibration_mode",
+    ("config", "advanced", "calibration"): "calibration_output",
+    ("config", "advanced", "calibration_mode"): "calibration_mode",
+    ("options", "advanced", "calibration"): "calibration_output",
+    ("options", "advanced", "calibration_mode"): "calibration_mode",
+    ("config", "quick", "room_type"): "room_type",
+    ("config", "quick", "room_size"): "room_size",
 }
 
 
 @pytest.mark.parametrize("lang", ALL_LANGUAGES)
-@pytest.mark.parametrize("flow", ["config", "options"])
-@pytest.mark.parametrize("field", sorted(OPTION_HELP_TEXTS))
-def test_option_help_text_explains_every_option(lang: str, flow: str, field: str):
+@pytest.mark.parametrize("help_text_at", sorted(OPTION_HELP_TEXTS))
+def test_option_help_text_explains_every_option(
+    lang: str, help_text_at: tuple[str, str, str]
+):
     """Each dropdown option is explained under the label the dropdown shows."""
+    flow, step, field = help_text_at
     catalog = _load_json(TRANSLATIONS / f"{lang}.json")
-    help_text = _section(catalog, flow, "step", "advanced", "data_description")[field]
-    labels = _section(catalog, "selector", OPTION_HELP_TEXTS[field], "options")
+    help_text = _section(catalog, flow, "step", step, "data_description")[field]
+    labels = _section(catalog, "selector", OPTION_HELP_TEXTS[help_text_at], "options")
     assert isinstance(help_text, str)
 
     assert sorted(re.findall(r"\*\*\*(.+?)\*\*\*", help_text)) == sorted(
@@ -554,3 +596,26 @@ def test_reset_pid_learnings_gain_selectors_reach_the_pid_limits():
         number = fields[f"defaults_{gain}"]["selector"]["number"]
         assert number["min"] <= getattr(limits, f"{gain}_min")
         assert number["max"] >= getattr(limits, f"{gain}_max"), gain
+
+
+@pytest.mark.parametrize("lang", ALL_LANGUAGES)
+def test_every_quick_sensor_field_has_a_help_text(lang: str):
+    """Each field of the quick step's sensor section carries a help text."""
+    from custom_components.better_thermostat.config_flow import (
+        QUICK_SENSORS_SECTION,
+        _quick_schema,
+    )
+
+    schema = _quick_schema([]).schema
+    (sensors,) = [
+        value
+        for marker, value in schema.items()
+        if marker.schema == QUICK_SENSORS_SECTION
+    ]
+    fields = {str(marker.schema) for marker in sensors.schema.schema}
+    quick = _section(
+        _load_json(TRANSLATIONS / f"{lang}.json"), "config", "step", "quick"
+    )
+    catalog = _section(quick, "sections", QUICK_SENSORS_SECTION)
+    assert set(_section(catalog, "data_description")) == fields
+    assert isinstance(catalog["description"], str)

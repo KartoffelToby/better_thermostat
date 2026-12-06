@@ -2,6 +2,62 @@
   "title": "Better Thermostat",
   "config": {
     "step": {
+      "menu": {
+        "title": "Better Thermostat einrichten",
+        "description": "**Einfach** fragt nach den Geräten und dem Raum und wählt die übrigen Einstellungen für dich. **Erweitert** fragt jede Einstellung ab. Jede Einstellung kannst du später unter „Konfigurieren“ ändern.",
+        "menu_options": {
+          "quick": "Einfach (empfohlen)",
+          "full": "Erweitert"
+        }
+      },
+      "quick": {
+        "title": "Einfache Einrichtung",
+        "description": "Wähle die Geräte dieses Raums und beschreibe den Raum. Better Thermostat wählt die Kalibrierung danach, was jedes Thermostat kann. Jede Einstellung kannst du später unter „Konfigurieren“ ändern.\n\n**Detaillierte Infos:** {docs_url}",
+        "data": {
+          "name": "Name des Thermostats",
+          "thermostat": "Das reale Thermostat",
+          "cooler": "Klimagerät AC (optional)",
+          "temperature_sensor": "Raumtemperatursensor",
+          "room_type": "Raumtyp",
+          "room_size": "Raumgröße"
+        },
+        "data_description": {
+          "name": "Der Name dieses Thermostats und seines Geräts in Home Assistant.",
+          "thermostat": "Die Heizkörperthermostate (TRVs) dieses Raums. Better Thermostat steuert sie gemeinsam.",
+          "cooler": "Optional. Eine Klimaanlage oder eine andere Klima-Entität, die diesen Raum zusätzlich zu den Thermostaten kühlt.",
+          "temperature_sensor": "Der Raumtemperatursensor, nach dem Better Thermostat regelt. Platziere ihn nicht am Heizkörper.",
+          "room_type": "Wofür der Raum genutzt wird.\n***Wohnzimmer oder Büro***: Ein Raum, in dem du dich tagsüber aufhältst.\n***Schlafzimmer oder Kinderzimmer***: Ein Raum, in dem du schläfst.\n***Badezimmer***: Ein Raum, der nach dem Lüften schnell wieder warm werden muss.\n***Küche***: Ein Raum, den auch das Kochen heizt.\n***Flur oder Sonstiges***: Jeder andere Raum.",
+          "room_size": "Die ungefähre Grundfläche. Sie legt das Raummodell fest, mit dem die MPC-v2-Kalibrierung startet.\n***Klein (unter 12 m²)***: Ein Raum, der schnell warm wird.\n***Mittel (12–25 m²)***: Ein durchschnittlicher Raum.\n***Groß (über 25 m²)***: Ein Raum, der langsam warm wird.\n***Automatisch lernen***: Better Thermostat lernt, wie der Raum warm wird. Wähle dies, wenn du unsicher bist."
+        },
+        "sections": {
+          "sensors": {
+            "name": "Optionale Sensoren",
+            "description": "Fenster-, Tür-, Feuchtigkeits- und Außensensoren verfeinern die Einstellungen. Jedes Feld kann leer bleiben.",
+            "data": {
+              "humidity_sensor": "Luftfeuchtigkeitssensor",
+              "window_sensors": "Fenstersensor(en)",
+              "door_sensors": "Türsensor(en)",
+              "outdoor_sensor": "Außentemperatursensor",
+              "weather": "Die Wetter-Entität für die Außentemperatur."
+            },
+            "data_description": {
+              "humidity_sensor": "Optional. Der Wert wird am Thermostat angezeigt und von den Luftfeuchtigkeits-Auslösern verwendet.",
+              "window_sensors": "Optional. Ein Sensor oder eine Gruppe, die ein offenes Fenster meldet; solange sie das tut, pausiert die Heizung.",
+              "door_sensors": "Optional. Funktioniert wie der Fenstersensor, mit eigenen Verzögerungen.",
+              "outdoor_sensor": "Optional. Liefert die Außentemperatur für die Außenschwelle und hat Vorrang vor der Wetter-Entität.",
+              "weather": "Optional. Liefert die Außentemperatur, wenn kein Außensensor gewählt ist."
+            }
+          }
+        }
+      },
+      "quick_confirm": {
+        "title": "Einfaches Setup bestätigen",
+        "description": "Du bist dabei, `{name}` zu Home Assistant hinzuzufügen.\n\nBetter Thermostat hat diese Einstellungen gewählt.\n\nThermostate (Kalibrierungstyp · Kalibrierungsmodus · MPC v2 Raumgröße):\n{trvs}\n\nRaum:\n- Toleranz: {tolerance}\n- Fenster: Das Thermostat schaltet nach {window_open_delay} ab und nach {window_close_delay} wieder an (Minuten:Sekunden)\n- Tür: Das Thermostat schaltet nach {door_open_delay} ab und nach {door_close_delay} wieder an (Minuten:Sekunden)\n- Sommerabschaltung: {summer_cutoff}\n\nDu kannst jeden Wert später unter „Konfigurieren“ ändern."
+      },
+      "quick_confirm_no_off_mode": {
+        "title": "Einfaches Setup bestätigen",
+        "description": "Du bist dabei, `{name}` zu Home Assistant hinzuzufügen.\n\nBetter Thermostat hat diese Einstellungen gewählt.\n\nThermostate (Kalibrierungstyp · Kalibrierungsmodus · MPC v2 Raumgröße):\n{trvs}\n\nRaum:\n- Toleranz: {tolerance}\n- Fenster: Das Thermostat schaltet nach {window_open_delay} ab und nach {window_close_delay} wieder an (Minuten:Sekunden)\n- Tür: Das Thermostat schaltet nach {door_open_delay} ab und nach {door_close_delay} wieder an (Minuten:Sekunden)\n- Sommerabschaltung: {summer_cutoff}\n\nDiese Thermostate haben keinen OFF-Modus: {trv_without_off_mode}. Better Thermostat nutzt für sie die Mindesttemperatur statt „aus“.\n\nDu kannst jeden Wert später unter „Konfigurieren“ ändern."
+      },
       "user": {
         "description": "Einrichtung von Better Thermostat mit Home Assistant\n\n**Detaillierte Infos:** {docs_url}",
         "data": {
@@ -410,6 +466,23 @@
         "small_room": "Kleiner Raum (~10 m², schnelle Reaktion)",
         "medium_room": "Mittlerer Raum (~20 m², Standard)",
         "large_room": "Großer Raum (~40 m², träge Gebäudehülle)"
+      }
+    },
+    "room_type": {
+      "options": {
+        "living": "Wohnzimmer oder Büro",
+        "bedroom": "Schlafzimmer oder Kinderzimmer",
+        "bathroom": "Badezimmer",
+        "kitchen": "Küche",
+        "other": "Flur oder Sonstiges"
+      }
+    },
+    "room_size": {
+      "options": {
+        "small": "Klein (unter 12 m²)",
+        "medium": "Mittel (12–25 m²)",
+        "large": "Groß (über 25 m²)",
+        "auto": "Automatisch lernen"
       }
     }
   },

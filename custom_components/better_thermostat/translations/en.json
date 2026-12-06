@@ -2,6 +2,62 @@
   "title": "Better Thermostat",
   "config": {
     "step": {
+      "menu": {
+        "title": "Set up Better Thermostat",
+        "description": "**Easy** asks for the devices and the room and chooses the other settings for you. **Advanced** asks for every setting. Every setting can be changed later under \"Configure\".",
+        "menu_options": {
+          "quick": "Easy (recommended)",
+          "full": "Advanced"
+        }
+      },
+      "quick": {
+        "title": "Easy setup",
+        "description": "Pick the devices of this room and describe the room. Better Thermostat chooses the calibration from what each thermostat can do. Every setting can be changed later under \"Configure\".\n\n**Detailed information:** {docs_url}",
+        "data": {
+          "name": "Name",
+          "thermostat": "The real thermostat",
+          "cooler": "The cooling device (optional)",
+          "temperature_sensor": "Room temperature sensor",
+          "room_type": "Room type",
+          "room_size": "Room size"
+        },
+        "data_description": {
+          "name": "The name of this thermostat and its device in Home Assistant.",
+          "thermostat": "The radiator thermostats (TRVs) of this room. Better Thermostat drives all of them together.",
+          "cooler": "Optional. An air conditioner or another climate entity that cools this room alongside the thermostats.",
+          "temperature_sensor": "The room temperature sensor Better Thermostat controls by. Place it away from the radiator.",
+          "room_type": "What the room is used for.\n***Living room or office***: A room you spend the day in.\n***Bedroom or nursery***: A room you sleep in.\n***Bathroom***: A room that must warm up quickly after airing.\n***Kitchen***: A room that cooking also heats.\n***Hallway or other***: Every other room.",
+          "room_size": "The approximate floor area. It sets the room model the MPC v2 calibration starts with.\n***Small (under 12 m²)***: A room that heats up quickly.\n***Medium (12–25 m²)***: An average room.\n***Large (over 25 m²)***: A room that heats up slowly.\n***Learn automatically***: Better Thermostat learns how the room heats up. Choose this when unsure."
+        },
+        "sections": {
+          "sensors": {
+            "name": "Optional sensors",
+            "description": "Window, door, humidity and outdoor sensors refine the settings. Every field can stay empty.",
+            "data": {
+              "humidity_sensor": "Humidity sensor",
+              "window_sensors": "Window sensor",
+              "door_sensors": "Door sensor",
+              "outdoor_sensor": "Outdoor temperature sensor",
+              "weather": "Weather entity to get the outdoor temperature"
+            },
+            "data_description": {
+              "humidity_sensor": "Optional. Its reading is shown on the thermostat and used by the humidity device triggers.",
+              "window_sensors": "Optional. A sensor or group that reports an open window; while it does, the heating pauses.",
+              "door_sensors": "Optional. Works like the window sensor, with delays of its own.",
+              "outdoor_sensor": "Optional. Supplies the outdoor temperature for the outdoor threshold and takes precedence over the weather entity.",
+              "weather": "Optional. Supplies the outdoor temperature when no outdoor sensor is selected."
+            }
+          }
+        }
+      },
+      "quick_confirm": {
+        "title": "Confirm the easy setup",
+        "description": "You are about to add `{name}` to Home Assistant.\n\nBetter Thermostat chose these settings.\n\nThermostats (calibration type · calibration mode · MPC v2 room size):\n{trvs}\n\nRoom:\n- Tolerance: {tolerance}\n- Window: the thermostat turns off after {window_open_delay} and on again after {window_close_delay} (minutes:seconds)\n- Door: the thermostat turns off after {door_open_delay} and on again after {door_close_delay} (minutes:seconds)\n- Summer cutoff: {summer_cutoff}\n\nYou can change every value later under \"Configure\"."
+      },
+      "quick_confirm_no_off_mode": {
+        "title": "Confirm the easy setup",
+        "description": "You are about to add `{name}` to Home Assistant.\n\nBetter Thermostat chose these settings.\n\nThermostats (calibration type · calibration mode · MPC v2 room size):\n{trvs}\n\nRoom:\n- Tolerance: {tolerance}\n- Window: the thermostat turns off after {window_open_delay} and on again after {window_close_delay} (minutes:seconds)\n- Door: the thermostat turns off after {door_open_delay} and on again after {door_close_delay} (minutes:seconds)\n- Summer cutoff: {summer_cutoff}\n\nThese thermostats have no off mode: {trv_without_off_mode}. Better Thermostat uses the minimum temperature instead of off for them.\n\nYou can change every value later under \"Configure\"."
+      },
       "user": {
         "description": "Setup your Better Thermostat to integrate with Home Assistant\n\n**Detailed information:** {docs_url}",
         "data": {
@@ -416,6 +472,23 @@
         "small_room": "Small room (~10 m², fast response)",
         "medium_room": "Medium room (~20 m², standard)",
         "large_room": "Large room (~40 m², slow envelope)"
+      }
+    },
+    "room_type": {
+      "options": {
+        "living": "Living room or office",
+        "bedroom": "Bedroom or nursery",
+        "bathroom": "Bathroom",
+        "kitchen": "Kitchen",
+        "other": "Hallway or other"
+      }
+    },
+    "room_size": {
+      "options": {
+        "small": "Small (under 12 m²)",
+        "medium": "Medium (12–25 m²)",
+        "large": "Large (over 25 m²)",
+        "auto": "Learn automatically"
       }
     }
   },

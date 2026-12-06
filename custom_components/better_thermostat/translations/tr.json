@@ -2,6 +2,62 @@
   "title": "Better Thermostat",
   "config": {
     "step": {
+      "menu": {
+        "title": "Better Thermostat'ı kur",
+        "description": "**Kolay**, cihazları ve odayı sorar ve diğer ayarları sizin için seçer. **Gelişmiş** her ayarı sorar. Her ayar daha sonra \"Yapılandır\" altında değiştirilebilir.",
+        "menu_options": {
+          "quick": "Kolay (önerilen)",
+          "full": "Gelişmiş"
+        }
+      },
+      "quick": {
+        "title": "Kolay kurulum",
+        "description": "Bu odanın cihazlarını seçin ve odayı tanımlayın. Better Thermostat kalibrasyonu her termostatın yapabildiklerine göre seçer. Her ayar daha sonra \"Yapılandır\" altında değiştirilebilir.\n\n**Ayrıntılı bilgi:** {docs_url}",
+        "data": {
+          "name": "Ad",
+          "thermostat": "Gerçek termostat",
+          "cooler": "Soğutma cihazı (isteğe bağlı)",
+          "temperature_sensor": "Oda sıcaklığı sensörü",
+          "room_type": "Oda türü",
+          "room_size": "Oda büyüklüğü"
+        },
+        "data_description": {
+          "name": "Bu termostatın ve cihazının Home Assistant'taki adı.",
+          "thermostat": "Bu odanın radyatör termostatları (TRV). Better Thermostat hepsini birlikte yönetir.",
+          "cooler": "İsteğe bağlı. Termostatlarla birlikte bu odayı soğutan bir klima veya başka bir iklim varlığı.",
+          "temperature_sensor": "Better Thermostat'ın göre düzenlediği oda sıcaklığı sensörü. Radyatörden uzağa yerleştirin.",
+          "room_type": "Odanın ne için kullanıldığı.\n***Oturma odası veya ofis***: Gün boyu bulunduğunuz bir oda.\n***Yatak odası veya çocuk odası***: Uyuduğunuz bir oda.\n***Banyo***: Havalandırmadan sonra hızla ısınması gereken bir oda.\n***Mutfak***: Yemek pişirmenin de ısıttığı bir oda.\n***Koridor veya diğer***: Diğer tüm odalar.",
+          "room_size": "Yaklaşık taban alanı. MPC v2 kalibrasyonunun başladığı oda modelini belirler.\n***Küçük (12 m² altı)***: Hızla ısınan bir oda.\n***Orta (12–25 m²)***: Ortalama bir oda.\n***Büyük (25 m² üstü)***: Yavaş ısınan bir oda.\n***Otomatik öğren***: Better Thermostat odanın nasıl ısındığını öğrenir. Emin değilseniz bunu seçin."
+        },
+        "sections": {
+          "sensors": {
+            "name": "İsteğe bağlı sensörler",
+            "description": "Pencere, kapı, nem ve dış sıcaklık sensörleri ayarları inceltir. Her alan boş kalabilir.",
+            "data": {
+              "humidity_sensor": "Nem sensörü",
+              "window_sensors": "Pencere sensörü",
+              "door_sensors": "Kapı sensörü",
+              "outdoor_sensor": "Dış sıcaklık sensörü",
+              "weather": "Dış ortam sıcaklığını almak için hava durumu varlığı"
+            },
+            "data_description": {
+              "humidity_sensor": "İsteğe bağlı. Değeri termostatta gösterilir ve nem tetikleyicileri tarafından kullanılır.",
+              "window_sensors": "İsteğe bağlı. Açık bir pencere bildiren sensör veya grup; bildirdiği sürece ısıtma duraklar.",
+              "door_sensors": "İsteğe bağlı. Pencere sensörü gibi çalışır, kendi gecikmeleriyle.",
+              "outdoor_sensor": "İsteğe bağlı. Dış eşik için dış sıcaklığı sağlar ve hava durumu varlığına göre önceliklidir.",
+              "weather": "İsteğe bağlı. Dış sensör seçilmediğinde dış sıcaklığı sağlar."
+            }
+          }
+        }
+      },
+      "quick_confirm": {
+        "title": "Kolay kurulumu onayla",
+        "description": "`{name}` Home Assistant'a eklenecek.\n\nBetter Thermostat şu ayarları seçti.\n\nTermostatlar (kalibrasyon türü · kalibrasyon modu · MPC v2 oda boyutu):\n{trvs}\n\nOda:\n- Tolerans: {tolerance}\n- Pencere: termostat {window_open_delay} sonra kapanır, {window_close_delay} sonra yeniden açılır (dakika:saniye)\n- Kapı: termostat {door_open_delay} sonra kapanır, {door_close_delay} sonra yeniden açılır (dakika:saniye)\n- Yaz kesintisi: {summer_cutoff}\n\nHer değeri daha sonra \"Yapılandır\" altında değiştirebilirsiniz."
+      },
+      "quick_confirm_no_off_mode": {
+        "title": "Kolay kurulumu onayla",
+        "description": "`{name}` Home Assistant'a eklenecek.\n\nBetter Thermostat şu ayarları seçti.\n\nTermostatlar (kalibrasyon türü · kalibrasyon modu · MPC v2 oda boyutu):\n{trvs}\n\nOda:\n- Tolerans: {tolerance}\n- Pencere: termostat {window_open_delay} sonra kapanır, {window_close_delay} sonra yeniden açılır (dakika:saniye)\n- Kapı: termostat {door_open_delay} sonra kapanır, {door_close_delay} sonra yeniden açılır (dakika:saniye)\n- Yaz kesintisi: {summer_cutoff}\n\nBu termostatların kapalı modu yok: {trv_without_off_mode}. Better Thermostat bunlar için kapatma yerine minimum sıcaklığı kullanır.\n\nHer değeri daha sonra \"Yapılandır\" altında değiştirebilirsiniz."
+      },
       "user": {
         "description": "Better Thermostat'ınızı Home Assistant ile entegre etmek için yapılandırın\n\n**Detaylı Bilgiler:** {docs_url}",
         "data": {
@@ -410,6 +466,23 @@
         "small_room": "Küçük oda (~10 m², hızlı tepki)",
         "medium_room": "Orta oda (~20 m², standart)",
         "large_room": "Büyük oda (~40 m², yavaş yapı kabuğu)"
+      }
+    },
+    "room_type": {
+      "options": {
+        "living": "Oturma odası veya ofis",
+        "bedroom": "Yatak odası veya çocuk odası",
+        "bathroom": "Banyo",
+        "kitchen": "Mutfak",
+        "other": "Koridor veya diğer"
+      }
+    },
+    "room_size": {
+      "options": {
+        "small": "Küçük (12 m² altı)",
+        "medium": "Orta (12–25 m²)",
+        "large": "Büyük (25 m² üstü)",
+        "auto": "Otomatik öğren"
       }
     }
   },

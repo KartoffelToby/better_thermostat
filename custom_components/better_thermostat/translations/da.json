@@ -2,6 +2,62 @@
   "title": "Better Thermostat",
   "config": {
     "step": {
+      "menu": {
+        "title": "Opsæt Better Thermostat",
+        "description": "**Enkel** spørger om enhederne og rummet og vælger de øvrige indstillinger for dig. **Avanceret** spørger om hver indstilling. Alle indstillinger kan ændres senere under \"Konfigurer\".",
+        "menu_options": {
+          "quick": "Enkel (anbefalet)",
+          "full": "Avanceret"
+        }
+      },
+      "quick": {
+        "title": "Enkel opsætning",
+        "description": "Vælg enhederne i dette rum, og beskriv rummet. Better Thermostat vælger kalibreringen ud fra, hvad hver termostat kan. Alle indstillinger kan ændres senere under \"Konfigurer\".\n\n**Detaljeret information:** {docs_url}",
+        "data": {
+          "name": "Navn",
+          "thermostat": "Den rigtige termostat",
+          "cooler": "Køleenhed (valgfri)",
+          "temperature_sensor": "Rumtemperaturføler",
+          "room_type": "Rumtype",
+          "room_size": "Rumstørrelse"
+        },
+        "data_description": {
+          "name": "Navnet på denne termostat og dens enhed i Home Assistant.",
+          "thermostat": "Radiatortermostaterne (TRV'er) i dette rum. Better Thermostat styrer dem samlet.",
+          "cooler": "Valgfri. Et klimaanlæg eller en anden klimaenhed, der køler rummet sammen med termostaterne.",
+          "temperature_sensor": "Rumtemperaturføleren, som Better Thermostat regulerer efter. Placer den væk fra radiatoren.",
+          "room_type": "Hvad rummet bruges til.\n***Stue eller kontor***: Et rum, du opholder dig i om dagen.\n***Soveværelse eller børneværelse***: Et rum, du sover i.\n***Badeværelse***: Et rum, der hurtigt skal blive varmt igen efter udluftning.\n***Køkken***: Et rum, som madlavning også opvarmer.\n***Gang eller andet***: Alle andre rum.",
+          "room_size": "Det omtrentlige gulvareal. Det bestemmer den rummodel, som MPC v2-kalibreringen starter med.\n***Lille (under 12 m²)***: Et rum, der hurtigt bliver varmt.\n***Mellem (12–25 m²)***: Et gennemsnitligt rum.\n***Stort (over 25 m²)***: Et rum, der langsomt bliver varmt.\n***Lær automatisk***: Better Thermostat lærer, hvordan rummet opvarmes. Vælg dette, hvis du er i tvivl."
+        },
+        "sections": {
+          "sensors": {
+            "name": "Valgfrie sensorer",
+            "description": "Vindues-, dør-, fugtigheds- og udendørssensorer finjusterer indstillingerne. Hvert felt kan stå tomt.",
+            "data": {
+              "humidity_sensor": "Fugtighedssensor",
+              "window_sensors": "Vinduessensor",
+              "door_sensors": "Dørsensor",
+              "outdoor_sensor": "Udetemperaturføler",
+              "weather": "Din vejrentitet for at få udendørstemperaturen"
+            },
+            "data_description": {
+              "humidity_sensor": "Valgfri. Værdien vises på termostaten og bruges af fugtighedsudløserne.",
+              "window_sensors": "Valgfri. En sensor eller gruppe, der melder et åbent vindue; så længe den gør det, holder varmen pause.",
+              "door_sensors": "Valgfri. Virker som vinduessensoren, med sine egne forsinkelser.",
+              "outdoor_sensor": "Valgfri. Leverer udetemperaturen til udetærsklen og har forrang for vejrenheden.",
+              "weather": "Valgfri. Leverer udetemperaturen, når der ikke er valgt en udendørssensor."
+            }
+          }
+        }
+      },
+      "quick_confirm": {
+        "title": "Bekræft den nemme opsætning",
+        "description": "Du er ved at tilføje `{name}` til Home Assistant.\n\nBetter Thermostat har valgt disse indstillinger.\n\nTermostater (kalibreringstype · kalibreringstilstand · MPC v2 rumstørrelse):\n{trvs}\n\nRum:\n- Tolerance: {tolerance}\n- Vindue: Termostaten slukker efter {window_open_delay} og tænder igen efter {window_close_delay} (minutter:sekunder)\n- Dør: Termostaten slukker efter {door_open_delay} og tænder igen efter {door_close_delay} (minutter:sekunder)\n- Sommerafbrydelse: {summer_cutoff}\n\nDu kan ændre hver værdi senere under \"Konfigurer\"."
+      },
+      "quick_confirm_no_off_mode": {
+        "title": "Bekræft den nemme opsætning",
+        "description": "Du er ved at tilføje `{name}` til Home Assistant.\n\nBetter Thermostat har valgt disse indstillinger.\n\nTermostater (kalibreringstype · kalibreringstilstand · MPC v2 rumstørrelse):\n{trvs}\n\nRum:\n- Tolerance: {tolerance}\n- Vindue: Termostaten slukker efter {window_open_delay} og tænder igen efter {window_close_delay} (minutter:sekunder)\n- Dør: Termostaten slukker efter {door_open_delay} og tænder igen efter {door_close_delay} (minutter:sekunder)\n- Sommerafbrydelse: {summer_cutoff}\n\nDisse termostater har ingen slukket-tilstand: {trv_without_off_mode}. Better Thermostat bruger minimumstemperaturen i stedet for slukket for dem.\n\nDu kan ændre hver værdi senere under \"Konfigurer\"."
+      },
       "user": {
         "description": "Konfigurer din Better Thermostat til at integrere med Home Assistant\n\n**Detaljerede oplysninger:** {docs_url}",
         "data": {
@@ -410,6 +466,23 @@
         "small_room": "Lille rum (~10 m², hurtig reaktion)",
         "medium_room": "Mellemstort rum (~20 m², standard)",
         "large_room": "Stort rum (~40 m², langsom klimaskærm)"
+      }
+    },
+    "room_type": {
+      "options": {
+        "living": "Stue eller kontor",
+        "bedroom": "Soveværelse eller børneværelse",
+        "bathroom": "Badeværelse",
+        "kitchen": "Køkken",
+        "other": "Gang eller andet"
+      }
+    },
+    "room_size": {
+      "options": {
+        "small": "Lille (under 12 m²)",
+        "medium": "Mellem (12–25 m²)",
+        "large": "Stort (over 25 m²)",
+        "auto": "Lær automatisk"
       }
     }
   },

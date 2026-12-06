@@ -2,6 +2,62 @@
   "title": "Better Thermostat",
   "config": {
     "step": {
+      "menu": {
+        "title": "Configura Better Thermostat",
+        "description": "**Semplice** chiede i dispositivi e la stanza e sceglie per te le altre impostazioni. **Avanzata** chiede ogni impostazione. Ogni impostazione si può modificare in seguito da \"Configura\".",
+        "menu_options": {
+          "quick": "Semplice (consigliata)",
+          "full": "Avanzata"
+        }
+      },
+      "quick": {
+        "title": "Configurazione semplice",
+        "description": "Scegli i dispositivi di questa stanza e descrivi la stanza. Better Thermostat sceglie la calibrazione in base a ciò che ogni termostato sa fare. Ogni impostazione si può modificare in seguito da \"Configura\".\n\n**Informazioni dettagliate:** {docs_url}",
+        "data": {
+          "name": "Nome",
+          "thermostat": "Il termostato reale",
+          "cooler": "Il dispositivo di raffreddamento (opzionale)",
+          "temperature_sensor": "Sensore di temperatura ambiente",
+          "room_type": "Tipo di stanza",
+          "room_size": "Dimensione della stanza"
+        },
+        "data_description": {
+          "name": "Il nome di questo termostato e del suo dispositivo in Home Assistant.",
+          "thermostat": "Le valvole termostatiche (TRV) di questa stanza. Better Thermostat le comanda insieme.",
+          "cooler": "Facoltativo. Un condizionatore o un'altra entità clima che raffredda questa stanza insieme ai termostati.",
+          "temperature_sensor": "Il sensore di temperatura della stanza su cui Better Thermostat regola. Posizionalo lontano dal radiatore.",
+          "room_type": "L'uso della stanza.\n***Soggiorno o ufficio***: Una stanza in cui passi la giornata.\n***Camera da letto o cameretta***: Una stanza in cui dormi.\n***Bagno***: Una stanza che deve riscaldarsi in fretta dopo l'aerazione.\n***Cucina***: Una stanza che anche la cucina riscalda.\n***Corridoio o altro***: Ogni altra stanza.",
+          "room_size": "La superficie approssimativa. Imposta il modello di stanza con cui parte la calibrazione MPC v2.\n***Piccola (meno di 12 m²)***: Una stanza che si riscalda in fretta.\n***Media (12–25 m²)***: Una stanza nella media.\n***Grande (oltre 25 m²)***: Una stanza che si riscalda lentamente.\n***Impara automaticamente***: Better Thermostat impara come si riscalda la stanza. Sceglilo se non sei sicuro."
+        },
+        "sections": {
+          "sensors": {
+            "name": "Sensori facoltativi",
+            "description": "I sensori di finestra, porta, umidità ed esterno affinano le impostazioni. Ogni campo può restare vuoto.",
+            "data": {
+              "humidity_sensor": "Sensore di umidità",
+              "window_sensors": "Sensore finestra",
+              "door_sensors": "Sensore porta",
+              "outdoor_sensor": "Sensore di temperatura esterna",
+              "weather": "La tua entità meteo per ottenere la temperatura esterna"
+            },
+            "data_description": {
+              "humidity_sensor": "Facoltativo. Il valore è mostrato sul termostato e usato dai trigger di umidità.",
+              "window_sensors": "Facoltativo. Un sensore o un gruppo che segnala una finestra aperta; finché lo fa, il riscaldamento è in pausa.",
+              "door_sensors": "Facoltativo. Funziona come il sensore finestra, con ritardi propri.",
+              "outdoor_sensor": "Facoltativo. Fornisce la temperatura esterna per la soglia esterna e ha la precedenza sull'entità meteo.",
+              "weather": "Facoltativo. Fornisce la temperatura esterna quando non è scelto un sensore esterno."
+            }
+          }
+        }
+      },
+      "quick_confirm": {
+        "title": "Conferma la configurazione semplice",
+        "description": "Stai per aggiungere `{name}` a Home Assistant.\n\nBetter Thermostat ha scelto queste impostazioni.\n\nTermostati (tipo di calibrazione · modalità di calibrazione · MPC v2 dimensione della stanza):\n{trvs}\n\nStanza:\n- Tolleranza: {tolerance}\n- Finestra: il termostato si spegne dopo {window_open_delay} e si riaccende dopo {window_close_delay} (minuti:secondi)\n- Porta: il termostato si spegne dopo {door_open_delay} e si riaccende dopo {door_close_delay} (minuti:secondi)\n- Spegnimento estivo: {summer_cutoff}\n\nPuoi modificare ogni valore in seguito da \"Configura\"."
+      },
+      "quick_confirm_no_off_mode": {
+        "title": "Conferma la configurazione semplice",
+        "description": "Stai per aggiungere `{name}` a Home Assistant.\n\nBetter Thermostat ha scelto queste impostazioni.\n\nTermostati (tipo di calibrazione · modalità di calibrazione · MPC v2 dimensione della stanza):\n{trvs}\n\nStanza:\n- Tolleranza: {tolerance}\n- Finestra: il termostato si spegne dopo {window_open_delay} e si riaccende dopo {window_close_delay} (minuti:secondi)\n- Porta: il termostato si spegne dopo {door_open_delay} e si riaccende dopo {door_close_delay} (minuti:secondi)\n- Spegnimento estivo: {summer_cutoff}\n\nQuesti termostati non hanno una modalità 'off': {trv_without_off_mode}. Better Thermostat usa per loro la temperatura minima invece dello spegnimento.\n\nPuoi modificare ogni valore in seguito da \"Configura\"."
+      },
       "user": {
         "description": "Configura il tuo Better Thermostat per integrarlo con Home Assistant\n\n**Informazioni dettagliate:** {docs_url}",
         "data": {
@@ -410,6 +466,23 @@
         "small_room": "Stanza piccola (~10 m², risposta rapida)",
         "medium_room": "Stanza media (~20 m², standard)",
         "large_room": "Stanza grande (~40 m², involucro lento)"
+      }
+    },
+    "room_type": {
+      "options": {
+        "living": "Soggiorno o ufficio",
+        "bedroom": "Camera da letto o cameretta",
+        "bathroom": "Bagno",
+        "kitchen": "Cucina",
+        "other": "Corridoio o altro"
+      }
+    },
+    "room_size": {
+      "options": {
+        "small": "Piccola (meno di 12 m²)",
+        "medium": "Media (12–25 m²)",
+        "large": "Grande (oltre 25 m²)",
+        "auto": "Impara automaticamente"
       }
     }
   },

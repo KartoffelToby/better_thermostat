@@ -23,6 +23,7 @@ from .conftest import (
     set_room_sensor,
 )
 from .device_profiles import GENERIC_HEAT_TRV, SPARE_HEAT_TRV, SPARE_TRV_ID, TRV_ID
+from .setup_mode import open_full_user_form
 
 ENTRY_NAME = "Stored Room"
 GUARD_ID = "binary_sensor.heat_pump_powered"
@@ -44,9 +45,7 @@ async def _submit_all(hass, manager, flow_id, result, submissions):
 
 
 async def _run_create_flow(hass, user_input, advanced_steps, refused_first=None):
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": "user"}
-    )
+    result = await open_full_user_form(hass)
     flow_id = result["flow_id"]
     if refused_first is not None:
         result = await hass.config_entries.flow.async_configure(flow_id, refused_first)
