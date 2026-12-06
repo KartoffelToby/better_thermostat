@@ -47,7 +47,8 @@ def _scaled_ha_waits():
     in ``utils/clock.py`` would never end. Against one, a timer fires after
     the same thousandth of its delay as ``_scaled_sleeps``, and every watched
     entity reports its mocked state once per scaled second, as the
-    confirmation loops used to read it once per second. A real ``hass``
+    confirmation loops used to read it once per second. An entity without
+    a state stays silent. A real ``hass``
     keeps Home Assistant's own timer and events.
     """
 
@@ -68,13 +69,14 @@ def _scaled_ha_waits():
         def _report() -> None:
             nonlocal handle
             for entity_id in entity_ids:
+                reported = hass.states.get(entity_id)
+                if reported is None:
+                    continue
                 action(
                     Event(
                         EVENT_STATE_CHANGED,
                         EventStateChangedData(
-                            entity_id=entity_id,
-                            old_state=None,
-                            new_state=hass.states.get(entity_id),
+                            entity_id=entity_id, old_state=None, new_state=reported
                         ),
                     )
                 )

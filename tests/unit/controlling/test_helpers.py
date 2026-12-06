@@ -31,6 +31,7 @@ import pytest
 from custom_components.better_thermostat.core.snapshot import HvacMode, Preset
 from custom_components.better_thermostat.model_fixes import ZWA021
 from custom_components.better_thermostat.trv import PendingSetpoint
+from custom_components.better_thermostat.utils import controlling as controlling_module
 from custom_components.better_thermostat.utils.clock import HaDeadline
 from custom_components.better_thermostat.utils.const import (
     CalibrationMode,
@@ -1493,7 +1494,9 @@ def _waits_as_sleeps(sleep):
 
     A wait on a watch's shared deadline stands for one second of polling:
     ``sleep(1)`` runs and the wait reports a change, until the window's
-    seconds are spent, when it reports the deadline. A settle window or a
+    seconds are spent, when it reports the deadline. The window is read
+    from ``controlling`` at each wait, so a test patching the timeout
+    shortens it. A settle window or a
     timer runs ``sleep`` with its length and passes without a report.
     """
     polls: dict[int, int] = {}
@@ -1502,7 +1505,7 @@ def _waits_as_sleeps(sleep):
         if isinstance(until, HaDeadline):
             await sleep(1)
             polls[id(until)] = polls.get(id(until), 0) + 1
-            return polls[id(until)] <= WRITE_CONFIRM_TIMEOUT_S
+            return polls[id(until)] <= controlling_module.WRITE_CONFIRM_TIMEOUT_S
         await sleep(until)
         return False
 

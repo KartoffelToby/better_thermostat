@@ -116,29 +116,39 @@ async def wait_for_change(
     Returns True as soon as one of the entities reports a new state that
     ``accept`` takes, or ``subscribe``'s source notifies. Returns False once
     the deadline passes without either: ``until`` seconds on Home
-    Assistant's timer, or a deadline the caller shares across its waits.
+    Assistant's timer, or a deadline the caller shares across its waits. A
+    report or notification arriving after the deadline has passed reports
+    the deadline. A deadline the wait made for itself ends with the wait; a
+    shared one stays armed.
     """
     deadline = until if isinstance(until, HaDeadline) else HaDeadline(hass, until)
-    if deadline.passed:
-        return False
     outcome: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
 
-    def _resolve(result: bool) -> None:
+    def _resolve_change() -> None:
         if not outcome.done():
-            outcome.set_result(result)
+            outcome.set_result(not deadline.passed)
+
+    def _resolve_deadline() -> None:
+        if not outcome.done():
+            outcome.set_result(False)
 
     @callback
     def _reported(event: Event[EventStateChangedData]) -> None:
         if accept(event.data["new_state"]):
-            _resolve(True)
+            _resolve_change()
 
-    unsubscribes = [deadline.on_expiry(lambda: _resolve(False))]
-    watched = list(dict.fromkeys(entity_ids))
-    if watched:
-        unsubscribes.append(async_track_state_change_event(hass, watched, _reported))
-    if subscribe is not None:
-        unsubscribes.append(subscribe(lambda: _resolve(True)))
+    unsubscribes: list[Callable[[], None]] = []
     try:
+        if deadline.passed:
+            return False
+        unsubscribes.append(deadline.on_expiry(_resolve_deadline))
+        watched = list(dict.fromkeys(entity_ids))
+        if watched:
+            unsubscribes.append(
+                async_track_state_change_event(hass, watched, _reported)
+            )
+        if subscribe is not None:
+            unsubscribes.append(subscribe(_resolve_change))
         return await outcome
     finally:
         for unsubscribe in unsubscribes:

@@ -1779,16 +1779,20 @@ def _end_offset_at_limit_runs(
 
 
 def _maintenance_hold_left_seconds(self: BetterThermostat) -> float | None:
-    """Return the seconds until a running maintenance stops holding, or None.
+    """Return the seconds until a blocking maintenance stops holding, or None.
 
     A run older than the maximum runtime stops blocking with no state
-    change, so the held loop needs that instant as its deadline.
+    change, so the held loop needs that instant as its deadline. A run past
+    it holds nothing: a loop still held then waits for the next change of
+    a hold.
     """
     maintenance = self.kernel_state.maintenance
-    if not isinstance(maintenance, MaintenanceRunning):
+    now = self.clock.monotonic()
+    if not isinstance(maintenance, MaintenanceRunning) or not maintenance.is_blocking(
+        now, MAX_RUN_S
+    ):
         return None
-    age = self.clock.monotonic() - maintenance.running_since
-    return max(MAX_RUN_S - age, 0.0)
+    return MAX_RUN_S - (now - maintenance.running_since)
 
 
 async def _wait_for_hold_change(self: BetterThermostat) -> None:
@@ -3744,8 +3748,7 @@ async def check_system_mode(self: BetterThermostat, entity_id: str) -> bool:
                         trv.last_hvac_mode_sent = None
                     _settled = True
                     break
-                _confirming = True
-                await wait_for_change(
+                _confirming = not await wait_for_change(
                     self.hass,
                     (entity_id,),
                     WRITE_CONFIRM_SETTLE_SECONDS,
@@ -3893,8 +3896,7 @@ async def check_target_temperature(
                         clear_unapplied_setpoint(self, entity_id)
                     _settled = True
                     break
-                _confirming = True
-                await wait_for_change(
+                _confirming = not await wait_for_change(
                     self.hass,
                     (entity_id,),
                     WRITE_CONFIRM_SETTLE_SECONDS,

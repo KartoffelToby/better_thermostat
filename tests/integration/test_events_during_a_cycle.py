@@ -1370,8 +1370,12 @@ async def test_an_optimistic_write_followed_by_a_stale_report_is_not_adopted(has
 
     async def polled_wait(_hass, _entity_ids, until, **_kwargs) -> bool:
         # The device's script runs on the pauses it is given; a watchdog
-        # wait is one second of them, or its settle window.
-        await scaled_sleep(until if isinstance(until, float | int) else 1)
+        # wait is one second of them and reports a change, a settle window
+        # runs its length and passes without one.
+        if isinstance(until, float | int):
+            await scaled_sleep(until)
+            return False
+        await scaled_sleep(1)
         return True
 
     with (

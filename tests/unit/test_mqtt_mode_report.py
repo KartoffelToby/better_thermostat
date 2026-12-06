@@ -1,17 +1,18 @@
 """A mode written to a Zigbee2MQTT head waits for the head to report it."""
 
 import asyncio
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 from homeassistant.components.climate.const import HVACMode
 
 from custom_components.better_thermostat.adapters import mqtt
+from tests.factories import ThermostatStandIn
 
 ENTITY = "climate.z2m_trv"
 
 
-def _host(hass) -> MagicMock:
-    host = MagicMock()
+def _host(hass) -> ThermostatStandIn:
+    host = ThermostatStandIn()
     host.hass = hass
     return host
 
