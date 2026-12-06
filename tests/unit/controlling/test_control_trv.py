@@ -603,6 +603,69 @@ class TestControlTrvAvailablePath:
     """
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("integration", "reported_mode", "reported_setpoint", "expect_write"),
+        [
+            ("ramses_cc", HVACMode.OFF, 22.0, True),  # Matched setpoint: force restore
+            ("ramses_cc", HVACMode.OFF, 20.0, True),  # Different setpoint: normal write
+            ("ramses_cc", HVACMode.HEAT, 22.0, False),  # Already heating: skip
+            ("generic", HVACMode.OFF, 22.0, False),  # Other adapters: unchanged
+        ],
+    )
+    async def test_ramses_restores_heat_when_setpoint_already_matches(
+        self, integration, reported_mode, reported_setpoint, expect_write
+    ):
+        """Only RAMSES OFF -> HEAT forces a write despite matching temperatures."""
+        entity_id = "climate.trv1"
+        mock_self = _make_mock_self(
+            trv_state=reported_mode,
+            trv_attrs={"temperature": reported_setpoint},
+            call_for_heat=True,
+            heat_target_temperature=22.0,
+            real_trvs={
+                entity_id: _default_trv_config(
+                    integration=integration,
+                    hvac_mode=reported_mode,
+                    last_hvac_mode=reported_mode,
+                )
+            },
+        )
+
+        with (
+            patch(
+                _PATCHES["convert_outbound_states"],
+                return_value={"temperature": 22.0, "system_mode": HVACMode.HEAT},
+            ),
+            patch(
+                _PATCHES["override_set_hvac_mode"],
+                autospec=True,
+                return_value=False,
+            ),
+            patch(
+                _PATCHES["override_set_temperature"],
+                autospec=True,
+                return_value=False,
+            ),
+            patch(_PATCHES["set_hvac_mode"], autospec=True),
+            patch(_PATCHES["set_temperature"], autospec=True) as mock_set_temperature,
+            # This test targets the control-path write/skip decision, not
+            # RAMSES zone-bounds validation (covered by separate tests).
+            patch(
+                f"{_CTRL}.setpoint_on_device_grid",
+                side_effect=lambda _bt, _entity_id, value: value,
+            ),
+            patch("asyncio.sleep", new=AsyncMock()),
+        ):
+            assert await control_trv(mock_self, entity_id) is True
+
+        if expect_write:
+            mock_set_temperature.assert_awaited_once_with(
+                mock_self, entity_id, 22.0
+            )
+        else:
+            mock_set_temperature.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_available_trv_normal_operation(self):
         """Test normal operation with available TRV."""
         mock_self = _make_mock_self(

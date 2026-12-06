@@ -3377,6 +3377,27 @@ async def control_trv(
             if _temperature is not None and (
                 _new_hvac_mode != HVACMode.OFF or _trv_has_no_off
             ):
+                # RAMSES set_hvac_mode(heat) is a no-op; its temperature
+                # override must restore the zone from OFF, even if the
+                # reported setpoint already matches.
+                #
+                # Otherwise if HVAC is off and the desired temperature is
+                # below heating threshold, when HVAC in BT is set to heat,
+                # the HVAC in RAMSES stays as OFF untill the desired
+                # temperature is above heating threshold.
+                _ramses_restoring_heat = (
+                    self.real_trvs[entity_id].integration == "ramses_cc"
+                    and _reported_hvac_mode == HVACMode.OFF
+                    and trv_desired.hvac_mode == HVACMode.HEAT
+                )
+                if _ramses_restoring_heat:
+                    _LOGGER.debug(
+                        "better_thermostat %s: The HVAC mode of %s RAMSES "
+                        "zone will be set back to 'heat' even though setpoint "
+                        "already matches",
+                        self.device_name,
+                        entity_id,
+                    )
                 # Tolerance-based comparison: the outbound value lies on the
                 # device step grid, the read-back values on the 0.01 grid, so
                 # exact set membership would re-send identical setpoints.
@@ -3389,11 +3410,14 @@ async def control_trv(
                         self.device_name,
                         entity_id,
                     )
-                elif not matches_any_setpoint(
-                    as_published_setpoint(
-                        _temperature, _trv, self.hass.config.units.temperature_unit
-                    ),
-                    _current_set_temperatures,
+                elif (
+                    not matches_any_setpoint(
+                        as_published_setpoint(
+                            _temperature, _trv, self.hass.config.units.temperature_unit
+                        ),
+                        _current_set_temperatures,
+                    )
+                    or _ramses_restoring_heat
                 ):
                     if _released_during_cycle(self, entity_id):
                         return True
