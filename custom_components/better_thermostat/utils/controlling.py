@@ -136,6 +136,7 @@ from custom_components.better_thermostat.utils.helpers import (
     state_temperature_unit,
     supports_single_target_temperature,
     supports_temperature_range,
+    target_offset_of,
 )
 from custom_components.better_thermostat.utils.hvac_action import (
     COOLER_MODE_HYSTERESIS_K,
@@ -1267,6 +1268,7 @@ class _UserIntent(NamedTuple):
     heat_target_temperature: float
     cool_target_temperature: float | None
     hvac_mode: HVACMode | None
+    target_offset: float
 
 
 @dataclass
@@ -1304,6 +1306,7 @@ def _user_intent(self: BetterThermostat) -> _UserIntent:
         heat_target_temperature=self.heat_target_temperature,
         cool_target_temperature=self.cool_target_temperature,
         hvac_mode=self.bt_hvac_mode,
+        target_offset=target_offset_of(self),
     )
 
 
@@ -1800,6 +1803,7 @@ def _held_report_control_inputs(self: BetterThermostat, trv: Trv) -> tuple[objec
     """Return what a report read at cycle end can move that a cycle acts on."""
     return (
         self.heat_target_temperature,
+        target_offset_of(self),
         self.cool_target_temperature,
         self.bt_hvac_mode,
         trv.hvac_mode,

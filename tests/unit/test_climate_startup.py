@@ -2933,6 +2933,60 @@ class TestRestoreState:
         assert bt.heat_target_temperature == 22.0
 
     @pytest.mark.asyncio
+    async def test_trv_mean_fallback_removes_the_offset_the_setpoints_carry(self, bt):
+        """The TRV mean is not taken as the target when the offset shifted it."""
+        old = MagicMock()
+        old.state = "heat"
+        old.attributes = {"target_offset": 1.0}
+        bt._saved_state = old
+        bt.preset_mgr.temperatures = dict[str, float]()
+
+        states = [
+            _make_trv_state(attrs={ATTR_TEMPERATURE: 20.0}),
+            _make_trv_state(attrs={ATTR_TEMPERATURE: 24.0}),
+        ]
+        await BetterThermostat._restore_state(bt, states)
+
+        assert bt.heat_target_temperature == 21.0
+
+    @pytest.mark.asyncio
+    async def test_trv_mean_without_a_saved_state_removes_the_restored_offset(self, bt):
+        """With no saved state the offset restored so far is taken off the TRV mean."""
+        bt._saved_state = None
+        bt.target_offset = 1.0
+        bt.preset_mgr.temperatures = dict[str, float]()
+
+        await BetterThermostat._restore_state(
+            bt, [_make_trv_state(attrs={ATTR_TEMPERATURE: 22.0})]
+        )
+
+        assert bt.heat_target_temperature == 21.0
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("devices_released", "released_trvs"),
+        [(True, set()), (False, {TRV_ID})],
+        ids=["devices_released", "trv_released"],
+    )
+    async def test_trv_mean_fallback_keeps_the_setpoint_of_a_released_device(
+        self, bt, devices_released, released_trvs
+    ):
+        """A device BT sent no setpoint holds no offset, so none is taken off it."""
+        old = MagicMock()
+        old.state = "heat"
+        old.attributes = {"target_offset": 1.0}
+        bt._saved_state = old
+        bt.devices_released = devices_released
+        bt.released_trvs = released_trvs
+        bt.preset_mgr.temperatures = dict[str, float]()
+
+        await BetterThermostat._restore_state(
+            bt, [_make_trv_state(attrs={ATTR_TEMPERATURE: 22.0})]
+        )
+
+        assert bt.heat_target_temperature == 22.0
+
+    @pytest.mark.asyncio
     async def test_restored_mode_is_parsed_to_enum(self, bt):
         """A valid restored state string becomes an HVACMode enum."""
         old = MagicMock()

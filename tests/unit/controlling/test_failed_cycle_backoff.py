@@ -211,6 +211,7 @@ async def test_a_retry_that_succeeds_ends_the_run():
         ("heat_target_temperature", 23.5),
         ("cool_target_temperature", 26.0),
         ("bt_hvac_mode", HVACMode.OFF),
+        ("target_offset", 1.0),
     ],
 )
 async def test_a_new_user_input_starts_a_new_run(attribute, value):
