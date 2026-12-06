@@ -585,3 +585,37 @@ class TestResolveStateChangeEvent:
             mock_self, event, "TRV", skip_own_context=False
         )
         assert resolved == (old_state, new_state, ENTITY_ID)
+
+
+class TestEchoWithTargetOffset:
+    """A report is compared with BT's writes through the offset only when clamped."""
+
+    @staticmethod
+    def _resolve(raw, known, echo_offset=2.0):
+        result = resolve_inbound_setpoint(
+            _fake_self(),
+            _state({"temperature": raw}),
+            keys=TRV_SETPOINT_KEYS,
+            known_values=known,
+            step=0.5,
+            log_source="t",
+            echo_offset=echo_offset,
+        )
+        assert result is not None
+        return result
+
+    def test_an_in_range_turn_is_not_an_echo_of_the_shifted_minimum(self):
+        """6 is a turn down from the 7 written for the room minimum of 5."""
+        assert self._resolve(6.0, (7.0,)).is_echo is False
+
+    def test_a_report_equal_to_a_write_is_an_echo(self):
+        """The direct match does not depend on the offset."""
+        assert self._resolve(7.0, (7.0,)).is_echo is True
+
+    def test_a_report_above_the_range_is_an_echo_of_the_bounded_write(self):
+        """33 is the device holding the 32 written for the room maximum."""
+        assert self._resolve(33.0, (32.0,)).is_echo is True
+
+    def test_a_report_below_the_range_is_an_echo_of_the_bounded_write(self):
+        """3 is the device holding the 7 written for the room minimum."""
+        assert self._resolve(3.0, (7.0,)).is_echo is True
