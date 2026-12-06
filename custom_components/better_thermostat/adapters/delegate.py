@@ -348,7 +348,11 @@ def _onto_device_grid(
 
                 # Preserve a learned ceiling for the current zone maximum.
                 ceiling = trv.held_ceiling
-                if ceiling is not None and ceiling.published == high:
+                if (
+                    ceiling is not None
+                    and ceiling.published == high
+                    and ceiling.held >= low
+                ):
                     high = min(high, ceiling.held)
             except WriteWithheldError:
                 # Config (000A) is pending; the adapter will withhold the write.

@@ -165,7 +165,7 @@ controller via [000A packet](https://github.com/ramses-rf/ramses_protocol/wiki/0
       verb: "RQ"
       code: "000A"
       payload: "00"            # replace with the index of the affected zone
-
+   ```
 ---
 
 ## Known limitations
