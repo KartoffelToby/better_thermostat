@@ -54,6 +54,9 @@ class AdapterCapabilities:
     valve_only : bool
         Whether Direct Valve Based uses the valve as its only actuator,
         leaving the device's thermostat settings and reports independent.
+    restores_mode_after_offset : bool
+        Whether a head that drops out of its mode on an offset write gets
+        the last mode sent again once the offset is written.
     """
 
     offset_write: bool = False
@@ -63,6 +66,7 @@ class AdapterCapabilities:
     offset_needs_entity: bool = True
     valve_needs_entity: bool = True
     valve_only: bool = False
+    restores_mode_after_offset: bool = False
 
 
 @dataclass(frozen=True)
@@ -295,6 +299,29 @@ def published_reading(state: State) -> float | None:
     if value in reserved_published_values(state):
         return None
     return published_to_offset(offset_scale(state), value)
+
+
+def holds_reserved_value(state: State, value: float) -> bool:
+    """Tell whether a calibration entity holds one of its reserved values.
+
+    Parameters
+    ----------
+    state : State
+        State of the calibration entity.
+    value : float
+        The reserved value, as the entity publishes it.
+
+    Returns
+    -------
+    bool
+        True when the entity reserves ``value`` and its state carries it.
+    """
+    if value not in reserved_published_values(state):
+        return False
+    try:
+        return float(state.state.replace("k", "")) == value
+    except ValueError:
+        return False
 
 
 def published_step(state: State) -> float:

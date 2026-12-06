@@ -8,11 +8,13 @@ one control cycle.
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from homeassistant.components.climate import HVACMode
 from homeassistant.core import State
 import pytest
 
 from custom_components.better_thermostat.climate import BetterThermostat
 from custom_components.better_thermostat.switch import BetterThermostatReleaseTrvSwitch
+from custom_components.better_thermostat.trv import UnreadReport
 from custom_components.better_thermostat.utils.const import ATTR_STATE_RELEASED_TRVS
 from custom_components.better_thermostat.utils.helpers import (
     device_released,
@@ -88,6 +90,8 @@ def _room() -> ThermostatStandIn:
     bt._initialize_arrived_trvs = AsyncMock()
     bt._external_temperature_keepalive = AsyncMock()
     bt.control_queue_task = MagicMock()
+    bt.hass = MagicMock()
+    bt.hass.states.get.return_value = None
     return bt
 
 
@@ -128,6 +132,27 @@ class TestTheSetter:
         bt.control_queue_task.put_nowait.assert_not_called()
 
     @pytest.mark.asyncio
+    async def test_releasing_forgets_the_room_temperature_sent_to_that_trv(self):
+        """The take-back sends the room temperature even where it did not move."""
+        bt = _room()
+        for trv in bt.real_trvs.values():
+            trv.extra["_zwa021_external_temperature_last_sent"] = 21.0
+            trv.extra["_zwa021_external_temperature_sent_at"] = 1000.0
+
+        await _set_released(bt, RELEASED, True)
+
+        assert "_zwa021_external_temperature_last_sent" not in (
+            bt.real_trvs[RELEASED].extra
+        )
+        assert "_zwa021_external_temperature_sent_at" not in (
+            bt.real_trvs[RELEASED].extra
+        )
+        assert bt.real_trvs[CONTROLLED].extra == {
+            "_zwa021_external_temperature_last_sent": 21.0,
+            "_zwa021_external_temperature_sent_at": 1000.0,
+        }
+
+    @pytest.mark.asyncio
     async def test_taking_it_back_resumes_with_one_cycle(self):
         """A setup left for it runs, the room temperature goes out, one cycle follows."""
         bt = _room()
@@ -144,6 +169,136 @@ class TestTheSetter:
         bt._external_temperature_keepalive.assert_awaited_once_with()
         bt.control_queue_task.put_nowait.assert_called_once_with(bt)
         bt._heating_tracker.abort_cycle.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_taking_it_back_sends_its_mode_as_a_new_one(self):
+        """A mode sent before the release is no repeat for the take-back cycle.
+
+        A repeat waits for the mode channel's write budget, which on a
+        HomematicIP head lasts ten minutes.
+        """
+        bt = _room()
+        bt.released_trvs = {RELEASED}
+        bt.real_trvs[RELEASED].last_hvac_mode_sent = HVACMode.HEAT
+
+        await _set_released(bt, RELEASED, False)
+
+        assert bt.real_trvs[RELEASED].last_hvac_mode_sent is None
+
+    @pytest.mark.parametrize("released", [True, False])
+    @pytest.mark.asyncio
+    async def test_a_neighbours_copy_does_not_outlast_the_hand_over(self, released):
+        """The first turn after the take-back is judged on its own."""
+        bt = _room()
+        bt.released_trvs = set() if released else {RELEASED}
+        bt.real_trvs[RELEASED].copied_setpoint = 25.0
+
+        await _set_released(bt, RELEASED, released)
+
+        assert bt.real_trvs[RELEASED].copied_setpoint is None
+
+    @pytest.mark.parametrize(
+        ("released", "still_held"),
+        [
+            pytest.param(True, True, id="release"),
+            pytest.param(False, False, id="take_back"),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_reports_held_while_released_end_with_the_take_back(
+        self, released, still_held
+    ):
+        """Nothing a cycle held off while the TRV was the user's reaches the room."""
+        bt = _room()
+        bt.released_trvs = set() if released else {RELEASED}
+        trv = bt.real_trvs[RELEASED]
+        before, turned = State(RELEASED, "heat"), State(RELEASED, "heat")
+        trv.unread_report = UnreadReport(
+            state_before=before, hvac_mode_before=HVACMode.HEAT
+        )
+        trv.held_turn = (before, turned)
+        trv.temperature_moved_while_held = True
+
+        await _set_released(bt, RELEASED, released)
+
+        assert trv.report_unread is still_held
+        assert (trv.held_turn is not None) is still_held
+        assert trv.temperature_moved_while_held is still_held
+
+    @pytest.mark.parametrize("released", [True, False], ids=["release", "take_back"])
+    @pytest.mark.asyncio
+    async def test_the_hand_over_is_counted_for_that_trv_alone(self, released):
+        """A report on its way is read against the count it arrived under."""
+        bt = _room()
+        bt.released_trvs = set() if released else {RELEASED}
+
+        await _set_released(bt, RELEASED, released)
+
+        assert bt.real_trvs[RELEASED].handovers == 1
+        assert bt.real_trvs[CONTROLLED].handovers == 0
+
+    @pytest.mark.asyncio
+    async def test_the_take_back_reads_what_the_trv_holds(self):
+        """The TRV's mode, range and setpoint are read from its state.
+
+        The setpoint the user left on it is its copy, so a report repeating
+        it is no press.
+        """
+        bt = _room()
+        bt.released_trvs = {RELEASED}
+        bt.hass.states.get.return_value = State(
+            RELEASED, HVACMode.HEAT, {"temperature": 25.0, "max_temp": 28.0}
+        )
+        trv = bt.real_trvs[RELEASED]
+        trv.hvac_mode = HVACMode.OFF
+
+        await _set_released(bt, RELEASED, False)
+
+        assert trv.hvac_mode == HVACMode.HEAT
+        assert trv.copied_setpoint == 25.0
+        assert trv.heating_range == (None, 28.0)
+
+    @pytest.mark.parametrize(
+        ("released_when_reported", "handovers"),
+        [
+            pytest.param(True, 0, id="sent_while_released"),
+            pytest.param(False, 1, id="sent_after_the_take_back"),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_a_report_carries_the_count_it_arrived_under(
+        self, released_when_reported, handovers
+    ):
+        """A take-back while the listener waits leaves the report its count."""
+        bt = _room()
+        bt.in_maintenance = False
+        bt._async_unsub_state_changed = MagicMock()
+        bt._spawn_owned = MagicMock()
+        bt.async_set_context = MagicMock()
+        trv = bt.real_trvs[RELEASED]
+        if released_when_reported:
+            bt.released_trvs = {RELEASED}
+        else:
+            trv.handovers = 1
+
+        async def _taken_back_meanwhile():
+            if RELEASED in bt.released_trvs:
+                bt.released_trvs.discard(RELEASED)
+                trv.handovers += 1
+
+        bt._initialize_arrived_trvs = AsyncMock(side_effect=_taken_back_meanwhile)
+        event = MagicMock()
+        event.data = {"entity_id": RELEASED, "new_state": State(RELEASED, "heat")}
+
+        with (
+            patch(f"{_CLIMATE}.check_and_update_degraded_mode", AsyncMock()),
+            patch(f"{_CLIMATE}.check_critical_entities", AsyncMock()),
+            patch(f"{_CLIMATE}.publish_when_availability_changed"),
+            patch(f"{_CLIMATE}.trigger_trv_change", MagicMock()) as read,
+        ):
+            await BetterThermostat._trigger_trv_change(bt, event)
+
+        read.assert_called_once_with(bt, event, handovers=handovers)
 
     @pytest.mark.parametrize(
         ("released", "entity_id"),

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable, Mapping
 import contextlib
 from dataclasses import dataclass
@@ -11,6 +12,7 @@ import math
 import time
 from typing import TYPE_CHECKING, Final, Literal, NamedTuple
 
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.importlib import async_import_module
 from homeassistant.util import dt as dt_util
 
@@ -28,7 +30,7 @@ from ..model_fixes.model_quirks import (
     lowest_applied_calibration_offset,
     offset_from_device,
     offset_to_device,
-    quirk_ignores_calibration_offset,
+    override_set_hvac_mode,
 )
 from ..model_fixes.types import ValveChannelQuirk, ValveQuirk
 from ..utils.retry import (
@@ -317,6 +319,9 @@ def _onto_device_grid(
 ) -> tuple[float, float]:
     """Round a finite setpoint onto the TRV's step and clamp it to its range.
 
+    The top of that range is the highest setpoint the device holds, which can
+    be one step below the maximum it publishes.
+
     Returns the value and the step it was rounded by.
     """
     t = temperature
@@ -332,7 +337,7 @@ def _onto_device_grid(
     trv = self.real_trvs.get(entity_id)
     if trv is not None and trv.min_temp is not None:
         low = float(trv.min_temp)
-        high = float(trv.max_temp)
+        high = float(trv.setpoint_ceiling)
         if rounded < low:
             rounded = low
         elif rounded > high:
@@ -387,6 +392,44 @@ async def set_hvac_mode(self: AdapterHost, entity_id: str, hvac_mode: str) -> bo
     except Exception:  # noqa: BLE001 - _write_on_channel logged the failure
         return False
     return True
+
+
+async def write_hvac_mode(self: AdapterHost, entity_id: str, hvac_mode: str) -> bool:
+    """Put an hvac mode on the TRV the way its model takes it.
+
+    Every TRV mode write goes through here. A model quirk's
+    ``override_set_hvac_mode`` is asked first, since some models reach a
+    mode through a write of their own, a preset for instance, and take the
+    plain mode as something else. Only a quirk that answers it did not
+    handle the mode leaves it to :func:`set_hvac_mode`.
+
+    Parameters
+    ----------
+    self : BetterThermostat
+        The Better Thermostat climate entity instance
+    entity_id : str
+        Entity ID of the TRV to write to
+    hvac_mode : str
+        The mode to switch the TRV to
+
+    Returns
+    -------
+    bool
+        True when the quirk handled the mode or the adapter's write went
+        out, False when the device is released or every adapter attempt
+        raised
+
+    Raises
+    ------
+    DeviceCallTimeoutError
+        When the quirk's or the adapter's write did not return within
+        ``DEVICE_CALL_TIMEOUT_S``
+    """
+    if device_released(self, entity_id):
+        return False
+    if await override_set_hvac_mode(self, entity_id, hvac_mode) is not False:
+        return True
+    return await set_hvac_mode(self, entity_id, hvac_mode)
 
 
 # A path a TRV write goes out through, the key its reachability is kept
@@ -610,8 +653,8 @@ async def set_calibration_offset(
     would be computed on top of it.
 
     The offset of a TRV that regulates on a remote sensor bound to it is
-    the user's: it shifts the room temperature the TRV controls on, and is
-    not written either.
+    the user's, for the TRV's own sensor it falls back to, and is not
+    written either.
 
     Parameters
     ----------
@@ -634,7 +677,7 @@ async def set_calibration_offset(
     """
     if calibration_entity_disabled(self, entity_id):
         return False
-    if quirk_ignores_calibration_offset(self.real_trvs[entity_id].model_quirks):
+    if self.real_trvs[entity_id].calibration_offset_ignored:
         _LOGGER.debug(
             "better_thermostat %s: %s ignores its calibration offset, "
             "nothing was written",
@@ -672,7 +715,55 @@ async def set_calibration_offset(
         )
         return False
     self.real_trvs[entity_id].last_calibration_requested = float(calibration_offset)
+    if _adapter(self, entity_id).CAPABILITIES.restores_mode_after_offset:
+        await restore_mode_after_offset(self, entity_id)
     return True
+
+
+# Seconds a head gets to report its mode after an offset write.
+OFFSET_MODE_SETTLE_S: Final = 3.0
+
+
+async def restore_mode_after_offset(self: AdapterHost, entity_id: str) -> None:
+    """Send the last mode again to a head that left it on an offset write.
+
+    Some heads drop out of their mode when their offset is written, so the
+    mode is sent again once the head had time to report. A head still in
+    the mode is not told it again: a mode write makes some heads fall back
+    to a setpoint of their own.
+
+    The offset is written and recorded before this runs, outside the offset
+    channel's write and its deadline, so nothing that happens to the mode
+    turns the offset into one that was not written. The mode goes out the
+    way every TRV mode write does, through :func:`write_hvac_mode`. A refused
+    or unanswered mode write is logged; the next control cycle sends the
+    mode again.
+
+    Parameters
+    ----------
+    self : BetterThermostat
+        The Better Thermostat climate entity instance
+    entity_id : str
+        Entity ID of the TRV whose offset was written
+    """
+    last_hvac_mode = self.real_trvs[entity_id].last_hvac_mode
+    if last_hvac_mode is None or last_hvac_mode == "off":
+        return
+    await asyncio.sleep(OFFSET_MODE_SETTLE_S)
+    reported = self.hass.states.get(entity_id)
+    if reported is not None and reported.state == last_hvac_mode:
+        return
+    try:
+        await write_hvac_mode(self, entity_id, last_hvac_mode)
+    except (HomeAssistantError, DeviceCallTimeoutError) as err:
+        _LOGGER.warning(
+            "better_thermostat %s: TRV %s did not take the mode %s "
+            "sent again after its offset: %s",
+            self.device_name,
+            entity_id,
+            last_hvac_mode,
+            err,
+        )
 
 
 type ValveWrite = Callable[[BetterThermostat, str, int], Awaitable[bool | None]]

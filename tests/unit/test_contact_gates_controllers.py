@@ -116,10 +116,17 @@ def _valve_trv(entity_id: str, mode: CalibrationMode) -> Trv:
     )
 
 
-def _bt(real_trvs: dict[str, Trv], *, window_open: bool, door_open: bool) -> Any:
+def _bt(
+    real_trvs: dict[str, Trv],
+    *,
+    window_open: bool,
+    door_open: bool,
+    call_for_heat: bool = True,
+) -> Any:
     """Build a BT-shaped stand-in with a cold room asking for heat."""
     return SimpleNamespace(
         real_trvs=real_trvs,
+        call_for_heat=call_for_heat,
         heat_target_temperature=21.0,
         room_temperature=19.0,
         learning_held=False,
@@ -129,6 +136,7 @@ def _bt(real_trvs: dict[str, Trv], *, window_open: bool, door_open: bool) -> Any
         window_open=window_open,
         door_open=door_open,
         contact_open=window_open or door_open,
+        contact_sensed_open=window_open or door_open,
         device_name="BT_TEST",
         bt_hvac_mode=HVACMode.HEAT,
         heating_power=0.04,

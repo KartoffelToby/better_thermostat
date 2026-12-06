@@ -173,6 +173,18 @@ class TestStandbyObservation:
         weight = 1.0 - 0.5 ** (0.1 / D_SMOOTHING_INTERVAL_S)
         assert state.pid_last_meas == pytest.approx(20.0 + weight)
 
+    def test_standby_starts_auto_tuning_over(self):
+        """A side of the target seen before standby is no overshoot after it.
+
+        The tuning interval restarts as well, so a long standby does not
+        let the first cycle after it tune at once.
+        """
+        state = PIDState(pid_last_time=900.0, last_delta_sign=1, last_tune_ts=0.0)
+
+        observe_standby(_PARAMS, state, 21.0, now=86_400.0)
+
+        assert (state.last_delta_sign, state.last_tune_ts) == (None, 86_400.0)
+
 
 class TestDebugRecord:
     """The debug record of a cycle."""

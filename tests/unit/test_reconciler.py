@@ -42,6 +42,7 @@ from tests.factories import (
 )
 
 _CTRL = "custom_components.better_thermostat.utils.controlling"
+_DELEGATE = "custom_components.better_thermostat.adapters.delegate"
 
 
 def _make_bt(*, reported_target=21.0, commanded=21.0, trv_mode=HVACMode.HEAT):
@@ -444,8 +445,8 @@ async def _run_setpoint_cycle(bt, target):
     with (
         patch(f"{_CTRL}.convert_outbound_states") as conv,
         patch(f"{_CTRL}.set_temperature", autospec=True) as set_temperature,
-        patch(f"{_CTRL}.set_hvac_mode", autospec=True),
-        patch(f"{_CTRL}.override_set_hvac_mode", autospec=True, return_value=False),
+        patch(f"{_DELEGATE}.set_hvac_mode", autospec=True),
+        patch(f"{_DELEGATE}.override_set_hvac_mode", autospec=True, return_value=False),
         patch("asyncio.sleep", new=AsyncMock()),
     ):
         conv.return_value = {"temperature": target, "system_mode": HVACMode.HEAT}
@@ -597,8 +598,10 @@ class TestWatchdogHeartbeat:
         with (
             patch(f"{_CTRL}.convert_outbound_states") as conv,
             patch(f"{_CTRL}.set_temperature", autospec=True) as set_temperature,
-            patch(f"{_CTRL}.set_hvac_mode", autospec=True),
-            patch(f"{_CTRL}.override_set_hvac_mode", autospec=True, return_value=False),
+            patch(f"{_DELEGATE}.set_hvac_mode", autospec=True),
+            patch(
+                f"{_DELEGATE}.override_set_hvac_mode", autospec=True, return_value=False
+            ),
             patch("asyncio.sleep", new=AsyncMock()),
         ):
             conv.return_value = {"temperature": target, "system_mode": HVACMode.HEAT}
@@ -629,8 +632,10 @@ class TestWatchdogHeartbeat:
             patch(f"{_CTRL}.convert_outbound_states") as conv,
             patch(f"{_CTRL}._get_valve_control", return_value=(None, None)),
             patch(f"{_CTRL}.get_calibration_offset", autospec=True, return_value=None),
-            patch(f"{_CTRL}.set_hvac_mode", autospec=True),
-            patch(f"{_CTRL}.override_set_hvac_mode", autospec=True, return_value=False),
+            patch(f"{_DELEGATE}.set_hvac_mode", autospec=True),
+            patch(
+                f"{_DELEGATE}.override_set_hvac_mode", autospec=True, return_value=False
+            ),
             patch("asyncio.sleep", new=AsyncMock()),
         ):
             conv.return_value = {
@@ -649,8 +654,10 @@ class TestWriteBudget:
         with (
             patch(f"{_CTRL}.convert_outbound_states") as conv,
             patch(f"{_CTRL}.set_temperature", autospec=True) as set_temperature,
-            patch(f"{_CTRL}.set_hvac_mode", autospec=True),
-            patch(f"{_CTRL}.override_set_hvac_mode", autospec=True, return_value=False),
+            patch(f"{_DELEGATE}.set_hvac_mode", autospec=True),
+            patch(
+                f"{_DELEGATE}.override_set_hvac_mode", autospec=True, return_value=False
+            ),
             patch("asyncio.sleep", new=AsyncMock()),
         ):
             conv.return_value = {"temperature": target, "system_mode": HVACMode.HEAT}
@@ -722,8 +729,10 @@ class TestOffsetWriteBudget:
             patch(
                 f"{_CTRL}.set_calibration_offset", autospec=True, return_value=True
             ) as set_off,
-            patch(f"{_CTRL}.set_hvac_mode", autospec=True),
-            patch(f"{_CTRL}.override_set_hvac_mode", autospec=True, return_value=False),
+            patch(f"{_DELEGATE}.set_hvac_mode", autospec=True),
+            patch(
+                f"{_DELEGATE}.override_set_hvac_mode", autospec=True, return_value=False
+            ),
             patch("asyncio.sleep", new=AsyncMock()),
         ):
             conv.return_value = {
@@ -784,8 +793,10 @@ class TestValveWriteBudget:
                 return_value=({"valve_percent": percent}, "test"),
             ),
             patch(f"{_CTRL}.set_valve", autospec=True, return_value=True) as set_valve,
-            patch(f"{_CTRL}.set_hvac_mode", autospec=True),
-            patch(f"{_CTRL}.override_set_hvac_mode", autospec=True, return_value=False),
+            patch(f"{_DELEGATE}.set_hvac_mode", autospec=True),
+            patch(
+                f"{_DELEGATE}.override_set_hvac_mode", autospec=True, return_value=False
+            ),
             patch("asyncio.sleep", new=AsyncMock()),
         ):
             conv.return_value = {"system_mode": HVACMode.HEAT}
@@ -875,8 +886,10 @@ class TestValveReadback:
                 return_value=({"valve_percent": percent}, "test"),
             ),
             patch(f"{_CTRL}.set_valve", autospec=True, return_value=True) as set_valve,
-            patch(f"{_CTRL}.set_hvac_mode", autospec=True),
-            patch(f"{_CTRL}.override_set_hvac_mode", autospec=True, return_value=False),
+            patch(f"{_DELEGATE}.set_hvac_mode", autospec=True),
+            patch(
+                f"{_DELEGATE}.override_set_hvac_mode", autospec=True, return_value=False
+            ),
             patch("asyncio.sleep", new=AsyncMock()),
         ):
             conv.return_value = {"system_mode": HVACMode.HEAT}
@@ -1047,8 +1060,10 @@ class TestValveKeepalive:
             patch(
                 f"{_CTRL}.set_valve", autospec=True, side_effect=_set_valve
             ) as set_valve,
-            patch(f"{_CTRL}.set_hvac_mode", autospec=True),
-            patch(f"{_CTRL}.override_set_hvac_mode", autospec=True, return_value=False),
+            patch(f"{_DELEGATE}.set_hvac_mode", autospec=True),
+            patch(
+                f"{_DELEGATE}.override_set_hvac_mode", autospec=True, return_value=False
+            ),
             patch("asyncio.sleep", new=AsyncMock()),
         ):
             conv.return_value = {"system_mode": HVACMode.HEAT}
@@ -1285,8 +1300,10 @@ class TestAClosedValveReportedOpen:
                 return_value=({"valve_percent": percent}, "hvac_off"),
             ),
             patch(f"{_CTRL}.set_valve", autospec=True, return_value=True) as set_valve,
-            patch(f"{_CTRL}.set_hvac_mode", autospec=True),
-            patch(f"{_CTRL}.override_set_hvac_mode", autospec=True, return_value=False),
+            patch(f"{_DELEGATE}.set_hvac_mode", autospec=True),
+            patch(
+                f"{_DELEGATE}.override_set_hvac_mode", autospec=True, return_value=False
+            ),
             patch("asyncio.sleep", new=AsyncMock()),
         ):
             conv.return_value = {"system_mode": HVACMode.OFF}
@@ -1546,8 +1563,10 @@ class TestOffsetReconcileHandoff:
                 f"{_CTRL}.set_calibration_offset", autospec=True, return_value=True
             ) as set_off,
             patch(f"{_CTRL}.set_temperature", autospec=True),
-            patch(f"{_CTRL}.set_hvac_mode", autospec=True),
-            patch(f"{_CTRL}.override_set_hvac_mode", autospec=True, return_value=False),
+            patch(f"{_DELEGATE}.set_hvac_mode", autospec=True),
+            patch(
+                f"{_DELEGATE}.override_set_hvac_mode", autospec=True, return_value=False
+            ),
             patch(
                 f"{_CTRL}.override_set_temperature", autospec=True, return_value=False
             ),
@@ -1620,7 +1639,7 @@ class TestReleasedDevices:
         with (
             patch(f"{_CTRL}._schedule_reachability_retry") as retry,
             patch(f"{_CTRL}.set_temperature", autospec=True) as set_temperature,
-            patch(f"{_CTRL}.set_hvac_mode", autospec=True) as set_hvac_mode,
+            patch(f"{_DELEGATE}.set_hvac_mode", autospec=True) as set_hvac_mode,
             patch("asyncio.sleep", new=AsyncMock()),
         ):
             result = await control_trv(bt, "climate.trv")
