@@ -89,8 +89,9 @@ radiators (S29, S33). A live sensor lowered the mean deviation by
 radiator size. The hot water pauses in S40 cost every controller the
 same, the oracle included. To revisit, run
 `uv run python -m tests.benchmark.runner --controller mpc_v2 --controller mpc_v2+flow_temperature --scenario S29_heatpump_steady_state --scenario S33_ufh_asymmetric --scenario S39_heat_pump_heating_curve --scenario S40_heat_pump_hot_water`.
-The benchmark does not run the re-identification yet, so how much of
-the radiator size *Auto* learns in operation is not measured.
+The benchmark's `mpc_v2` row runs the re-identification, but on these
+four scenarios it accepts no fit, so how much of the radiator size
+*Auto* learns in operation is not measured.
 
 ## Chosen constants
 
