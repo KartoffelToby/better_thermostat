@@ -81,14 +81,17 @@ relative to the flow temperature: a 65 °C model with a boiler-sized
 radiator and a 35 °C model with a radiator about three times as large
 need the same opening at every outdoor temperature. In the benchmark, a
 configured value without the matching radiator size hurt rooms on a
-heat pump (S39 and S40: mean deviation 0.108 vs 0.044 K, valve travel
-2928 vs 787 %/day). With the radiator size derived from it, it scored
-the same as the default and lost the gain it had on undersized
+heat pump. As MPC v2 ships, the mean over S39 and S40 is a steady-state
+deviation of 0.182 vs 0.055 K and a valve travel of 3110 vs 1667 %/day;
+on the fixed 480 min room model it is 0.121 vs 0.050 K and 2624 vs
+773 %/day. The remaining figures were measured on the fixed 480 min
+room model. With the radiator size derived from it, a configured value
+scored the same as the default and lost the gain it had on undersized
 radiators (S29, S33). A live sensor lowered the mean deviation by
 0.016 K and the valve travel by about 45 %, and only with the matching
 radiator size. The hot water pauses in S40 cost every controller the
 same, the oracle included. To revisit, run
-`uv run python -m tests.benchmark.runner --controller mpc_v2 --controller mpc_v2+flow_temperature --scenario S29_heatpump_steady_state --scenario S33_ufh_asymmetric --scenario S39_heat_pump_heating_curve --scenario S40_heat_pump_hot_water`.
+`uv run python -m tests.benchmark.runner --controller mpc_v2 --controller mpc_v2+flow_temperature --controller mpc_v2+prior480 --controller mpc_v2+prior480+flow_temperature --scenario S29_heatpump_steady_state --scenario S33_ufh_asymmetric --scenario S39_heat_pump_heating_curve --scenario S40_heat_pump_hot_water`.
 The benchmark's `mpc_v2` row runs the re-identification, but on these
 four scenarios it accepts no fit, so how much of the radiator size
 *Auto* learns in operation is not measured.

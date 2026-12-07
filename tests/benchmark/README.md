@@ -300,33 +300,19 @@ gets there takes a reference sensor in each part of the room.
 
 ### MPC v2 as it ships (`mpc_v2`)
 
-The `mpc_v2` row runs MPC v2 the way a room on the AUTO room size runs it,
-through the production functions and in the order of a control cycle
-(`adapters/mpc_v2_production_adapter.py`):
+The `mpc_v2` row runs MPC v2 the way a room on the AUTO room size runs it:
+the room time constant follows the learned heat-loss rate, samples are
+collected and fitted as production re-identifies a single TRV, and each
+0.5 °C target bucket keeps its own controller state. The host is
+modelled as long running, so the first fit attempt comes as soon as the
+buffer holds `REID_MIN_SAMPLES`. `adapters/mpc_v2_production_adapter.py`
+lists the cycle order and what a restart keeps.
 
-* **Prior.** The room time constant is derived from the learned heat-loss
-  rate. A new thermostat starts that rate at 0.01 °C/min, which gives
-  1500 min (about 25 h). The rate is learned from the idle stretches
-  between heating decisions, before every control cycle.
-* **Re-identification.** Each control cycle adds a sample to the buffer,
-  at most one a minute; once it holds 240 samples a fit runs, and again
-  every 6 h.
-  The host is modelled as running for a week already, so the first
-  attempt comes as soon as the buffer is full. An accepted fit replaces
-  the prior, and every controller state is handed over to it.
-* **Target buckets.** Each 0.5 °C target bucket keeps its own controller
-  state. A target seen for the first time starts a cold controller; a
-  return to an earlier target resumes its state.
-* **Restart.** The controller states, the accepted fit and the learned
-  rates survive a restart; the sample buffer and the fit timer do not.
-
-`mpc_v2+cold_start` runs MPC v2 on the same 1500 min prior and
-`mpc_v2+prior480` on `make_plant_prior()` without inputs, a room time
-constant of 480 min. Both keep their prior for the whole scenario, learn
-nothing and keep one controller state across all targets.
-`mpc_v2+prior480` is the controller on a more favourable start than a
-new installation gets; the regression gate holds it as well, so a change
-to the controller cannot hide behind the prior.
+`mpc_v2+cold_start` runs MPC v2 on the prior a new thermostat starts
+from (1500 min) and `mpc_v2+prior480` on `make_plant_prior()` without
+inputs (480 min). Both keep their prior for the whole scenario, learn
+nothing and keep one controller state across all targets. The regression
+gate holds `mpc_v2+prior480` as well.
 
 On the default scenarios the three rows score:
 
@@ -351,14 +337,17 @@ buffer. Four scenarios move by more than 0.03 against
 | S06, 20 → 22 → 21 °C | 0.644 | 0.714 | three cold controllers settle closer to each target with less valve travel |
 | S15, daily cycle | 0.644 | 0.675 | buckets +0.027, the accepted fit +0.004 |
 
-The setback scenarios S14, S16, S37 and S38 move by less than 0.015: after
-each setback the comfort bucket resumes the state it left.
+The setback scenarios S14 and S16 move by at most 0.010: after each
+setback the comfort bucket resumes the state it left. S37 and S38 hold a
+constant setpoint; they lose 0.006 and 0.011 because the learned
+heat-loss rate raises τ to about 1890 min.
 
 ### Known flow temperature (`mpc_v2+flow_temperature`)
 
 The `mpc_v2` row with its plant model set to the scenario plant's
 `T_water`, as if it were given the nominal flow temperature. The plain
-`mpc_v2` row models 65 °C, as the integration does. A fit is stored with
+`mpc_v2` row models 65 °C, as the integration does.
+`mpc_v2+prior480+flow_temperature` does the same for `mpc_v2+prior480`. A fit is stored with
 the flow temperature of the model it started from and is only used under
 that one. The two rows differ only on plants whose `T_water` is not
 65 °C. On S39 and S40 the heating curve moves the real flow temperature
@@ -399,8 +388,8 @@ previous valve: off (the default for all four presets), its own
 previous command; on, the opening the TRV actually chose, which Better
 Thermostat reads from a `valve_position` attribute on the TRV's climate
 entity. MPC v2 behind a setpoint gets no previous valve either way, as
-in production, and records no re-identification samples, as for a TRV
-without a reported position.
+in production; it records re-identification samples only when the
+position is reported.
 
 ### Limitations
 
