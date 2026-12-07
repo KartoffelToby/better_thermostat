@@ -5,14 +5,12 @@ adapter — no module-level time virtualisation is needed: the simulation clock
 is passed straight through. Controller state is caller-owned; each adapter
 keeps its own ``MpcV2State`` so concurrent instances never share learned state.
 
-The default plant prior is ``make_plant_prior()`` with no inputs, which gives
-``tau_room_min`` 480. Production does not start there: on the AUTO preset it
-passes ``HeatLossTracker.heat_loss_rate``, whose initial 0.01 °C/min gives
-``tau_room_min`` 1500 until a heat-loss rate or an offline re-identification is
-learned. :meth:`MpcV2Adapter.shipped_cold_start` builds that shipped prior; the
-``plant`` argument takes any other prior. With ``configure_flow_temperature``
-the prior carries the context's ``nominal_flow_temperature``, as if the flow
-temperature were known; without it the prior keeps the 65 °C production uses.
+The default plant prior is ``make_plant_prior()`` with no inputs;
+:meth:`MpcV2Adapter.shipped_cold_start` builds the prior production uses on the
+AUTO preset from the trackers' initial values, and the ``plant`` argument
+replaces either. With ``configure_flow_temperature`` the prior carries the
+context's ``nominal_flow_temperature``; without it the prior keeps the 65 °C
+production uses.
 
 This is benchmark-only code: never imported by production.
 """
@@ -72,11 +70,7 @@ class MpcV2Adapter(ControlCycleGate):
         applied_valve_known: bool = True,
         plant: PlantParams | None = None,
     ) -> None:
-        """Build the adapter.
-
-        ``plant`` replaces the plant prior of ``params``; without either the
-        prior is ``make_plant_prior()`` with no inputs.
-        """
+        """Build the adapter; ``plant`` replaces the plant prior of ``params``."""
         params = params if params is not None else MpcV2Params(plant=make_plant_prior())
         if plant is not None:
             params = replace(params, plant=plant)
