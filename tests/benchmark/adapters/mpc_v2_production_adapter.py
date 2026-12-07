@@ -217,6 +217,16 @@ class MpcV2ProductionAdapter(ControlCycleGate):
         self._sensor_report_step: float | None = None
         self.reset()
 
+    @classmethod
+    def for_a_group(cls) -> MpcV2ProductionAdapter:
+        """Return MPC v2 as it ships for a room with several TRVs.
+
+        Production passes a group's controller no applied valve and
+        re-identifies no group; the heat-loss rate is still learned and the
+        state keyed per target bucket.
+        """
+        return cls(direct_valve=False, valve_position_reported=False, reid=False)
+
     def reset(self, prior: dict[str, Any] | None = None) -> None:
         """Start a new thermostat, or restart one from a prior export.
 

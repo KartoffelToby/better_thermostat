@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from .adapters.base import BenchmarkContext, ControllerAdapter
 from .adapters.baselines import IdealOracleAdapter
+from .adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
 from .metrics import compute_metrics
 from .multi_trv_plant import MultiTrvPlant, MultiTrvPlantParams, MultiTrvPlantState
 from .plant import PlantParams
@@ -50,10 +51,13 @@ def make_multi_trv_adapter(
     Plant-aware adapters (currently only ``ideal_oracle``) receive an
     aggregated equivalent plant — sum of gain_heater, sum of
     coupling_rad_room — so their steady-state math is well-posed.
-    Other controllers get their default constructor.
+    ``mpc_v2`` runs as it ships for a group; other controllers get their
+    default constructor.
     """
     from .runner import _make_adapter
 
+    if name == "mpc_v2":
+        return MpcV2ProductionAdapter.for_a_group()
     return _make_adapter(name, _equivalent_single_plant(plant_params))
 
 

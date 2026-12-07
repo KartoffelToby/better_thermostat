@@ -4,24 +4,32 @@ The production-path adapter calls the functions the climate entity and the
 calibration dispatch call, in the order they call them. These tests fail
 when production stops calling one of them, when the adapter stops calling
 the production object, or when the adapter's bucket keying, adoption or
-persistence parts from what the state manager does.
+persistence parts from what the state manager does. One test runs a day
+through the adapter and through the production learners and calibration
+side by side and holds every cycle of the two equal.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import asyncio
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, replace
+from datetime import timedelta
 import math
 import time
 from types import CodeType, ModuleType, SimpleNamespace
-from typing import cast
+from typing import Any, cast, override
 from unittest.mock import MagicMock
 
+from homeassistant.components.climate.const import HVACAction, HVACMode
+from homeassistant.core import State
 import pytest
 
 from custom_components.better_thermostat import calibration
 from custom_components.better_thermostat.climate import BetterThermostat
+from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
 from custom_components.better_thermostat.utils import controlling, hvac_action
-from custom_components.better_thermostat.utils.calibration import pid, state_key
+from custom_components.better_thermostat.utils.calibration import mpc, pid, state_key
 from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
     MpcV2Params,
     PlantParams,
@@ -30,16 +38,29 @@ from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
     prior as prior_module,
     reid as reid_module,
 )
+from custom_components.better_thermostat.utils.calibration.mpc_v2.io import MpcV2Output
 from custom_components.better_thermostat.utils.calibration.mpc_v2.reid import (
     MpcV2ReidData,
 )
+from custom_components.better_thermostat.utils.const import (
+    CONF_CALIBRATION,
+    CalibrationOutput,
+)
 from custom_components.better_thermostat.utils.state_manager import StateManager
-from custom_components.better_thermostat.utils.thermal_learning import HeatLossTracker
+from custom_components.better_thermostat.utils.thermal_learning import (
+    HeatingPowerTracker,
+    HeatLossTracker,
+)
+from tests.benchmark import runner as runner_module
 from tests.benchmark.adapters import mpc_v2_production_adapter as adapter_module
 from tests.benchmark.adapters.base import BenchmarkContext
 from tests.benchmark.adapters.baselines import IdealOracleAdapter
-from tests.benchmark.adapters.mpc_v2_adapter import MpcV2Adapter
-from tests.benchmark.adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
+from tests.benchmark.adapters.indirect_trv import TADO_PARAMS, IndirectTrvAdapter
+from tests.benchmark.adapters.mpc_v2_production_adapter import (
+    LONG_RUNNING_HOST_SECONDS,
+    SCENARIO_EPOCH,
+    MpcV2ProductionAdapter,
+)
 from tests.benchmark.runner import ADAPTER_FACTORIES, run_scenario
 from tests.benchmark.scenarios import (
     S01_SETPOINT_STEP_SMALL,
@@ -126,6 +147,18 @@ _CALL_SITES = [
     pytest.param("bucket_tag_of", state_key, pid.build_bucket_key, id="bucket_tag_of"),
 ]
 
+# The chain production keys an MPC v2 state through: each caller and the
+# name it loads.
+_KEY_CHAIN = [
+    pytest.param(calibration._compute_mpc_v2_balance, "build_mpc_key", id="single"),
+    pytest.param(
+        calibration._compute_mpc_v2_balance, "build_mpc_group_key", id="group"
+    ),
+    pytest.param(mpc.build_mpc_key, "build_bucket_key", id="single_bucket"),
+    pytest.param(mpc.build_mpc_group_key, "build_bucket_key", id="group_bucket"),
+    pytest.param(pid.build_bucket_key, "bucket_tag_of", id="bucket_tag"),
+]
+
 
 @pytest.mark.parametrize(("name", "home", "production_caller"), _CALL_SITES)
 def test_adapter_calls_what_production_calls(name, home, production_caller):
@@ -133,6 +166,12 @@ def test_adapter_calls_what_production_calls(name, home, production_caller):
     assert name in set(_names(production_caller.__code__))
     assert name in _module_names(adapter_module)
     assert getattr(adapter_module, name) is getattr(home, name)
+
+
+@pytest.mark.parametrize(("caller", "name"), _KEY_CHAIN)
+def test_production_keys_mpc_v2_through_the_bucket_key(caller, name):
+    """Production's MPC v2 key goes through ``build_bucket_key``."""
+    assert name in set(_names(caller.__code__))
 
 
 def test_learners_run_in_the_order_of_a_control_cycle():
@@ -145,6 +184,14 @@ def test_learners_run_in_the_order_of_a_control_cycle():
     )
     heating = list(_names(BetterThermostat.calculate_heating_power.__code__))
     assert heating.index("update") < heating.index("abort_cycle")
+
+    balance = list(_names(calibration._compute_mpc_v2_balance.__code__))
+    assert (
+        balance.index("resolve_mpc_v2_plant_prior")
+        < balance.index("compute_mpc_v2")
+        < balance.index("_record_mpc_v2_reid_sample")
+        < balance.index("_maybe_start_mpc_v2_reid_fit")
+    )
 
     adapter = list(_names(MpcV2ProductionAdapter._compute.__code__))
     assert (
@@ -191,16 +238,18 @@ def test_first_cycle_runs_on_the_shipped_cold_start_prior():
 
 @pytest.mark.parametrize("target", [21.0, 21.2, 18.0, math.nan])
 def test_bucket_tag_matches_the_production_key(target):
-    """The adapter keys a target where ``build_bucket_key`` keys it."""
+    """The adapter keys a target where production keys MPC v2 state."""
+    adapter = MpcV2ProductionAdapter()
     entity = cast(
         BetterThermostat,
-        SimpleNamespace(unique_id="uid", heat_target_temperature=target),
+        SimpleNamespace(unique_id=adapter._unique_id, heat_target_temperature=target),
     )
 
-    production_key = pid.build_bucket_key(entity, "climate.trv")
-    adapter_key = MpcV2ProductionAdapter()._state_key(target)
+    adapter_key = adapter._state_key(target)
 
-    assert adapter_key.rsplit(":", 1)[1] == production_key.rsplit(":", 1)[1]
+    assert adapter_key == mpc.build_mpc_key(entity, adapter_module._TRV_ENTITY_ID)
+    group_key = mpc.build_mpc_group_key(entity)
+    assert adapter_key.rsplit(":", 1)[1] == group_key.rsplit(":", 1)[1]
 
 
 def _reid_result() -> MpcV2ReidData:
@@ -293,12 +342,12 @@ def test_a_restart_clamps_the_rates_as_the_state_manager_does():
     )
 
 
-# The balanced overall score of the ``mpc_v2`` row before it switched to the
-# production path, per scenario.
-_PRIOR480_OVERALL = {
-    S01_SETPOINT_STEP_SMALL.name: 0.900,
-    S07_OUTDOOR_STEP_COLD.name: 0.938,
-    S14_NIGHTLY_SETBACK.name: 0.922,
+# MPC v2 on the fixed 480 min prior, per scenario: the balanced overall
+# score, discomfort (K·h), total valve travel (%) and delivered heat (K).
+_PRIOR480_RECORDED = {
+    S01_SETPOINT_STEP_SMALL.name: (0.900, 0.254394271332119, 258.0, 6.948065102194565),
+    S07_OUTDOOR_STEP_COLD.name: (0.938, 0.0, 152.0, 15.019117972561443),
+    S14_NIGHTLY_SETBACK.name: (0.922, 5.726028508717059, 395.0, 33.41752374538163),
 }
 
 
@@ -307,15 +356,17 @@ _PRIOR480_OVERALL = {
     [S01_SETPOINT_STEP_SMALL, S07_OUTDOOR_STEP_COLD, S14_NIGHTLY_SETBACK],
     ids=lambda s: s.name,
 )
-def test_prior480_row_is_the_former_default_row(scenario):
-    """``mpc_v2+prior480`` runs exactly what ``mpc_v2`` ran before the switch."""
+def test_prior480_row_holds_its_recorded_metrics(scenario):
+    """The fixed-prior row keeps the metrics recorded for it."""
     row = run_scenario(ADAPTER_FACTORIES["mpc_v2+prior480"](), scenario)
-    former = run_scenario(MpcV2Adapter(), scenario)
     oracle = run_scenario(IdealOracleAdapter(plant_params=scenario.plant), scenario)
 
-    assert row.metrics == former.metrics
+    overall, discomfort, travel, heat = _PRIOR480_RECORDED[scenario.name]
+    assert row.metrics.discomfort_K_h == pytest.approx(discomfort, rel=1e-9, abs=1e-12)
+    assert row.metrics.total_valve_travel_percent == pytest.approx(travel, rel=1e-9)
+    assert row.metrics.delivered_heat_K == pytest.approx(heat, rel=1e-9)
     score = compute_scores(row.metrics, oracle.metrics, PROFILES["balanced"])
-    assert score.overall == pytest.approx(_PRIOR480_OVERALL[scenario.name], abs=5e-4)
+    assert score.overall == pytest.approx(overall, abs=5e-4)
 
 
 def test_a_day_runs_a_fit_and_adopts_it_in_time():
@@ -331,3 +382,250 @@ def test_a_day_runs_a_fit_and_adopts_it_in_time():
     assert "accepted" in statuses
     assert trace[-1].tau_room_minutes < trace[0].tau_room_minutes
     assert elapsed < 3.0
+
+
+def test_behind_a_setpoint_a_reported_position_feeds_the_samples():
+    """An indirect TRV that reports its position records re-ID samples."""
+    reported = replace(TADO_PARAMS, reports_valve_position=True)
+    for params, expected in ((TADO_PARAMS, False), (reported, True)):
+        wrapper = cast(Any, runner_module._mpc_v2_behind_setpoint(params))
+        assert isinstance(wrapper, IndirectTrvAdapter)
+        inner = wrapper.inner
+        assert isinstance(inner, MpcV2ProductionAdapter)
+        assert inner._direct_valve is False
+        assert inner._valve_position_reported is expected
+
+
+class _DoneFuture:
+    """An executor job that ran when it was submitted."""
+
+    def __init__(self, value: object) -> None:
+        self._value = value
+
+    def result(self) -> object:
+        return self._value
+
+    def add_done_callback(self, callback: Callable[[_DoneFuture], None]) -> None:
+        callback(self)
+
+
+class _ProductionThermostat:
+    """The climate entity state the production MPC v2 path reads.
+
+    The learners, the HVAC action and the calibration run on the production
+    code; this object only holds what the climate entity would hold.
+    """
+
+    _compute_hvac_action = BetterThermostat._compute_hvac_action
+    _compute_hvac_action_pure = BetterThermostat._compute_hvac_action_pure
+    _commit_hvac_action = BetterThermostat._commit_hvac_action
+    _cooler_previously_active = BetterThermostat._cooler_previously_active
+    _get_outdoor_temperature = BetterThermostat._get_outdoor_temperature
+    heating_power = BetterThermostat.heating_power
+    heat_loss_rate = BetterThermostat.heat_loss_rate
+
+    def __init__(self, unique_id: str, entity_id: str) -> None:
+        self.t = 0.0
+        self.plant_prior: PlantParams | None = None
+        self.outdoor_temperature = 0.0
+        self.unique_id = unique_id
+        self.entity_id = entity_id
+        self.device_name = "twin"
+        self.state_mgr = StateManager(MagicMock(), "twin")
+        self.trv = SimpleNamespace(
+            advanced={CONF_CALIBRATION: CalibrationOutput.DIRECT_VALVE_BASED.value},
+            capabilities=lambda: SimpleNamespace(supports_valve_write=True),
+            valve_position=None,
+            last_valve_percent=None,
+            current_temperature=None,
+            valve_max_opening=100.0,
+            calibration_balance=None,
+        )
+        self.real_trvs = {entity_id: self.trv}
+        self.hass = SimpleNamespace(
+            states=SimpleNamespace(get=self._read_state),
+            async_add_executor_job=lambda job, *args: _DoneFuture(job(*args)),
+        )
+        self.clock = SimpleNamespace(
+            monotonic=lambda: self.t + LONG_RUNNING_HOST_SECONDS,
+            now=self._wall_clock,
+            utcnow=self._wall_clock,
+        )
+        self.kernel_state = SimpleNamespace(
+            control_mode=SimpleNamespace(mode=ControlMode.OPTIMAL)
+        )
+        self.outdoor_sensor_entity_id = "sensor.outdoor"
+        self.weather_entity_id: str | None = None
+        self.cooler_entity_id: str | None = None
+        self.hvac_mode = HVACMode.HEAT
+        self.bt_hvac_mode = HVACMode.HEAT
+        self.tolerance = adapter_module.DEFAULT_TOLERANCE_KELVIN
+        self.cool_target_temperature: float | None = None
+        self.heat_target_temperature = 0.0
+        self.room_temperature = 0.0
+        self.contact_open = False
+        self.contact_sensed_open = False
+        self.call_for_heat = True
+        self.learning_held = False
+        self.is_removed = False
+        self.dispatched_control_cycle: object | None = None
+        self.attr_hvac_action: HVACAction | None = None
+        self.old_attr_hvac_action: HVACAction | None = None
+        self._hysteresis = adapter_module.ToleranceHysteresis()
+        self._heating_tracker = HeatingPowerTracker()
+        self._loss_tracker = HeatLossTracker()
+        self.schedule_save_state = MagicMock()
+        self.async_write_ha_state = MagicMock()
+
+    def _wall_clock(self):
+        return SCENARIO_EPOCH + timedelta(seconds=self.t)
+
+    def _read_state(self, entity_id: str) -> State | None:
+        if entity_id != self.outdoor_sensor_entity_id:
+            return None
+        return State(
+            entity_id, str(self.outdoor_temperature), {"unit_of_measurement": "°C"}
+        )
+
+    def run_cycle(
+        self, ctx: BenchmarkContext, loop: asyncio.AbstractEventLoop
+    ) -> MpcV2Output | None:
+        """Run the learners and the MPC v2 balance on ``ctx``."""
+        self.t = ctx.t
+        self.heat_target_temperature = ctx.target_temperature
+        self.room_temperature = ctx.room_temperature
+        self.contact_open = self.contact_sensed_open = ctx.window_open
+        self.trv.current_temperature = ctx.trv_temperature
+        self.trv.last_valve_percent = ctx.last_valve_percent
+        entity = cast(BetterThermostat, self)
+        loop.run_until_complete(BetterThermostat.calculate_heating_power(entity))
+        loop.run_until_complete(BetterThermostat.calculate_heat_loss(entity))
+        output, _ = calibration._compute_mpc_v2_balance(entity, self.entity_id)
+        return output
+
+
+# Scenario seconds a window stands open: once while the room heats up in
+# the morning, once in the night setback after the fit.
+_WINDOWS = ((1800.0, 3600.0), (72000.0, 73800.0))
+
+
+@dataclass
+class _Cycle:
+    adapter_out: Any
+    production_out: MpcV2Output | None
+
+
+class _TwinnedAdapter(MpcV2ProductionAdapter):
+    """The production adapter, with the production path run on each cycle."""
+
+    def __init__(self, check: Callable[[_TwinnedAdapter, BenchmarkContext], None]):
+        super().__init__()
+        self.production = _ProductionThermostat(
+            self._unique_id, adapter_module._TRV_ENTITY_ID
+        )
+        self._loop = asyncio.new_event_loop()
+        self._check = check
+        self.cycles: list[_Cycle] = []
+
+    @override
+    def _compute(self, ctx):
+        window = any(start <= ctx.t < end for start, end in _WINDOWS)
+        # Both read the outdoor temperature the way production reads a
+        # sensor state of it.
+        self.production.outdoor_temperature = round(ctx.outdoor_temperature, 2)
+        outdoor = calibration._get_current_outdoor_temperature(
+            cast(BetterThermostat, self.production)
+        )
+        assert outdoor is not None
+        ctx = replace(
+            ctx, window_open=ctx.window_open or window, outdoor_temperature=outdoor
+        )
+        out = super()._compute(ctx)
+        production_out = self.production.run_cycle(ctx, self._loop)
+        self.cycles.append(_Cycle(out, production_out))
+        self._check(self, ctx)
+        return out
+
+    def close(self) -> None:
+        self._loop.close()
+
+
+def _states_of(adapter: MpcV2ProductionAdapter) -> dict[str, object]:
+    states: dict[str, object] = {
+        key: export_mpc_v2_state(live) for key, live in adapter._live.items()
+    }
+    for key, stored in adapter._stored.items():
+        states.setdefault(key, stored)
+    return states
+
+
+def _production_states(manager: StateManager) -> dict[str, object]:
+    states: dict[str, object] = {
+        key: export_mpc_v2_state(live) for key, live in manager._mpc_v2_live.items()
+    }
+    for key, stored in manager.state.mpc_v2.items():
+        states.setdefault(key, stored)
+    return states
+
+
+def _check_cycle(adapter: _TwinnedAdapter, ctx: BenchmarkContext) -> None:
+    production = adapter.production
+    manager = production.state_mgr
+    cycle = adapter.cycles[-1]
+    trace = adapter.learning_trace()[-1]
+
+    assert production.plant_prior is not None
+    assert production.plant_prior.tau_room_min == trace.tau_room_minutes, ctx.t
+    assert production.plant_prior.gain_heater == trace.gain_heater, ctx.t
+    assert (
+        production._heating_tracker.heating_power
+        == adapter._heating_tracker.heating_power
+    )
+    assert (
+        production._loss_tracker.heat_loss_rate == adapter._loss_tracker.heat_loss_rate
+    )
+    assert _production_states(manager) == _states_of(adapter), ctx.t
+    reid_key = f"{adapter._unique_id}:reid"
+    production_buffer = manager.get_mpc_v2_reid_runtime(reid_key).buffer.samples
+    assert production_buffer == adapter._reid_runtime.buffer.samples, ctx.t
+    assert manager.get_mpc_v2_reid(reid_key) == adapter._reid_result, ctx.t
+
+    if cycle.adapter_out.diagnostics.get("early_exit"):
+        assert cycle.production_out is None, ctx.t
+        return
+    assert cycle.production_out is not None, ctx.t
+    assert cycle.production_out.valve_percent == round(cycle.adapter_out.valve_percent)
+    balance = production.trv.calibration_balance
+    tau = cycle.adapter_out.diagnostics["tau_room_min"]
+    assert balance["debug"]["tau_room_min"] == tau, ctx.t
+    assert cycle.production_out.diagnostics.tau_room_min == tau, ctx.t
+
+
+def test_the_adapter_runs_what_production_runs(monkeypatch):
+    """A day through the adapter and through production ends the same.
+
+    Every cycle of a daily cycle with two open windows runs once through the
+    adapter and once through the production learners and
+    ``_compute_mpc_v2_balance``; the learned rates, the plant prior, every
+    bucket's controller state, the sample buffer, the adopted fit and the
+    valve command agree on each cycle.
+    """
+    adapter = _TwinnedAdapter(_check_cycle)
+    monkeypatch.setattr(compute, "time", lambda: adapter.production.t)
+    resolve = calibration.resolve_mpc_v2_plant_prior
+
+    def _recorded_prior(*args: Any, **kwargs: Any) -> PlantParams:
+        adapter.production.plant_prior = resolve(*args, **kwargs)
+        return adapter.production.plant_prior
+
+    monkeypatch.setattr(calibration, "resolve_mpc_v2_plant_prior", _recorded_prior)
+    try:
+        run_scenario(adapter, S15_DAILY_CYCLE)
+    finally:
+        adapter.close()
+
+    trace = adapter.learning_trace()
+    assert "accepted" in {p.fit_status for p in trace}
+    assert len({p.bucket_tag for p in trace}) >= 3
+    assert any(c.production_out is None for c in adapter.cycles)
+    assert adapter._reid_result is not None

@@ -76,14 +76,9 @@ SCENARIOS: dict[str, ScenarioConfig] = {
         S15_DAILY_CYCLE,
     )
 }
-# Production passes MPC v2 no applied valve for a room with several TRVs and
-# re-identifies no group, so the controller here gets no valve and fits
-# nothing; it learns the heat-loss rate and keys its state per target bucket.
 CONTROLLER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     "mpc": MpcAdapter,
-    "mpc_v2": lambda: MpcV2ProductionAdapter(
-        direct_valve=False, valve_position_reported=False, reid=False
-    ),
+    "mpc_v2": MpcV2ProductionAdapter.for_a_group,
 }
 CONTROLLERS = tuple(CONTROLLER_FACTORIES)
 

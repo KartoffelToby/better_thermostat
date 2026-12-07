@@ -30,6 +30,7 @@ from .adapters.indirect_trv import (
     TADO_PARAMS,
     TUYA_PARAMS,
     IndirectTrvAdapter,
+    IndirectTrvParams,
 )
 from .adapters.mpc_adapter import MpcAdapter
 from .adapters.mpc_v2_adapter import MpcV2Adapter
@@ -75,9 +76,18 @@ from .scoring import PROFILES, UserProfile
 from .sensor import REALISTIC_SENSOR_PARAMS, Sensor, trv_sensor_reading
 
 
-def _mpc_v2_behind_setpoint() -> MpcV2ProductionAdapter:
-    """Return MPC v2 as it ships for a TRV steered through its setpoint."""
-    return MpcV2ProductionAdapter(direct_valve=False, valve_position_reported=False)
+def _mpc_v2_behind_setpoint(params: IndirectTrvParams) -> IndirectTrvAdapter:
+    """Return MPC v2 as it ships for a TRV steered through its setpoint.
+
+    Production gives the controller no applied valve there; a reported
+    valve position still feeds the re-identification samples.
+    """
+    return IndirectTrvAdapter(
+        MpcV2ProductionAdapter(
+            direct_valve=False, valve_position_reported=params.reports_valve_position
+        ),
+        params,
+    )
 
 
 ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
@@ -91,6 +101,9 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     # MPC v2 on a fixed prior without any of that learning: the input-free
     # prior of 480 min, and the 1500 min a new thermostat starts from.
     "mpc_v2+prior480": MpcV2Adapter,
+    "mpc_v2+prior480+flow_temperature": lambda: MpcV2Adapter(
+        configure_flow_temperature=True
+    ),
     "mpc_v2+cold_start": MpcV2Adapter.shipped_cold_start,
     "tpi": TpiAdapter,
     "pid": PidAdapter,
@@ -105,14 +118,10 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     # Indirect-TRV variants wrap an inner controller behind the TRV's
     # quantised setpoint / internal P-loop. The vendor-specific param
     # presets (TADO_PARAMS, BOSCH_PARAMS, TUYA_PARAMS, SONOFF_TRVZB_PARAMS)
-    # live in adapters/indirect_trv.py. Behind such a TRV production gives
-    # MPC v2 no applied valve, and without a reported position it records no
-    # re-identification samples either.
+    # live in adapters/indirect_trv.py.
     "pid+indirect_tado": lambda: IndirectTrvAdapter(PidAdapter(), TADO_PARAMS),
     "mpc+indirect_tado": lambda: IndirectTrvAdapter(MpcAdapter(), TADO_PARAMS),
-    "mpc_v2+indirect_tado": lambda: IndirectTrvAdapter(
-        _mpc_v2_behind_setpoint(), TADO_PARAMS
-    ),
+    "mpc_v2+indirect_tado": lambda: _mpc_v2_behind_setpoint(TADO_PARAMS),
     "tpi+indirect_tado": lambda: IndirectTrvAdapter(TpiAdapter(), TADO_PARAMS),
     "heating_power+indirect_tado": lambda: IndirectTrvAdapter(
         HeatingPowerAdapter(), TADO_PARAMS
@@ -120,9 +129,7 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     # Bosch BTH-RA — wider hysteresis + command latency.
     "pid+indirect_bosch": lambda: IndirectTrvAdapter(PidAdapter(), BOSCH_PARAMS),
     "mpc+indirect_bosch": lambda: IndirectTrvAdapter(MpcAdapter(), BOSCH_PARAMS),
-    "mpc_v2+indirect_bosch": lambda: IndirectTrvAdapter(
-        _mpc_v2_behind_setpoint(), BOSCH_PARAMS
-    ),
+    "mpc_v2+indirect_bosch": lambda: _mpc_v2_behind_setpoint(BOSCH_PARAMS),
     "tpi+indirect_bosch": lambda: IndirectTrvAdapter(TpiAdapter(), BOSCH_PARAMS),
     "heating_power+indirect_bosch": lambda: IndirectTrvAdapter(
         HeatingPowerAdapter(), BOSCH_PARAMS
@@ -130,9 +137,7 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     # Tuya TS0601 family — 1 K setpoint quantisation.
     "pid+indirect_tuya": lambda: IndirectTrvAdapter(PidAdapter(), TUYA_PARAMS),
     "mpc+indirect_tuya": lambda: IndirectTrvAdapter(MpcAdapter(), TUYA_PARAMS),
-    "mpc_v2+indirect_tuya": lambda: IndirectTrvAdapter(
-        _mpc_v2_behind_setpoint(), TUYA_PARAMS
-    ),
+    "mpc_v2+indirect_tuya": lambda: _mpc_v2_behind_setpoint(TUYA_PARAMS),
     "tpi+indirect_tuya": lambda: IndirectTrvAdapter(TpiAdapter(), TUYA_PARAMS),
     "heating_power+indirect_tuya": lambda: IndirectTrvAdapter(
         HeatingPowerAdapter(), TUYA_PARAMS
@@ -144,9 +149,7 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     "mpc+indirect_sonoff": lambda: IndirectTrvAdapter(
         MpcAdapter(), SONOFF_TRVZB_PARAMS
     ),
-    "mpc_v2+indirect_sonoff": lambda: IndirectTrvAdapter(
-        _mpc_v2_behind_setpoint(), SONOFF_TRVZB_PARAMS
-    ),
+    "mpc_v2+indirect_sonoff": lambda: _mpc_v2_behind_setpoint(SONOFF_TRVZB_PARAMS),
     "tpi+indirect_sonoff": lambda: IndirectTrvAdapter(
         TpiAdapter(), SONOFF_TRVZB_PARAMS
     ),
