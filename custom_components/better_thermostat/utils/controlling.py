@@ -495,6 +495,21 @@ def _schedule_budget_retry(
         trv.budget_retry = BudgetRetry(due_at=due_at, task=task, origin=origin)
 
 
+def _offset_entity_reports_an_offset(state: State | None) -> bool:
+    """Return whether a calibration entity reports an offset it holds.
+
+    Only such a report confirms an offset write. Without an entity, or with
+    one that is unavailable, holds no number or holds a value it reserves,
+    the adapter reads 0.0, which says nothing about the TRV.
+    """
+    if not state_is_live(state):
+        return False
+    try:
+        return published_reading(state) is not None
+    except ValueError, TypeError:
+        return False
+
+
 def _end_write_outage(
     self: BetterThermostat, entity_id: str, channel: WritePath
 ) -> None:
@@ -3311,8 +3326,13 @@ async def control_trv(
                 # An adapter reads an offset entity that reports nothing as
                 # 0.0, which is no offset the TRV holds.
                 _offset_entity = trv.local_temperature_calibration_entity
-                _offset_report_live = _offset_entity is None or state_is_live(
+                _offset_state = (
                     self.hass.states.get(_offset_entity)
+                    if _offset_entity is not None
+                    else None
+                )
+                _offset_report_live = _offset_entity is None or state_is_live(
+                    _offset_state
                 )
 
                 # COMMAND: what the adapter actually put on the wire. Only
@@ -3386,7 +3406,9 @@ async def control_trv(
                                 entity_id,
                                 _budget_remaining(self, entity_id, "offset"),
                             )
-                    elif _command_confirmed and _offset_report_live:
+                    elif _command_confirmed and _offset_entity_reports_an_offset(
+                        _offset_state
+                    ):
                         # The device holds the offset the room asks for, so a
                         # write that raised on its way there is over.
                         _end_write_outage(self, entity_id, "offset")
