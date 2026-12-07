@@ -917,6 +917,53 @@ class TestHeldReportAgainstThePreviousState:
         assert change.context_id == automation.id
 
     @pytest.mark.asyncio
+    async def test_a_turn_a_later_report_repeats_keeps_the_turns_cause(
+        self, thermostat, reported_states
+    ):
+        """A report that only repeats the held turn does not take it over."""
+        thermostat.target_changes.start_tracking()
+        attribute_target_change(thermostat)
+        automation = Context(parent_id="the-trigger")
+        previous = _reported_state("heat", setpoint=19.0)
+        turned = State(
+            ENTITY_ID,
+            "heat",
+            attributes={
+                "current_temperature": 18.0,
+                "temperature": 23.0,
+                "hvac_modes": OFFERED_MODES,
+            },
+            context=automation,
+        )
+        repeated = State(
+            ENTITY_ID,
+            "heat",
+            attributes={
+                "current_temperature": 18.5,
+                "temperature": 23.0,
+                "hvac_modes": OFFERED_MODES,
+            },
+            context=Context(),
+        )
+        thermostat.control_queue_task = MagicMock()
+        thermostat.ignore_states = True
+        for old, new in ((previous, turned), (turned, repeated)):
+            reported_states[ENTITY_ID] = new
+            event = MagicMock()
+            event.data = {"old_state": old, "new_state": new, "entity_id": ENTITY_ID}
+            event.context = new.context
+            await trigger_trv_change(thermostat, event)
+        thermostat.ignore_states = False
+        with patch(f"{_CTRL}.request_control_cycle"):
+            await read_reports_held_during_cycle(thermostat)
+
+        change = thermostat.target_changes.latest
+        assert change is not None
+        assert change.heat_after == 23.0
+        assert change.actor is TargetChangeActor.AUTOMATION
+        assert change.context_id == automation.id
+
+    @pytest.mark.asyncio
     async def test_a_turn_hidden_by_a_later_switch_off_keeps_its_cause(
         self, thermostat, reported_states
     ):

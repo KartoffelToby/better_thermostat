@@ -1600,6 +1600,9 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
         turn_hidden = held_turn is not None and _turn_hidden_by_later_report(
             self, previous, state
         )
+        shows_held_turn = not turn_hidden and _state_shows_held_turn(
+            self, held_turn, state
+        )
         try:
             if held_turn is not None and turn_hidden:
                 turned_from, turned_to = held_turn
@@ -1627,11 +1630,18 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
                 mode_settled=trv.system_mode_received is False,
                 request_cycle=False,
                 prior_hvac_mode=prior_hvac_mode,
-                earlier_turn=not turn_hidden
-                and _state_shows_held_turn(self, held_turn, state),
+                earlier_turn=shows_held_turn,
                 handovers=handovers,
                 held_state=unread.held_state,
-                report_context=state.context if state is not None else None,
+                # A state that still shows the held turn moves the target for
+                # the turn, whatever report replaced it since.
+                report_context=(
+                    held_turn[1].context
+                    if shows_held_turn and held_turn is not None
+                    else state.context
+                    if state is not None
+                    else None
+                ),
             )
         except Exception:
             _LOGGER.exception(

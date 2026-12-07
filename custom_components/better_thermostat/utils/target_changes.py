@@ -19,6 +19,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util
 
 from ..core.target_change import (
@@ -27,6 +28,7 @@ from ..core.target_change import (
     TargetChangeCause,
     actor_of,
 )
+from .const import SIGNAL_TARGET_CHANGED
 from .helpers import celsius_to_system_temperature
 
 if TYPE_CHECKING:
@@ -123,6 +125,9 @@ class TargetChangeLog:
 def attribute_target_change(self: BetterThermostat) -> TargetChange | None:
     """Record a move of the targets under the cause declared right now.
 
+    A recorded move is announced with ``SIGNAL_TARGET_CHANGED``, so what
+    publishes it does not wait for the thermostat's state to change.
+
     Returns
     -------
     TargetChange | None
@@ -131,7 +136,10 @@ def attribute_target_change(self: BetterThermostat) -> TargetChange | None:
     log = self.target_changes
     if not log.tracking:
         return None
-    return log.record(self.heat_target_temperature, self.cool_target_temperature)
+    change = log.record(self.heat_target_temperature, self.cool_target_temperature)
+    if change is not None:
+        async_dispatcher_send(self.hass, SIGNAL_TARGET_CHANGED.format(self.unique_id))
+    return change
 
 
 @contextmanager
@@ -187,6 +195,15 @@ TARGET_CHANGE_ATTRIBUTES: tuple[str, ...] = (
     "source_entity_id",
     "user_id",
     "context_id",
+    "temperature_unit",
+)
+
+# The attributes that hold a temperature, in ``temperature_unit``.
+TARGET_CHANGE_TEMPERATURES: tuple[str, ...] = (
+    "heat_target_before",
+    "heat_target_after",
+    "cool_target_before",
+    "cool_target_after",
 )
 
 
@@ -206,8 +223,8 @@ def target_change_attributes(
     -------
     dict[str, object]
         The actor, the moment, both targets before and after in the system
-        unit, and, where known, the device, the user and the context of the
-        cause.
+        unit and that unit, and, where known, the device, the user and the
+        context of the cause.
     """
 
     def published(temperature: float | None) -> float | None:
@@ -225,6 +242,7 @@ def target_change_attributes(
         "source_entity_id": change.entity_id,
         "user_id": change.user_id,
         "context_id": change.context_id,
+        "temperature_unit": str(hass.config.units.temperature_unit),
     }
 
 
