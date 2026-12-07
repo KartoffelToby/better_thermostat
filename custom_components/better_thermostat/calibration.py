@@ -34,12 +34,19 @@ from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
     MpcV2Input,
     MpcV2Output,
     MpcV2Params,
-    PlantParams,
     ReidOutcome,
-    ReidSample,
     compute_mpc_v2,
-    make_plant_prior,
     run_reid_fit,
+)
+from custom_components.better_thermostat.utils.calibration.mpc_v2.prior import (
+    resolve_mpc_v2_plant_prior,
+)
+from custom_components.better_thermostat.utils.calibration.mpc_v2.reid import (
+    MpcV2ReidData,
+    build_reid_sample,
+    claim_reid_fit,
+    reid_fits_flow,
+    reid_result_from_outcome,
 )
 from custom_components.better_thermostat.utils.calibration.pid import (
     PIDParams,
@@ -95,7 +102,6 @@ from custom_components.better_thermostat.utils.helpers import (
     published_setpoint_grid,
     round_by_step,
 )
-from custom_components.better_thermostat.utils.state_manager import MpcV2ReidData
 from custom_components.better_thermostat.utils.telemetry import (
     HeatingPowerBalance,
     MpcBalance,
@@ -110,12 +116,6 @@ if TYPE_CHECKING:
     from custom_components.better_thermostat.trv import Trv
 
 _LOGGER = logging.getLogger(__name__)
-
-# Offline re-identification cadence: at most one fit attempt per key in this
-# interval, and only once the sample buffer holds enough history to plausibly
-# contain full transients (240 samples ≈ 4-20 h depending on cycle rate).
-_MPC_V2_REID_INTERVAL_S = 6 * 3600.0
-_MPC_V2_REID_MIN_SAMPLES = 240
 
 # Post-adjustment gates that fire because Better Thermostat is not calling for
 # heat take the same arm while the cooler runs: a TRV valve that opens works
@@ -555,12 +555,6 @@ def _build_mpc_v2_reid_key(self: BetterThermostat) -> str:
     return f"{uid}:reid"
 
 
-# A stored re-identification result counts as fitted under the flow
-# temperature the plant model uses when the two differ by less than this, in
-# kelvin. It absorbs float error, not a real change.
-_REID_FLOW_TEMPERATURE_TOLERANCE_KELVIN: Final = 0.05
-
-
 def _lookup_mpc_v2_reid(
     self: BetterThermostat, reid_key: str, mpc_key: str, flow_temperature: float
 ) -> MpcV2ReidData | None:
@@ -579,16 +573,9 @@ def _lookup_mpc_v2_reid(
     and drops this thermostat's legacy bucket entries.
     """
     state_mgr = self.state_mgr
-
-    def fitted_under_this_flow(data: MpcV2ReidData) -> bool:
-        return (
-            abs(data.flow_temperature - flow_temperature)
-            < _REID_FLOW_TEMPERATURE_TOLERANCE_KELVIN
-        )
-
     result = state_mgr.get_mpc_v2_reid(reid_key)
     if result is not None:
-        return result if fitted_under_this_flow(result) else None
+        return result if reid_fits_flow(result, flow_temperature) else None
     own = StateKey.parse(mpc_key)
     if own is None:
         return None
@@ -597,7 +584,7 @@ def _lookup_mpc_v2_reid(
         for key, data in state_mgr.state.mpc_v2_reid.items()
         if (stored := StateKey.parse(key)) is not None
         and stored.is_bucket_of(own)
-        and fitted_under_this_flow(data)
+        and reid_fits_flow(data, flow_temperature)
     ]
     if not candidates:
         return None
@@ -612,71 +599,41 @@ def _record_mpc_v2_reid_sample(
     trv_temperature: float | None,
     outdoor_temperature: float | None,
 ) -> None:
-    """Append one observation to the re-identification buffer for a key.
+    """Append this cycle's observation to the re-identification buffer for a key.
 
-    The buffer's spacing floor collapses the per-TRV dispatches of a group
-    pass into a single sample, and its finiteness checks reject anything a
-    later fit could choke on. Open-contact samples (window or door) are
-    recorded on purpose: they never enter a fit but cut segments at the
-    right place.
-
-    Sampling is gated to the OPTIMAL rung of the fail-soft ladder: under
-    SENSOR_FALLBACK ``room_temperature`` freezes at the last valid reading while
-    the valve keeps moving, so a recorded sample would pair a frozen
-    temperature with live valve activity and bias the tau/gain fit (the
-    holdout is drawn from the same buffer and cannot catch this). The
-    resulting recording pause leaves a time gap that the segmenter cuts
-    on (``ReidConfig.max_gap_s``), keeping transients on either side of
-    a degraded episode separate.
-
-    While learning is paused the first held cycle records a paused sample
-    instead, which cuts the buffer like an open contact, so no fitted
-    transient spans the pause however short it is; the later held cycles
-    record nothing, so a long pause does not push the real samples out. The
-    room temperature is the one the control law uses, so a pause under
-    SENSOR_FALLBACK also cuts the buffer.
+    :func:`build_reid_sample` decides what the cycle records. The buffer's
+    spacing floor collapses the per-TRV dispatches of a group pass into a
+    single sample, and its finiteness checks reject anything a later fit
+    could choke on. The room temperature is the one the control law uses.
     """
     state_mgr = self.state_mgr
-    t_room = effective_room_temperature(self)
-    if self.learning_held:
-        buffer = state_mgr.get_mpc_v2_reid_runtime(reid_key).buffer
-        # One paused sample cuts the run; more would only push real samples
-        # out of the bounded buffer during a long pause.
-        if not buffer.samples or not buffer.samples[-1].learning_paused:
-            buffer.append(
-                ReidSample(
-                    t_s=self.clock.monotonic(),
-                    T_room=t_room,
-                    u_frac=0.0,
-                    learning_paused=True,
-                )
-            )
-        return
-    if self.kernel_state.control_mode.mode != ControlMode.OPTIMAL:
-        return
-    if applied_valve_percent is None:
-        # A current MPC proposal is not evidence of a physical valve input:
-        # the write can still be deferred, clamped, or fail.
-        return
-    u_frac = applied_valve_percent / 100.0
-    if not math.isfinite(u_frac):
-        return
-    u_frac = max(0.0, min(1.0, u_frac))
-    runtime = state_mgr.get_mpc_v2_reid_runtime(reid_key)
-    runtime.buffer.append(
-        ReidSample(
-            t_s=self.clock.monotonic(),
-            T_room=t_room,
-            u_frac=u_frac,
-            T_outdoor=outdoor_temperature,
-            T_trv=trv_temperature
-            if isinstance(trv_temperature, (int, float))
-            else None,
-            # The fit learns the room's physics, so a window counts as open
-            # whether or not window detection acts on it.
-            window_open=self.contact_sensed_open,
-        )
+    room_temperature = effective_room_temperature(self)
+    learning_held = self.learning_held
+    # The runtime is built on first use; a held cycle reads its last sample,
+    # any other cycle builds it only for a sample it adds.
+    buffer = (
+        state_mgr.get_mpc_v2_reid_runtime(reid_key).buffer if learning_held else None
     )
+    sample = build_reid_sample(
+        room_temperature=room_temperature,
+        applied_valve_percent=applied_valve_percent,
+        trv_temperature=trv_temperature,
+        outdoor_temperature=outdoor_temperature,
+        learning_held=learning_held,
+        last_sample=(
+            buffer.samples[-1] if buffer is not None and buffer.samples else None
+        ),
+        read_time_seconds=self.clock.monotonic,
+        read_sensor_optimal=lambda: (
+            self.kernel_state.control_mode.mode == ControlMode.OPTIMAL
+        ),
+        read_contact_open=lambda: self.contact_sensed_open,
+    )
+    if sample is None:
+        return
+    if buffer is None:
+        buffer = state_mgr.get_mpc_v2_reid_runtime(reid_key).buffer
+    buffer.append(sample)
 
 
 def _confirmed_valve_percent(trv_state: Trv | None) -> float | None:
@@ -706,10 +663,8 @@ def _maybe_start_mpc_v2_reid_fit(
 ) -> None:
     """Kick off an offline re-identification fit in the executor when due.
 
-    At most one attempt per key per ``_MPC_V2_REID_INTERVAL_S``, only once
-    the buffer plausibly contains full transients, never concurrently and
-    never while learning is paused; a fit that completes during a pause is
-    discarded.
+    :func:`claim_reid_fit` decides when a fit is due; a fit that completes
+    while learning is paused is discarded.
     The fit itself is pure CPU work; an accepted result is adopted through
     the state manager's bumpless path on the completion callback, so the
     event loop never blocks on the optimisation. Adoption bumplessly
@@ -720,25 +675,21 @@ def _maybe_start_mpc_v2_reid_fit(
     if hass is None:
         return
     state_mgr = self.state_mgr
-    if self.learning_held:
+    learning_held = self.learning_held
+    # A held cycle claims nothing, so it does not build a runtime either.
+    if learning_held:
         return
     runtime = state_mgr.get_mpc_v2_reid_runtime(reid_key)
     # Monotonic for the cadence gate and buffer timing (immune to wall-clock
     # jumps); a separate wall-clock stamp records *when* an accepted fit
     # happened for the persisted result and diagnostics.
-    now = self.clock.monotonic()
-    if runtime.fit_inflight:
+    samples = claim_reid_fit(
+        runtime, now_seconds=self.clock.monotonic(), learning_held=learning_held
+    )
+    if samples is None:
         return
-    if now - runtime.last_fit_attempt_ts < _MPC_V2_REID_INTERVAL_S:
-        return
-    if len(runtime.buffer.samples) < _MPC_V2_REID_MIN_SAMPLES:
-        return
-    runtime.last_fit_attempt_ts = now
-    runtime.fit_inflight = True
     fitted_wall_ts = self.clock.now().timestamp()
-    # Snapshot the buffer so the executor thread never races the event
-    # loop's appends; the current prior is the validation baseline.
-    samples = list(runtime.buffer.samples)
+    # The current prior is the validation baseline.
     prior = v2_params.plant
     device_name = self.device_name
     schedule_save = self.schedule_save_state
@@ -770,20 +721,11 @@ def _maybe_start_mpc_v2_reid_fit(
                 reid_key,
             )
             return
-        fit = outcome.accepted_fit
-        if fit is not None:
-            state_mgr.adopt_mpc_v2_reid(
-                reid_key,
-                MpcV2ReidData(
-                    tau_room_minutes=fit.tau_room_min,
-                    gain_heater=fit.gain_heater,
-                    fitted_ts=fitted_wall_ts,
-                    rmse_prior_kelvin=fit.rmse_prior_K,
-                    rmse_fit_kelvin=fit.rmse_fit_K,
-                    n_segments=outcome.n_segments,
-                    flow_temperature=prior.T_water,
-                ),
-            )
+        result = reid_result_from_outcome(
+            outcome, fitted_at_seconds=fitted_wall_ts, flow_temperature=prior.T_water
+        )
+        if result is not None:
+            state_mgr.adopt_mpc_v2_reid(reid_key, result)
             schedule_save()
             _LOGGER.info(
                 "better_thermostat %s: adopted re-identified MPC v2 plant prior "
@@ -791,11 +733,11 @@ def _maybe_start_mpc_v2_reid_fit(
                 "%d segments)",
                 device_name,
                 reid_key,
-                fit.tau_room_min,
-                fit.gain_heater,
-                fit.rmse_prior_K,
-                fit.rmse_fit_K,
-                outcome.n_segments,
+                result.tau_room_minutes,
+                result.gain_heater,
+                result.rmse_prior_kelvin,
+                result.rmse_fit_kelvin,
+                result.n_segments,
             )
         else:
             _LOGGER.debug(
@@ -872,26 +814,19 @@ def _compute_mpc_v2_balance(
     except ValueError:
         preset = MpcV2PlantPreset.AUTO
 
-    # Plant-prior resolution: an explicit preset always wins; under AUTO a
-    # validated offline re-identification result beats the heat-loss
-    # heuristic, which remains the fallback until the first accepted fit.
+    # Only AUTO reads a re-identification result; an explicit preset wins.
     reid_key = _build_mpc_v2_reid_key(self)
     reid_result = (
         _lookup_mpc_v2_reid(self, reid_key, mpc_key, DEFAULT_FLOW_TEMPERATURE)
         if preset == MpcV2PlantPreset.AUTO
         else None
     )
-    if reid_result is not None:
-        plant_prior = PlantParams(
-            tau_room_min=reid_result.tau_room_minutes,
-            gain_heater=reid_result.gain_heater,
-        )
-    else:
-        plant_prior = make_plant_prior(
-            heating_power=self.heating_power,
-            heat_loss_rate=self.heat_loss_rate,
-            preset=preset,
-        )
+    plant_prior = resolve_mpc_v2_plant_prior(
+        preset,
+        reid_result,
+        heating_power=self.heating_power,
+        heat_loss_rate=self.heat_loss_rate,
+    )
     v2_params = MpcV2Params(plant=plant_prior)
 
     outdoor_temperature = _get_current_outdoor_temperature(self)

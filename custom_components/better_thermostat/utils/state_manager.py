@@ -62,11 +62,10 @@ from .calibration.mpc_v2 import (
     export_mpc_v2_state,
     import_mpc_v2_state,
 )
-from .calibration.mpc_v2.reid import ReidBuffer
+from .calibration.mpc_v2.reid import MpcV2ReidData, MpcV2ReidRuntime
 from .calibration.mpc_v2.state import MpcV2Payload
 from .calibration.mpc_v2_internals.plant import GAIN_HEATER_BOUNDS, TAU_ROOM_BOUNDS_MIN
 from .calibration.pid import PIDState
-from .calibration.plant_preset import DEFAULT_FLOW_TEMPERATURE
 from .calibration.state_key import GROUP_KEY_SEGMENT, StateKey
 from .calibration.tpi import TpiState
 from .const import (
@@ -116,40 +115,6 @@ class MpcV2StateData:
     created_ts: float = 0.0
     outdoor_fallback_logged: bool = False
     snapshot: Mapping[str, object] = field(default_factory=dict)
-
-
-@dataclass
-class MpcV2ReidData:
-    """Persisted result of an accepted offline re-identification.
-
-    Carries the fitted plant-prior components plus the validation metrics
-    of the accepting fit; the sample buffer that produced it is in-memory
-    only and never persisted. ``flow_temperature`` is the supply water
-    temperature in °C the fit simulated the room with: the fitted gain
-    absorbs any error in it, so the result only describes the room under
-    that flow temperature.
-    """
-
-    tau_room_minutes: float = 0.0
-    gain_heater: float = 0.0
-    fitted_ts: float = 0.0
-    rmse_prior_kelvin: float = 0.0
-    rmse_fit_kelvin: float = 0.0
-    n_segments: int = 0
-    flow_temperature: float = DEFAULT_FLOW_TEMPERATURE
-
-
-@dataclass
-class MpcV2ReidRuntime:
-    """In-memory collection/scheduling state for one MPC key.
-
-    Lost on restart by design: the buffer refills within a day and the
-    attempt timer simply starts over.
-    """
-
-    buffer: ReidBuffer = field(default_factory=ReidBuffer)
-    last_fit_attempt_ts: float = 0.0
-    fit_inflight: bool = False
 
 
 _LOGGER = logging.getLogger(__name__)
