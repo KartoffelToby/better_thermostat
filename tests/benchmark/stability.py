@@ -1,16 +1,8 @@
 """Oscillation margin: how much faster than its prior a room may be.
 
-Each controller row runs against a clean RC2 room of the model class of the
-MPC v2 prior: the room takes the prior's radiator time constant, heater gain,
-coupling and flow temperature, and only its room time constant is the
-prior's divided by a ratio. The sensor reports every minute without noise,
-the TRV reports its radiator, and the valve is linear. The setpoint steps
-from 19 to 21 °C after 4 h at 5 °C outdoors; hours 12 to 20 are judged.
-
-A row without an MPC v2 prior is measured against the default prior
-``make_plant_prior()``.
-
-The margin is reported apart from the benchmark score. Run with
+The step scenario, the rooms and the criterion are defined in the section
+"Oscillation margin" of ``tests/benchmark/README.md``. The margin is reported
+apart from the benchmark score. Run with
 ``uv run python -m tests.benchmark.stability``.
 """
 
@@ -35,6 +27,7 @@ from .metrics import TimeSeries
 from .plant import PlantParams, PlantState, TwoStatePlant
 from .runner import (
     ADAPTER_FACTORIES,
+    PLANT_AWARE_FACTORIES,
     _drive_adapter,
     _SingleTrvFacade,
     mpc_v2_prior_tau_factories,
@@ -54,14 +47,51 @@ SETPOINT_STEP_SECONDS = 4 * 3600.0
 DURATION_SECONDS = 20 * 3600.0
 JUDGE_FROM_SECONDS = 12 * 3600.0
 
-#: A late window whose room swing reaches this is moving, not settled.
+#: A room move of at least this between two turning points is a swing; a
+#: smaller wobble is settled.
 ROOM_SWING_THRESHOLD_KELVIN = 0.04
-#: A valve that spans this many percentage points is cycling, not dithering
-#: by one whole percent around its holding position.
+#: A valve move of at least this many percentage points between two turning
+#: points is a swing; a smaller one is dither around the holding position.
 VALVE_SWING_THRESHOLD_PERCENT = 4.0
-#: The room swing of the second half of the window over that of the first
-#: half; a cycle that keeps at least this share is sustained, not decaying.
-SUSTAINED_SWING_SHARE = 0.5
+#: Reversals of direction a limit cycle shows in the window, in the room and
+#: in the valve alike: two full cycles.
+MIN_REVERSALS = 4
+#: The mean room swing of the second half of the window over that of the
+#: first half; a cycle that keeps at least this share is sustained, not
+#: decaying.
+SUSTAINED_SWING_SHARE = 0.8
+
+
+def turning_points(values: Sequence[float], hysteresis: float) -> list[int]:
+    """Return the indices where ``values`` reverses by at least ``hysteresis``.
+
+    An index is a turning point once the series has moved at least
+    ``hysteresis`` past it in the new direction; the extreme the first trend
+    starts from is not a reversal.
+    """
+    points: list[int] = []
+    direction = 0
+    high = low = 0
+    for i, value in enumerate(values):
+        if value > values[high]:
+            high = i
+        if value < values[low]:
+            low = i
+        if direction >= 0 and values[high] - value >= hysteresis:
+            if direction > 0:
+                points.append(high)
+            direction = -1
+            low = i
+        elif direction <= 0 and value - values[low] >= hysteresis:
+            if direction < 0:
+                points.append(low)
+            direction = 1
+            high = i
+    return points
+
+
+def _mean(values: Sequence[float]) -> float:
+    return sum(values) / len(values) if values else 0.0
 
 
 @dataclass(frozen=True)
@@ -73,11 +103,16 @@ class LateWindow:
     room_swing_kelvin : float
         Highest minus lowest true room temperature in the window.
     early_room_swing_kelvin : float
-        The same over the first half of the window.
+        Mean room move between successive turning points that end in the
+        first half of the window; ``0`` without one.
     late_room_swing_kelvin : float
-        The same over the second half of the window.
+        The same for the second half of the window.
+    room_reversals : int
+        Room turning points of at least :data:`ROOM_SWING_THRESHOLD_KELVIN`.
     valve_swing_percent : float
         Widest minus narrowest valve command in the window.
+    valve_reversals : int
+        Valve turning points of at least :data:`VALVE_SWING_THRESHOLD_PERCENT`.
     valve_travel_percent_per_hour : float
         Summed absolute valve moves per hour of the window.
     """
@@ -85,7 +120,9 @@ class LateWindow:
     room_swing_kelvin: float
     early_room_swing_kelvin: float
     late_room_swing_kelvin: float
+    room_reversals: int
     valve_swing_percent: float
+    valve_reversals: int
     valve_travel_percent_per_hour: float
 
 
@@ -107,19 +144,28 @@ def measure_late_window(
         )
         if start_seconds <= t <= end_seconds
     ]
-    early = [room for t, room, _ in samples if t < middle_seconds]
-    late = [room for t, room, _ in samples if t >= middle_seconds]
-    if len(early) < 2 or len(late) < 2:
+    if (
+        sum(t < middle_seconds for t, _, _ in samples) < 2
+        or sum(t >= middle_seconds for t, _, _ in samples) < 2
+    ):
         raise ValueError("the window needs at least two samples in each half")
+    times = [t for t, _, _ in samples]
     rooms = [room for _, room, _ in samples]
     valves = [valve for _, _, valve in samples]
-    hours = (samples[-1][0] - samples[0][0]) / 3600.0
+    room_points = turning_points(rooms, ROOM_SWING_THRESHOLD_KELVIN)
+    swings = [
+        (times[b], abs(rooms[b] - rooms[a]))
+        for a, b in zip(room_points, room_points[1:])
+    ]
+    hours = (times[-1] - times[0]) / 3600.0
     travel = sum(abs(b - a) for a, b in zip(valves, valves[1:]))
     return LateWindow(
         room_swing_kelvin=max(rooms) - min(rooms),
-        early_room_swing_kelvin=max(early) - min(early),
-        late_room_swing_kelvin=max(late) - min(late),
+        early_room_swing_kelvin=_mean([s for t, s in swings if t < middle_seconds]),
+        late_room_swing_kelvin=_mean([s for t, s in swings if t >= middle_seconds]),
+        room_reversals=len(room_points),
         valve_swing_percent=max(valves) - min(valves),
+        valve_reversals=len(turning_points(valves, VALVE_SWING_THRESHOLD_PERCENT)),
         valve_travel_percent_per_hour=travel / hours,
     )
 
@@ -127,17 +173,16 @@ def measure_late_window(
 def is_sustained_oscillation(window: LateWindow) -> bool:
     """Return whether the window shows a sustained limit cycle.
 
-    All three must hold: the room swings by at least
-    :data:`ROOM_SWING_THRESHOLD_KELVIN`, the valve spans at least
-    :data:`VALVE_SWING_THRESHOLD_PERCENT`, and the second half of the window
-    keeps at least :data:`SUSTAINED_SWING_SHARE` of the first half's room
-    swing. Valve travel is not part of the test: a valve that alternates
-    between two neighbouring whole percents travels several points an hour
-    while the room stays settled.
+    The room and the valve each reverse at least :data:`MIN_REVERSALS`
+    times by more than their swing threshold, and the room swings of the
+    second half keep at least :data:`SUSTAINED_SWING_SHARE` of those of the
+    first half. A monotonic settle has no reversal and a decaying cycle
+    loses its swing; valve travel is not part of the test.
     """
     return (
-        window.room_swing_kelvin >= ROOM_SWING_THRESHOLD_KELVIN
-        and window.valve_swing_percent >= VALVE_SWING_THRESHOLD_PERCENT
+        window.room_reversals >= MIN_REVERSALS
+        and window.valve_reversals >= MIN_REVERSALS
+        and window.early_room_swing_kelvin > 0.0
         and window.late_room_swing_kelvin
         >= SUSTAINED_SWING_SHARE * window.early_room_swing_kelvin
     )
@@ -154,11 +199,11 @@ def room_faster_than(prior: PriorPlant, ratio: float) -> PlantParams:
     )
 
 
-def prior_of(adapter: ControllerAdapter) -> PriorPlant:
-    """Return the adapter's MPC v2 prior, or the default prior without one."""
+def prior_of(adapter: ControllerAdapter) -> PriorPlant | None:
+    """Return the adapter's MPC v2 prior, or ``None`` without one."""
     if isinstance(adapter, MpcV2Adapter):
         return adapter.prior_plant
-    return make_plant_prior()
+    return None
 
 
 STEP_SCENARIO = ScenarioConfig(
@@ -217,6 +262,9 @@ class MarginResult:
     controller: str
     prior_tau_room_minutes: float
     ratios: tuple[RatioResult, ...]
+    #: Whether the row has an MPC v2 prior of its own; a row without one is
+    #: measured in rooms scaled from the default prior.
+    has_own_prior: bool = True
 
     @property
     def stable_up_to(self) -> float | None:
@@ -236,17 +284,29 @@ def measure_margin(
     factory: Callable[[], ControllerAdapter],
     ratios: Sequence[float] = DEFAULT_RATIOS,
     step_s: float = 30.0,
+    plant_aware_factory: Callable[[PlantParams], ControllerAdapter] | None = None,
 ) -> MarginResult:
-    """Measure one controller row over the rooms ``prior τ / ratio``."""
+    """Measure one controller row over the rooms ``prior τ / ratio``.
+
+    A row without an MPC v2 prior is measured against ``make_plant_prior()``.
+    With ``plant_aware_factory`` every room gets an adapter built for that
+    room, as the runner builds the plant-aware rows.
+    """
     probe = factory()
-    prior = prior_of(probe)
+    own_prior = prior_of(probe)
+    prior = own_prior if own_prior is not None else make_plant_prior()
     results = []
     for ratio in ratios:
         room = room_faster_than(prior, ratio)
-        series = run_step(factory(), room, step_s)
+        adapter = (
+            plant_aware_factory(room) if plant_aware_factory is not None else factory()
+        )
+        series = run_step(adapter, room, step_s)
         window = measure_late_window(series, JUDGE_FROM_SECONDS, DURATION_SECONDS)
         results.append(RatioResult(ratio, room.tau_room_min, window))
-    return MarginResult(probe.name, prior.tau_room_min, tuple(results))
+    return MarginResult(
+        probe.name, prior.tau_room_min, tuple(results), own_prior is not None
+    )
 
 
 def _format_ratio(ratio: float) -> str:
@@ -256,9 +316,10 @@ def _format_ratio(ratio: float) -> str:
 def render_margin(results: Sequence[MarginResult]) -> str:
     """Render the per-room table and the margin of every row."""
     lines = [
-        "controller | prior τ | ratio | room τ | room swing K (early/late) | "
-        "valve swing % | valve travel %/h | oscillates",
-        "---|---|---|---|---|---|---|---",
+        "controller | prior τ | ratio | room τ | room span K | "
+        "room swing K (early/late) | room reversals | valve span % | "
+        "valve reversals | valve travel %/h | oscillates",
+        "---|---|---|---|---|---|---|---|---|---|---",
     ]
     for margin in results:
         for r in margin.ratios:
@@ -266,8 +327,9 @@ def render_margin(results: Sequence[MarginResult]) -> str:
             lines.append(
                 f"{margin.controller} | {margin.prior_tau_room_minutes:g} | "
                 f"{_format_ratio(r.ratio)} | {r.tau_room_minutes:g} | "
-                f"{w.room_swing_kelvin:.2f} ({w.early_room_swing_kelvin:.2f}/"
-                f"{w.late_room_swing_kelvin:.2f}) | {w.valve_swing_percent:.0f} | "
+                f"{w.room_swing_kelvin:.2f} | {w.early_room_swing_kelvin:.2f}/"
+                f"{w.late_room_swing_kelvin:.2f} | {w.room_reversals} | "
+                f"{w.valve_swing_percent:.0f} | {w.valve_reversals} | "
                 f"{w.valve_travel_percent_per_hour:.1f} | "
                 f"{'yes' if r.oscillates else 'no'}"
             )
@@ -281,10 +343,13 @@ def render_margin(results: Sequence[MarginResult]) -> str:
             verdict = f"stable up to at least {_format_ratio(stable)}"
         else:
             verdict = f"stable up to {_format_ratio(stable)}"
-        lines.append(
-            f"{margin.controller} (prior τ {margin.prior_tau_room_minutes:g} min): "
-            f"{verdict}"
+        prior = (
+            f"prior τ {margin.prior_tau_room_minutes:g} min"
+            if margin.has_own_prior
+            else "no prior; rooms scaled from the default "
+            f"{margin.prior_tau_room_minutes:g} min"
         )
+        lines.append(f"{margin.controller} ({prior}): {verdict}")
     return "\n".join(lines)
 
 
@@ -347,7 +412,10 @@ def main(argv: list[str] | None = None) -> int:
             return 2
     names.extend(n for n in factories if n not in ADAPTER_FACTORIES and n not in names)
     ratios = tuple(args.ratio) or DEFAULT_RATIOS
-    results = [measure_margin(factories[n], ratios, args.step_s) for n in names]
+    results = [
+        measure_margin(factories[n], ratios, args.step_s, PLANT_AWARE_FACTORIES.get(n))
+        for n in names
+    ]
     print(render_margin(results))
     return 0
 

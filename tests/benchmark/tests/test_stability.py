@@ -13,9 +13,12 @@ from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
     make_plant_prior,
 )
 from tests.benchmark import stability
+from tests.benchmark.adapters.base import ControllerAdapter
+from tests.benchmark.adapters.baselines import IdealOracleAdapter
 from tests.benchmark.adapters.mpc_v2_adapter import MpcV2Adapter
 from tests.benchmark.adapters.tpi_adapter import TpiAdapter
 from tests.benchmark.metrics import TimeSeries
+from tests.benchmark.plant import PlantParams
 from tests.benchmark.stability import (
     LateWindow,
     MarginResult,
@@ -23,7 +26,9 @@ from tests.benchmark.stability import (
     is_sustained_oscillation,
     measure_late_window,
     measure_margin,
+    render_margin,
     room_faster_than,
+    turning_points,
 )
 
 START = stability.JUDGE_FROM_SECONDS
@@ -45,7 +50,11 @@ def _series(
     )
 
 
-def _cycle(amplitude: float, decay_seconds: float | None = None) -> TimeSeries:
+def _cycle(
+    amplitude: float,
+    decay_seconds: float | None = None,
+    period_seconds: float = PERIOD_SECONDS,
+) -> TimeSeries:
     """A room and valve cycling with the given amplitude around 21 °C / 30 %."""
 
     def envelope(t: float) -> float:
@@ -54,7 +63,7 @@ def _cycle(amplitude: float, decay_seconds: float | None = None) -> TimeSeries:
         return math.exp(-(t - START) / decay_seconds)
 
     def phase(t: float) -> float:
-        return math.sin(2.0 * math.pi * t / PERIOD_SECONDS)
+        return math.sin(2.0 * math.pi * t / period_seconds)
 
     return _series(
         lambda t: 21.0 + amplitude * envelope(t) * phase(t),
@@ -66,10 +75,11 @@ def test_a_sustained_cycle_oscillates() -> None:
     """A cycle whose amplitude holds through the window is a limit cycle."""
     window = measure_late_window(_cycle(0.1), START, END)
     assert window.room_swing_kelvin == pytest.approx(0.2, abs=0.005)
-    assert window.late_room_swing_kelvin == pytest.approx(
-        window.early_room_swing_kelvin, abs=0.005
-    )
+    assert window.early_room_swing_kelvin == pytest.approx(0.2, abs=0.005)
+    assert window.late_room_swing_kelvin == pytest.approx(0.2, abs=0.005)
+    assert window.room_reversals >= 2 * 8 - 1
     assert window.valve_swing_percent == pytest.approx(20.0, abs=1.0)
+    assert window.valve_reversals >= stability.MIN_REVERSALS
     assert is_sustained_oscillation(window)
 
 
@@ -78,7 +88,37 @@ def test_a_damped_cycle_does_not_oscillate() -> None:
     window = measure_late_window(_cycle(0.3, decay_seconds=3600.0), START, END)
     assert window.room_swing_kelvin >= stability.ROOM_SWING_THRESHOLD_KELVIN
     assert window.valve_swing_percent >= stability.VALVE_SWING_THRESHOLD_PERCENT
-    assert window.late_room_swing_kelvin < 0.1 * window.early_room_swing_kelvin
+    assert not is_sustained_oscillation(window)
+
+
+def test_a_slowly_damped_cycle_does_not_oscillate() -> None:
+    """A 2 h cycle decaying over 6 h still reverses, but its swing shrinks."""
+    window = measure_late_window(
+        _cycle(0.3, decay_seconds=6 * 3600.0, period_seconds=7200.0), START, END
+    )
+    assert window.room_reversals >= stability.MIN_REVERSALS
+    assert window.valve_reversals >= stability.MIN_REVERSALS
+    assert window.late_room_swing_kelvin < (
+        stability.SUSTAINED_SWING_SHARE * window.early_room_swing_kelvin
+    )
+    assert not is_sustained_oscillation(window)
+
+
+def test_a_monotonic_settle_does_not_oscillate() -> None:
+    """A room creeping onto its target without a reversal is settling."""
+
+    def decay(t: float) -> float:
+        return math.exp(-(t - START) / (6 * 3600.0))
+
+    window = measure_late_window(
+        _series(lambda t: 21.0 - 0.2 * decay(t), lambda t: 30.0 + 15.0 * decay(t)),
+        START,
+        END,
+    )
+    assert window.room_swing_kelvin >= stability.ROOM_SWING_THRESHOLD_KELVIN
+    assert window.valve_swing_percent >= stability.VALVE_SWING_THRESHOLD_PERCENT
+    assert window.room_reversals == 0
+    assert window.valve_reversals == 0
     assert not is_sustained_oscillation(window)
 
 
@@ -90,27 +130,46 @@ def test_a_dithering_valve_in_a_settled_room_does_not_oscillate() -> None:
     )
     window = measure_late_window(series, START, END)
     assert window.valve_travel_percent_per_hour == pytest.approx(30.0, abs=1.0)
+    assert window.valve_reversals == 0
     assert not is_sustained_oscillation(window)
 
 
 @pytest.mark.parametrize(
-    ("room_swing", "valve_swing", "late_share", "oscillates"),
+    ("values", "points"),
     [
-        pytest.param(0.04, 4.0, 0.5, True, id="at-every-threshold"),
-        pytest.param(0.039, 4.0, 1.0, False, id="room-below"),
-        pytest.param(0.5, 3.9, 1.0, False, id="valve-below"),
-        pytest.param(0.5, 50.0, 0.49, False, id="decaying"),
+        pytest.param([0.0, 1.0, 2.0, 3.0], [], id="monotonic"),
+        pytest.param([0.0, 2.0, 0.0, 2.0, 0.0], [1, 2, 3], id="zigzag"),
+        pytest.param([0.0, 2.0, 1.5, 2.5, 0.0], [3], id="wobble-below-hysteresis"),
+        pytest.param([2.0, 0.0, 2.0], [1], id="starts-falling"),
     ],
 )
-def test_the_criterion_needs_room_swing_valve_swing_and_no_decay(
-    room_swing: float, valve_swing: float, late_share: float, oscillates: bool
+def test_turning_points_need_a_reversal_of_the_hysteresis(
+    values: list[float], points: list[int]
+) -> None:
+    """The start of the first trend is no reversal, and a smaller wobble none."""
+    assert turning_points(values, 1.0) == points
+
+
+@pytest.mark.parametrize(
+    ("room_reversals", "valve_reversals", "late_share", "oscillates"),
+    [
+        pytest.param(4, 4, 0.8, True, id="at-every-threshold"),
+        pytest.param(3, 4, 1.0, False, id="room-reverses-too-rarely"),
+        pytest.param(4, 3, 1.0, False, id="valve-reverses-too-rarely"),
+        pytest.param(4, 4, 0.79, False, id="decaying"),
+    ],
+)
+def test_the_criterion_needs_reversals_and_no_decay(
+    room_reversals: int, valve_reversals: int, late_share: float, oscillates: bool
 ) -> None:
     """Each of the three conditions alone keeps a window from oscillating."""
     window = LateWindow(
-        room_swing_kelvin=room_swing,
-        early_room_swing_kelvin=room_swing,
-        late_room_swing_kelvin=late_share * room_swing,
-        valve_swing_percent=valve_swing,
+        room_swing_kelvin=0.5,
+        early_room_swing_kelvin=0.5,
+        late_room_swing_kelvin=late_share * 0.5,
+        room_reversals=room_reversals,
+        valve_swing_percent=50.0,
+        valve_reversals=valve_reversals,
         valve_travel_percent_per_hour=0.0,
     )
     assert is_sustained_oscillation(window) is oscillates
@@ -127,7 +186,15 @@ def _ratio(ratio: float, oscillates: bool) -> RatioResult:
     return RatioResult(
         ratio=ratio,
         tau_room_minutes=480.0 / ratio,
-        window=LateWindow(swing, swing, swing, 100.0 * swing, 0.0),
+        window=LateWindow(
+            room_swing_kelvin=swing,
+            early_room_swing_kelvin=swing,
+            late_room_swing_kelvin=swing,
+            room_reversals=int(10 * swing),
+            valve_swing_percent=100.0 * swing,
+            valve_reversals=int(10 * swing),
+            valve_travel_percent_per_hour=0.0,
+        ),
     )
 
 
@@ -170,6 +237,42 @@ def test_a_row_without_a_prior_is_measured_against_the_default_prior() -> None:
     margin = measure_margin(TpiAdapter, ratios=(2.0,), step_s=60.0)
     assert margin.prior_tau_room_minutes == make_plant_prior().tau_room_min
     assert margin.ratios[0].tau_room_minutes == make_plant_prior().tau_room_min / 2.0
+    assert not margin.has_own_prior
+    assert "tpi (no prior; rooms scaled from the default 480 min)" in render_margin(
+        [margin]
+    )
+
+
+def test_a_plant_aware_row_gets_the_room_under_test() -> None:
+    """The oracle is built for every room, as the runner builds it."""
+    built: list[PlantParams] = []
+
+    def oracle(plant: PlantParams) -> IdealOracleAdapter:
+        built.append(plant)
+        return IdealOracleAdapter(plant_params=plant)
+
+    measure_margin(
+        IdealOracleAdapter, ratios=(2.0, 4.0), step_s=60.0, plant_aware_factory=oracle
+    )
+    prior = make_plant_prior()
+    assert built == [room_faster_than(prior, 2.0), room_faster_than(prior, 4.0)]
+
+
+def test_main_builds_a_plant_aware_row_for_each_room(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """main() hands the room to a row registered as plant-aware."""
+    built: list[float] = []
+    real = stability.PLANT_AWARE_FACTORIES["ideal_oracle"]
+
+    def recording(plant: PlantParams) -> ControllerAdapter:
+        built.append(plant.tau_room_min)
+        return real(plant)
+
+    monkeypatch.setitem(stability.PLANT_AWARE_FACTORIES, "ideal_oracle", recording)
+    rc, _ = _run(["--controller", "ideal_oracle", "--ratio", "2", "--step-s", "60"])
+    assert rc == 0
+    assert built == [make_plant_prior().tau_room_min / 2.0]
 
 
 def test_mpc_v2_holds_the_room_of_its_prior_and_cycles_in_a_six_times_faster_one():

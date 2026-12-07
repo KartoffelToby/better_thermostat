@@ -319,7 +319,8 @@ mostly on actuator wear.
 Each `--mpc-v2-prior-tau MINUTES` adds a row `mpc_v2@tau<MINUTES>`: the
 `mpc_v2` row with only the room time constant of its plant prior replaced.
 The rows are not registered controllers, so `--controller` does not accept
-them; without `--controller` a run scores the sweep rows alone. They work
+them, with or without the flag; without `--controller` a run scores the
+sweep rows alone. They work
 with `--plant`, `--plant-sweep` and `--seeds`, not with `--multi-trv`.
 On the AUTO preset production derives the prior from the learned heat-loss
 rate, which is capped at 0.05 °C/min; at the assumed 15 K indoor–outdoor
@@ -351,22 +352,28 @@ answer is reported on its own and never enters the score.
 Each row runs against clean RC2 rooms of the prior's model class. A room
 takes the prior's radiator time constant, heater gain, coupling and flow
 temperature; only its room time constant is the prior's divided by a ratio
-of 1, 2, 3, 4 or 6. The sensor reports every minute without noise, the TRV
-reports its radiator, and the valve is linear. The setpoint steps from 19 to
-21 °C after 4 h at 5 °C outdoors, and hours 12 to 20 are judged. A row
-without an MPC v2 prior is measured against the default prior, 480 min.
+of 1, 2, 3, 4 or 6. The sensor reports every minute without noise or
+rounding, the TRV reports its radiator, and the valve is linear. The
+setpoint steps from 19 to 21 °C after 4 h at 5 °C outdoors, and hours 12 to
+20 are judged. A row without an MPC v2 prior is measured in rooms scaled
+from the default prior, 480 min, and its verdict says so. A plant-aware row
+such as `ideal_oracle` is built for each room, as the runner builds it.
 
-A room oscillates when the judged window meets all three conditions:
+A room oscillates when the judged window shows a sustained cycle:
 
-- the true room temperature spans at least 0.04 K,
-- the valve command spans at least 4 percentage points,
-- the room span over hours 16 to 20 is at least half the span over hours
-  12 to 16, so the cycle is sustained and not dying out.
+- the true room temperature reverses direction at least 4 times, each time
+  after a move of at least 0.04 K,
+- the valve command reverses at least 4 times, each time after a move of
+  at least 4 percentage points,
+- the mean room swing between reversals over hours 16 to 20 is at least
+  0.8 of that over hours 12 to 16.
 
-Valve travel is printed but not tested: a valve that alternates between
-two neighbouring whole percents travels several points an hour while the
-room stays settled. A row is "stable up to N×" for the largest tested
-ratio below the first room that oscillates.
+A room that settles monotonically never reverses, and a cycle that decays
+faster than a time constant of about 18 h loses more than a fifth of its
+swing over 4 h; neither oscillates. Valve travel is printed but not tested:
+a valve that alternates between two neighbouring whole percents travels
+several points an hour while the room stays settled. A row is "stable up to
+N×" for the largest tested ratio below the first room that oscillates.
 
 The defaults measure `mpc_v2` and `mpc_v2+cold_start`; `--controller`
 names other registered rows, `--mpc-v2-prior-tau` adds sweep rows and
@@ -374,13 +381,28 @@ names other registered rows, `--mpc-v2-prior-tau` adds sweep rows and
 
 | row | prior τ | stable up to | room swing at 4× | at 6× |
 |---|---|---|---|---|
-| `mpc_v2` | 480 min | 3× | 0.60 K | 1.53 K |
-| `mpc_v2+cold_start` | 1500 min | 3× | 0.28 K | 0.83 K |
-| `mpc_v2@tau120` | 120 min | 2× | 0.81 K | 1.61 K |
-| `tpi` | none, 480 min used | at least 6× | 0.01 K | 0.02 K |
+| `mpc_v2` | 480 min | 3× | 0.55 K | 1.42 K |
+| `mpc_v2+cold_start` | 1500 min | 3× | 0.25 K | 0.81 K |
+| `mpc_v2@tau120` | 120 min | 2× | 0.74 K | 1.51 K |
+| `tpi` | none, 480 min used | at least 6× | none | none |
 
-`pid` swings by about 0.5 to 0.8 K in every room, including the one that
-matches the prior.
+`pid` cycles by about 0.5 to 0.7 K in every room, including the one that
+matches the prior. Between 3× and 4× the two priors part: at 3.5× the
+`mpc_v2` cycle holds its swing, while the `mpc_v2+cold_start` one decays
+and the room settles about 24 h after the step.
+
+The verdicts agree with review experiment e11; its amplitudes do not.
+e11 hands MPC v2 the true room temperature every control cycle, while the
+benchmark passes it through Better Thermostat's input stage
+(`input_stage.py`), which commits a reading only once it has moved by
+0.11 K or held for the plateau window. With the true room temperature in
+place of the committed one, the `mpc_v2` room span over the judged window
+at 4× falls from 0.60 K to 0.06 K; e11 reports 0.09 K at its 60 s cycle.
+
+The margin holds only for this unrounded sensor. A sensor that reports on a
+0.1 K grid and a 0.1 K change, as `REALISTIC_SENSOR_PARAMS` does, already
+makes both `mpc_v2` priors cycle by about 0.07 K at 2×, so their margin
+drops to 1×.
 
 ### Indirect TRVs (`pid+indirect_trv`, `tpi+indirect_trv`, `mpc+indirect_trv`, `mpc_v2+indirect_trv`)
 
