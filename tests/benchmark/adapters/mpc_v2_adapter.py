@@ -1,16 +1,19 @@
-"""Adapter wrapping the MPC v2 controller in custom_components.better_thermostat.
+"""Adapter wrapping the MPC v2 controller on a fixed plant prior.
 
 ``compute_mpc_v2`` takes an explicit ``now`` argument, so — unlike the v1
 adapter — no module-level time virtualisation is needed: the simulation clock
 is passed straight through. Controller state is caller-owned; each adapter
 keeps its own ``MpcV2State`` so concurrent instances never share learned state.
 
-The default plant prior is ``make_plant_prior()`` with no inputs;
-:meth:`MpcV2Adapter.shipped_cold_start` builds the prior production uses on the
-AUTO preset from the trackers' initial values, and the ``plant`` argument
-replaces either. With ``configure_flow_temperature`` the prior carries the
-context's ``nominal_flow_temperature``; without it the prior keeps the 65 °C
-production uses.
+The adapter learns no heat-loss rate, keeps one controller state across all
+targets and never re-identifies the plant; ``MpcV2ProductionAdapter`` runs
+MPC v2 with that production learning around it. The default plant prior is
+``make_plant_prior()`` with no inputs, a room time constant of 480 min;
+:meth:`MpcV2Adapter.shipped_cold_start` builds the prior production starts
+from on the AUTO preset, from the trackers' initial values, and the ``plant``
+argument replaces either. With ``configure_flow_temperature`` the prior
+carries the context's ``nominal_flow_temperature``; without it the prior
+keeps the 65 °C production uses.
 
 This is benchmark-only code: never imported by production.
 """
@@ -57,9 +60,9 @@ _KEY_COUNTER = count()
 
 
 class MpcV2Adapter(ControlCycleGate):
-    """Benchmark adapter for the MPC v2 (QP + Kalman) controller."""
+    """Benchmark adapter for the MPC v2 (QP + Kalman) controller on a fixed prior."""
 
-    name: str = "mpc_v2"
+    name: str = "mpc_v2+prior480"
     family: ControllerFamily = "valve"
 
     def __init__(
@@ -81,7 +84,7 @@ class MpcV2Adapter(ControlCycleGate):
         self._configure_flow_temperature = configure_flow_temperature
         self._applied_valve_known = applied_valve_known
         if configure_flow_temperature:
-            self.name = "mpc_v2+flow_temperature"
+            self.name = f"{self.name}+flow_temperature"
         self._state = MpcV2State()
         self._key = key if key is not None else f"bench:trv:mpc_v2{next(_KEY_COUNTER)}"
 
@@ -102,7 +105,7 @@ class MpcV2Adapter(ControlCycleGate):
             ),
             **kwargs,
         )
-        adapter.name = adapter.name.replace("mpc_v2", "mpc_v2+cold_start", 1)
+        adapter.name = adapter.name.replace(cls.name, "mpc_v2+cold_start", 1)
         return adapter
 
     def reset(self, prior: dict[str, Any] | None = None) -> None:

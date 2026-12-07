@@ -91,12 +91,12 @@ def test_plant_prior_ignores_heating_power():
     assert low == high
 
 
-def test_default_row_keeps_the_input_free_prior():
-    """The plain ``mpc_v2`` row still starts from ``make_plant_prior()``."""
-    adapter = ADAPTER_FACTORIES["mpc_v2"]()
+def test_prior480_row_keeps_the_input_free_prior():
+    """The ``mpc_v2+prior480`` row starts from ``make_plant_prior()``."""
+    adapter = ADAPTER_FACTORIES["mpc_v2+prior480"]()
     assert isinstance(adapter, MpcV2Adapter)
 
-    assert adapter.name == "mpc_v2"
+    assert adapter.name == "mpc_v2+prior480"
     assert adapter._params.plant == make_plant_prior()
 
 

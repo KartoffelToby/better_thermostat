@@ -22,6 +22,7 @@ from tests.benchmark.adapters.baselines import (
 from tests.benchmark.adapters.heating_power_adapter import HeatingPowerAdapter
 from tests.benchmark.adapters.mpc_adapter import MpcAdapter
 from tests.benchmark.adapters.mpc_v2_adapter import MpcV2Adapter
+from tests.benchmark.adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
 from tests.benchmark.adapters.passive_modes import (
     AggressiveCalibrationAdapter,
     DefaultCalibrationAdapter,
@@ -33,7 +34,8 @@ from tests.benchmark.sensor import SensorParams
 
 _ADAPTERS = [
     pytest.param(MpcAdapter, id="mpc"),
-    pytest.param(MpcV2Adapter, id="mpc_v2"),
+    pytest.param(MpcV2ProductionAdapter, id="mpc_v2"),
+    pytest.param(MpcV2Adapter, id="mpc_v2+prior480"),
     pytest.param(MpcV2Adapter.shipped_cold_start, id="mpc_v2+cold_start"),
     pytest.param(TpiAdapter, id="tpi"),
     pytest.param(PidAdapter, id="pid"),
@@ -123,6 +125,7 @@ def test_state_backed_adapters_use_unique_default_keys():
     for cls in (PidAdapter, TpiAdapter, MpcAdapter, MpcV2Adapter):
         a, b = cls(), cls()
         assert a._key != b._key
+    assert MpcV2ProductionAdapter()._unique_id != MpcV2ProductionAdapter()._unique_id
     assert PidAdapter(key="shared")._key == "shared"
 
 
