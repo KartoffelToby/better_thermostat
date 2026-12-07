@@ -160,10 +160,10 @@ cares about. Four are measured per run; the fifth is suite-level.
    EMA, MPC's online estimates). This is a *suite-level* property, not a
    single-run metric, so it is not in the score matrix; it shows up
    indirectly in the cold-start and restart scenarios (§7-H). The
-   `mpc_v2` row learns within a run what production learns: the
-   heat-loss rate, the re-identified plant and one controller state per
-   target bucket. A scenario lasts 3 h to 7 days, so the row scores a
-   new installation's first days, not a room that has learned for weeks.
+   `mpc_v2` row learns within a run what production learns for MPC v2:
+   the re-identified plant and one controller state per target bucket.
+   A scenario lasts 3 h to 7 days, so the row scores a new
+   installation's first days, not a room that has learned for weeks.
 
 The score matrix reports the first three as explicit columns; resilience
 and adaptation are emergent across scenarios. This is why the per-scenario
@@ -251,9 +251,11 @@ arbitrary:
   brief event in a short scenario still weighs; overshoot fails at +1 K
   extra, settling at 5× the oracle's time. Discomfort carries half the
   weight because it is the only component that sees the whole run.
-  Between 0.25 K and 1 K for the discomfort threshold the order of
-  `mpc_v2`, `tpi`, `pid` and `mpc` stays the same; only the controllers
-  near the BangBang floor trade places.
+  Between 0.25 K and 1 K for the discomfort threshold `mpc_v2`, `tpi`
+  and `pid` stay the top three, within 0.07 of each other, but their
+  order moves: PID passes TPI at 0.25 K, TPI passes MPC v2 at 1 K. Below
+  them `mpc`, `heating_power` and the controllers near the BangBang
+  floor trade places.
 * **Actuator** = 1 − excess travel / (4 × max(oracle travel, 125 %)).
   Failure at 5× the oracle's total travel. When the oracle barely moves,
   the 125 % floor takes its place, so 500 % of travel scores 0 against an
@@ -509,7 +511,7 @@ Read the matrix top-down with three anchors (full tables in
   scores 1.0 on every scenario by construction.
 * **BangBang ≈ 0.66** — the noise floor. A naive on/off controller;
   anything near it has a real problem.
-* **Production controllers ≈ 0.69–0.77** — the realistic band.
+* **Production controllers ≈ 0.69–0.80** — the realistic band.
 
 Then read *across* the dimension columns, not just `overall`:
 

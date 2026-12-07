@@ -921,7 +921,7 @@ def deserialize_mpc_v2_reid(
 
     Returning ``None`` leaves the entry out of the restored state, so the
     plant-prior lookup moves on: to another stored result sharing this
-    entity's key prefix, and failing that to the heat-loss-derived prior.
+    entity's key prefix, and failing that to the AUTO start prior.
 
     Three checks reject an entry. A NaN or infinity in one of the six
     float fields; a stored ``null`` in any of the seven, since none of them
@@ -932,7 +932,7 @@ def deserialize_mpc_v2_reid(
 
     The magnitude check rejects rather than clamps: this deserialiser's
     contract is that a corrupt entry is left out so the lookup moves on to
-    the heat-loss-derived prior, whereas clamping would present a nonsense
+    the AUTO start prior, whereas clamping would present a nonsense
     stored value as a learned result sitting at the edge of the band.
 
     A float field that does not parse keeps its default, which leaves the

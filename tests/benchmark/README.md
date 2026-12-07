@@ -27,9 +27,9 @@ Scores are 0..1, oracle-normalised; 1.0 = oracle-equivalent.
   controller          overall      σ  comfort      σ  actuator      σ   energy      σ    n
  *ideal_oracle          1.000  0.000    1.000  0.000     1.000  0.000    1.000  0.000   38
   mpc_v2+prior480       0.852  0.102    0.975  0.026     0.557  0.333    0.988  0.030   38
+  mpc_v2                0.796  0.078    0.954  0.038     0.406  0.270    0.988  0.026   38
   tpi                   0.770  0.177    0.779  0.215     0.603  0.348    1.000  0.002   38
   pid                   0.763  0.139    0.865  0.130     0.442  0.375    0.989  0.026   38
-  mpc_v2                0.755  0.099    0.952  0.049     0.272  0.289    0.987  0.030   38
   mpc                   0.714  0.124    0.873  0.135     0.263  0.297    0.993  0.025   38
   bangbang              0.662  0.136    0.810  0.156     0.205  0.299    0.975  0.044   38
 ```
@@ -66,8 +66,8 @@ the four vendor presets, so they aggregate more runs than direct rows.
 Each scenario draws its sensor noise from a fixed seed, so every run is
 reproducible. A single seed is one realisation, though: across five
 seeds the means of `mpc_v2`, `tpi`, `pid`, `mpc` and `heating_power`
-move by at most 0.008, but a single scenario cell moves by up to 0.25
-(MPC v2 on S08), and the better of two controllers changes in 47 of 380
+move by at most 0.007, but a single scenario cell moves by up to 0.20
+(PID on S12), and the better of two controllers changes in 47 of 380
 scenario × pair cells. Read the
 matrix from one seed; read `--per-scenario` with `--seeds`.
 
@@ -138,7 +138,7 @@ a controller wins.
   `no_calibration` and `linear_p` sit there: they leave the room below
   its setpoint, and the discomfort score counts every hour of that.
 * **Production controllers (`mpc_v2`, `pid`, `tpi`, `mpc`,
-  `heating_power`) ≈ 0.69–0.77.** That band is the realistic operating
+  `heating_power`) ≈ 0.69–0.80.** That band is the realistic operating
   range. MPC v2 on the fixed 480 min prior (`mpc_v2+prior480`) scores
   0.85 above it, a start a new installation does not get (see
   [MPC v2 as it ships](#mpc-v2-as-it-ships-mpc_v2)). Near the BangBang
@@ -179,12 +179,12 @@ score by noise and reporting threshold (balanced profile, 38 scenarios):
 
 | σ | threshold | mpc_v2 | mpc_v2 learned | mpc_v2+prior480 | tpi | pid | mpc | heating_power | bangbang |
 |---|---|---|---|---|---|---|---|---|---|
-| 0.00 K | 0.1 K | 0.754 | 0.753 | 0.859 | 0.827 | 0.765 | 0.713 | 0.742 | 0.660 |
-| **0.02 K** | **0.1 K** | **0.755** | **0.753** | **0.852** | **0.770** | **0.763** | **0.714** | **0.690** | **0.662** |
-| 0.05 K | 0.1 K | 0.789 | 0.787 | 0.861 | 0.685 | 0.765 | 0.703 | 0.587 | 0.663 |
-| 0.00 K | 0.5 K | 0.773 | 0.833 | 0.865 | 0.807 | 0.693 | 0.670 | 0.737 | 0.635 |
-| 0.02 K | 0.5 K | 0.755 | 0.816 | 0.858 | 0.800 | 0.698 | 0.671 | 0.728 | 0.635 |
-| 0.05 K | 0.5 K | 0.746 | 0.806 | 0.851 | 0.797 | 0.703 | 0.674 | 0.717 | 0.635 |
+| 0.00 K | 0.1 K | 0.809 | 0.810 | 0.859 | 0.827 | 0.765 | 0.713 | 0.742 | 0.660 |
+| **0.02 K** | **0.1 K** | **0.796** | **0.801** | **0.852** | **0.770** | **0.763** | **0.714** | **0.690** | **0.662** |
+| 0.05 K | 0.1 K | 0.774 | 0.774 | 0.861 | 0.685 | 0.765 | 0.703 | 0.587 | 0.663 |
+| 0.00 K | 0.5 K | 0.764 | 0.813 | 0.865 | 0.807 | 0.693 | 0.670 | 0.737 | 0.635 |
+| 0.02 K | 0.5 K | 0.766 | 0.813 | 0.858 | 0.800 | 0.698 | 0.671 | 0.728 | 0.635 |
+| 0.05 K | 0.5 K | 0.760 | 0.809 | 0.851 | 0.797 | 0.703 | 0.674 | 0.717 | 0.635 |
 
 Bold is the default; the 0.5 K rows add an hourly report. At the 0.1 K
 threshold TPI leads PID up to about 0.02 K of noise and falls behind it
@@ -194,8 +194,8 @@ learns the sensor's reporting threshold from the steps between readings,
 treats a repeated value as "still within that threshold" rather than as
 a fresh measurement, and weighs valve moves more heavily the coarser the
 threshold is. A noisy 0.1 K sensor reports uneven steps and so counts as
-somewhat coarser, which is why 0.05 K of noise costs MPC v2 no score here
-(it gains 0.03) while it costs TPI 0.09. MPC v2 on the fixed 480 min
+somewhat coarser, which is why 0.05 K of noise costs MPC v2 0.02 here
+while it costs TPI 0.09. MPC v2 on the fixed 480 min
 prior leads in every row.
 
 The `mpc_v2` column is MPC v2's first day. Every scenario starts with
@@ -206,13 +206,15 @@ the threshold already learned (`--learned-sensor`), which is where it
 stands once enough steps are stored; they survive restarts. On a 0.1 K
 sensor the two columns agree; on a 0.5 K sensor the learned threshold
 puts MPC v2 ahead of TPI. On a 1.0 K sensor with an hourly report, MPC v2
-scores 0.697 on its first day and 0.785 learned, TPI 0.773 (mean of
+scores 0.723 on its first day and 0.751 learned, TPI 0.773 (mean of
 three seeds). On the fixed 480 min prior MPC v2 scores 0.829 and 0.887
-there, and one scenario drops: S05, a 1 K setpoint step on underfloor
-heating, falls from 0.92 to 0.58 learned, about where TPI lands (0.61).
-The sensor cannot show a step that small, and the first day scores
-higher only because treating the sensor as fine happens to be right in
-this scenario. As it ships, MPC v2 keeps S05 at 0.88 learned.
+there. S05, a 1 K setpoint step on underfloor heating, drops once the
+threshold is learned: from 0.83 to 0.47 as MPC v2 ships and from 0.92
+to 0.58 on the fixed 480 min prior, where TPI lands at 0.61. The sensor
+cannot show a step that small, and the first day scores higher only
+because treating the sensor as fine happens to be right in this
+scenario. As it ships, MPC v2 also drops on S29, a heat pump holding one
+setpoint, from 0.79 to 0.42.
 
 ### Multi-TRV (`--multi-trv`)
 
@@ -272,18 +274,18 @@ most, away from setpoint changes. A negative change is an improvement.
 
 | Zone spread, even command | Rooms | Change (K) | 95 % interval (K) | Rooms improved | Opening travel |
 | ------------------------- | ----: | ---------: | ----------------- | -------------: | -----------: |
-| 0.0–0.2 K                 |   115 |     +0.059 | +0.047 to +0.071  |           19 % |       +14 % |
-| 0.2–0.4 K                 |    70 |     +0.060 | +0.041 to +0.081  |           24 % |       +15 % |
-| 0.4–0.6 K                 |    40 |     +0.050 | +0.030 to +0.074  |           22 % |       +15 % |
-| 0.6–0.8 K                 |    31 |     +0.009 | −0.024 to +0.043  |           52 % |       +15 % |
-| 0.8–1.0 K                 |    17 |     −0.002 | −0.069 to +0.064  |           53 % |       +16 % |
-| 1.0–1.5 K                 |    34 |     −0.059 | −0.095 to −0.024  |           59 % |       +14 % |
-| 1.5–2.5 K                 |    36 |     −0.194 | −0.248 to −0.141  |           92 % |       +17 % |
-| above 2.5 K               |    32 |     −0.629 | −0.738 to −0.531  |           97 % |       +20 % |
+| 0.0–0.2 K                 |   123 |     +0.033 | +0.027 to +0.039  |           10 % |       +23 % |
+| 0.2–0.4 K                 |    66 |     +0.032 | +0.021 to +0.046  |           21 % |       +25 % |
+| 0.4–0.6 K                 |    42 |     +0.027 | +0.011 to +0.044  |           40 % |       +26 % |
+| 0.6–0.8 K                 |    24 |     −0.010 | −0.044 to +0.030  |           62 % |       +26 % |
+| 0.8–1.0 K                 |    17 |     −0.057 | −0.105 to −0.008  |           71 % |       +20 % |
+| 1.0–1.5 K                 |    35 |     −0.189 | −0.237 to −0.142  |           89 % |       +26 % |
+| 1.5–2.5 K                 |    37 |     −0.472 | −0.558 to −0.388  |           97 % |       +31 % |
+| above 2.5 K               |    31 |     −1.185 | −1.347 to −1.033  |          100 % |       +42 % |
 
-The split costs comfort below about 0.6 K and helps from about 1 K. In
-the hours after a setpoint change it helps only above about 2.5 K. Heat
-delivered rises by 0.1 to 1.3 %. A cold-zone TRV that reads too warm hides
+The split costs comfort below about 0.6 K and helps from about 0.8 K. In
+the hours after a setpoint change it helps from about 1 K. Heat
+delivered rises by 0.2 to 1.9 %. A cold-zone TRV that reads too warm hides
 part of the difference from the split, so its benefit starts later.
 Sticky valves and the TRV report interval leave the comfort result about
 where it is. The TRV report interval and the cold TRV's bias act on the
@@ -291,8 +293,8 @@ split only.
 The controller sees a fresh reading of the room every step, the same in
 both arms, so the sweep compares the two arms but does not reproduce the
 controller's absolute behaviour in production. MPC v2 runs as it ships
-for a group: it learns the heat-loss rate and keeps a state per target
-bucket, gets no applied valve and re-identifies nothing.
+for a group: it stays on the 120 min start model, keeps a state per
+target bucket, gets no applied valve and re-identifies nothing.
 
 The rooms are synthetic, have two zones and are not fitted to a measured
 room. Read the table as where the split can pay off. Whether a real room
@@ -301,16 +303,16 @@ gets there takes a reference sensor in each part of the room.
 ### MPC v2 as it ships (`mpc_v2`)
 
 The `mpc_v2` row runs MPC v2 the way a room on the AUTO room size runs it:
-the room time constant follows the learned heat-loss rate, samples are
-collected and fitted as production re-identifies a single TRV, and each
-0.5 °C target bucket keeps its own controller state. The host is
-modelled as long running, so the first fit attempt comes as soon as the
-buffer holds `REID_MIN_SAMPLES`. `adapters/mpc_v2_production_adapter.py`
-lists the cycle order and what a restart keeps.
+the room model starts at a 120 min time constant, samples are collected
+and fitted as production re-identifies a single TRV, and each 0.5 °C
+target bucket keeps its own controller state. The host is modelled as
+long running, so the first fit attempt comes as soon as the buffer holds
+`REID_MIN_SAMPLES`. `adapters/mpc_v2_production_adapter.py` lists the
+cycle order and what a restart keeps.
 
-`mpc_v2+cold_start` runs MPC v2 on the prior a new thermostat starts
-from (1500 min) and `mpc_v2+prior480` on `make_plant_prior()` without
-inputs (480 min). Both keep their prior for the whole scenario, learn
+`mpc_v2+cold_start` runs MPC v2 on the model a new thermostat starts
+from (120 min) and `mpc_v2+prior480` on `make_plant_prior()` without
+inputs (480 min). Both keep their model for the whole scenario, learn
 nothing and keep one controller state across all targets. The regression
 gate holds `mpc_v2+prior480` as well.
 
@@ -318,29 +320,31 @@ On the default scenarios the three rows score:
 
 | row | overall | comfort | actuator | energy |
 |---|---|---|---|---|
-| `mpc_v2` | 0.755 | 0.952 | 0.272 | 0.987 |
-| `mpc_v2+cold_start` | 0.753 | 0.948 | 0.272 | 0.985 |
+| `mpc_v2` | 0.796 | 0.954 | 0.406 | 0.988 |
+| `mpc_v2+cold_start` | 0.800 | 0.955 | 0.417 | 0.987 |
 | `mpc_v2+prior480` | 0.852 | 0.975 | 0.557 | 0.988 |
 
-The 1500 min prior costs actuator wear above all. The learning moves
-the mean little within the 3 h to 7 days a scenario lasts: the heat-loss
-rate moves τ by up to about a quarter, and only S15 (a 24 h daily cycle)
-accepts a fit, after 18 h, at τ 760 min. Every other scenario either
-collects too few heat-up and cool-down phases or never fills the
-buffer. Four scenarios move by more than 0.03 against
-`mpc_v2+cold_start`, all through the target buckets:
+Every scenario room has a 480 min time constant, so `mpc_v2+prior480`
+runs on the room's own value and the 120 min start on one four times
+too fast; that costs actuator wear above all. The learning moves the
+mean little within the 3 h to 7 days a scenario lasts: only S15 (a 24 h
+daily cycle) accepts fits, after 12 h at τ 1475 min and after 18 h at
+τ 780 min, both with the heating gain on its lower bound of 0.5 against
+the plant's 2.0. Every other scenario collects too few heat-up and
+cool-down phases or never fills the buffer. Four scenarios move by 0.02
+or more against `mpc_v2+cold_start`:
 
 | scenario | cold start | as shipped | why |
 |---|---|---|---|
-| S02, 19 → 23 °C | 0.799 | 0.847 | the cold 23 °C controller settles with half the valve travel in hour 4 |
-| S05, 20 → 21 °C underfloor | 0.885 | 0.829 | the cold 21 °C controller moves the valve about 60 % more while it settles |
-| S06, 20 → 22 → 21 °C | 0.644 | 0.714 | three cold controllers settle closer to each target with less valve travel |
-| S15, daily cycle | 0.644 | 0.675 | buckets +0.027, the accepted fit +0.004 |
+| S05, 20 → 21 °C underfloor | 0.803 | 0.783 | the cold 21 °C controller moves the valve about 15 % more in its first hour |
+| S06, 20 → 22 → 21 °C | 0.778 | 0.799 | three cold controllers settle with about 13 % less valve travel |
+| S15, daily cycle | 0.805 | 0.671 | buckets +0.027, the accepted fits −0.161 |
+| S25, 20 → 22 → 19 → 20 °C | 0.819 | 0.840 | back at 20 °C the first bucket resumes its state and moves the valve a third less in that hour |
 
-The setback scenarios S14 and S16 move by at most 0.010: after each
-setback the comfort bucket resumes the state it left. S37 and S38 hold a
-constant setpoint; they lose 0.006 and 0.011 because the learned
-heat-loss rate raises τ to about 1890 min.
+The setback scenarios S14 and S16 move by at most 0.001: after each
+setback the comfort bucket resumes the state it left. The learned
+heat-loss rate does not reach the room model, so S37 and S38, on a
+constant setpoint, score as the cold start does.
 
 ### Known flow temperature (`mpc_v2+flow_temperature`)
 

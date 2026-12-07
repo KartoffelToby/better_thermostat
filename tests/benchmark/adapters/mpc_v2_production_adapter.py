@@ -182,8 +182,8 @@ class MpcV2ProductionAdapter(ControlCycleGate):
         Parameters
         ----------
         heat_loss_learning : bool
-            Whether the heat-loss rate is learned; without it the prior
-            keeps the rate a new thermostat starts with.
+            Whether the heat-loss rate is learned. It reaches the learning
+            trace and the stored state, not the plant prior.
         reid : bool
             Whether samples are recorded and fits run, as on AUTO with a
             single TRV.

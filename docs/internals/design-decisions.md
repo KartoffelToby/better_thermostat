@@ -81,11 +81,12 @@ relative to the flow temperature: a 65 °C model with a boiler-sized
 radiator and a 35 °C model with a radiator about three times as large
 need the same opening at every outdoor temperature. In the benchmark, a
 configured value without the matching radiator size hurt rooms on a
-heat pump. As MPC v2 ships, the mean over S39 and S40 is a steady-state
-deviation of 0.182 vs 0.055 K and a valve travel of 3110 vs 1667 %/day;
-on the fixed 480 min room model it is 0.121 vs 0.050 K and 2624 vs
-773 %/day. The remaining figures were measured on the fixed 480 min
-room model. With the radiator size derived from it, a configured value
+heat pump. As MPC v2 ships, the mean over S39 and S40 is a peak
+overshoot of 1.18 vs 0.31 K and a valve travel of 1022 vs 738 %/day, at
+a steady-state deviation of 0.025 vs 0.037 K; on the fixed 480 min room
+model the steady-state deviation is 0.121 vs 0.050 K and the valve
+travel 2624 vs 773 %/day. The remaining figures were measured on the
+fixed 480 min room model. With the radiator size derived from it, a configured value
 scored the same as the default and lost the gain it had on undersized
 radiators (S29, S33). A live sensor lowered the mean deviation by
 0.016 K and the valve travel by about 45 %, and only with the matching

@@ -92,14 +92,14 @@ def _mpc_v2_behind_setpoint(params: IndirectTrvParams) -> IndirectTrvAdapter:
 
 ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     "mpc": MpcAdapter,
-    # MPC v2 as it ships: the AUTO prior from the learned heat-loss rate,
+    # MPC v2 as it ships: the AUTO start model until a fit is accepted,
     # re-identification and one controller state per target bucket.
     "mpc_v2": MpcV2ProductionAdapter,
     "mpc_v2+flow_temperature": lambda: MpcV2ProductionAdapter(
         configure_flow_temperature=True
     ),
     # MPC v2 on a fixed prior without any of that learning: the input-free
-    # prior of 480 min, and the 1500 min a new thermostat starts from.
+    # prior of 480 min, and the 120 min a new thermostat starts from.
     "mpc_v2+prior480": MpcV2Adapter,
     "mpc_v2+prior480+flow_temperature": lambda: MpcV2Adapter(
         configure_flow_temperature=True
