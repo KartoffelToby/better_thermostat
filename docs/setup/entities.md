@@ -142,7 +142,27 @@ The attribute `actor` says who stood behind the cause:
 
 A TRV that reports a setpoint a few seconds after an automation or a user set it on the TRV entity carries that call along, so `trv` together with `automation` points at an automation that targets the TRV instead of the thermostat. The attributes `heat_target_before` and `heat_target_after`, and `cool_target_before` and `cool_target_after` with a cooler, hold both targets around the change, in your system's temperature unit. `source_entity_id` names the device whose report caused the change and `changed_at` says when it happened. `context_id` is the Home Assistant context of the call or report, which the logbook and the automation traces show as well. The [diagnostics download](https://www.home-assistant.io/docs/configuration/troubleshooting/#download-diagnostics) lists the last 20 changes, oldest first, so a report about a target that moved by itself can carry them.
 
-The states and the `actor` values are a contract like the ones above: a later version may add a value but does not rename one.
+Each change also appears in the logbook, for example *Living room changed the target temperature from 20 °C to 18.5 °C (Thermostat valve, Device)*, and Better Thermostat fires the event `better_thermostat_target_changed`. Its data holds `entity_id`, the thermostat, and `cause`, the state above, followed by the attributes of the sensor and `temperature_unit`, the unit of its temperatures. The event carries the context of the call or report that caused the change, so the logbook names the user or the automation behind it. This automation sends a notification whenever a TRV moves the living room's target on its own:
+
+```yaml
+alias: Living room target moved at the TRV
+triggers:
+  - trigger: event
+    event_type: better_thermostat_target_changed
+    event_data:
+      entity_id: climate.living_room
+      cause: trv
+      actor: device
+actions:
+  - action: notify.notify
+    data:
+      message: >-
+        {{ trigger.event.data.source_entity_id }} moved the living room's target
+        from {{ trigger.event.data.heat_target_before }}
+        to {{ trigger.event.data.heat_target_after }}.
+```
+
+The states, the `actor` values and the event's name and data are a contract like the ones above: a later version may add a value but does not rename one.
 
 ## Algorithm sensors
 

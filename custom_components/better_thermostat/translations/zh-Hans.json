@@ -582,7 +582,9 @@
           "degraded_mode_entered": "因部分传感器不可用而进入降级模式",
           "degraded_mode_resolved": "因所有传感器可用而退出降级模式",
           "door_open": "因门打开而关闭",
-          "door_close": "因门关闭而恢复供暖"
+          "door_close": "因门关闭而恢复供暖",
+          "target_changed": "changed the target temperature from {before} to {after} ({cause}, {actor})",
+          "cooling_target_changed": "changed the cooling target from {before} to {after} ({cause}, {actor})"
         }
       },
       "external_temp_ema": {

@@ -576,7 +576,9 @@
           "degraded_mode_entered": "est entré en mode dégradé car certains capteurs sont indisponibles",
           "degraded_mode_resolved": "a quitté le mode dégradé car tous les capteurs sont disponibles",
           "door_open": "éteint parce qu'une porte a été ouverte",
-          "door_close": "chauffage repris parce qu'une porte a été fermée"
+          "door_close": "chauffage repris parce qu'une porte a été fermée",
+          "target_changed": "changed the target temperature from {before} to {after} ({cause}, {actor})",
+          "cooling_target_changed": "changed the cooling target from {before} to {after} ({cause}, {actor})"
         }
       },
       "external_temp_ema": {
