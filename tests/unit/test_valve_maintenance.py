@@ -751,6 +751,7 @@ class TestRunValveMaintenance:
             set_hvac_mode_fn=mode_fn,
             get_state=_reports_a_moved_mode(infos),
             device_name="Test",
+            wait_fn=asyncio.sleep,
             cycle_sleep=0,
         )
 
@@ -790,6 +791,7 @@ class TestRunValveMaintenance:
             set_hvac_mode_fn=AsyncMock(),
             get_state=_reports_a_moved_mode(infos),
             device_name="Test",
+            wait_fn=asyncio.sleep,
             cycle_sleep=0,
         )
 
@@ -816,6 +818,7 @@ class TestRunValveMaintenance:
             set_hvac_mode_fn=mode_fn,
             get_state=_reports_a_moved_mode(infos),
             device_name="Test",
+            wait_fn=asyncio.sleep,
             cycle_sleep=0,
         )
 
@@ -839,6 +842,7 @@ class TestRunValveMaintenance:
             set_hvac_mode_fn=mode_fn,
             get_state=_reports_a_moved_mode(infos),
             device_name="Test",
+            wait_fn=asyncio.sleep,
             cycle_sleep=0,
         )
 
@@ -865,6 +869,7 @@ class TestRunValveMaintenance:
             set_hvac_mode_fn=mode_fn,
             get_state=_reports_a_moved_mode(infos),
             device_name="Test",
+            wait_fn=asyncio.sleep,
             cycle_sleep=0,
         )
 
@@ -886,6 +891,7 @@ class TestRunValveMaintenance:
             set_hvac_mode_fn=mode_fn,
             get_state=_reports_a_moved_mode([]),
             device_name="Test",
+            wait_fn=asyncio.sleep,
             cycle_sleep=0,
         )
 
@@ -916,6 +922,7 @@ class TestRunValveMaintenance:
             set_hvac_mode_fn=mode_fn,
             get_state=_reports_a_moved_mode(infos),
             device_name="Test",
+            wait_fn=asyncio.sleep,
             cycle_sleep=0,
         )
 
@@ -948,6 +955,7 @@ class TestRunValveMaintenance:
             set_hvac_mode_fn=mode_fn,
             get_state=_reports_a_moved_mode(infos),
             device_name="Test",
+            wait_fn=asyncio.sleep,
             cycle_sleep=0,
         )
 
@@ -1004,6 +1012,7 @@ class TestRunValveMaintenance:
             set_hvac_mode_fn=mode_mock,
             get_state=_reports_a_moved_mode(infos),
             device_name="Test",
+            wait_fn=asyncio.sleep,
             cycle_sleep=0,
         )
 
@@ -1023,14 +1032,12 @@ class TestRunValveMaintenance:
         assert ("trv2", "heat") in [c.args for c in mode_mock.await_args_list]
 
     @pytest.mark.asyncio
-    async def test_no_cycle_waits_when_nothing_can_be_exercised(self, monkeypatch):
+    async def test_no_cycle_waits_when_nothing_can_be_exercised(self):
         """With an empty cycle set the run restores without sitting out sleeps."""
         slept: list[float] = []
 
         async def _record_sleep(seconds):
             slept.append(seconds)
-
-        monkeypatch.setattr(asyncio, "sleep", _record_sleep)
 
         temperature_fn = AsyncMock()
         mode_mock = AsyncMock(
@@ -1053,6 +1060,7 @@ class TestRunValveMaintenance:
             set_hvac_mode_fn=mode_mock,
             get_state=_reports_a_moved_mode(infos),
             device_name="Test",
+            wait_fn=_record_sleep,
             cycle_sleep=30,
         )
 
@@ -1061,14 +1069,12 @@ class TestRunValveMaintenance:
         temperature_fn.assert_awaited_once_with("trv1", 20.0)
 
     @pytest.mark.asyncio
-    async def test_no_cycle_waits_for_an_unreachable_off_trv(self, monkeypatch):
+    async def test_no_cycle_waits_for_an_unreachable_off_trv(self):
         """An off TRV that offered no wake mode is not worth waiting for."""
         slept: list[float] = []
 
         async def _record_sleep(seconds):
             slept.append(seconds)
-
-        monkeypatch.setattr(asyncio, "sleep", _record_sleep)
 
         temperature_fn = AsyncMock()
         mode_fn = AsyncMock()
@@ -1089,6 +1095,7 @@ class TestRunValveMaintenance:
             set_hvac_mode_fn=mode_fn,
             get_state=_reports_a_moved_mode(infos),
             device_name="Test",
+            wait_fn=_record_sleep,
             cycle_sleep=30,
         )
 
@@ -1098,14 +1105,12 @@ class TestRunValveMaintenance:
         mode_fn.assert_awaited_once_with("trv1", "off")
 
     @pytest.mark.asyncio
-    async def test_no_cycle_waits_without_any_trv(self, monkeypatch):
+    async def test_no_cycle_waits_without_any_trv(self):
         """An empty snapshot list is the same case and must not wait either."""
         slept: list[float] = []
 
         async def _record_sleep(seconds):
             slept.append(seconds)
-
-        monkeypatch.setattr(asyncio, "sleep", _record_sleep)
 
         await run_valve_maintenance(
             [],
@@ -1114,6 +1119,7 @@ class TestRunValveMaintenance:
             set_hvac_mode_fn=AsyncMock(),
             get_state=_reports_a_moved_mode([]),
             device_name="Test",
+            wait_fn=_record_sleep,
             cycle_sleep=30,
         )
 
@@ -1142,6 +1148,7 @@ class TestRunValveMaintenance:
             set_hvac_mode_fn=mode_fn,
             get_state=_reports_a_moved_mode(infos),
             device_name="Test",
+            wait_fn=asyncio.sleep,
             cycle_sleep=0,
         )
 
@@ -1164,6 +1171,7 @@ class TestRunValveMaintenance:
             set_hvac_mode_fn=mode_fn,
             get_state=_reports_a_moved_mode(infos),
             device_name="Test",
+            wait_fn=asyncio.sleep,
             cycle_sleep=0,
         )
 
@@ -1223,6 +1231,7 @@ class TestARunCancelledPartWay:
                 set_hvac_mode_fn=set_mode,
                 get_state=_reports_a_moved_mode(infos),
                 device_name="Test",
+                wait_fn=asyncio.sleep,
                 cycle_sleep=3600,
             )
         )
@@ -1259,6 +1268,7 @@ class TestARunCancelledPartWay:
                 set_hvac_mode_fn=set_mode,
                 get_state=_reports_a_moved_mode(infos),
                 device_name="Test",
+                wait_fn=asyncio.sleep,
                 cycle_sleep=3600,
             )
         )
@@ -1308,6 +1318,7 @@ class TestARunCancelledPartWay:
                 set_hvac_mode_fn=set_mode,
                 get_state=_reports_a_moved_mode(infos),
                 device_name="Test",
+                wait_fn=asyncio.sleep,
                 cycle_sleep=0,
             )
         )
@@ -1343,6 +1354,7 @@ class TestARunCancelledPartWay:
                 set_hvac_mode_fn=set_mode,
                 get_state=_reports_a_moved_mode(infos),
                 device_name="Test",
+                wait_fn=asyncio.sleep,
                 cycle_sleep=3600,
             )
         )
@@ -1529,6 +1541,7 @@ class TestRestoreLeavesAnUnmovedModeAlone:
             set_hvac_mode_fn=mode_fn,
             get_state=_reports("heat"),
             device_name="Test",
+            wait_fn=asyncio.sleep,
             cycle_sleep=0,
         )
         mode_fn.assert_not_awaited()
@@ -1589,6 +1602,7 @@ class TestUnreadableTrvStates:
             set_hvac_mode_fn=mode_fn,
             get_state=_reports("heat"),
             device_name="Test",
+            wait_fn=asyncio.sleep,
             cycle_sleep=0,
         )
 
@@ -1622,6 +1636,7 @@ class TestUnreadableTrvStates:
             set_hvac_mode_fn=mode_fn,
             get_state=_reports(STATE_UNAVAILABLE),
             device_name="Test",
+            wait_fn=asyncio.sleep,
             cycle_sleep=0,
         )
 
@@ -1649,6 +1664,7 @@ class TestUnreadableTrvStates:
             set_hvac_mode_fn=mode_fn,
             get_state=_reports("heat"),
             device_name="Test",
+            wait_fn=asyncio.sleep,
             cycle_sleep=0,
         )
 
@@ -1709,6 +1725,7 @@ class TestATrvThatIsNotSetUpYet:
             set_hvac_mode_fn=mode_fn,
             get_state=_reports("heat"),
             device_name="Test",
+            wait_fn=asyncio.sleep,
             cycle_sleep=0,
         )
 

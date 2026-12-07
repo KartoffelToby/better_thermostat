@@ -79,6 +79,7 @@ def _thermostat(
         tolerance=0.3,
     )
     bt._unit = unit
+    bt.control_hold_changed = asyncio.Event()
     bt.kernel_state = KernelState(lifecycle=LifecycleState(phase=phase))
     bt.bt_hvac_mode = hvac_mode
     bt.control_queue_task = asyncio.Queue(maxsize=1)

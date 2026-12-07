@@ -499,7 +499,7 @@ class TestModeAfterAnOffsetWrite:
         """Only the offset goes out to a head that kept its mode."""
         mock_self = _mock_self_reporting("heat_cool", last_hvac_mode="heat_cool")
         with (
-            patch.object(delegate.asyncio, "sleep", AsyncMock()),
+            patch.object(delegate, "wait_for_ha_timer", AsyncMock()),
             patch.object(
                 delegate, "write_hvac_mode", autospec=True, return_value=True
             ) as mode_write,
@@ -515,7 +515,7 @@ class TestModeAfterAnOffsetWrite:
         """The last mode sent goes out again to a head that reports another."""
         mock_self = _mock_self_reporting("auto", last_hvac_mode="heat")
         with (
-            patch.object(delegate.asyncio, "sleep", AsyncMock()),
+            patch.object(delegate, "wait_for_ha_timer", AsyncMock()),
             patch.object(
                 delegate, "write_hvac_mode", autospec=True, return_value=True
             ) as mode_write,
@@ -541,7 +541,7 @@ class TestModeAfterAnOffsetWrite:
         )
 
         with (
-            patch.object(delegate.asyncio, "sleep", AsyncMock()),
+            patch.object(delegate, "wait_for_ha_timer", AsyncMock()),
             patch.object(
                 delegate, "set_hvac_mode", autospec=True, return_value=True
             ) as adapter_mode_write,
@@ -559,7 +559,7 @@ class TestModeAfterAnOffsetWrite:
         mock_self = _mock_self_reporting("auto", last_hvac_mode="heat")
 
         with (
-            patch.object(delegate.asyncio, "sleep", AsyncMock()),
+            patch.object(delegate, "wait_for_ha_timer", AsyncMock()),
             patch.object(
                 delegate, "set_hvac_mode", autospec=True, return_value=True
             ) as adapter_mode_write,
@@ -593,7 +593,7 @@ class TestModeAfterAnOffsetWrite:
         )
 
         with (
-            patch.object(delegate.asyncio, "sleep", AsyncMock()),
+            patch.object(delegate, "wait_for_ha_timer", AsyncMock()),
             caplog.at_level(logging.WARNING),
         ):
             result = await _write_offset_through_the_delegate(mock_self, adapter)

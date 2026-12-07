@@ -357,11 +357,11 @@ class TestTheOffsetIsWrittenInTheHeatersConvention:
             seen_on_the_wire.append(trv.last_calibration)
             await heater.handle_service(domain, service, data)
 
-        async def wait_and_look(_seconds: float) -> None:
+        async def wait_and_look(_hass: object, _seconds: float) -> None:
             seen_while_waiting.append(trv.last_calibration)
 
         bt.hass.services.async_call = AsyncMock(side_effect=write_and_look)
-        monkeypatch.setattr(delegate.asyncio, "sleep", wait_and_look)
+        monkeypatch.setattr(delegate, "wait_for_ha_timer", wait_and_look)
 
         assert await delegate.set_calibration_offset(bt, ENTITY_ID, 1.0)
 

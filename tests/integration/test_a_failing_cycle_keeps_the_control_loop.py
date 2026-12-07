@@ -80,6 +80,12 @@ async def test_a_failing_cycle_still_reads_what_the_trvs_reported(hass, fake_trv
     what the TRVs reported meanwhile before it takes the next request; one
     that raised does the same, or a setpoint turned at the device during it
     waits for the device's next report.
+
+    The turn comes after BT's own write has been confirmed: a turn while
+    that write is still unconfirmed is declined whatever the window does.
+    The cycle ends after its state settle, so the confirmation's settle
+    window is set shorter than that one, which orders the two on Home
+    Assistant's timer rather than on how fast the machine runs.
     """
     set_room_sensor(hass, 18.0)
     entry = make_entry(fake_trv.profile)
@@ -116,6 +122,11 @@ async def test_a_failing_cycle_still_reads_what_the_trvs_reported(hass, fake_trv
         patch.object(controlling, "announce_learned_state", fails_once),
         patch.object(controlling, "refresh_cached_trv_modes", refresh_spy),
         patch.object(controlling, "read_reports_held_during_cycle", read_held_spy),
+        patch.object(
+            controlling,
+            "WRITE_CONFIRM_SETTLE_SECONDS",
+            controlling.TRV_STATE_SETTLE_S / 3,
+        ),
         patch(WRITE_BUDGET, 0.0),
     ):
         await hass.services.async_call(

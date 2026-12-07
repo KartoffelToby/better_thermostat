@@ -2,6 +2,8 @@
 
 import asyncio
 import contextlib
+from dataclasses import replace
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, Mock, patch
 
 from homeassistant.components.climate.const import HVACMode
@@ -10,12 +12,20 @@ import pytest
 from custom_components.better_thermostat.core.clock import FakeClock
 from custom_components.better_thermostat.core.decide import running_kernel_state
 from custom_components.better_thermostat.core.desired import DesiredState, HeatingBlock
+from custom_components.better_thermostat.core.fsm.maintenance import MaintenanceRunning
 from custom_components.better_thermostat.core.offset_limit import OffsetAtLimit
 from custom_components.better_thermostat.core.recorder import FlightRecorder
 from custom_components.better_thermostat.core.snapshot import WorldSnapshot
 from custom_components.better_thermostat.trv import Trv
+from custom_components.better_thermostat.utils import controlling
 from custom_components.better_thermostat.utils.controlling import control_queue
-from tests.factories import ThermostatStandIn, trv_record
+from tests.factories import ThermostatStandIn, trv_record, wall_clock_wait
+
+
+@pytest.fixture(autouse=True)
+def _pauses_on_the_wall_clock(monkeypatch):
+    """Run the loop's pauses on the event loop; the stand-in's hass runs no timer."""
+    monkeypatch.setattr(controlling, "wait_for_ha_timer", wall_clock_wait)
 
 
 def _tracked_trv(entity_id: str) -> Trv:
@@ -23,9 +33,11 @@ def _tracked_trv(entity_id: str) -> Trv:
     return trv_record(entity_id=entity_id)
 
 
-def _thermostat() -> ThermostatStandIn:
+def _thermostat(
+    stand_in: type[ThermostatStandIn] = ThermostatStandIn,
+) -> ThermostatStandIn:
     """Build a heating room at rest that one control cycle can observe."""
-    bt = ThermostatStandIn()
+    bt = stand_in()
     bt.window_sensor_entity_id = None
     bt.attr_hvac_action = None
     bt.clock = FakeClock()
@@ -49,12 +61,16 @@ def _thermostat() -> ThermostatStandIn:
 
 
 def _idle_room(
-    *, ignore_states: bool = False, in_maintenance: bool = False
+    *,
+    ignore_states: bool = False,
+    in_maintenance: bool = False,
+    stand_in: type[ThermostatStandIn] = ThermostatStandIn,
 ) -> ThermostatStandIn:
     """Build a room whose loop is free to take the next request."""
-    bt = _thermostat()
+    bt = _thermostat(stand_in)
     bt.device_name = "test_thermostat"
-    bt.in_maintenance = in_maintenance
+    if stand_in is ThermostatStandIn:
+        bt.in_maintenance = in_maintenance
     bt.ignore_states = ignore_states
     bt.startup_running = False
     bt.calculate_heating_power = AsyncMock()
@@ -64,25 +80,51 @@ def _idle_room(
 
 
 class _HeldPolls:
-    """Count the one-second polls a held loop sleeps instead of working."""
+    """Count the times the loop finds itself held and parks on the hold event."""
 
     def __init__(self) -> None:
         self.count = 0
         self._patches = contextlib.ExitStack()
 
     def __enter__(self) -> _HeldPolls:
-        inner = asyncio.sleep
+        inner = controlling._end_offset_at_limit_runs
 
-        async def counting(delay, result=None):
-            if delay == 1:
-                self.count += 1
-            return await inner(delay, result)
+        def counting(*args, **kwargs):
+            self.count += 1
+            return inner(*args, **kwargs)
 
-        self._patches.enter_context(patch("asyncio.sleep", new=counting))
+        self._patches.enter_context(
+            patch.object(controlling, "_end_offset_at_limit_runs", new=counting)
+        )
         return self
 
     def __exit__(self, *exc_info) -> None:
         self._patches.close()
+
+
+_MAINTENANCE_RUNTIME_SECONDS = 0.05
+
+
+class _MaintainedRoom(ThermostatStandIn):
+    """A room whose maintenance hold follows its kernel region and clock.
+
+    The entity derives ``in_maintenance`` the same way: a running region
+    blocks until it is older than the maximum runtime.
+    """
+
+    @property
+    def in_maintenance(self) -> bool:
+        return self.kernel_state.maintenance.is_blocking(
+            self.clock.monotonic(), controlling.MAX_RUN_S
+        )
+
+
+def _room_in_maintenance(*, ignore_states: bool) -> ThermostatStandIn:
+    """Build an idle room whose valve maintenance run started at time zero."""
+    bt = _idle_room(ignore_states=ignore_states, stand_in=_MaintainedRoom)
+    running = MaintenanceRunning(running_since=0.0, next_due=datetime.now(UTC))
+    bt.kernel_state = replace(bt.kernel_state, maintenance=running)
+    return bt
 
 
 async def _stop(task: asyncio.Task[None]) -> None:
@@ -114,7 +156,7 @@ class TestControlQueue:
 
         with _HeldPolls() as polls:
             queue_task = asyncio.create_task(control_queue(mock_self))
-            await _wait_until(lambda: polls.count >= 3)
+            await _wait_until(lambda: polls.count >= 1)
 
             assert queue.qsize() == 1
             mock_self.calculate_heating_power.assert_not_called()
@@ -983,3 +1025,98 @@ class TestControlQueueWithATrvReleasedOnItsOwn:
         )
 
         assert mock_self.learning_held is held
+
+
+class TestHeldLoopWaitsWithoutPolling:
+    """A held loop waits for the hold to lift, not for a polling interval."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "hold", ["in_maintenance", "ignore_states", "startup_running"]
+    )
+    async def test_a_held_loop_sleeps_no_interval(self, hold):
+        """The loop parks on the hold and runs the request once it lifts.
+
+        No ``asyncio.sleep`` runs while the loop is held, so the request is
+        taken as soon as the hold lifts and not on the next poll.
+        """
+        mock_self = _idle_room()
+        setattr(mock_self, hold, True)
+        queue = asyncio.Queue()
+        mock_self.control_queue_task = queue
+        await queue.put(mock_self)
+        intervals: list[float] = []
+        inner = asyncio.sleep
+
+        async def recording(delay, result=None):
+            if delay > 0:
+                intervals.append(delay)
+            return await inner(delay, result)
+
+        with _HeldPolls() as polls, patch("asyncio.sleep", new=recording):
+            queue_task = asyncio.create_task(control_queue(mock_self))
+            await _wait_until(lambda: polls.count >= 1)
+            setattr(mock_self, hold, False)
+            await asyncio.wait_for(queue.join(), timeout=1)
+            await _stop(queue_task)
+
+        assert intervals == []
+        mock_self.calculate_heating_power.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_a_run_reaching_its_maximum_runtime_releases_the_held_loop(self):
+        """The clock passing the maximum runtime lifts the hold the run held.
+
+        Nothing reports the end of a dead run and nothing signals the hold;
+        the loop's own deadline wakes it, and the request queued meanwhile
+        runs.
+        """
+        mock_self = _room_in_maintenance(ignore_states=False)
+        queue = asyncio.Queue()
+        mock_self.control_queue_task = queue
+        await queue.put(mock_self)
+
+        with (
+            patch.object(controlling, "MAX_RUN_S", _MAINTENANCE_RUNTIME_SECONDS),
+            _HeldPolls() as polls,
+        ):
+            queue_task = asyncio.create_task(control_queue(mock_self))
+            await _wait_until(lambda: polls.count >= 1)
+            mock_self.calculate_heating_power.assert_not_called()
+
+            mock_self.clock.advance(_MAINTENANCE_RUNTIME_SECONDS)
+            await asyncio.wait_for(queue.join(), timeout=1)
+            await _stop(queue_task)
+
+        mock_self.calculate_heating_power.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_an_expired_run_does_not_wake_a_loop_another_hold_keeps(self):
+        """A loop still held by a cycle flag parks once instead of spinning.
+
+        Valve maintenance raises ``ignore_states`` as well. A run past its
+        maximum runtime no longer holds the loop, but the flag does; the loop
+        waits for the flag to change, and takes the request once it drops.
+        """
+        mock_self = _room_in_maintenance(ignore_states=True)
+        mock_self.clock.advance(1.0)
+        queue = asyncio.Queue()
+        mock_self.control_queue_task = queue
+        await queue.put(mock_self)
+
+        with (
+            patch.object(controlling, "MAX_RUN_S", _MAINTENANCE_RUNTIME_SECONDS),
+            _HeldPolls() as polls,
+        ):
+            queue_task = asyncio.create_task(control_queue(mock_self))
+            await _wait_until(lambda: polls.count >= 1)
+            await asyncio.sleep(_MAINTENANCE_RUNTIME_SECONDS)
+            for _ in range(20):
+                await asyncio.sleep(0)
+            assert polls.count == 1
+
+            mock_self.ignore_states = False
+            await asyncio.wait_for(queue.join(), timeout=1)
+            await _stop(queue_task)
+
+        mock_self.calculate_heating_power.assert_called_once()

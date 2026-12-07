@@ -140,7 +140,7 @@ from .trv import Trv
 from .utils.advanced_flags import advanced_flag
 from .utils.calibration.pid import PIDParams, resolve_unique_id
 from .utils.calibration.state_key import StateKey, format_bucket, round_to_bucket
-from .utils.clock import SystemClock
+from .utils.clock import SystemClock, wait_for_change, wait_for_ha_timer
 from .utils.const import (
     ATTR_STATE_ACTIVE_OVERRIDES,
     ATTR_STATE_BATTERIES,
@@ -389,6 +389,11 @@ _MODES_WITHOUT_A_HEATING_SETPOINT = frozenset(
 # without a readable offset, is driven after its third report instead of
 # being set up again on every report.
 LATE_TRV_INITIALIZATION_ATTEMPTS = 3
+
+# Longest a startup waiting for its devices goes without checking again.
+# A report of the room sensor or a TRV ends the wait at once; this bound
+# runs the critical-entity check and catches the end of the grace window.
+STARTUP_RECHECK_SECONDS = 20.0
 
 # How often the room temperature is re-sent to TRVs that mirror it into an
 # input of their own. Such a device falls back to its own sensor after a fixed
@@ -1265,8 +1270,24 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
 
     @ignore_states.setter
     def ignore_states(self, value: bool) -> None:
-        """Set the control queue's reentrancy guard."""
+        """Set the control queue's reentrancy guard and wake a held loop."""
         self.runtime.ignore_states = value
+        self.control_hold_changed.set()
+
+    @property
+    def kernel_state(self) -> KernelState:
+        """Return the kernel's regions: lifecycle, maintenance, control mode."""
+        return self._kernel_state
+
+    @kernel_state.setter
+    def kernel_state(self, value: KernelState) -> None:
+        """Replace the kernel's regions and wake a held control loop.
+
+        Startup and valve maintenance hold the control loop through these
+        regions, so every replacement may have lifted a hold.
+        """
+        self._kernel_state = value
+        self.control_hold_changed.set()
 
     @property
     def in_maintenance(self) -> bool:
@@ -1454,6 +1475,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         self._hvac_list = [HVACMode.HEAT, HVACMode.OFF]
         self.map_on_hvac_mode = HVACMode.HEAT
         self.clock: Clock = SystemClock()
+        self.control_hold_changed = asyncio.Event()
         self.kernel_state = KernelState(
             maintenance=MaintenanceIdle(
                 next_due=self.clock.now() + timedelta(hours=randint(1, 24 * 5))
@@ -2356,7 +2378,11 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 # owns the rule for when waiting turns into reporting and
                 # stays quiet for the length of the grace window.
                 await check_critical_entities(self)
-                await asyncio.sleep(20)
+                await wait_for_change(
+                    self.hass,
+                    (self.sensor_entity_id, *self.real_trvs),
+                    STARTUP_RECHECK_SECONDS,
+                )
                 if self.is_removed:
                     return
                 continue
@@ -3542,7 +3568,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         """
         remaining = (grace_until - self.clock.now()).total_seconds()
         if remaining > 0:
-            await asyncio.sleep(remaining)
+            await wait_for_ha_timer(self.hass, remaining)
         if self.is_removed:
             return
         try:
@@ -3641,8 +3667,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                     self.hass, self._unique_id, self._config_entry_id
                 )
 
-        _LOGGER.debug("better_thermostat %s: sleeping 15s...", self.device_name)
-        await asyncio.sleep(15)
+        _LOGGER.debug("better_thermostat %s: waiting 15s...", self.device_name)
+        await wait_for_ha_timer(self.hass, 15)
         _LOGGER.debug(
             "better_thermostat %s: finding battery entities...", self.device_name
         )
@@ -4255,6 +4281,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 set_hvac_mode_fn=_set_mode,
                 get_state=self.hass.states.get,
                 device_name=self.device_name,
+                wait_fn=partial(wait_for_ha_timer, self.hass),
             )
             maintenance_completed = True
 

@@ -89,7 +89,8 @@ async def _run_finalize_startup(bt, *, patch_degraded_check=True):
         patch(f"{_CLIMATE}.async_track_time_interval", MagicMock()),
         patch(f"{_CLIMATE}.async_track_state_change_event", MagicMock()),
         patch(f"{_CLIMATE}.async_track_time_change", MagicMock()),
-        patch(f"{_CLIMATE}.asyncio.sleep", AsyncMock()),
+        patch(f"{_CLIMATE}.wait_for_ha_timer", AsyncMock()),
+        patch(f"{_CLIMATE}.wait_for_change", AsyncMock(return_value=False)),
     ]
     if patch_degraded_check:
         patches.append(patch(f"{_CLIMATE}.check_and_update_degraded_mode", AsyncMock()))
