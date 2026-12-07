@@ -579,6 +579,26 @@ class TestBudgetRetry:
         assert len(captured) == 1
         captured[0][0].close()
 
+    @pytest.mark.asyncio
+    async def test_a_coalesced_retry_answers_the_latest_deferring_cycle(self):
+        """The one pending retry writes under the cause of the last deferral."""
+        bt = _control_bt()
+        captured = self._capture_retries(bt)
+        await _run_setpoint_cycle(bt, target=22.0)
+        first, latest = Context(user_id="first"), Context(user_id="latest")
+        bt.clock.advance(5.0)
+        bt.context = first
+        await _run_setpoint_cycle(bt, target=23.0)
+        bt.clock.advance(5.0)
+        bt.context = latest
+        await _run_setpoint_cycle(bt, target=23.5)
+        assert len(captured) == 1
+
+        with patch("asyncio.sleep", new=AsyncMock()):
+            await captured[0][0]
+
+        assert bt.command_contexts.open().parent_id == latest.id
+
 
 class TestWatchdogHeartbeat:
     """Every deliberate control_trv outcome refreshes the watchdog.

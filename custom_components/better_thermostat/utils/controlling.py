@@ -462,28 +462,33 @@ def _schedule_budget_retry(
     trv = self.real_trvs[entity_id]
     delay = max(retry_in_seconds, 0.0)
     due_at = self.clock.monotonic() + delay
+    # The deferred write answers the cause of the cycle that deferred it.
+    origin = self.context
     scheduled = trv.budget_retry
     if scheduled is not None:
         if scheduled.due_at <= due_at:
+            # The retry already pending carries this cycle's write as well,
+            # so it answers this cycle's cause.
+            trv.budget_retry = replace(scheduled, origin=origin)
             return
         scheduled.task.cancel()
         trv.budget_retry = None
 
-    # The deferred write answers the cause of the cycle that deferred it.
-    origin = self.context
-
     async def _retry() -> None:
+        answered = origin
         try:
             await asyncio.sleep(delay)
         finally:
             # A replacement retry owns the bookkeeping from here on.
-            if trv.budget_retry is not None and trv.budget_retry.due_at == due_at:
+            pending = trv.budget_retry
+            if pending is not None and pending.due_at == due_at:
+                answered = pending.origin
                 trv.budget_retry = None
-        request_control_cycle(self, origin=origin)
+        request_control_cycle(self, origin=answered)
 
     task = self.task_manager.create_task(_retry(), name=f"bt_budget_retry_{entity_id}")
     if task is not None:
-        trv.budget_retry = BudgetRetry(due_at=due_at, task=task)
+        trv.budget_retry = BudgetRetry(due_at=due_at, task=task, origin=origin)
 
 
 def _schedule_reachability_retry(self: BetterThermostat, entity_id: str) -> None:
@@ -1643,7 +1648,9 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
             or _held_report_control_inputs(self, trv) != acted_on_before
             or _locked_device_moved(self, entity_id, trv, state)
         ):
-            request_control_cycle(self)
+            request_control_cycle(
+                self, origin=state.context if state is not None else None
+            )
 
 
 def _state_shows_held_turn(
