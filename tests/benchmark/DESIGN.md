@@ -206,6 +206,17 @@ All metrics are computed from a `TimeSeries` (`metrics.py`) of
   whether it reverses direction.
 * **valve_cycle_count** — direction reversals (with a 0.5 % deadband to
   ignore micro-noise). Reported as diagnostics, *not* scored.
+* **valve_write_count**, **valve_writes_per_day** — how often the
+  whole-percent command changes, i.e. how many valve writes one TRV
+  receives. Travel prices the motor; this prices the radio: a battery TRV
+  pays for every command it receives (radio, often a wake-up) whatever
+  distance the command moves it, so twelve 1 % steps cost twelve times
+  one 12 % step here, and the same under travel. While a window is open
+  BT switches the TRV off with a mode write, so those samples count no
+  valve write, and the first command after the window is compared with
+  the one sent before it. For the passive and indirect modes BT writes a
+  setpoint or an offset, not the valve, so their count is the TRV's own
+  valve moves. Reported, *not* scored yet.
 
 ### Energy
 

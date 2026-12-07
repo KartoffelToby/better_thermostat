@@ -16,6 +16,7 @@ from tests.benchmark.adapters.base import (
     ControllerFamily,
 )
 from tests.benchmark.adapters.mpc_adapter import MpcAdapter
+from tests.benchmark.metrics import compute_metrics
 from tests.benchmark.multi_trv_plant import PROFILE_MULTI_SYMMETRIC, MultiTrvPlantState
 from tests.benchmark.multi_trv_runner import (
     make_multi_trv_adapter,
@@ -155,6 +156,29 @@ def test_open_window_overrides_the_valve_only_while_open():
     # The valve applied at minutes 4, 5, 9 and 10.
     applied = [seen[m + 1].last_valve_percent for m in (4, 5, 9, 10)]
     assert applied == [60.0, 0.0, 0.0, 60.0]
+
+
+def test_a_constant_command_through_a_window_writes_the_valve_never():
+    """The window is the TRV's mode, so the series marks it and the valve stays.
+
+    The plant gets a closed valve while the window is open, but Better
+    Thermostat switches the TRV off rather than writing 0 %, and the
+    command it sends after the window is the one it sent before.
+    """
+    scenario = replace(
+        _COLD_ROOM_WINDOW_OPEN,
+        window_open_schedule=schedules.pulse_bool(5 * 60.0, 10 * 60.0),
+    )
+    adapter = _ConstantValveAdapter(60.0)
+    plant = TwoStatePlant(scenario.plant, PlantState(T_room=17.0, T_rad=17.0))
+    facade = _SingleTrvFacade(plant, Actuator(ActuatorParams()))
+
+    series = _drive_adapter(
+        adapter, facade, scenario, 60.0, 15 * 60.0, handle_controller_restart=False
+    )
+
+    assert list(series.window_open) == [False] * 5 + [True] * 5 + [False] * 6
+    assert compute_metrics(series, transient_start_s=0.0).valve_write_count == 0
 
 
 class _RecordingActuator(Actuator):

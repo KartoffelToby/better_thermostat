@@ -125,6 +125,16 @@ losses by only a few per cent, so most controllers land between 0.95 and
 ranking can flip. Always check the per-dimension columns to see *why*
 a controller wins.
 
+**valve writes per day** — reported with `--per-scenario`, not scored:
+how many valve commands one TRV receives per day, counted as changes of
+the whole-percent command. It is the radio and battery cost of a
+controller, which travel misses, because a battery TRV pays per command
+received, not per percent moved. Samples with an open window count no
+write (BT switches the TRV off instead), and for the passive and
+indirect modes the number is the TRV's own valve moves, since BT writes
+them a setpoint or an offset. Below the scenario rows the table gives
+each controller's median, 90th percentile and maximum.
+
 ### Anchor points
 
 * **Oracle = 1.0** — the reference by construction. Every dimension
@@ -218,7 +228,9 @@ own cap, so a 60 % command reaches TRVs capped at 100 % and 30 % as
 Plant variants run independently — `multi-symmetric`,
 `multi-asymmetric` (radiators of different size and coupling),
 `multi-heterogeneous` (one TRV has a wide actuator deadband). Each
-emits its own score matrix.
+emits its own score matrix, and with `--per-scenario` its valve writes
+per day, which are each TRV's own since every TRV receives the group
+command.
 
 What it tests: does the controller's output shape *survive* radiators
 that answer it differently? Multi-TRV often inverts the single-TRV
