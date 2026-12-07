@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 import logging
 import math
 from time import monotonic
@@ -24,6 +24,7 @@ from homeassistant.helpers.entity_registry import (
     async_get as async_get_entity_registry,
 )
 from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.util.unit_conversion import TemperatureConverter
 
 from . import BetterThermostatConfigEntry
 from .core.target_change import ChangeCause, ModeChange, TargetChange
@@ -47,12 +48,14 @@ from .utils.const import (
     CONF_CALIBRATION_MODE,
     DOMAIN,
     SIGNAL_CONFIG_CHANGED,
+    SIGNAL_TARGET_CHANGED,
     CalibrationMode,
 )
 from .utils.helpers import async_normalize_bt_entity_ids, configured_calibration_mode
 from .utils.target_changes import (
     MODE_CHANGE_ATTRIBUTES,
     TARGET_CHANGE_ATTRIBUTES,
+    TARGET_CHANGE_TEMPERATURES,
     mode_change_attributes,
     target_change_attributes,
 )
@@ -1110,12 +1113,23 @@ class BetterThermostatTargetChangeSensor(_BtSensorBase, RestoreSensor):
             and self._bt_climate.target_changes.latest is None
         ):
             self._attr_native_value = last.state
-            self._attr_extra_state_attributes = {
-                key: last.attributes[key]
-                for key in TARGET_CHANGE_ATTRIBUTES
-                if key in last.attributes
-            }
+            self._attr_extra_state_attributes = _restored_target_change(
+                last.attributes, self.hass.config.units.temperature_unit
+            )
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass,
+                SIGNAL_TARGET_CHANGED.format(self._bt_climate.unique_id),
+                self._on_target_changed,
+            )
+        )
         await super().async_added_to_hass()
+
+    @callback
+    def _on_target_changed(self) -> None:
+        """Publish a change the thermostat just recorded."""
+        self._update_state()
+        self.async_write_ha_state()
 
     @callback
     @override
@@ -1134,6 +1148,28 @@ class BetterThermostatTargetChangeSensor(_BtSensorBase, RestoreSensor):
         self._published = change
         self._attr_native_value = change.cause.value
         self._attr_extra_state_attributes = target_change_attributes(change, self.hass)
+
+
+def _restored_target_change(
+    saved: Mapping[str, object], unit: str
+) -> dict[str, object]:
+    """Return the attributes of a saved change, its targets in ``unit``.
+
+    A change saved before the system unit changed holds its targets in the
+    unit it names; one saved without a unit is taken as it stands.
+    """
+    restored = {key: saved[key] for key in TARGET_CHANGE_ATTRIBUTES if key in saved}
+    saved_unit = restored.get("temperature_unit")
+    if not isinstance(saved_unit, str) or saved_unit == unit:
+        return restored
+    for key in TARGET_CHANGE_TEMPERATURES:
+        value = restored.get(key)
+        if isinstance(value, int | float):
+            restored[key] = round(
+                TemperatureConverter.convert(float(value), saved_unit, unit), 1
+            )
+    restored["temperature_unit"] = unit
+    return restored
 
 
 class BetterThermostatModeChangeSensor(_BtSensorBase, RestoreSensor):

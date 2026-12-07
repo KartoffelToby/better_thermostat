@@ -5,6 +5,8 @@ from datetime import UTC, datetime
 import itertools
 from unittest.mock import MagicMock
 
+from homeassistant.const import STATE_UNAVAILABLE
+from homeassistant.core import State
 import pytest
 
 from custom_components.better_thermostat.adapters.delegate import WriteOutage
@@ -17,6 +19,9 @@ from custom_components.better_thermostat.core.trv_status import (
 from custom_components.better_thermostat.sensor import BetterThermostatTrvStatusSensor
 from custom_components.better_thermostat.trv import BudgetRetry, WithdrawnHvacMode
 from custom_components.better_thermostat.utils import trv_status as trv_status_module
+from custom_components.better_thermostat.utils.controlling import (
+    _offset_entity_reports_an_offset,
+)
 from custom_components.better_thermostat.utils.trv_status import (
     room_trv_statuses,
     trv_status_details,
@@ -190,3 +195,22 @@ class TestTheSensor:
             }
         }
         assert sensor.options == [status.value for status in TrvStatus]
+
+
+@pytest.mark.parametrize(
+    ("state", "reports"),
+    [
+        (None, False),
+        (State("number.offset", STATE_UNAVAILABLE), False),
+        (State("number.offset", "abc"), False),
+        (
+            State("number.offset", "-128", {"reserved_values": {-128: "external"}}),
+            False,
+        ),
+        (State("number.offset", "0"), True),
+        (State("number.offset", "-1.5"), True),
+    ],
+)
+def test_only_a_number_a_live_entity_holds_confirms_an_offset(state, reports):
+    """The 0.0 an adapter falls back to confirms no offset write."""
+    assert _offset_entity_reports_an_offset(state) is reports

@@ -80,6 +80,16 @@ def pass_call_context(source: Entity, target: Entity) -> None:
         target.async_set_context(context)
 
 
+# The leading characters of a ULID, which encode its creation time in
+# milliseconds; Home Assistant gives every context such an id.
+_ULID_TIME_CHARS = 10
+
+
+def _created_at(context: Context) -> str:
+    """Return the part of a context id that orders contexts by creation time."""
+    return context.id[:_ULID_TIME_CHARS]
+
+
 class CommandContexts:
     """The contexts of BT's own writes, and the cause of the next cycle."""
 
@@ -89,13 +99,20 @@ class CommandContexts:
         self._own_ids: deque[str] = deque(maxlen=OWN_CONTEXT_MEMORY)
 
     def note_origin(self, origin: Context | None) -> None:
-        """Name what the next cycle answers; the latest cause wins.
+        """Name what the next cycle answers; the newest cause wins.
 
-        Requests coalesce into one cycle, so the cycle answers the latest of
-        the calls and reports that asked for it. A request without a cause
-        leaves the pending one in place.
+        Requests coalesce into one cycle, so the cycle answers the newest of
+        the calls and reports that asked for it. Newest is the moment a cause
+        was created, which the leading time part of a Home Assistant context
+        id carries to the millisecond: a retry or a follow-up that names an
+        older cause leaves a newer one in place, and of two causes from the
+        same millisecond the one noted last wins. A request without a cause
+        leaves the pending one alone.
         """
-        if origin is not None:
+        if not isinstance(origin, Context):
+            return
+        pending = self._pending_origin
+        if pending is None or _created_at(origin) >= _created_at(pending):
             self._pending_origin = origin
 
     def open(self) -> Context:

@@ -21,6 +21,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util
 
 from ..core.target_change import (
@@ -30,7 +31,7 @@ from ..core.target_change import (
     TargetChange,
     actor_of,
 )
-from .const import EVENT_MODE_CHANGED, EVENT_TARGET_CHANGED
+from .const import EVENT_MODE_CHANGED, EVENT_TARGET_CHANGED, SIGNAL_TARGET_CHANGED
 from .helpers import celsius_to_system_temperature
 
 if TYPE_CHECKING:
@@ -183,7 +184,9 @@ def attribute_changes(self: BetterThermostat) -> TargetChange | None:
     A recorded move of the targets is announced on the bus as
     ``EVENT_TARGET_CHANGED``, one of the mode or the preset as
     ``EVENT_MODE_CHANGED``, each under the context of the call or report
-    that caused it.
+    that caused it. A move of the targets is also announced with
+    ``SIGNAL_TARGET_CHANGED``, so what publishes it does not wait for the
+    thermostat's state to change.
 
     Returns
     -------
@@ -200,6 +203,7 @@ def attribute_changes(self: BetterThermostat) -> TargetChange | None:
             target_change_event_data(self, change),
             context=log.latest_origin,
         )
+        async_dispatcher_send(self.hass, SIGNAL_TARGET_CHANGED.format(self.unique_id))
     # The mode as the entity publishes it: a room with a cooler shows
     # heat_cool where the stored intent says heat.
     hvac_mode = self.hvac_mode
@@ -268,6 +272,15 @@ TARGET_CHANGE_ATTRIBUTES: tuple[str, ...] = (
     "source_entity_id",
     "user_id",
     "context_id",
+    "temperature_unit",
+)
+
+# The attributes that hold a temperature, in ``temperature_unit``.
+TARGET_CHANGE_TEMPERATURES: tuple[str, ...] = (
+    "heat_target_before",
+    "heat_target_after",
+    "cool_target_before",
+    "cool_target_after",
 )
 
 
@@ -287,8 +300,8 @@ def target_change_attributes(
     -------
     dict[str, object]
         The actor, the moment, both targets before and after in the system
-        unit, and, where known, the device, the user and the context of the
-        cause.
+        unit and that unit, and, where known, the device, the user and the
+        context of the cause.
     """
 
     def published(temperature: float | None) -> float | None:
@@ -306,6 +319,7 @@ def target_change_attributes(
         "source_entity_id": change.entity_id,
         "user_id": change.user_id,
         "context_id": change.context_id,
+        "temperature_unit": str(hass.config.units.temperature_unit),
     }
 
 
@@ -329,14 +343,14 @@ def target_change_event_data(
     """Return the data ``EVENT_TARGET_CHANGED`` carries for ``change``.
 
     It names the thermostat and the cause, followed by the attributes the
-    *Last target change* sensor publishes and the unit their temperatures
-    are in, so a later look at the event reads them in that unit.
+    *Last target change* sensor publishes, which include the unit their
+    temperatures are in, so a later look at the event reads them in that
+    unit.
     """
     return {
         "entity_id": self.entity_id,
         "cause": change.cause.value,
         **target_change_attributes(change, self.hass),
-        "temperature_unit": self.hass.config.units.temperature_unit,
     }
 
 

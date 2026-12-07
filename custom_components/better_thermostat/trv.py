@@ -16,7 +16,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Literal
 
 from homeassistant.components.climate.const import HVACAction, HVACMode
-from homeassistant.core import State
+from homeassistant.core import Context, State
 
 from custom_components.better_thermostat.core.calibrator import CalibratorHealth
 from custom_components.better_thermostat.core.offset_limit import OffsetAtLimit
@@ -108,10 +108,14 @@ class BudgetRetry:
         Monotonic time the cycle is due at
     task : asyncio.Task[None]
         The task sleeping until then
+    origin : Context | None
+        The context of the latest cycle whose write waits for it; the
+        follow-up cycle answers that cycle's cause.
     """
 
     due_at: float
     task: asyncio.Task[None] = field(repr=False, compare=False)
+    origin: Context | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True)

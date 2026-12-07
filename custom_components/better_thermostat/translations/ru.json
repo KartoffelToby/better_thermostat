@@ -577,10 +577,10 @@
           "degraded_mode_resolved": "вышел из режима ограниченной функциональности, так как все датчики доступны",
           "door_open": "turned off because a door was opened",
           "door_close": "resumed heating because a door was closed",
-          "target_changed": "changed the target temperature from {before} to {after} ({cause}, {actor})",
-          "cooling_target_changed": "changed the cooling target from {before} to {after} ({cause}, {actor})",
-          "mode_changed": "switched the mode from {before} to {after} ({cause}, {actor})",
-          "preset_changed": "changed the preset from {before} to {after} ({cause}, {actor})"
+          "target_changed": "changed the target temperature",
+          "cooling_target_changed": "changed the cooling target",
+          "mode_changed": "switched the mode",
+          "preset_changed": "changed the preset"
         }
       },
       "external_temp_ema": {
@@ -674,6 +674,9 @@
           },
           "context_id": {
             "name": "Context ID"
+          },
+          "temperature_unit": {
+            "name": "Temperature unit"
           }
         }
       },

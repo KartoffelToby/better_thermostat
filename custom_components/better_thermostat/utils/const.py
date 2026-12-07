@@ -50,6 +50,11 @@ NORMALIZED_ID_NAMES: Final = f"{DOMAIN}_normalized_id_names"
 # adds and removes the entities the algorithms bring.
 SIGNAL_CONFIG_CHANGED: Final = SignalTypeFormat[()]("bt_config_changed_{}")
 
+# Dispatcher signal, formatted with a thermostat's unique id, sent whenever
+# the thermostat records a change of its target; its published state need
+# not change with it.
+SIGNAL_TARGET_CHANGED: Final = SignalTypeFormat[()]("bt_target_changed_{}")
+
 
 class _Manifest(TypedDict):
     version: str

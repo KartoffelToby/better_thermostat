@@ -513,7 +513,9 @@ class TestReportsHeldDuringACycle:
             await read_reports_held_during_cycle(thermostat)
 
         assert trv.current_temperature == 19.5
-        request.assert_called_once_with(thermostat)
+        request.assert_called_once_with(
+            thermostat, origin=reported_states[ENTITY_ID].context
+        )
 
     def test_the_end_of_a_cycle_leaves_a_released_trvs_cache_alone(
         self, thermostat, reported_states
@@ -607,7 +609,9 @@ class TestReportsHeldDuringACycle:
             await read_reports_held_during_cycle(thermostat)
 
         assert thermostat.heat_target_temperature == 19.0
-        request.assert_called_once_with(thermostat)
+        request.assert_called_once_with(
+            thermostat, origin=reported_states[ENTITY_ID].context
+        )
 
     @pytest.mark.asyncio
     async def test_a_head_switched_off_and_on_during_a_cycle_keeps_the_room_target(
@@ -648,7 +652,9 @@ class TestReportsHeldDuringACycle:
             await read_reports_held_during_cycle(thermostat)
 
         assert thermostat.heat_target_temperature == 19.0
-        request.assert_called_once_with(thermostat)
+        request.assert_called_once_with(
+            thermostat, origin=reported_states[ENTITY_ID].context
+        )
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("off_setpoint", [19.0, None])
@@ -693,7 +699,9 @@ class TestReportsHeldDuringACycle:
             await read_reports_held_during_cycle(thermostat)
 
         assert thermostat.heat_target_temperature == 24.0
-        request.assert_called_once_with(thermostat)
+        request.assert_called_once_with(
+            thermostat, origin=reported_states[ENTITY_ID].context
+        )
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("initial_skipped_by_context", [False, True])
@@ -755,7 +763,9 @@ class TestReportsHeldDuringACycle:
 
         assert thermostat.heat_target_temperature == 19.0
         assert trv.switched_on_during_cycle is False
-        request.assert_called_once_with(thermostat)
+        request.assert_called_once_with(
+            thermostat, origin=reported_states[ENTITY_ID].context
+        )
 
     @pytest.mark.asyncio
     async def test_cycle_switch_on_flag_clears_even_without_held_reports(
@@ -819,6 +829,40 @@ class TestHeldReportAgainstThePreviousState:
         assert thermostat.heat_target_temperature == 19.0
 
     @pytest.mark.asyncio
+    async def test_the_cycle_a_held_turn_asks_for_answers_the_turn(
+        self, thermostat, reported_states
+    ):
+        """The follow-up cycle names the report the turn came in as its cause."""
+        turn = Context(parent_id="the-trigger")
+        previous = _reported_state("heat", setpoint=19.0)
+        reported_states[ENTITY_ID] = State(
+            ENTITY_ID,
+            "heat",
+            attributes={
+                "current_temperature": 18.0,
+                "temperature": 23.0,
+                "hvac_modes": OFFERED_MODES,
+            },
+            context=turn,
+        )
+        event = MagicMock()
+        event.data = {
+            "old_state": previous,
+            "new_state": reported_states[ENTITY_ID],
+            "entity_id": ENTITY_ID,
+        }
+        event.context = turn
+        thermostat.control_queue_task = MagicMock()
+        thermostat.ignore_states = True
+        await trigger_trv_change(thermostat, event)
+        thermostat.ignore_states = False
+
+        with patch(f"{_CTRL}.request_control_cycle") as request:
+            await read_reports_held_during_cycle(thermostat)
+
+        request.assert_called_once_with(thermostat, origin=turn)
+
+    @pytest.mark.asyncio
     async def test_a_knob_turned_inside_the_cycle_sets_the_room_target(
         self, thermostat, reported_states
     ):
@@ -869,6 +913,54 @@ class TestHeldReportAgainstThePreviousState:
         change = thermostat.target_changes.latest
         assert change is not None
         assert change.cause is ChangeCause.TRV
+        assert change.actor is ChangeActor.AUTOMATION
+        assert change.context_id == automation.id
+
+    @pytest.mark.asyncio
+    async def test_a_turn_a_later_report_repeats_keeps_the_turns_cause(
+        self, thermostat, reported_states
+    ):
+        """A report that only repeats the held turn does not take it over."""
+        thermostat.preset_mgr = PresetManager()
+        thermostat.target_changes.start_tracking()
+        attribute_changes(thermostat)
+        automation = Context(parent_id="the-trigger")
+        previous = _reported_state("heat", setpoint=19.0)
+        turned = State(
+            ENTITY_ID,
+            "heat",
+            attributes={
+                "current_temperature": 18.0,
+                "temperature": 23.0,
+                "hvac_modes": OFFERED_MODES,
+            },
+            context=automation,
+        )
+        repeated = State(
+            ENTITY_ID,
+            "heat",
+            attributes={
+                "current_temperature": 18.5,
+                "temperature": 23.0,
+                "hvac_modes": OFFERED_MODES,
+            },
+            context=Context(),
+        )
+        thermostat.control_queue_task = MagicMock()
+        thermostat.ignore_states = True
+        for old, new in ((previous, turned), (turned, repeated)):
+            reported_states[ENTITY_ID] = new
+            event = MagicMock()
+            event.data = {"old_state": old, "new_state": new, "entity_id": ENTITY_ID}
+            event.context = new.context
+            await trigger_trv_change(thermostat, event)
+        thermostat.ignore_states = False
+        with patch(f"{_CTRL}.request_control_cycle"):
+            await read_reports_held_during_cycle(thermostat)
+
+        change = thermostat.target_changes.latest
+        assert change is not None
+        assert change.heat_after == 23.0
         assert change.actor is ChangeActor.AUTOMATION
         assert change.context_id == automation.id
 
@@ -1037,7 +1129,9 @@ class TestALockedPressHeldDuringACycle:
         with patch(f"{_CTRL}.request_control_cycle") as request:
             await read_reports_held_during_cycle(thermostat)
 
-        request.assert_called_once_with(thermostat)
+        request.assert_called_once_with(
+            thermostat, origin=reported_states[ENTITY_ID].context
+        )
         assert thermostat.heat_target_temperature == 19.0
         assert thermostat.bt_hvac_mode == HVACMode.HEAT
 

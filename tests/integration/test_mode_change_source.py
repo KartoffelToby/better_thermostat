@@ -241,7 +241,7 @@ async def test_the_logbook_names_a_mode_switch(hass):
 
     assert entry == {
         "name": hass.states.get(BT_ENTITY).name,
-        "message": "switched the mode from Heat to Off (Thermostat valve, Device)",
+        "message": "switched the mode: Heat → Off (Thermostat valve, Device)",
         "entity_id": BT_ENTITY,
     }
 
@@ -255,7 +255,7 @@ def test_a_preset_change_names_the_preset():
     }
 
     assert mode_change_message(data, {}) == (
-        "changed the preset from none to away (preset, user)"
+        "changed the preset: none → away (preset, user)"
     )
 
 
@@ -281,10 +281,10 @@ async def test_the_logbook_names_modes_and_presets_in_the_users_language(hass):
     )
 
     assert mode["message"] == (
-        "hat den Modus von Heizen auf Aus umgeschaltet (Thermostatventil, Gerät)"
+        "hat den Modus umgeschaltet: Heizen → Aus (Thermostatventil, Gerät)"
     )
     assert preset["message"].startswith(
-        "hat die Voreinstellung von Ohne auf Abwesend geändert"
+        "hat die Voreinstellung geändert: Ohne → Abwesend"
     )
 
 
@@ -337,4 +337,4 @@ async def test_a_room_with_a_cooler_records_the_mode_it_shows(hass):
 def test_a_mode_the_event_does_not_name_reads_as_a_dash():
     data = _MODE_DATA | {"hvac_mode_before": None}
 
-    assert mode_change_message(data, {}).startswith("switched the mode from - to off")
+    assert mode_change_message(data, {}).startswith("switched the mode: - → off")

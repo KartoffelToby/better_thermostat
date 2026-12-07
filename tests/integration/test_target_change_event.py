@@ -133,8 +133,7 @@ async def test_the_logbook_names_the_thermostat_and_the_change(hass):
     assert entry == {
         "name": hass.states.get(BT_ENTITY).name,
         "message": (
-            "changed the target temperature from 20 °C to 22.5 °C "
-            "(Thermostat valve, Device)"
+            "changed the target temperature: 20 °C → 22.5 °C (Thermostat valve, Device)"
         ),
         "entity_id": BT_ENTITY,
     }
@@ -148,8 +147,7 @@ async def test_the_logbook_speaks_the_users_language(hass):
     entry = _describer(hass)(Event(EVENT_TARGET_CHANGED, _DATA))
 
     assert entry["message"] == (
-        "hat die Solltemperatur von 20 °C auf 22.5 °C geändert "
-        "(Thermostatventil, Gerät)"
+        "hat die Solltemperatur geändert: 20 °C → 22.5 °C (Thermostatventil, Gerät)"
     )
 
 
@@ -162,7 +160,7 @@ def test_a_cooling_change_names_the_cooling_target():
     }
 
     assert target_change_message(data, {}, "°F") == (
-        "changed the cooling target from 25 °F to 23 °F (cooler, device)"
+        "changed the cooling target: 25 °F → 23 °F (cooler, device)"
     )
 
 
@@ -170,7 +168,7 @@ def test_a_missing_target_reads_as_a_dash():
     data = _DATA | {"heat_target_before": None}
 
     assert target_change_message(data, {}, "°C").startswith(
-        "changed the target temperature from - to 22.5 °C"
+        "changed the target temperature: - → 22.5 °C"
     )
 
 
@@ -188,7 +186,7 @@ async def test_the_logbook_reads_an_event_in_the_unit_it_was_fired_in(hass):
     )
 
     assert entry["message"].startswith(
-        "changed the target temperature from 20 °F to 22.5 °F"
+        "changed the target temperature: 20 °F → 22.5 °F"
     )
 
 
@@ -202,7 +200,7 @@ def test_a_heating_move_beside_a_cooling_target_names_the_heating_target():
     }
 
     assert target_change_message(data, {}, "°C").startswith(
-        "changed the target temperature from 20 °C to 21.5 °C"
+        "changed the target temperature: 20 °C → 21.5 °C"
     )
 
 
