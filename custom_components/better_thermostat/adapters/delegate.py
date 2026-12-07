@@ -40,6 +40,7 @@ from ..utils.retry import (
     command_cancellation_as_disconnect,
     device_call_deadline,
 )
+from . import ramses_cc
 from .types import TrvAdapter
 
 if TYPE_CHECKING:
@@ -340,11 +341,9 @@ def _onto_device_grid(
         high = float(trv.setpoint_ceiling)
 
         if trv.integration == "ramses_cc":
-            from .ramses_cc import resolve_zone_bounds
-
             try:
-                bounds = resolve_zone_bounds(self.hass, entity_id)
-                low, high = bounds.heat_min, bounds.heat_max
+                bounds = ramses_cc.resolve_zone_bounds(self.hass, entity_id)
+                low, high = bounds.min_heat, bounds.max_heat
 
                 # Preserve a learned ceiling for the current zone maximum.
                 ceiling = trv.held_ceiling

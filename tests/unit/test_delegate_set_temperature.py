@@ -230,7 +230,7 @@ async def test_ramses_uses_live_bounds_instead_of_cached_limits(
     trv.max_temp = 35.0  # Stale: actual RAMSES maximum is 30.0.
     trv.target_temp_step = 0.5
 
-    bounds = ramses_cc.ZoneBounds(heat_off=5.0, heat_min=7.0, heat_max=30.0)
+    bounds = ramses_cc.ZoneBounds(off_heat=5.0, min_heat=7.0, max_heat=30.0)
 
     with patch.object(
         ramses_cc, "resolve_zone_bounds", return_value=bounds
@@ -259,7 +259,7 @@ async def test_ramses_uses_live_bounds_instead_of_cached_limits(
 async def test_ramses_delegate_service_payload_on_bounds_change(
     bt, min_at_write, expected_payload
 ):
-    """The adapter must never send a different setpoint than BT recorded."""
+    """The zone receives the setpoint Better Thermostat records."""
     trv = bt.real_trvs[ENTITY_ID]
     trv.integration = "ramses_cc"
     trv.adapter = ramses_cc
@@ -329,7 +329,7 @@ async def test_ramses_delegate_service_payload_on_bounds_change(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("cached_max", "live_max", "held_max", "heat_off", "heat_min", "expected"),
+    ("cached_max", "live_max", "held_max", "off_heat", "min_heat", "expected"),
     [
         (35.0, 30.0, None, 5.0, 5.5, 30.0),  # Live maximum
         (30.0, 30.0, 29.5, 5.0, 5.5, 29.5),  # Learned ceiling
@@ -338,7 +338,7 @@ async def test_ramses_delegate_service_payload_on_bounds_change(
     ],
 )
 async def test_ramses_respects_learned_setpoint_ceiling(
-    bt, cached_max, live_max, held_max, heat_off, heat_min, expected
+    bt, cached_max, live_max, held_max, off_heat, min_heat, expected
 ):
     """Preserve learned ceilings only when valid for the live heating range."""
     trv = bt.real_trvs[ENTITY_ID]
@@ -352,7 +352,7 @@ async def test_ramses_respects_learned_setpoint_ceiling(
         assert trv.learn_setpoint_ceiling(cached_max, held_max, 0.5)
 
     bounds = ramses_cc.ZoneBounds(
-        heat_off=heat_off, heat_min=heat_min, heat_max=live_max
+        off_heat=off_heat, min_heat=min_heat, max_heat=live_max
     )
 
     with patch.object(

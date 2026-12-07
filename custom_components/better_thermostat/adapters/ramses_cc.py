@@ -46,9 +46,9 @@ CAPABILITIES = AdapterCapabilities(offset_write=False, valve_write=False)
 class ZoneBounds(NamedTuple):
     """The OFF threshold and valid heating range for a RAMSES heating zone."""
 
-    heat_off: float
-    heat_min: float
-    heat_max: float
+    off_heat: float
+    min_heat: float
+    max_heat: float
 
 
 def resolve_zone_bounds(hass: HomeAssistant, entity_id: str) -> ZoneBounds:
@@ -77,9 +77,9 @@ def resolve_zone_bounds(hass: HomeAssistant, entity_id: str) -> ZoneBounds:
     bounds = bounds or {}
 
     try:
-        heat_off = float(config["min_temp"])
-        heat_min = float(bounds.get("min_temp", heat_off))
-        heat_max = float(bounds.get("max_temp", config["max_temp"]))
+        off_heat = float(config["min_temp"])
+        min_heat = float(bounds.get("min_temp", off_heat))
+        max_heat = float(bounds.get("max_temp", config["max_temp"]))
         step = float(state.attributes.get("target_temp_step", 0.5))
     except (TypeError, ValueError, OverflowError) as err:
         raise HomeAssistantError(
@@ -89,9 +89,9 @@ def resolve_zone_bounds(hass: HomeAssistant, entity_id: str) -> ZoneBounds:
         ) from err
 
     if (
-        not all(math.isfinite(v) for v in (heat_off, heat_min, heat_max, step))
-        or heat_off >= heat_max
-        or heat_min >= heat_max
+        not all(math.isfinite(v) for v in (off_heat, min_heat, max_heat, step))
+        or off_heat >= max_heat
+        or min_heat >= max_heat
         or step <= 0
     ):
         raise HomeAssistantError(
@@ -102,15 +102,15 @@ def resolve_zone_bounds(hass: HomeAssistant, entity_id: str) -> ZoneBounds:
 
     # setpoint <= config.min_temp makes RAMSES report HVAC OFF.
     # Never use that threshold (or anything below it) for heating.
-    effective_min = max(heat_min, heat_off + step)
-    if effective_min <= heat_off or effective_min > heat_max:
+    min_effective_heat = max(min_heat, off_heat + step)
+    if min_effective_heat <= off_heat or min_effective_heat > max_heat:
         raise HomeAssistantError(
             translation_domain=DOMAIN,
             translation_key="ramses_invalid_zone_bounds",
             translation_placeholders={"entity": entity_id},
         )
 
-    return ZoneBounds(heat_off, effective_min, heat_max)
+    return ZoneBounds(off_heat, min_effective_heat, max_heat)
 
 
 def validate_zone(hass: HomeAssistant, entity_id: str) -> ZoneBounds:
@@ -164,7 +164,7 @@ async def set_zone_override(
 
     if hvac_mode == "off":
         # Only explicit OFF requests are allowed at config.min_temp.
-        temperature = bounds.heat_off
+        temperature = bounds.off_heat
     elif hvac_mode == "heat":
         if temperature is None or not math.isfinite(temperature):
             raise HomeAssistantError(
@@ -176,7 +176,7 @@ async def set_zone_override(
                 },
             )
 
-        if temperature < bounds.heat_min or temperature > bounds.heat_max:
+        if temperature < bounds.min_heat or temperature > bounds.max_heat:
             raise WriteWithheldError(
                 f"{entity_id}: RAMSES RF heating bounds changed before write"
             )

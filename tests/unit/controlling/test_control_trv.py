@@ -637,14 +637,10 @@ class TestControlTrvAvailablePath:
                 return_value={"temperature": 22.0, "system_mode": HVACMode.HEAT},
             ),
             patch(
-                _PATCHES["override_set_hvac_mode"],
-                autospec=True,
-                return_value=False,
+                _PATCHES["override_set_hvac_mode"], autospec=True, return_value=False
             ),
             patch(
-                _PATCHES["override_set_temperature"],
-                autospec=True,
-                return_value=False,
+                _PATCHES["override_set_temperature"], autospec=True, return_value=False
             ),
             patch(_PATCHES["set_hvac_mode"], autospec=True),
             patch(_PATCHES["set_temperature"], autospec=True) as mock_set_temperature,
@@ -659,9 +655,7 @@ class TestControlTrvAvailablePath:
             assert await control_trv(mock_self, entity_id) is True
 
         if expect_write:
-            mock_set_temperature.assert_awaited_once_with(
-                mock_self, entity_id, 22.0
-            )
+            mock_set_temperature.assert_awaited_once_with(mock_self, entity_id, 22.0)
         else:
             mock_set_temperature.assert_not_awaited()
 

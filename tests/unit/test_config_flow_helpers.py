@@ -643,7 +643,7 @@ def test_only_stored_thermostats_with_an_entity_id_are_found():
 
 @pytest.mark.parametrize("configured", [True, False])
 def test_ramses_no_off_option_is_always_disabled(configured):
-    """RAMSES must always use explicit HVAC OFF."""
+    """The setup form offers no setpoint-based OFF for a RAMSES zone."""
     advanced = _normalize_advanced_submission(
         {CONF_NO_OFF_SYSTEM_MODE: configured},
         default_calibration=CalibrationOutput.TARGET_TEMP_BASED,
