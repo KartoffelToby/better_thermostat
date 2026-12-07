@@ -49,7 +49,7 @@ _DIMENSIONS = ("overall", "comfort", "actuator", "energy")
 # below the measured value and rounded down to the hundredth.
 _FLOORS: dict[str, dict[str, float]] = {
     "mpc": {"overall": 0.68, "comfort": 0.83, "actuator": 0.25, "energy": 0.98},
-    "mpc_v2": {"overall": 0.76, "comfort": 0.94, "actuator": 0.33, "energy": 0.97},
+    "mpc_v2": {"overall": 0.79, "comfort": 0.94, "actuator": 0.44, "energy": 0.97},
     # The same controller on the fixed 480 min prior without the learning
     # around it, so a change to the controller cannot hide behind the prior.
     "mpc_v2+prior480": {

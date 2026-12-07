@@ -9,7 +9,7 @@ production functions:
    0 and its hysteresis is committed, as the climate entity does.
 2. ``resolve_mpc_v2_plant_prior`` on AUTO, with the stored
    re-identification result when ``reid_fits_flow`` accepts it for the
-   plant model's flow temperature, and the trackers' learned values.
+   plant model's flow temperature.
 3. The live controller state of the target's 0.5 °C bucket, keyed with
    ``bucket_tag_of`` as ``build_bucket_key`` keys it: a bucket seen for the
    first time starts cold, a bucket seen before resumes its own state.
@@ -378,8 +378,6 @@ class MpcV2ProductionAdapter(ControlCycleGate):
                 and reid_fits_flow(reid_result, flow_temperature)
                 else None
             ),
-            heating_power=self._heating_tracker.heating_power,
-            heat_loss_rate=self._loss_tracker.heat_loss_rate,
         )
         if plant.T_water != flow_temperature:
             plant = replace(plant, T_water=flow_temperature)

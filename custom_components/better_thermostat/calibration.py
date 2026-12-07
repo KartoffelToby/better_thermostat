@@ -821,12 +821,7 @@ def _compute_mpc_v2_balance(
         if preset == MpcV2PlantPreset.AUTO
         else None
     )
-    plant_prior = resolve_mpc_v2_plant_prior(
-        preset,
-        reid_result,
-        heating_power=self.heating_power,
-        heat_loss_rate=self.heat_loss_rate,
-    )
+    plant_prior = resolve_mpc_v2_plant_prior(preset, reid_result)
     v2_params = MpcV2Params(plant=plant_prior)
 
     outdoor_temperature = _get_current_outdoor_temperature(self)

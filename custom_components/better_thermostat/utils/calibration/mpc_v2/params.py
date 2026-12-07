@@ -54,6 +54,13 @@ PLANT_PRESETS: Final[Mapping[MpcV2PlantPreset, PlantParams]] = MappingProxyType(
 )
 
 
+# Room time constant AUTO runs on until a re-identification is accepted. The
+# controller tolerates a prior up to about twice as slow as the room before it
+# falls into a limit cycle, while a prior faster than the room only makes it
+# regulate more cautiously, so the start sits on the fast side of real rooms.
+AUTO_START_TAU_ROOM_MIN: Final = 120.0
+
+
 def make_plant_prior(
     heating_power: float | None = None,
     heat_loss_rate: float | None = None,

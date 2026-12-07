@@ -10,10 +10,13 @@ import pytest
 
 from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
     PLANT_PRESETS,
+    PlantParams,
     ReidFit,
     ReidOutcome,
     ReidSample,
-    make_plant_prior,
+)
+from custom_components.better_thermostat.utils.calibration.mpc_v2.params import (
+    AUTO_START_TAU_ROOM_MIN,
 )
 from custom_components.better_thermostat.utils.calibration.mpc_v2.prior import (
     resolve_mpc_v2_plant_prior,
@@ -325,21 +328,17 @@ _RESULT = MpcV2ReidData(tau_room_minutes=240.0, gain_heater=3.0)
 
 
 def test_a_reid_result_wins_under_auto() -> None:
-    plant = resolve_mpc_v2_plant_prior(
-        MpcV2PlantPreset.AUTO, _RESULT, heating_power=0.04, heat_loss_rate=0.02
-    )
+    plant = resolve_mpc_v2_plant_prior(MpcV2PlantPreset.AUTO, _RESULT)
 
     assert (plant.tau_room_min, plant.gain_heater) == (240.0, 3.0)
     assert plant.T_water == DEFAULT_FLOW_TEMPERATURE
 
 
-def test_auto_without_a_result_derives_the_prior_from_heat_loss() -> None:
-    plant = resolve_mpc_v2_plant_prior(
-        MpcV2PlantPreset.AUTO, None, heating_power=0.04, heat_loss_rate=0.02
-    )
+def test_auto_without_a_result_starts_on_the_fast_room_model() -> None:
+    plant = resolve_mpc_v2_plant_prior(MpcV2PlantPreset.AUTO, None)
 
-    assert plant == make_plant_prior(heating_power=0.04, heat_loss_rate=0.02)
-    assert plant.tau_room_min == 750.0
+    assert plant == PlantParams(tau_room_min=AUTO_START_TAU_ROOM_MIN)
+    assert plant.tau_room_min == 120.0
 
 
 @pytest.mark.parametrize("preset", list(PLANT_PRESETS))
@@ -347,9 +346,7 @@ def test_auto_without_a_result_derives_the_prior_from_heat_loss() -> None:
 def test_an_explicit_preset_beats_a_reid_result(
     preset: MpcV2PlantPreset, result: MpcV2ReidData | None
 ) -> None:
-    plant = resolve_mpc_v2_plant_prior(
-        preset, result, heating_power=0.04, heat_loss_rate=0.02
-    )
+    plant = resolve_mpc_v2_plant_prior(preset, result)
 
     assert plant == PLANT_PRESETS[preset]
     assert plant is not PLANT_PRESETS[preset]

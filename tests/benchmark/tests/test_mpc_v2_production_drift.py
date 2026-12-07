@@ -39,6 +39,9 @@ from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
     reid as reid_module,
 )
 from custom_components.better_thermostat.utils.calibration.mpc_v2.io import MpcV2Output
+from custom_components.better_thermostat.utils.calibration.mpc_v2.params import (
+    AUTO_START_TAU_ROOM_MIN,
+)
 from custom_components.better_thermostat.utils.calibration.mpc_v2.reid import (
     MpcV2ReidData,
 )
@@ -225,13 +228,12 @@ def _run(adapter: MpcV2ProductionAdapter, targets: list[float], start: float = 0
 
 
 def test_first_cycle_runs_on_the_shipped_cold_start_prior():
-    """A new thermostat's first cycle runs on τ 15 / initial heat-loss rate."""
+    """A new thermostat's first cycle runs on the AUTO start prior."""
     adapter = MpcV2ProductionAdapter()
 
     out = adapter.step(_ctx(0.0))
 
-    expected = 15.0 / HeatLossTracker().heat_loss_rate
-    assert expected == 1500.0
+    expected = AUTO_START_TAU_ROOM_MIN
     assert adapter.learning_trace()[0].tau_room_minutes == expected
     assert out.diagnostics["tau_room_min"] == expected
 
@@ -380,7 +382,8 @@ def test_a_day_runs_a_fit_and_adopts_it_in_time():
     trace = adapter.learning_trace()
     statuses = [p.fit_status for p in trace if p.fit_status is not None]
     assert "accepted" in statuses
-    assert trace[-1].tau_room_minutes < trace[0].tau_room_minutes
+    assert trace[0].tau_room_minutes == AUTO_START_TAU_ROOM_MIN
+    assert trace[-1].tau_room_minutes != trace[0].tau_room_minutes
     assert elapsed < 3.0
 
 

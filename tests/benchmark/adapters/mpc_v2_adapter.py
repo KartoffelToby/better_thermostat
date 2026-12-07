@@ -10,7 +10,7 @@ targets and never re-identifies the plant; ``MpcV2ProductionAdapter`` runs
 MPC v2 with that production learning around it. The default plant prior is
 ``make_plant_prior()`` with no inputs, a room time constant of 480 min;
 :meth:`MpcV2Adapter.shipped_cold_start` builds the prior production starts
-from on the AUTO preset, from the trackers' initial values, and the ``plant``
+from on the AUTO preset, and the ``plant``
 argument replaces either. With ``configure_flow_temperature`` the prior
 carries the context's ``nominal_flow_temperature``; without it the prior
 keeps the 65 °C production uses.
@@ -39,16 +39,15 @@ from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
 from custom_components.better_thermostat.utils.calibration.mpc_v2.controller import (
     MpcV2Controller,
 )
+from custom_components.better_thermostat.utils.calibration.mpc_v2.prior import (
+    resolve_mpc_v2_plant_prior,
+)
 from custom_components.better_thermostat.utils.calibration.mpc_v2_internals.report_band import (
     REPORT_STEP_WINDOW,
 )
 from custom_components.better_thermostat.utils.state_manager import (
     MpcV2StateData,
     write_mpc_v2_state,
-)
-from custom_components.better_thermostat.utils.thermal_learning import (
-    HeatingPowerTracker,
-    HeatLossTracker,
 )
 
 from ..sensor import SensorParams
@@ -92,18 +91,12 @@ class MpcV2Adapter(ControlCycleGate):
     def shipped_cold_start(cls, **kwargs: Any) -> MpcV2Adapter:
         """Build the adapter with the prior production uses on its first cycle.
 
-        A room on the AUTO preset with no learned heat-loss rate and no
-        re-identification passes the trackers' initial values to
-        ``make_plant_prior``. They are read from the trackers here, so the row
-        follows production when those defaults change.
+        A room on the AUTO preset runs on this prior until a
+        re-identification is accepted. It is resolved through the production
+        function, so the row follows production when the start changes.
         """
         adapter = cls(
-            plant=make_plant_prior(
-                heating_power=HeatingPowerTracker().heating_power,
-                heat_loss_rate=HeatLossTracker().heat_loss_rate,
-                preset=MpcV2PlantPreset.AUTO,
-            ),
-            **kwargs,
+            plant=resolve_mpc_v2_plant_prior(MpcV2PlantPreset.AUTO, None), **kwargs
         )
         adapter.name = adapter.name.replace(cls.name, "mpc_v2+cold_start", 1)
         return adapter
