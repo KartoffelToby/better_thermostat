@@ -673,6 +673,24 @@
             "name": "Kontext-ID"
           }
         }
+      },
+      "trv_status": {
+        "name": "TRV-Status",
+        "state": {
+          "offline": "Nicht erreichbar",
+          "write_failing": "Schreiben schlägt fehl",
+          "setpoint_not_applied": "Sollwert nicht übernommen",
+          "valve_refused": "Ventilstellung abgelehnt",
+          "offset_at_limit": "Offset am Anschlag",
+          "initializing": "Wird eingerichtet",
+          "released": "Freigegeben",
+          "ok": "OK"
+        },
+        "state_attributes": {
+          "trvs": {
+            "name": "TRVs"
+          }
+        }
       }
     }
   },

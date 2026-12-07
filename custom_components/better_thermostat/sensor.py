@@ -27,7 +27,8 @@ from homeassistant.helpers.event import async_track_state_change_event
 
 from . import BetterThermostatConfigEntry
 from .core.target_change import TargetChange, TargetChangeCause
-from .entity import remove_unclaimed_registry_entries
+from .core.trv_status import TrvStatus
+from .entity import CYCLE_DONE_SIGNAL, remove_unclaimed_registry_entries
 from .number import BetterThermostatPIDNumber, BetterThermostatPresetNumber
 from .switch import (
     BetterThermostatChildLockSwitch,
@@ -50,6 +51,7 @@ from .utils.const import (
 )
 from .utils.helpers import async_normalize_bt_entity_ids, configured_calibration_mode
 from .utils.target_changes import TARGET_CHANGE_ATTRIBUTES, target_change_attributes
+from .utils.trv_status import room_trv_statuses
 
 if TYPE_CHECKING:
     from .climate import BetterThermostat
@@ -93,6 +95,7 @@ async def async_setup_entry(
         BetterThermostatHeatingPowerSensor(bt_climate),
         BetterThermostatHeatLossSensor(bt_climate),
         BetterThermostatTargetChangeSensor(bt_climate),
+        BetterThermostatTrvStatusSensor(bt_climate),
     ]
 
     algorithm_sensors = await _setup_algorithm_sensors(hass, entry, bt_climate)
@@ -1127,3 +1130,46 @@ class BetterThermostatTargetChangeSensor(_BtSensorBase, RestoreSensor):
         self._published = change
         self._attr_native_value = change.cause.value
         self._attr_extra_state_attributes = target_change_attributes(change, self.hass)
+
+
+_TRV_STATUSES: tuple[str, ...] = tuple(status.value for status in TrvStatus)
+
+
+class BetterThermostatTrvStatusSensor(_BtSensorBase):
+    """Whether the room's TRVs take what Better Thermostat writes.
+
+    The state is the most severe state among the TRVs; the ``trvs``
+    attribute holds each TRV's state and what it rests on. The sensor
+    follows the thermostat's state and the end of every control cycle.
+    """
+
+    _attr_translation_key = "trv_status"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_state_class = None
+    _attr_options = list(_TRV_STATUSES)
+    _unique_id_suffix = "trv_status"
+
+    @override
+    async def async_added_to_hass(self) -> None:
+        """Follow the thermostat and the end of its control cycles."""
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass,
+                CYCLE_DONE_SIGNAL.format(self._bt_climate.unique_id),
+                self._on_cycle_done,
+            )
+        )
+        await super().async_added_to_hass()
+
+    @callback
+    def _on_cycle_done(self) -> None:
+        """Publish the state the cycle left the TRVs in."""
+        self._update_state()
+        self.async_write_ha_state()
+
+    @override
+    def _update_state(self) -> None:
+        """Read each TRV's state from the thermostat."""
+        room, details = room_trv_statuses(self._bt_climate)
+        self._attr_native_value = room.value
+        self._attr_extra_state_attributes = {"trvs": details}
