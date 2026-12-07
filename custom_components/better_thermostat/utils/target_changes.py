@@ -1,12 +1,14 @@
-"""Attribute each change of the room's targets to what caused it.
+"""Attribute each change of the room's targets, mode and preset to its cause.
 
-A path that moves the heating or cooling target declares its cause around
-the move with :func:`target_change_cause`. The thermostat compares its
-targets with the ones it last attributed whenever such a block ends and
-whenever it publishes its state, so a move along a path that declares no
-cause is still recorded, as the thermostat's own.
+A path that moves the heating or cooling target, the HVAC mode or the
+preset declares its cause around the move with :func:`change_cause`. The
+thermostat compares these settings with the ones it last attributed
+whenever such a block ends and whenever it publishes its state, so a move
+along a path that declares no cause is still recorded, as the thermostat's
+own. A move of the targets and a move of the mode or preset are two
+records, each under the cause in force.
 
-The targets the thermostat publishes first once it has started are where
+The settings the thermostat publishes first once it has started are where
 it starts from, not a change: they become the reference, and nothing before
 them is recorded.
 """
@@ -22,12 +24,13 @@ from typing import TYPE_CHECKING
 from homeassistant.util import dt as dt_util
 
 from ..core.target_change import (
+    ChangeActor,
+    ChangeCause,
+    ModeChange,
     TargetChange,
-    TargetChangeActor,
-    TargetChangeCause,
     actor_of,
 )
-from .const import EVENT_TARGET_CHANGED
+from .const import EVENT_MODE_CHANGED, EVENT_TARGET_CHANGED
 from .helpers import celsius_to_system_temperature
 
 if TYPE_CHECKING:
@@ -36,7 +39,7 @@ if TYPE_CHECKING:
     from ..climate import BetterThermostat
 
 
-# How many changes the log keeps for the diagnostics download.
+# How many changes of each kind the log keeps for the diagnostics download.
 TARGET_CHANGE_HISTORY = 20
 
 
@@ -44,35 +47,68 @@ TARGET_CHANGE_HISTORY = 20
 class _DeclaredCause:
     """A cause a path declared for the moves it is about to make."""
 
-    cause: TargetChangeCause
+    cause: ChangeCause
     origin: Context | None
     device_report: bool
     entity_id: str | None
 
 
-class TargetChangeLog:
-    """The latest attributed change and the targets it left in place."""
+@dataclass(frozen=True, slots=True)
+class _Attribution:
+    """Who and what a recorded change is put down to."""
+
+    cause: ChangeCause
+    actor: ChangeActor
+    origin: Context | None
+    entity_id: str | None
+
+
+class ChangeLog:
+    """The latest attributed changes and the settings they left in place."""
 
     def __init__(self) -> None:
         """Start with no change, no reference and not tracking."""
         self.latest: TargetChange | None = None
         self.history: deque[TargetChange] = deque(maxlen=TARGET_CHANGE_HISTORY)
         self.latest_origin: Context | None = None
+        self.latest_mode: ModeChange | None = None
+        self.mode_history: deque[ModeChange] = deque(maxlen=TARGET_CHANGE_HISTORY)
+        self.latest_mode_origin: Context | None = None
         self.declared: _DeclaredCause | None = None
         self._tracking = False
         self._targets: tuple[float, float | None] | None = None
+        self._modes: tuple[str | None, str] | None = None
 
     @property
     def tracking(self) -> bool:
-        """Return whether the log records moves of the targets."""
+        """Return whether the log records moves of the settings."""
         return self._tracking
 
     def start_tracking(self) -> None:
-        """Record moves from now on; the next targets seen are the reference."""
+        """Record moves from now on; the next settings seen are the reference."""
         self._tracking = True
 
+    def _attribution(self) -> _Attribution:
+        """Return the cause in force and who stands behind it."""
+        declared = self.declared
+        if declared is None:
+            return _Attribution(
+                ChangeCause.OTHER, ChangeActor.BETTER_THERMOSTAT, None, None
+            )
+        origin = declared.origin
+        actor = (
+            ChangeActor.BETTER_THERMOSTAT
+            if origin is None and not declared.device_report
+            else actor_of(
+                user_id=origin.user_id if origin is not None else None,
+                parent_id=origin.parent_id if origin is not None else None,
+                device_report=declared.device_report,
+            )
+        )
+        return _Attribution(declared.cause, actor, origin, declared.entity_id)
+
     def record(self, heat: float, cool: float | None) -> TargetChange | None:
-        """Record a move away from the reference, if the targets made one.
+        """Record a move of the targets away from the reference, if any.
 
         The first targets the log sees once it tracks become the reference.
 
@@ -87,34 +123,17 @@ class TargetChangeLog:
             return None
         heat_before, cool_before = self._targets
         self._targets = (heat, cool)
-        declared = self.declared
-        if declared is None:
-            cause = TargetChangeCause.OTHER
-            actor = TargetChangeActor.BETTER_THERMOSTAT
-            origin = None
-            entity_id = None
-        else:
-            cause = declared.cause
-            origin = declared.origin
-            entity_id = declared.entity_id
-            actor = (
-                TargetChangeActor.BETTER_THERMOSTAT
-                if origin is None and not declared.device_report
-                else actor_of(
-                    user_id=origin.user_id if origin is not None else None,
-                    parent_id=origin.parent_id if origin is not None else None,
-                    device_report=declared.device_report,
-                )
-            )
+        why = self._attribution()
+        origin = why.origin
         self.latest = TargetChange(
-            cause=cause,
-            actor=actor,
+            cause=why.cause,
+            actor=why.actor,
             changed_at=dt_util.utcnow(),
             heat_before=heat_before,
             heat_after=heat,
             cool_before=cool_before,
             cool_after=cool,
-            entity_id=entity_id,
+            entity_id=why.entity_id,
             user_id=origin.user_id if origin is not None else None,
             context_id=origin.id if origin is not None else None,
         )
@@ -122,17 +141,54 @@ class TargetChangeLog:
         self.latest_origin = origin
         return self.latest
 
+    def record_mode(self, hvac_mode: str | None, preset: str) -> ModeChange | None:
+        """Record a move of the mode or the preset away from the reference.
 
-def attribute_target_change(self: BetterThermostat) -> TargetChange | None:
-    """Record a move of the targets under the cause declared right now.
+        The first mode and preset the log sees once it tracks become the
+        reference.
 
-    A recorded move is announced on the bus as ``EVENT_TARGET_CHANGED``,
-    under the context of the call or report that caused it.
+        Returns
+        -------
+        ModeChange | None
+            The change recorded, or None if neither moved or they are the
+            first ones seen.
+        """
+        if self._modes is None or self._modes == (hvac_mode, preset):
+            self._modes = (hvac_mode, preset)
+            return None
+        mode_before, preset_before = self._modes
+        self._modes = (hvac_mode, preset)
+        why = self._attribution()
+        origin = why.origin
+        self.latest_mode = ModeChange(
+            cause=why.cause,
+            actor=why.actor,
+            changed_at=dt_util.utcnow(),
+            hvac_mode_before=mode_before,
+            hvac_mode_after=hvac_mode,
+            preset_before=preset_before,
+            preset_after=preset,
+            entity_id=why.entity_id,
+            user_id=origin.user_id if origin is not None else None,
+            context_id=origin.id if origin is not None else None,
+        )
+        self.mode_history.append(self.latest_mode)
+        self.latest_mode_origin = origin
+        return self.latest_mode
+
+
+def attribute_changes(self: BetterThermostat) -> TargetChange | None:
+    """Record moves of the settings under the cause declared right now.
+
+    A recorded move of the targets is announced on the bus as
+    ``EVENT_TARGET_CHANGED``, one of the mode or the preset as
+    ``EVENT_MODE_CHANGED``, each under the context of the call or report
+    that caused it.
 
     Returns
     -------
     TargetChange | None
-        The change recorded, if the targets moved.
+        The change of the targets recorded, if they moved.
     """
     log = self.target_changes
     if not log.tracking:
@@ -144,19 +200,31 @@ def attribute_target_change(self: BetterThermostat) -> TargetChange | None:
             target_change_event_data(self, change),
             context=log.latest_origin,
         )
+    # The mode as the entity publishes it: a room with a cooler shows
+    # heat_cool where the stored intent says heat.
+    hvac_mode = self.hvac_mode
+    mode_change = log.record_mode(
+        None if hvac_mode is None else str(hvac_mode), self.preset_mgr.mode
+    )
+    if mode_change is not None:
+        self.hass.bus.async_fire(
+            EVENT_MODE_CHANGED,
+            mode_change_event_data(self, mode_change),
+            context=log.latest_mode_origin,
+        )
     return change
 
 
 @contextmanager
-def target_change_cause(
+def change_cause(
     self: BetterThermostat,
-    cause: TargetChangeCause,
+    cause: ChangeCause,
     *,
     origin: Context | None = None,
     device_report: bool = False,
     entity_id: str | None = None,
 ) -> Generator[None]:
-    """Attribute the moves made inside the block to ``cause``.
+    """Attribute the moves of the settings made inside the block to ``cause``.
 
     A move made before the block is recorded on entry, under no cause. A
     block nested in another leaves the outer cause in force: the outer path
@@ -166,9 +234,9 @@ def target_change_cause(
     Parameters
     ----------
     self :
-        The thermostat whose targets move.
-    cause : TargetChangeCause
-        What moves the targets inside the block.
+        The thermostat whose targets, mode or preset move.
+    cause : ChangeCause
+        What moves them inside the block.
     origin : Context | None
         The context of the call or report behind the cause.
     device_report : bool
@@ -180,12 +248,12 @@ def target_change_cause(
     if log.declared is not None:
         yield
         return
-    attribute_target_change(self)
+    attribute_changes(self)
     log.declared = _DeclaredCause(cause, origin, device_report, entity_id)
     try:
         yield
     finally:
-        attribute_target_change(self)
+        attribute_changes(self)
         log.declared = None
 
 
@@ -270,3 +338,51 @@ def target_change_event_data(
         **target_change_attributes(change, self.hass),
         "temperature_unit": self.hass.config.units.temperature_unit,
     }
+
+
+# The attributes a mode change is published with, in the order it lists them.
+MODE_CHANGE_ATTRIBUTES: tuple[str, ...] = (
+    "actor",
+    "changed_at",
+    "hvac_mode_before",
+    "hvac_mode_after",
+    "preset_before",
+    "preset_after",
+    "source_entity_id",
+    "user_id",
+    "context_id",
+)
+
+
+def mode_change_attributes(change: ModeChange) -> dict[str, object]:
+    """Return the attributes a mode change is published with."""
+    return {
+        "actor": change.actor.value,
+        "changed_at": change.changed_at.isoformat(),
+        "hvac_mode_before": change.hvac_mode_before,
+        "hvac_mode_after": change.hvac_mode_after,
+        "preset_before": change.preset_before,
+        "preset_after": change.preset_after,
+        "source_entity_id": change.entity_id,
+        "user_id": change.user_id,
+        "context_id": change.context_id,
+    }
+
+
+def mode_change_event_data(
+    self: BetterThermostat, change: ModeChange
+) -> dict[str, object]:
+    """Return the data ``EVENT_MODE_CHANGED`` carries for ``change``."""
+    return {
+        "entity_id": self.entity_id,
+        "cause": change.cause.value,
+        **mode_change_attributes(change),
+    }
+
+
+def mode_change_diagnostics(change: ModeChange) -> dict[str, object]:
+    """Return one mode change as the diagnostics download lists it."""
+    attributes = mode_change_attributes(change)
+    attributes.pop("user_id")
+    attributes.pop("context_id")
+    return {"cause": change.cause.value, **attributes}

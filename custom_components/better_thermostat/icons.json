@@ -43,6 +43,9 @@
       "target_change": {
         "default": "mdi:thermometer-check"
       },
+      "mode_change": {
+        "default": "mdi:thermostat-cog"
+      },
       "trv_status": {
         "default": "mdi:radiator",
         "state": {

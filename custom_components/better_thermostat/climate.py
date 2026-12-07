@@ -104,7 +104,7 @@ from .core.fsm.mode import (
 from .core.fsm.window import WindowPhase, WindowState
 from .core.recorder import FlightRecorder
 from .core.snapshot import WorldSnapshot
-from .core.target_change import TargetChangeCause
+from .core.target_change import ChangeCause
 from .core.watchdog import CONTROL_TICK_S
 from .device_binding import async_bind_trv_device, async_unbind_trv_device
 from .entity import (
@@ -278,11 +278,7 @@ from .utils.restore import (
 from .utils.retry import command_cancellation_as_disconnect
 from .utils.scheduler import request_control_cycle
 from .utils.state_manager import FilterState, StateManager, ThermalStats
-from .utils.target_changes import (
-    TargetChangeLog,
-    attribute_target_change,
-    target_change_cause,
-)
+from .utils.target_changes import ChangeLog, attribute_changes, change_cause
 from .utils.telemetry import (
     TELEMETRY_ATTRIBUTES,
     collect_balance_attrs,
@@ -1560,7 +1556,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         self._available = False
         self.context: Context | None = None
         self.command_contexts = CommandContexts()
-        self.target_changes = TargetChangeLog()
+        self.target_changes = ChangeLog()
         self.attr_hvac_action: HVACAction | None = None
         self.old_attr_hvac_action: HVACAction | None = None
         self._hysteresis = ToleranceHysteresis()
@@ -2667,7 +2663,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             return
         _bound_heating_channel(self, minimums, maxes)
         _warn_if_inverted(self, "heating", self.bt_min_temp, self.bt_max_temp)
-        with target_change_cause(self, TargetChangeCause.RANGE):
+        with change_cause(self, ChangeCause.RANGE):
             self.heat_target_temperature = self._bound_target_to_range(
                 self.heat_target_temperature
             )
@@ -3476,7 +3472,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         brought into the new range.
         """
         self._resolve_temperature_range(self._collect_trv_states())
-        with target_change_cause(self, TargetChangeCause.RANGE):
+        with change_cause(self, ChangeCause.RANGE):
             self.heat_target_temperature = self._bound_target_to_range(
                 self.heat_target_temperature
             )
@@ -3619,10 +3615,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 self.kernel_state.lifecycle, grace_until=self._degraded_grace_until
             ),
         )
-        # The targets startup filled in are where the room starts from. From
-        # here on calls and device reports move them again, and every move is
-        # recorded.
-        self._start_recording_target_changes()
+        # The targets, mode and preset startup filled in are where the room
+        # starts from. From here on calls and device reports move them again,
+        # and every move is recorded.
+        self._start_recording_changes()
         await self._startup_control_trvs()
         # The schedule is in place before the first state goes out, so the
         # published date is the one that holds.
@@ -3912,9 +3908,9 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             # read. It names itself rather than the startup it runs under, so a
             # conversion this read cannot complete is not attributed to the
             # earlier one.
-            with target_change_cause(
+            with change_cause(
                 self,
-                TargetChangeCause.COOLER,
+                ChangeCause.COOLER,
                 device_report=True,
                 entity_id=self.cooler_entity_id,
             ):
@@ -4615,21 +4611,21 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             None if slope is None else published_temperature_slope(slope),
         )
 
-    def _start_recording_target_changes(self) -> None:
-        """Take the targets in force as the reference and record from now on."""
+    def _start_recording_changes(self) -> None:
+        """Take the settings in force as the reference and record from now on."""
         self.target_changes.start_tracking()
-        attribute_target_change(self)
+        attribute_changes(self)
 
     @override
     @callback
     def _async_write_ha_state(self) -> None:
-        """Attribute a move of the targets, then publish the state.
+        """Attribute a move of the targets, mode or preset, then publish.
 
-        A path that moved the targets without declaring a cause is recorded
-        here, as the thermostat's own move, before the moved targets are
+        A path that moved one of them without declaring a cause is recorded
+        here, as the thermostat's own move, before the moved setting is
         published.
         """
-        attribute_target_change(self)
+        attribute_changes(self)
         super()._async_write_ha_state()
 
     @property
@@ -5005,7 +5001,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         hvac_mode_norm = normalize_hvac_mode(hvac_mode)
         if hvac_mode_norm not in (HVACMode.HEAT, HVACMode.HEAT_COOL, HVACMode.OFF):
             raise unsupported_hvac_mode_error(self, hvac_mode)
-        self.bt_hvac_mode = room_mode_intent(HVACMode(hvac_mode_norm))
+        with change_cause(self, ChangeCause.SET_HVAC_MODE, origin=call_context(self)):
+            self.bt_hvac_mode = room_mode_intent(HVACMode(hvac_mode_norm))
         self.last_user_change_monotonic = self.clock.monotonic()
         _supersede_held_reports(self, snapshot_setpoints=False)
         self.async_write_ha_state()
@@ -5664,7 +5661,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             _new_hvac_mode is not None and _new_hvac_mode != self.bt_hvac_mode
         )
         if _new_hvac_mode is not None:
-            self.bt_hvac_mode = _new_hvac_mode
+            with change_cause(
+                self, ChangeCause.SET_TEMPERATURE, origin=call_context(self)
+            ):
+                self.bt_hvac_mode = _new_hvac_mode
 
         if (
             _new_setpoint is None
@@ -5700,9 +5700,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         if _new_setpointhigh is not None:
             _new_setpointhigh = self._applied_target(_new_setpointhigh, cooling=True)
 
-        with target_change_cause(
-            self, TargetChangeCause.SET_TEMPERATURE, origin=call_context(self)
-        ):
+        with change_cause(self, ChangeCause.SET_TEMPERATURE, origin=call_context(self)):
             _heating_target_before = self.heat_target_temperature
             # Preserve explicit 0.0 values (avoid Python truthiness bug)
             if _new_setpoint is not None:
@@ -6087,12 +6085,13 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         self.bt_update_lock = True
         try:
             old_preset = self.preset_mgr.mode
-            new_temperature = self.preset_mgr.activate(
-                preset_mode,
-                current_target_temperature=self.heat_target_temperature,
-                min_temp=get_heat_temperature_range(self)[0],
-                max_temp=get_heat_temperature_range(self)[1],
-            )
+            with change_cause(self, ChangeCause.PRESET, origin=call_context(self)):
+                new_temperature = self.preset_mgr.activate(
+                    preset_mode,
+                    current_target_temperature=self.heat_target_temperature,
+                    min_temp=get_heat_temperature_range(self)[0],
+                    max_temp=get_heat_temperature_range(self)[1],
+                )
             self._advance_preset_region()
 
             if (
@@ -6109,9 +6108,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
 
             # Capture the manual cooling target before a preset overwrites it, so it
             # can be preserved and restored when returning to PRESET_NONE.
-            with target_change_cause(
-                self, TargetChangeCause.PRESET, origin=call_context(self)
-            ):
+            with change_cause(self, ChangeCause.PRESET, origin=call_context(self)):
                 previous_cooltemp = self.cool_target_temperature
                 if new_temperature is not None:
                     self.heat_target_temperature = self._applied_target(new_temperature)

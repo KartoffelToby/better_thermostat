@@ -22,7 +22,7 @@ from .utils.const import (
     VERSION,
 )
 from .utils.helpers import entry_settings, setting_str, stored_trv_configs
-from .utils.target_changes import target_change_diagnostics
+from .utils.target_changes import mode_change_diagnostics, target_change_diagnostics
 from .utils.trv_status import room_trv_statuses
 from .utils.weather import summer_mode_facts
 
@@ -162,6 +162,10 @@ async def async_get_config_entry_diagnostics(
         diagnostics_data["target_changes"] = [
             target_change_diagnostics(change, hass)
             for change in bt.target_changes.history
+        ]
+        # What switched the mode or the preset lately, oldest first.
+        diagnostics_data["mode_changes"] = [
+            mode_change_diagnostics(change) for change in bt.target_changes.mode_history
         ]
         # Why the room heats or rests: the damped outdoor temperature and
         # the threshold it was held against.

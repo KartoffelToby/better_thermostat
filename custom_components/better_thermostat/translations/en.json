@@ -584,7 +584,9 @@
           "door_open": "turned off because a door was opened",
           "door_close": "resumed heating because a door was closed",
           "target_changed": "changed the target temperature from {before} to {after} ({cause}, {actor})",
-          "cooling_target_changed": "changed the cooling target from {before} to {after} ({cause}, {actor})"
+          "cooling_target_changed": "changed the cooling target from {before} to {after} ({cause}, {actor})",
+          "mode_changed": "switched the mode from {before} to {after} ({cause}, {actor})",
+          "preset_changed": "changed the preset from {before} to {after} ({cause}, {actor})"
         }
       },
       "external_temp_ema": {
@@ -636,6 +638,7 @@
         "name": "Last target change",
         "state": {
           "set_temperature": "Target set",
+          "set_hvac_mode": "Mode set",
           "preset": "Preset",
           "preset_temperature": "Preset temperature",
           "trv": "Thermostat valve",
@@ -668,6 +671,55 @@
           },
           "cool_target_after": {
             "name": "Cooling target after"
+          },
+          "source_entity_id": {
+            "name": "Source device"
+          },
+          "user_id": {
+            "name": "User ID"
+          },
+          "context_id": {
+            "name": "Context ID"
+          }
+        }
+      },
+      "mode_change": {
+        "name": "Last mode change",
+        "state": {
+          "set_temperature": "Target set",
+          "set_hvac_mode": "Mode set",
+          "preset": "Preset",
+          "preset_temperature": "Preset temperature",
+          "trv": "Thermostat valve",
+          "cooler": "Cooler",
+          "range": "Device range",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "Changed by",
+            "state": {
+              "user": "User",
+              "automation": "Automation",
+              "service": "Service call",
+              "device": "Device",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "Changed at"
+          },
+          "hvac_mode_before": {
+            "name": "Mode before"
+          },
+          "hvac_mode_after": {
+            "name": "Mode after"
+          },
+          "preset_before": {
+            "name": "Preset before"
+          },
+          "preset_after": {
+            "name": "Preset after"
           },
           "source_entity_id": {
             "name": "Source device"

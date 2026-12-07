@@ -115,6 +115,7 @@ These sensors exist for every device.
 | Heating Power | K/min | How fast the room warms up while it heats, as learned from past heating cycles. |
 | Heat Loss | K/min | How fast the room cools down while it does not heat, as learned from past idle periods. |
 | Last target change | none | What last moved the thermostat's target temperature. See [Why the target changed](#why-the-target-changed). |
+| Last mode change | none | What last switched the thermostat's HVAC mode or preset. See [Why the mode changed](#why-the-mode-changed). |
 | TRV status | none | Whether the TRVs take what Better Thermostat writes to them. See [Whether the TRVs follow](#whether-the-trvs-follow). |
 
 ### Why the target changed
@@ -124,6 +125,7 @@ These sensors exist for every device.
 | Value | The target moved because |
 | --- | --- |
 | `set_temperature` | Someone set the thermostat's target, from a dashboard, an automation, a script or another integration. |
+| `set_hvac_mode` | Someone switched the thermostat's mode. This value shows up on **Last mode change**. |
 | `preset` | A preset was selected or left. |
 | `preset_temperature` | The number of the active preset was changed. |
 | `trv` | A TRV reported a new setpoint and the room took it over. That is a turn at the TRV, the TRV's own schedule, or a call made on the TRV entity rather than on the thermostat. |
@@ -164,6 +166,12 @@ actions:
 ```
 
 The states, the `actor` values and the event's name and data are a contract like the ones above: a later version may add a value but does not rename one.
+
+### Why the mode changed
+
+**Last mode change** does for the HVAC mode and the preset what **Last target change** does for the target. Its state is one of the causes in the table above: `set_hvac_mode` for a mode someone set, `set_temperature` for a target set together with a mode or one that left the preset, `preset` for a preset someone selected, `trv` for a TRV switched at the device, a TRV without an off mode turned to its minimum, or a turn at a TRV that left the preset, and `cooler` for a press on the cooler that left the preset. The attribute `actor` names who stood behind it, with the same values as above. The attributes `hvac_mode_before` and `hvac_mode_after`, and `preset_before` and `preset_after`, hold the mode and the preset around the change. The mode is the one the thermostat shows, so a room with a cooler names `heat_cool`. `source_entity_id`, `changed_at`, `user_id` and `context_id` mean the same as on **Last target change**.
+
+Each change appears in the logbook, for example *Living room switched the mode from Heat to Off (Thermostat valve, Device)*, and Better Thermostat fires the event `better_thermostat_mode_changed`. Its data holds `entity_id`, `cause` and the attributes of the sensor. The diagnostics download lists the last 20 mode changes as well. An open window does not appear here: it holds the heating off without switching the mode, and `heating_blocked_by` names it.
 
 ### Whether the TRVs follow
 
