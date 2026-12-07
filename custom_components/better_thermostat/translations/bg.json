@@ -583,8 +583,8 @@
           "degraded_mode_resolved": "излезе от ограничен режим, защото всички сензори са достъпни",
           "door_open": "изключи се, защото беше отворена врата",
           "door_close": "възобнови отоплението, защото вратата беше затворена",
-          "target_changed": "changed the target temperature from {before} to {after} ({cause}, {actor})",
-          "cooling_target_changed": "changed the cooling target from {before} to {after} ({cause}, {actor})"
+          "target_changed": "changed the target temperature",
+          "cooling_target_changed": "changed the cooling target"
         }
       },
       "external_temp_ema": {

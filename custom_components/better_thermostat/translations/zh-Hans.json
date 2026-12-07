@@ -583,8 +583,8 @@
           "degraded_mode_resolved": "因所有传感器可用而退出降级模式",
           "door_open": "因门打开而关闭",
           "door_close": "因门关闭而恢复供暖",
-          "target_changed": "changed the target temperature from {before} to {after} ({cause}, {actor})",
-          "cooling_target_changed": "changed the cooling target from {before} to {after} ({cause}, {actor})"
+          "target_changed": "changed the target temperature",
+          "cooling_target_changed": "changed the cooling target"
         }
       },
       "external_temp_ema": {

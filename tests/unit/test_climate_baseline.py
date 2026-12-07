@@ -853,6 +853,26 @@ class TestAsyncSetPresetMode:
         assert mock_bt.heat_target_temperature == 21.0  # configured comfort temperature
 
     @pytest.mark.asyncio
+    async def test_a_preset_chosen_during_maintenance_waits_for_its_end(self, mock_bt):
+        """The cycle after maintenance writes the preset under its caller."""
+        mock_bt.preset_modes = [PRESET_NONE, PRESET_COMFORT, PRESET_ECO, PRESET_AWAY]
+        mock_bt.preset_mgr.mode = PRESET_NONE
+        mock_bt.min_temp = mock_bt.bt_min_temp
+        mock_bt.max_temp = mock_bt.bt_max_temp
+        mock_bt.in_maintenance = True
+        mock_bt._control_needed_after_maintenance = False
+        call = Context(user_id="a-user")
+        with (
+            patch(f"{_CLIMATE}.call_context", return_value=call),
+            patch(f"{_CLIMATE}.request_control_cycle") as request,
+        ):
+            await self._call(mock_bt, PRESET_COMFORT)
+
+        request.assert_not_called()
+        assert mock_bt._control_needed_after_maintenance
+        assert mock_bt.command_contexts.open().parent_id == call.id
+
+    @pytest.mark.asyncio
     async def test_a_preset_off_the_configured_step_applies_the_same_target_either_way(
         self, mock_bt
     ):
