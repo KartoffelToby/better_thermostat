@@ -61,6 +61,7 @@ class PIDDebugInfo(TypedDict, total=False):
     ki: float | None
     kd: float | None
     anti_windup_blocked: bool
+    held_by_delta: bool
     slope_in: float | None
     slope_ema: float | None
     meas_current_used: float | None
@@ -214,9 +215,55 @@ class PIDParams:
     # Hold-time
     min_hold_time_s: float = 300.0
     big_change_threshold_percent: float = 33.0
+    # Send-on-delta: once the hold time has passed, a new opening is sent
+    # only when it differs from the one last sent by at least this many
+    # percentage points. A change of target, a big change, and a move to
+    # fully closed or to the maximum opening are sent at once.
+    min_write_delta_percent: float = 1.0
+    # After this many seconds without a write, any whole-percent difference
+    # is sent, so a small remainder below the delta does not stay forever.
+    # None keeps a held value until the delta is reached.
+    max_write_age_s: float | None = None
+    # While a value is held below the delta, pull the integral onto the
+    # value sent instead of letting it integrate on (back-calculation).
+    track_sent_value: bool = False
 
 
 # --- Helper Functions -----------------------------------------------
+
+
+def _sends_sparsely(params: PIDParams) -> bool:
+    """Return whether the output stage holds changes below a write delta."""
+    return params.min_write_delta_percent > 1.0 or params.max_write_age_s is not None
+
+
+def _held_by_delta(
+    params: PIDParams,
+    state: PIDState,
+    percent: float,
+    max_opening: float,
+    now: float,
+    *,
+    forced: bool,
+) -> bool:
+    """Return whether a new opening stays unsent because its change is small.
+
+    The opening last sent is kept when the new one differs from it by at
+    least one whole percent but less than ``min_write_delta_percent``. A
+    forced change, the first cycle, a move to fully closed or to the
+    maximum opening, and a difference that has waited ``max_write_age_s``
+    since the last write are sent.
+    """
+    if not _sends_sparsely(params) or forced or state.last_output_change_ts == 0:
+        return False
+    candidate = round(max(0.0, min(100.0, percent)))
+    change = abs(candidate - round(state.last_percent))
+    if change < 1 or change >= params.min_write_delta_percent:
+        return False
+    if candidate <= 0 or candidate >= round(max_opening):
+        return False
+    age = now - state.last_output_change_ts
+    return params.max_write_age_s is None or age < params.max_write_age_s
 
 
 def _r(value: float | None, decimals: int = 2) -> float | None:
@@ -529,16 +576,35 @@ def compute_pid(
     ):
         blocked_by_hold = True
 
+    # 5. Send-on-delta
+    held_by_delta = _held_by_delta(
+        params,
+        st,
+        percent_unlimited,
+        max_opening,
+        now,
+        forced=target_changed or is_big_change,
+    )
+
     percent: float
-    if blocked_by_hold:
+    if blocked_by_hold or held_by_delta:
         percent = st.last_percent
+    elif _sends_sparsely(params):
+        percent = percent_unlimited
+        if round(percent) != round(st.last_percent) or st.last_output_change_ts == 0:
+            st.last_output_change_ts = now
     else:
-        # 5. No Slew Rate - apply calculated value directly
+        # No slew rate - apply calculated value directly
         percent = percent_unlimited
 
         # Update timestamp if value changed significantly or it's the first run
         if abs(percent - st.last_percent) >= 0.1 or st.last_output_change_ts == 0:
             st.last_output_change_ts = now
+
+    if held_by_delta and params.track_sent_value and not aw_blocked:
+        st.pid_integral = max(
+            params.i_min, min(params.i_max, st.last_percent - p_term - d_term)
+        )
 
     # Clamp final result
     percent = max(0.0, min(100.0, percent))
@@ -602,6 +668,7 @@ def compute_pid(
             "meas_trv_C": _r(inp_trv_temperature, 2),
             "meas_smooth_C": _r(smoothed, 2),
             "d_meas_per_s": _r(d_meas, 4),
+            "held_by_delta": held_by_delta,
             "hold_time_rem": (
                 int(max(0, params.min_hold_time_s - (now - st.last_output_change_ts)))
                 if st.last_output_change_ts > 0
