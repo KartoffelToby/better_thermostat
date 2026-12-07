@@ -576,7 +576,9 @@
           "degraded_mode_entered": "è entrato in modalità degradata perché alcuni sensori non sono disponibili",
           "degraded_mode_resolved": "è uscito dalla modalità degradata perché tutti i sensori sono disponibili",
           "door_open": "turned off because a door was opened",
-          "door_close": "resumed heating because a door was closed"
+          "door_close": "resumed heating because a door was closed",
+          "target_changed": "changed the target temperature",
+          "cooling_target_changed": "changed the cooling target"
         }
       },
       "external_temp_ema": {

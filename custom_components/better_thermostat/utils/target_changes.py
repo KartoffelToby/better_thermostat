@@ -28,7 +28,7 @@ from ..core.target_change import (
     TargetChangeCause,
     actor_of,
 )
-from .const import SIGNAL_TARGET_CHANGED
+from .const import EVENT_TARGET_CHANGED, SIGNAL_TARGET_CHANGED
 from .helpers import celsius_to_system_temperature
 
 if TYPE_CHECKING:
@@ -58,6 +58,7 @@ class TargetChangeLog:
         """Start with no change, no reference and not tracking."""
         self.latest: TargetChange | None = None
         self.history: deque[TargetChange] = deque(maxlen=TARGET_CHANGE_HISTORY)
+        self.latest_origin: Context | None = None
         self.declared: _DeclaredCause | None = None
         self._tracking = False
         self._targets: tuple[float, float | None] | None = None
@@ -119,14 +120,17 @@ class TargetChangeLog:
             context_id=origin.id if origin is not None else None,
         )
         self.history.append(self.latest)
+        self.latest_origin = origin
         return self.latest
 
 
 def attribute_target_change(self: BetterThermostat) -> TargetChange | None:
     """Record a move of the targets under the cause declared right now.
 
-    A recorded move is announced with ``SIGNAL_TARGET_CHANGED``, so what
-    publishes it does not wait for the thermostat's state to change.
+    A recorded move is announced on the bus as ``EVENT_TARGET_CHANGED``,
+    under the context of the call or report that caused it, and with
+    ``SIGNAL_TARGET_CHANGED``, so what publishes it does not wait for the
+    thermostat's state to change.
 
     Returns
     -------
@@ -138,6 +142,11 @@ def attribute_target_change(self: BetterThermostat) -> TargetChange | None:
         return None
     change = log.record(self.heat_target_temperature, self.cool_target_temperature)
     if change is not None:
+        self.hass.bus.async_fire(
+            EVENT_TARGET_CHANGED,
+            target_change_event_data(self, change),
+            context=log.latest_origin,
+        )
         async_dispatcher_send(self.hass, SIGNAL_TARGET_CHANGED.format(self.unique_id))
     return change
 
@@ -258,3 +267,20 @@ def target_change_diagnostics(
     attributes.pop("user_id")
     attributes.pop("context_id")
     return {"cause": change.cause.value, **attributes}
+
+
+def target_change_event_data(
+    self: BetterThermostat, change: TargetChange
+) -> dict[str, object]:
+    """Return the data ``EVENT_TARGET_CHANGED`` carries for ``change``.
+
+    It names the thermostat and the cause, followed by the attributes the
+    *Last target change* sensor publishes, which include the unit their
+    temperatures are in, so a later look at the event reads them in that
+    unit.
+    """
+    return {
+        "entity_id": self.entity_id,
+        "cause": change.cause.value,
+        **target_change_attributes(change, self.hass),
+    }

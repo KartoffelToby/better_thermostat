@@ -6173,6 +6173,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             if new_temperature is not None:
                 _supersede_held_reports(self, snapshot_setpoints=True)
             self.async_write_ha_state()
+            if self.in_maintenance:
+                self._control_needed_after_maintenance = True
+                self.command_contexts.note_origin(call_context(self))
+                return
             request_control_cycle(self, origin=call_context(self))
         finally:
             self.bt_update_lock = False
