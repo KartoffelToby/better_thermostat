@@ -19,6 +19,7 @@ from custom_components.better_thermostat.utils.helpers import (
     cooler_send_cache,
     device_setpoint_step,
     dual_role_entity_id,
+    is_own_context,
     last_sent_cooler_temperature,
     on_cooler_grid,
     read_setpoint_celsius,
@@ -114,7 +115,7 @@ async def trigger_cooler_change(
     if self.startup_running:
         return
 
-    if event.context == self.context:
+    if is_own_context(self, event.context):
         settle_on_own_write_report(self, event)
     resolved_event = resolve_state_change_event(self, event, "Cooler")
     if resolved_event is None:
@@ -376,6 +377,6 @@ async def trigger_cooler_change(
 
     if _main_change is True:
         self.async_write_ha_state()
-        return request_control_cycle(self)
+        return request_control_cycle(self, origin=event.context)
     self.async_write_ha_state()
     return

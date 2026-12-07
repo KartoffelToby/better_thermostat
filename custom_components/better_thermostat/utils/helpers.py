@@ -2378,6 +2378,15 @@ def state_is_assumed(state: State | None) -> bool:
     return state is not None and state.attributes.get(ATTR_ASSUMED_STATE) is True
 
 
+def is_own_context(self: BetterThermostat, context: object) -> bool:
+    """Return whether a state change carries the context of one of BT's writes.
+
+    BT writes each control cycle under a context of its own, and a device
+    reports under the context of a write for a few seconds after it.
+    """
+    return context == self.context or context in self.command_contexts
+
+
 def resolve_state_change_event(
     self: BetterThermostat,
     event: Event[EventStateChangedData],
@@ -2389,8 +2398,8 @@ def resolve_state_change_event(
 
     Shared prologue of the device event handlers: an event is actionable when
     it carries both states, both are States with attributes, it names an
-    entity, and, unless ``skip_own_context`` is False, it does not carry
-    ``self.context``, the context of BT's own service calls.
+    entity, and, unless ``skip_own_context`` is False, it does not carry the
+    context of one of BT's own writes.
 
     Parameters
     ----------
@@ -2450,7 +2459,7 @@ def resolve_state_change_event(
         )
         return None
 
-    if skip_own_context and self.context == event.context:
+    if skip_own_context and is_own_context(self, event.context):
         return None
 
     return old_state, new_state, entity_id

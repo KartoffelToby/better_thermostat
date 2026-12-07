@@ -40,6 +40,7 @@ from custom_components.better_thermostat.core.snapshot import (
 )
 from custom_components.better_thermostat.model_fixes import default as default_quirk
 from custom_components.better_thermostat.trv import Trv
+from custom_components.better_thermostat.utils.command_context import CommandContexts
 from custom_components.better_thermostat.utils.const import (
     GENERIC_MODEL,
     CalibrationMode,
@@ -284,6 +285,7 @@ _CONSTRUCTOR_DEFAULTED = (
     "learning_pause_changes",
     "_cooler_last_sent",
     "_saved_state",
+    "context",
 )
 _CONSTRUCTOR_LITERALS = _constructor_literals()
 STAND_IN_DEFAULTS: dict[str, Callable[[], object]] = {
@@ -297,6 +299,7 @@ STAND_IN_DEFAULTS: dict[str, Callable[[], object]] = {
     # thermostat configured without a temperature step and without an
     # availability guard, before Home Assistant assigned it a unique id.
     "flight_recorder": FlightRecorder,
+    "command_contexts": CommandContexts,
     "task_manager": TaskManager,
     "bt_target_temperature_step": lambda: None,
     "availability_guard_entity_id": lambda: None,

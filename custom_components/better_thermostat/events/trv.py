@@ -55,6 +55,7 @@ from custom_components.better_thermostat.utils.helpers import (
     device_released,
     dual_role_entity_id,
     group_all_members_off,
+    is_own_context,
     is_reasonable_temperature,
     mode_remap,
     normalize_step,
@@ -762,7 +763,7 @@ async def trigger_trv_change(
             self.bt_max_temp,
             self.heat_target_temperature,
         )
-    if event.context == self.context and _reports_only_own_writes(
+    if is_own_context(self, event.context) and _reports_only_own_writes(
         self, trv, entity_id, old_state, new_state
     ):
         # A write the device first held one step lower can still arrive in
@@ -797,7 +798,7 @@ async def trigger_trv_change(
         # Reachability/fail-soft state must re-evaluate now; otherwise it
         # stays stale until the next unrelated event.
         self.async_write_ha_state()
-        request_control_cycle(self)
+        request_control_cycle(self, origin=event.context)
         return
 
     advanced = trv.advanced
@@ -981,7 +982,7 @@ async def trigger_trv_change(
         trv.hvac_mode = _org_trv_state.state
         self.async_write_ha_state()
         if request_cycle and (_main_change or _range_changed):
-            request_control_cycle(self)
+            request_control_cycle(self, origin=event.context)
         return
 
     _was_off = (
@@ -1336,7 +1337,7 @@ async def trigger_trv_change(
 
     if (_main_change is True or _range_changed) and request_cycle:
         self.async_write_ha_state()
-        return request_control_cycle(self)
+        return request_control_cycle(self, origin=event.context)
 
     self.async_write_ha_state()
     return

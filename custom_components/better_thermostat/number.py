@@ -49,6 +49,7 @@ from .utils.calibration.pid import (
     pid_loop_state,
     set_pid_gain,
 )
+from .utils.command_context import call_context, pass_call_context
 from .utils.const import (
     CONF_OFF_TEMPERATURE,
     CONF_TOLERANCE,
@@ -383,6 +384,7 @@ class BetterThermostatPresetNumber(FollowsThermostat, NumberEntity, RestoreEntit
 
         # If this preset is currently active, update the target temperature immediately
         if self._bt_climate.preset_mode == self._preset_mode:
+            pass_call_context(self, self._bt_climate)
             await self._bt_climate.async_set_temperature(temperature=value)
 
         self.async_write_ha_state()
@@ -520,7 +522,7 @@ class BetterThermostatPresetCoolNumber(BetterThermostatPresetNumber):
             assert enforced is not None
             self._bt_climate._preset_cool_temperatures[self._preset_mode] = enforced
             if self._bt_climate.bt_hvac_mode != HVACMode.OFF:
-                request_control_cycle(self._bt_climate)
+                request_control_cycle(self._bt_climate, origin=call_context(self))
 
         self.async_write_ha_state()
         self._bt_climate.async_write_ha_state()
