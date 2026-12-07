@@ -34,6 +34,7 @@ from .conftest import (
     wait_for_startup,
 )
 from .device_profiles import GENERIC_HEAT_TRV, VALVE_TRV
+from .setup_mode import open_full_user_form
 
 STORED_KEY = "mpc_v2_flow_temperature"
 
@@ -48,9 +49,7 @@ async def test_the_settings_form_offers_no_flow_temperature(hass):
     """The advanced step lists every MPC v2 option but the flow temperature."""
     set_room_sensor(hass, 19.0)
     (trv,) = await build_devices(hass, GENERIC_HEAT_TRV)
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": "user"}
-    )
+    result = await open_full_user_form(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
         {

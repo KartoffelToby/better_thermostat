@@ -7,9 +7,74 @@ description: Friendly tour through Screen 1 and Screen 2 of Better Thermostat's 
 
 When you add Better Thermostat in Home Assistant (**Settings → Devices & Services → Add Integration → Better Thermostat**) or click **Configure** on an existing room, Home Assistant shows a **two-screen dialog**.
 
+A new room starts with a choice between **`Easy (recommended)`** and **`Advanced`**. **`Advanced`** shows the two screens below. **`Easy`** asks one form and chooses the other settings for you: see [Easy setup](#easy-setup).
+
 :::tip[Looking for the full reference of every edge case?]
 This page walks you through setting up a room quickly. For detailed rules on every single field, see **[All settings reference](/configuration/)**, or generate a room-specific recommendation in the **[Interactive Configurator](/setup/configurator/)**.
 :::
+
+---
+
+## Easy setup
+
+Choose **`Easy (recommended)`** on the first dialog to skip Screen 1 and Screen 2. **`Advanced`** runs the two screens below unchanged.
+
+### What Easy asks
+
+1. **`Name`**, **`The real thermostat`** and **`Room temperature sensor`**. The room temperature sensor is required, as in **`Advanced`**.
+2. **`The cooling device (optional)`**.
+3. **`Optional sensors`** (collapsed section): humidity, window, door, outdoor temperature and weather entity. Every field can stay empty.
+4. **`Room type`**: `Living room or office`, `Bedroom or nursery`, `Bathroom`, `Kitchen` or `Hallway or other`.
+5. **`Room size`**: `Small (under 12 m²)`, `Medium (12–25 m²)`, `Large (over 25 m²)` or `Learn automatically`. The preselected value is `Learn automatically`.
+
+Then a confirm step lists, per thermostat, the calibration type, the calibration mode and the `MPC v2 room size`. It also lists the tolerance, the window and door delays and the summer cutoff.
+
+### What Easy chooses per thermostat
+
+Better Thermostat reads what each thermostat can do. Each thermostat in the room gets its own row of this table.
+
+| Case | `Calibration mode` | `Calibration type` | `MPC v2 room size` | `Overheating protection?` |
+|---|---|---|---|---|
+| Thermostat regulates on a bound sensor, or a Z-Wave Spirit whose offset selects the external sensor | `No Calibration` | `Target Temperature Based` for a bound sensor, else as detected | `Auto (use learned heat-loss rate)` | On |
+| `Bathroom`, thermostat detected as `Offset Based` (offset writable) or `Target Temperature Based` (neither offset nor valve writable) | `Aggressive` | As detected | `Auto (use learned heat-loss rate)` | On |
+| `Bathroom`, thermostat detected as `Direct Valve Based` (valve writable, offset not) | `(AI) MPC v2 (QP + Kalman, experimental)` | `Direct Valve Based` | `Small room (~10 m², fast response)` | On |
+| Every other room | `(AI) MPC v2 (QP + Kalman, experimental)` | As detected | From `Room size` | On |
+
+- **As detected** means `Offset Based` when Better Thermostat can write the offset. Otherwise it means `Direct Valve Based` when Better Thermostat can write the valve. Otherwise it means `Target Temperature Based`.
+- `Room size` sets `MPC v2 room size`: `Small (under 12 m²)` gives `Small room (~10 m², fast response)`, `Medium (12–25 m²)` gives `Medium room (~20 m², standard)`, `Large (over 25 m²)` gives `Large room (~40 m², slow envelope)` and `Learn automatically` gives `Auto (use learned heat-loss rate)`.
+- If Better Thermostat cannot identify a thermostat, setup still completes with `Target Temperature Based`. The calibration mode is `(AI) MPC v2 (QP + Kalman, experimental)`, except in a `Bathroom`, where it is `Aggressive`.
+
+These flags apply to every thermostat:
+
+| Flag | Easy value |
+|---|---|
+| `If your thermostat has no own maintenance mode, you can use this one` | On |
+| `If you use HomematicIP, you should enable this to slow down the requests to prevent the duty cycle` | On for a HomematicIP thermostat, else Off |
+| `Use the minimum temperature instead of 'off'` | On when the thermostat has no off mode, else Off. The confirm step names such a thermostat as information. |
+| `Ignore all inputs on the TRV like a child lock`, `If 'auto' means 'heat' for your TRV and you want to swap it`, `Keep the TRV's sensor selection` | Off |
+
+### What Easy chooses for the room
+
+| Setting | `Bathroom` | Every other room |
+|---|---|---|
+| `Tolerance` | `0.1 °C` | `0.3 °C` |
+| Window delays (off / on) | `60` s / `60` s | `120` s / `180` s |
+| Door delays (off / on) | `150` s / `90` s | `150` s / `90` s |
+| Outdoor temperature when the thermostat turns off (only with an outdoor sensor or weather entity) | `17 °C` | `16 °C` |
+
+- Without an outdoor sensor and without a weather entity, the outdoor cutoff keeps its default.
+- If Home Assistant uses Fahrenheit, Better Thermostat converts the values. `0.1 °C` becomes `0.18 °F`, `0.3 °C` becomes `0.54 °F`, `17 °C` becomes `63 °F` and `16 °C` becomes `61 °F`.
+- `Enabled Presets` starts with `Eco`. Target range, target step and the other room settings keep the defaults of the **`Advanced`** form.
+
+### Change a value later
+
+Easy stores a normal entry. Nothing marks it as an Easy entry. Click **Configure** on the room to see every setting of the **`Advanced`** dialog, prefilled with the values Easy chose. Changing a value does not re-run the Easy rules.
+
+### Outdoor sensor and weather entity prefill
+
+In both modes, a new room starts with the outdoor sensor and the weather entity that your existing Better Thermostat rooms use most. If two values tie, the value of the newest room wins. An entity that no longer exists is left out.
+
+If you have no room yet and Home Assistant has exactly one `weather.*` entity, the form suggests that entity. A suggested value is not stored until you submit: clear the field to keep it empty. **Configure** never replaces the value you stored.
 
 ---
 

@@ -2,6 +2,62 @@
   "title": "Better Thermostat",
   "config": {
     "step": {
+      "menu": {
+        "title": "设置 Better Thermostat",
+        "description": "**简单**只询问设备和房间，并为你选择其他设置。**高级**会询问每一项设置。之后可在“配置”中更改任何设置。",
+        "menu_options": {
+          "quick": "简单（推荐）",
+          "full": "高级"
+        }
+      },
+      "quick": {
+        "title": "简单设置",
+        "description": "选择此房间的设备并描述房间。Better Thermostat 会根据每个温控器的能力选择校准方式。之后可在“配置”中更改任何设置。\n\n**详细信息：** {docs_url}",
+        "data": {
+          "name": "名称",
+          "thermostat": "真实温控器",
+          "cooler": "制冷设备（可选）",
+          "temperature_sensor": "室内温度传感器",
+          "room_type": "房间类型",
+          "room_size": "房间大小"
+        },
+        "data_description": {
+          "name": "此温控器及其在 Home Assistant 中设备的名称。",
+          "thermostat": "此房间的暖气温控器（TRV）。Better Thermostat 会统一控制它们。",
+          "cooler": "可选。空调或其他 climate 实体，与温控器一起为此房间制冷。",
+          "temperature_sensor": "Better Thermostat 用于控制室内温度的传感器。请远离暖气片放置。",
+          "room_type": "房间的用途。\n***客厅或办公室***: 白天待的房间。\n***卧室或儿童房***: 睡觉的房间。\n***浴室***: 通风后需要快速回暖的房间。\n***厨房***: 做饭也会加热的房间。\n***走廊或其他***: 其他所有房间。",
+          "room_size": "大致的建筑面积。它决定 MPC v2 校准开始时使用的房间模型。\n***小（12 m² 以下）***: 升温快的房间。\n***中（12–25 m²）***: 普通房间。\n***大（25 m² 以上）***: 升温慢的房间。\n***自动学习***: Better Thermostat 会学习房间的升温方式。不确定时请选择此项。"
+        },
+        "sections": {
+          "sensors": {
+            "name": "可选传感器",
+            "description": "窗户、门、湿度和室外传感器可以让设置更贴合房间。每个字段都可以留空。",
+            "data": {
+              "humidity_sensor": "湿度传感器",
+              "window_sensors": "窗户传感器",
+              "door_sensors": "门传感器",
+              "outdoor_sensor": "室外温度传感器",
+              "weather": "用于获取室外温度的天气实体"
+            },
+            "data_description": {
+              "humidity_sensor": "可选。其读数会显示在温控器上，并用于触发湿度设备。",
+              "window_sensors": "可选。报告窗户打开的传感器或组；打开期间供暖会暂停。",
+              "door_sensors": "可选。工作方式类似窗户传感器，但有自己的延迟设置。",
+              "outdoor_sensor": "可选。为室外温度阈值提供室外温度，并优先于天气实体。",
+              "weather": "可选。未选择室外传感器时，由它提供室外温度。"
+            }
+          }
+        }
+      },
+      "quick_confirm": {
+        "title": "确认简易设置",
+        "description": "你即将把 `{name}` 添加到 Home Assistant。\n\nBetter Thermostat 选择了以下设置。\n\n温控器（校准类型 · 校准模式 · MPC v2 房间大小）：\n{trvs}\n\n房间：\n- 容差：{tolerance}\n- 窗户：温控器在 {window_open_delay} 后关闭，在 {window_close_delay} 后重新开启（分钟:秒）\n- 门：温控器在 {door_open_delay} 后关闭，在 {door_close_delay} 后重新开启（分钟:秒）\n- 夏季关闭：{summer_cutoff}\n\n之后可在“配置”中更改任何值。"
+      },
+      "quick_confirm_no_off_mode": {
+        "title": "确认简易设置",
+        "description": "你即将把 `{name}` 添加到 Home Assistant。\n\nBetter Thermostat 选择了以下设置。\n\n温控器（校准类型 · 校准模式 · MPC v2 房间大小）：\n{trvs}\n\n房间：\n- 容差：{tolerance}\n- 窗户：温控器在 {window_open_delay} 后关闭，在 {window_close_delay} 后重新开启（分钟:秒）\n- 门：温控器在 {door_open_delay} 后关闭，在 {door_close_delay} 后重新开启（分钟:秒）\n- 夏季关闭：{summer_cutoff}\n\n以下温控器没有关闭模式：{trv_without_off_mode}。Better Thermostat 会对它们改用最低温度来代替关闭。\n\n之后可在“配置”中更改任何值。"
+      },
       "user": {
         "description": "设置你的 Better Thermostat 以集成到 Home Assistant\n\n**详细信息：** {docs_url}",
         "data": {
@@ -416,6 +472,23 @@
         "small_room": "小房间（约 10 m²，快速响应）",
         "medium_room": "中等房间（约 20 m²，标准）",
         "large_room": "大房间（约 40 m²，慢速响应）"
+      }
+    },
+    "room_type": {
+      "options": {
+        "living": "客厅或办公室",
+        "bedroom": "卧室或儿童房",
+        "bathroom": "浴室",
+        "kitchen": "厨房",
+        "other": "走廊或其他"
+      }
+    },
+    "room_size": {
+      "options": {
+        "small": "小（12 m² 以下）",
+        "medium": "中（12–25 m²）",
+        "large": "大（25 m² 以上）",
+        "auto": "自动学习"
       }
     }
   },

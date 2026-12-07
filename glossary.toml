@@ -338,6 +338,23 @@ zone = "A"
 definition = "A generic value, where nothing more specific fits."
 rejected = ["val"]
 
+[[term]]
+name = "setup_mode"
+zone = "A"
+definition = "How the config flow builds a new entry: `quick` asks for the devices and the room and derives every other setting, `full` asks for every setting."
+rejected = ["easy_mode", "advanced_mode", "expert_mode", "beginner_mode"]
+note = "The UI labels are \"Easy\" and \"Advanced\". `full` is not `advanced`: the advanced step is the per-TRV form that `full` shows and `quick` skips."
+
+[[term]]
+name = "room_type"
+zone = "A"
+definition = "The usage of the room the quick step asks for: `living`, `bedroom`, `bathroom`, `kitchen` or `other`. The entry does not store it."
+
+[[term]]
+name = "room_size"
+zone = "A"
+definition = "The approximate floor area of the room the quick step asks for, as `small`, `medium`, `large` or `auto`; `auto` lets the controller learn it. The entry does not store it."
+
 # ---------------------------------------------------------------------------
 # Words: a word rejected wherever it stands in a name, between underscores.
 # `scripts/check_naming.py` judges them outside the `notation-paths` that
