@@ -153,6 +153,39 @@ async def test_an_offset_the_trv_holds_ends_its_outage_without_a_write(hass):
         assert await wait_for(hass, lambda: hass.states.get(sensor_id).state == "ok")
 
 
+async def test_an_unavailable_offset_entity_leaves_the_outage_in_place(hass):
+    """The 0.0 an adapter reads off an unavailable entity confirms nothing."""
+    bt, device, _ = await _room(hass, MQTT_OFFSET_TRV)
+    trv = bt.real_trvs[device.entity_id]
+    with patch(WRITE_BUDGET, 0.0):
+        assert await wait_for(
+            hass, lambda: not bt.ignore_states and trv.calibration_received is True
+        )
+    offset_entity = trv.local_temperature_calibration_entity
+    assert offset_entity is not None
+    hass.states.async_set(offset_entity, STATE_UNAVAILABLE)
+    trv.unreachable_write_channels = {
+        "offset": WriteOutage(
+            since=datetime(2026, 12, 7, 8, tzinfo=UTC), reported_at=0.0
+        )
+    }
+    cycles_done: list[None] = []
+    announce = controlling.announce_cycle_done
+
+    def count_cycle(hass, unique_id):
+        cycles_done.append(None)
+        announce(hass, unique_id)
+
+    with (
+        patch(WRITE_BUDGET, 0.0),
+        patch.object(controlling, "announce_cycle_done", side_effect=count_cycle),
+    ):
+        request_control_cycle(bt)
+        assert await wait_for(hass, lambda: bool(cycles_done))
+
+    assert set(trv.unreachable_write_channels) == {"offset"}
+
+
 async def test_a_cycle_announces_its_end_after_its_writes(hass):
     """The end of a cycle is announced with what the cycle's writes left."""
     bt, device, _ = await _room(hass)

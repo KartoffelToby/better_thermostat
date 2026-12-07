@@ -3308,6 +3308,12 @@ async def control_trv(
 
                 trv = self.real_trvs[entity_id]
                 _offset_tolerance = _calibration_match_tolerance(self, entity_id)
+                # An adapter reads an offset entity that reports nothing as
+                # 0.0, which is no offset the TRV holds.
+                _offset_entity = trv.local_temperature_calibration_entity
+                _offset_report_live = _offset_entity is None or state_is_live(
+                    self.hass.states.get(_offset_entity)
+                )
 
                 # COMMAND: what the adapter actually put on the wire. Only
                 # that value can be acknowledged; before the first write it is
@@ -3380,22 +3386,16 @@ async def control_trv(
                                 entity_id,
                                 _budget_remaining(self, entity_id, "offset"),
                             )
-                    elif _command_confirmed:
+                    elif _command_confirmed and _offset_report_live:
                         # The device holds the offset the room asks for, so a
                         # write that raised on its way there is over.
                         _end_write_outage(self, entity_id, "offset")
 
-                # An adapter reads an offset entity that reports nothing as
-                # 0.0, which is no offset the TRV holds.
-                _offset_entity = trv.local_temperature_calibration_entity
                 follow_calibration_offset_at_limit(
                     self,
                     entity_id,
                     _calibration,
-                    _current_calibration
-                    if _offset_entity is None
-                    or state_is_live(self.hass.states.get(_offset_entity))
-                    else None,
+                    _current_calibration if _offset_report_live else None,
                     resolve_offset_bounds(snapshot.trvs.get(entity_id)),
                     effective_room_temperature(self),
                     _offset_at_limit,
