@@ -1380,6 +1380,27 @@ class TestAClosedValveReportedOpen:
         assert trv.refused_valve_writes == 0
         assert trv.unreachable_write_channels == {}
 
+    @pytest.mark.asyncio
+    async def test_a_valve_holding_its_target_ends_a_run_when_a_keepalive_is_due(self):
+        """The keepalive still goes out, and the refusals before it are over."""
+        bt = _control_bt()
+        trv = bt.real_trvs["climate.trv"]
+        trv.refused_valve_writes = 2
+        trv.unreachable_write_channels = {
+            "valve adapter": WriteOutage(
+                since=datetime(2026, 12, 7, 8, tzinfo=UTC), reported_at=0.0
+            )
+        }
+
+        with (
+            patch(f"{_CTRL}._valve_repeat_readback", return_value=ValveReadback.HOLDS),
+            patch(f"{_CTRL}._valve_keepalive_due", return_value=True),
+        ):
+            assert await self._close(0.0, bt=bt) == [0]
+
+        assert trv.refused_valve_writes == 0
+        assert trv.unreachable_write_channels == {}
+
 
 class TestReconcileOnADualRoleEntity:
     """A device named as both a controlled thermostat and the cooler.

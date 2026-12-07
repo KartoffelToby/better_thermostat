@@ -30,13 +30,13 @@ from .conftest import (
     wait_for,
     wait_for_startup,
 )
-from .device_profiles import GENERIC_HEAT_TRV
+from .device_profiles import GENERIC_HEAT_TRV, MQTT_OFFSET_TRV
 
 
-async def _room(hass):
-    (device,) = await build_devices(hass, GENERIC_HEAT_TRV)
+async def _room(hass, profile=GENERIC_HEAT_TRV):
+    (device,) = await build_devices(hass, profile)
     set_room_sensor(hass, 19.0)
-    entry = make_entry(GENERIC_HEAT_TRV)
+    entry = make_entry(profile)
     await setup_entry(hass, entry)
     bt = await wait_for_startup(hass, entry)
     sensor_id = er.async_get(hass).async_get_entity_id(
@@ -125,6 +125,26 @@ async def test_a_failed_write_the_trv_took_anyway_ends_with_the_next_cycle(hass)
     trv.unreachable_write_channels = {
         "hvac_mode": WriteOutage(since=since, reported_at=0.0),
         "temperature": WriteOutage(since=since, reported_at=0.0),
+    }
+
+    with patch(WRITE_BUDGET, 0.0):
+        request_control_cycle(bt)
+        assert await wait_for(hass, lambda: not trv.unreachable_write_channels)
+        assert await wait_for(hass, lambda: hass.states.get(sensor_id).state == "ok")
+
+
+async def test_an_offset_the_trv_holds_ends_its_outage_without_a_write(hass):
+    """A TRV that holds the offset the room asks for has no failing offset."""
+    bt, device, sensor_id = await _room(hass, MQTT_OFFSET_TRV)
+    trv = bt.real_trvs[device.entity_id]
+    with patch(WRITE_BUDGET, 0.0):
+        assert await wait_for(
+            hass, lambda: not bt.ignore_states and trv.calibration_received is True
+        )
+    trv.unreachable_write_channels = {
+        "offset": WriteOutage(
+            since=datetime(2026, 12, 7, 8, tzinfo=UTC), reported_at=0.0
+        )
     }
 
     with patch(WRITE_BUDGET, 0.0):

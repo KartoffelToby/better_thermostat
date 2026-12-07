@@ -182,7 +182,7 @@ The states, the `actor` values and the event's name and data are a contract like
 
 The sensor updates at the end of every control cycle. Its values are a contract like the others on this page.
 
-The thermostat's `errors` attribute lists the TRVs that are `offline` or `setpoint_not_applied`, and the `device_error` device trigger fires on it. The sensor adds the reason for the others. It shows every TRV that is unreachable as `offline`, also where `errors` stays empty on purpose: during the grace period after a restart, and while an [availability guard](/faq/missing-entity/) says the heating is switched off. The diagnostics download carries the sensor's state as well.
+The thermostat's `errors` attribute lists the TRVs that are `offline` or `setpoint_not_applied`, and the `device_error` device trigger fires on it. The sensor adds the reason for the others. It shows every TRV that is unreachable and not released as `offline`, also where `errors` stays empty on purpose: during the grace period after a restart, and while an [availability guard](/faq/missing-entity/) says the heating is switched off. The diagnostics download carries the sensor's state as well.
 
 ## Algorithm sensors
 

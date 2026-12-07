@@ -2952,6 +2952,13 @@ async def control_trv(
                     # it is not written again takes the repeat once its
                     # keepalive is due.
                     _repeat = _valve_repeat_readback(self, entity_id, target_percent)
+                    if _repeat is ValveReadback.HOLDS:
+                        # The valve holds the position wanted, so a run of
+                        # refused writes or a failing channel is over, whether
+                        # or not a keepalive goes out now.
+                        self.real_trvs[entity_id].refused_valve_writes = 0
+                        _end_write_outage(self, entity_id, "valve adapter")
+                        _end_write_outage(self, entity_id, "valve override")
                     _safety_close = target_percent == 0 and (
                         trv_desired.suppression
                         in (Suppression.WINDOW, Suppression.DOOR)
@@ -2977,12 +2984,6 @@ async def control_trv(
                             entity_id,
                             target_percent,
                         )
-                        if _repeat is ValveReadback.HOLDS:
-                            # The valve holds the position wanted, so a run of
-                            # refused writes or a failing channel is over.
-                            self.real_trvs[entity_id].refused_valve_writes = 0
-                            _end_write_outage(self, entity_id, "valve adapter")
-                            _end_write_outage(self, entity_id, "valve override")
                     elif (
                         _refusal_wait := _valve_refusal_wait_remaining(
                             self, self.real_trvs[entity_id], safety_close=_safety_close
@@ -3379,6 +3380,10 @@ async def control_trv(
                                 entity_id,
                                 _budget_remaining(self, entity_id, "offset"),
                             )
+                    elif _command_confirmed:
+                        # The device holds the offset the room asks for, so a
+                        # write that raised on its way there is over.
+                        _end_write_outage(self, entity_id, "offset")
 
                 # An adapter reads an offset entity that reports nothing as
                 # 0.0, which is no offset the TRV holds.
