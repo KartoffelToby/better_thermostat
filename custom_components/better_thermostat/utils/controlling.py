@@ -35,6 +35,7 @@ from homeassistant.util.unit_conversion import TemperatureConverter
 
 from custom_components.better_thermostat.adapters.base import published_reading
 from custom_components.better_thermostat.adapters.delegate import (
+    VALVE_WRITE_PATHS,
     WritePath,
     calibration_entity_disabled,
     get_calibration_offset,
@@ -2969,11 +2970,18 @@ async def control_trv(
                     _repeat = _valve_repeat_readback(self, entity_id, target_percent)
                     if _repeat is ValveReadback.HOLDS:
                         # The valve holds the position wanted, so a run of
-                        # refused writes or a failing channel is over, whether
-                        # or not a keepalive goes out now.
-                        self.real_trvs[entity_id].refused_valve_writes = 0
-                        _end_write_outage(self, entity_id, "valve adapter")
-                        _end_write_outage(self, entity_id, "valve override")
+                        # refused writes is over, whether or not a keepalive
+                        # goes out now. So is the outage of the channel that
+                        # put the position there; the other channel's outage
+                        # stays until a write of its own goes through.
+                        _held_trv = self.real_trvs[entity_id]
+                        _held_trv.refused_valve_writes = 0
+                        if _held_trv.last_valve_method is not None:
+                            _end_write_outage(
+                                self,
+                                entity_id,
+                                VALVE_WRITE_PATHS[_held_trv.last_valve_method],
+                            )
                     _safety_close = target_percent == 0 and (
                         trv_desired.suppression
                         in (Suppression.WINDOW, Suppression.DOOR)

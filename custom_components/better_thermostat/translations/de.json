@@ -578,7 +578,9 @@
           "door_open": "abgeschaltet, weil eine Tür geöffnet wurde",
           "door_close": "heizt wieder, weil eine Tür geschlossen wurde",
           "target_changed": "hat die Solltemperatur geändert",
-          "cooling_target_changed": "hat den Kühl-Sollwert geändert"
+          "cooling_target_changed": "hat den Kühl-Sollwert geändert",
+          "mode_changed": "hat den Modus umgeschaltet",
+          "preset_changed": "hat die Voreinstellung geändert"
         }
       },
       "external_temp_ema": {
@@ -630,6 +632,7 @@
         "name": "Letzte Sollwertänderung",
         "state": {
           "set_temperature": "Sollwert gesetzt",
+          "set_hvac_mode": "Modus gesetzt",
           "preset": "Voreinstellung",
           "preset_temperature": "Temperatur der Voreinstellung",
           "trv": "Thermostatventil",
@@ -674,6 +677,55 @@
           },
           "temperature_unit": {
             "name": "Temperatureinheit"
+          }
+        }
+      },
+      "mode_change": {
+        "name": "Letzte Modusänderung",
+        "state": {
+          "set_temperature": "Sollwert gesetzt",
+          "set_hvac_mode": "Modus gesetzt",
+          "preset": "Voreinstellung",
+          "preset_temperature": "Temperatur der Voreinstellung",
+          "trv": "Thermostatventil",
+          "cooler": "Kühlgerät",
+          "range": "Gerätebereich",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "Geändert durch",
+            "state": {
+              "user": "Benutzer",
+              "automation": "Automatisierung",
+              "service": "Dienstaufruf",
+              "device": "Gerät",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "Geändert am"
+          },
+          "hvac_mode_before": {
+            "name": "Modus vorher"
+          },
+          "hvac_mode_after": {
+            "name": "Modus nachher"
+          },
+          "preset_before": {
+            "name": "Voreinstellung vorher"
+          },
+          "preset_after": {
+            "name": "Voreinstellung nachher"
+          },
+          "source_entity_id": {
+            "name": "Auslösendes Gerät"
+          },
+          "user_id": {
+            "name": "Benutzer-ID"
+          },
+          "context_id": {
+            "name": "Kontext-ID"
           }
         }
       },

@@ -26,6 +26,8 @@ DOMAIN: Final = "better_thermostat"
 # Fired on the bus whenever the thermostat records a change of its target.
 # The name and the data are a public contract: automations trigger on them.
 EVENT_TARGET_CHANGED: Final = "better_thermostat_target_changed"
+# Fired whenever the thermostat records a change of its HVAC mode or preset.
+EVENT_MODE_CHANGED: Final = "better_thermostat_mode_changed"
 
 # The oldest Home Assistant release the integration runs on. ``hacs.json``,
 # the README and the docs state the same release.

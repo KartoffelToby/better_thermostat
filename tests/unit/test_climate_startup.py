@@ -40,7 +40,7 @@ from custom_components.better_thermostat.climate import (
 )
 from custom_components.better_thermostat.core.clock import FakeClock
 from custom_components.better_thermostat.core.decide import KernelState
-from custom_components.better_thermostat.core.target_change import TargetChangeCause
+from custom_components.better_thermostat.core.target_change import ChangeCause
 from custom_components.better_thermostat.events.temperature import (
     PLATEAU_ACCEPT_WINDOW,
     trigger_temperature_change,
@@ -63,14 +63,13 @@ from custom_components.better_thermostat.utils.const import (
 )
 from custom_components.better_thermostat.utils.entry_schema import TrvSettings
 from custom_components.better_thermostat.utils.helpers import resolve_inbound_setpoint
+from custom_components.better_thermostat.utils.preset_manager import PresetManager
 from custom_components.better_thermostat.utils.state_manager import (
     FilterState,
     StateManager,
     ThermalStats,
 )
-from custom_components.better_thermostat.utils.target_changes import (
-    attribute_target_change,
-)
+from custom_components.better_thermostat.utils.target_changes import attribute_changes
 from custom_components.better_thermostat.utils.watcher import BatteryReading
 from tests.factories import ThermostatStandIn, make_trv, trv_record
 
@@ -4173,8 +4172,10 @@ class TestATrvThatArrivesAfterStartup:
         """The move of a target into the range the new TRV narrowed is the range's."""
         _room_with_a_trv_left_behind(bt, available=True)
         bt.heat_target_temperature = 27.0
+        bt.hvac_mode = HVACMode.HEAT
+        bt.preset_mgr = PresetManager()
         bt.target_changes.start_tracking()
-        attribute_target_change(bt)
+        attribute_changes(bt)
 
         def narrow(states):
             bt.bt_max_temp = 26.0
@@ -4187,7 +4188,7 @@ class TestATrvThatArrivesAfterStartup:
 
         change = bt.target_changes.latest
         assert change is not None
-        assert change.cause is TargetChangeCause.RANGE
+        assert change.cause is ChangeCause.RANGE
         assert (change.heat_before, change.heat_after) == (27.0, 26.0)
 
     @pytest.mark.asyncio

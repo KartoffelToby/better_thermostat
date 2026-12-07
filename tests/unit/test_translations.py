@@ -48,6 +48,7 @@ ENTITY_TRANSLATION_KEYS = {
         "pid_output",
         "pid_error",
         "target_change",
+        "mode_change",
         "trv_status",
     },
     "number": {

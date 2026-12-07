@@ -21,8 +21,8 @@ from custom_components.better_thermostat.core.clock import FakeClock
 from custom_components.better_thermostat.core.decide import running_kernel_state
 from custom_components.better_thermostat.core.recorder import FlightRecorder
 from custom_components.better_thermostat.core.target_change import (
-    TargetChangeActor,
-    TargetChangeCause,
+    ChangeActor,
+    ChangeCause,
 )
 from custom_components.better_thermostat.events.trv import trigger_trv_change
 from custom_components.better_thermostat.trv import Trv, UnreadReport
@@ -38,9 +38,8 @@ from custom_components.better_thermostat.utils.controlling import (
     refresh_cached_trv_modes,
 )
 from custom_components.better_thermostat.utils.helpers import SentCommand
-from custom_components.better_thermostat.utils.target_changes import (
-    attribute_target_change,
-)
+from custom_components.better_thermostat.utils.preset_manager import PresetManager
+from custom_components.better_thermostat.utils.target_changes import attribute_changes
 from tests.factories import ThermostatStandIn, trv_record
 
 ENTITY_ID = "climate.test_trv"
@@ -882,8 +881,9 @@ class TestHeldReportAgainstThePreviousState:
         self, thermostat, reported_states
     ):
         """The automation behind a turn a cycle held off is still named."""
+        thermostat.preset_mgr = PresetManager()
         thermostat.target_changes.start_tracking()
-        attribute_target_change(thermostat)
+        attribute_changes(thermostat)
         automation = Context(parent_id="the-trigger")
         previous = _reported_state("heat", setpoint=19.0)
         reported_states[ENTITY_ID] = State(
@@ -912,8 +912,8 @@ class TestHeldReportAgainstThePreviousState:
 
         change = thermostat.target_changes.latest
         assert change is not None
-        assert change.cause is TargetChangeCause.TRV
-        assert change.actor is TargetChangeActor.AUTOMATION
+        assert change.cause is ChangeCause.TRV
+        assert change.actor is ChangeActor.AUTOMATION
         assert change.context_id == automation.id
 
     @pytest.mark.asyncio
@@ -921,8 +921,9 @@ class TestHeldReportAgainstThePreviousState:
         self, thermostat, reported_states
     ):
         """A report that only repeats the held turn does not take it over."""
+        thermostat.preset_mgr = PresetManager()
         thermostat.target_changes.start_tracking()
-        attribute_target_change(thermostat)
+        attribute_changes(thermostat)
         automation = Context(parent_id="the-trigger")
         previous = _reported_state("heat", setpoint=19.0)
         turned = State(
@@ -960,7 +961,7 @@ class TestHeldReportAgainstThePreviousState:
         change = thermostat.target_changes.latest
         assert change is not None
         assert change.heat_after == 23.0
-        assert change.actor is TargetChangeActor.AUTOMATION
+        assert change.actor is ChangeActor.AUTOMATION
         assert change.context_id == automation.id
 
     @pytest.mark.asyncio
@@ -968,8 +969,9 @@ class TestHeldReportAgainstThePreviousState:
         self, thermostat, reported_states
     ):
         """The automation behind a turn a later off report hides is still named."""
+        thermostat.preset_mgr = PresetManager()
         thermostat.target_changes.start_tracking()
-        attribute_target_change(thermostat)
+        attribute_changes(thermostat)
         automation = Context(parent_id="the-trigger")
         turned = State(
             ENTITY_ID,
@@ -1001,8 +1003,8 @@ class TestHeldReportAgainstThePreviousState:
         assert thermostat.heat_target_temperature == 23.0
         change = thermostat.target_changes.latest
         assert change is not None
-        assert change.cause is TargetChangeCause.TRV
-        assert change.actor is TargetChangeActor.AUTOMATION
+        assert change.cause is ChangeCause.TRV
+        assert change.actor is ChangeActor.AUTOMATION
         assert change.context_id == automation.id
 
 

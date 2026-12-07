@@ -25,7 +25,7 @@ from custom_components.better_thermostat.calibration import (
     calculate_calibration_setpoint,
 )
 from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
-from custom_components.better_thermostat.core.target_change import TargetChangeCause
+from custom_components.better_thermostat.core.target_change import ChangeCause
 from custom_components.better_thermostat.events.cooler import cooling_writes_as_held
 from custom_components.better_thermostat.model_fixes.model_quirks import (
     lowest_setpoint,
@@ -71,7 +71,7 @@ from custom_components.better_thermostat.utils.helpers import (
 )
 from custom_components.better_thermostat.utils.hvac_action import parse_hvac_action
 from custom_components.better_thermostat.utils.scheduler import request_control_cycle
-from custom_components.better_thermostat.utils.target_changes import target_change_cause
+from custom_components.better_thermostat.utils.target_changes import change_cause
 
 if TYPE_CHECKING:
     from custom_components.better_thermostat.climate import BetterThermostat
@@ -1040,7 +1040,14 @@ async def trigger_trv_change(
                 # The decoded mode is the room's intent, which the service
                 # paths store the same way; get_hvac_bt_mode() publishes it as
                 # HEAT_COOL in a room with a cooler.
-                self.bt_hvac_mode = room_mode_intent(HVACMode(mapped_state))
+                with change_cause(
+                    self,
+                    ChangeCause.TRV,
+                    origin=_report_origin(self, report_context or event.context),
+                    device_report=True,
+                    entity_id=entity_id,
+                ):
+                    self.bt_hvac_mode = room_mode_intent(HVACMode(mapped_state))
 
     if (
         child_lock
@@ -1178,9 +1185,9 @@ async def trigger_trv_change(
                     self.device_name,
                     entity_id,
                 )
-            with target_change_cause(
+            with change_cause(
                 self,
-                TargetChangeCause.COOLER if _cooling_owns else TargetChangeCause.TRV,
+                ChangeCause.COOLER if _cooling_owns else ChangeCause.TRV,
                 origin=_report_origin(self, report_context or event.context),
                 device_report=True,
                 entity_id=entity_id,
@@ -1331,9 +1338,9 @@ async def trigger_trv_change(
             # all the same; the contact keeps the heating suppressed until it
             # closes.
             _room_before = (self.bt_hvac_mode, self.cool_target_temperature)
-            with target_change_cause(
+            with change_cause(
                 self,
-                TargetChangeCause.TRV,
+                ChangeCause.TRV,
                 origin=_report_origin(self, report_context or event.context),
                 device_report=True,
                 entity_id=entity_id,

@@ -1368,6 +1368,7 @@ class TestAClosedValveReportedOpen:
         bt = _control_bt()
         trv = bt.real_trvs["climate.trv"]
         trv.refused_valve_writes = 2
+        trv.last_valve_method = "adapter"
         trv.unreachable_write_channels = {
             "valve adapter": WriteOutage(
                 since=datetime(2026, 12, 7, 8, tzinfo=UTC), reported_at=0.0
@@ -1386,6 +1387,7 @@ class TestAClosedValveReportedOpen:
         bt = _control_bt()
         trv = bt.real_trvs["climate.trv"]
         trv.refused_valve_writes = 2
+        trv.last_valve_method = "adapter"
         trv.unreachable_write_channels = {
             "valve adapter": WriteOutage(
                 since=datetime(2026, 12, 7, 8, tzinfo=UTC), reported_at=0.0
@@ -1400,6 +1402,23 @@ class TestAClosedValveReportedOpen:
 
         assert trv.refused_valve_writes == 0
         assert trv.unreachable_write_channels == {}
+
+    @pytest.mark.asyncio
+    async def test_a_valve_holding_its_target_leaves_the_other_channels_outage(self):
+        """Only the channel that put the position there is back in reach."""
+        bt = _control_bt()
+        trv = bt.real_trvs["climate.trv"]
+        trv.last_valve_method = "adapter"
+        since = datetime(2026, 12, 7, 8, tzinfo=UTC)
+        trv.unreachable_write_channels = {
+            "valve adapter": WriteOutage(since=since, reported_at=0.0),
+            "valve override": WriteOutage(since=since, reported_at=0.0),
+        }
+
+        with patch(f"{_CTRL}._valve_repeat_readback", return_value=ValveReadback.HOLDS):
+            assert await self._close(0.0, bt=bt) == []
+
+        assert set(trv.unreachable_write_channels) == {"valve override"}
 
 
 class TestReconcileOnADualRoleEntity:

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 from homeassistant.components.climate.const import HVACMode
 from homeassistant.core import State
 
-from custom_components.better_thermostat.core.target_change import TargetChangeCause
+from custom_components.better_thermostat.core.target_change import ChangeCause
 from custom_components.better_thermostat.utils.helpers import (
     COOLER_SETPOINT_KEYS,
     SentCommand,
@@ -31,7 +31,7 @@ from custom_components.better_thermostat.utils.helpers import (
     state_says_nothing,
 )
 from custom_components.better_thermostat.utils.scheduler import request_control_cycle
-from custom_components.better_thermostat.utils.target_changes import target_change_cause
+from custom_components.better_thermostat.utils.target_changes import change_cause
 
 if TYPE_CHECKING:
     from homeassistant.core import Event, EventStateChangedData
@@ -223,12 +223,17 @@ async def trigger_cooler_change(
             _new_cooling_setpoint.raw - _settled
         ) < setpoint_echo_window(_step)
     if self.cool_target_temperature is None and not _cooling_report:
-        if (
-            self._seed_cool_target_from_preset(
+        with change_cause(
+            self,
+            ChangeCause.COOLER,
+            origin=event.context,
+            device_report=True,
+            entity_id=entity_id,
+        ):
+            _seeded = self._seed_cool_target_from_preset(
                 entity_id, f"reports mode {new_state.state}"
             )
-            and self.bt_hvac_mode != HVACMode.OFF
-        ):
+        if _seeded and self.bt_hvac_mode != HVACMode.OFF:
             _main_change = True
     elif _new_cooling_setpoint is not None and self.cool_target_temperature is None:
         # An unknown cool target holds the cooler OFF on every control cycle,
@@ -239,9 +244,9 @@ async def trigger_cooler_change(
         # there is; taking it loses no user intent because the field carries
         # none, and it cannot be an echo either, because no setpoint is written
         # to the cooler while the target is unknown.
-        with target_change_cause(
+        with change_cause(
             self,
-            TargetChangeCause.COOLER,
+            ChangeCause.COOLER,
             origin=event.context,
             device_report=True,
             entity_id=entity_id,
@@ -322,9 +327,9 @@ async def trigger_cooler_change(
                     self.heat_target_temperature,
                     _adopted_cooling_setpoint,
                 )
-            with target_change_cause(
+            with change_cause(
                 self,
-                TargetChangeCause.COOLER,
+                ChangeCause.COOLER,
                 origin=event.context,
                 device_report=True,
                 entity_id=entity_id,

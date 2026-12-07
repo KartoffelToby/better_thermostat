@@ -25,9 +25,7 @@ from pytest_homeassistant.common import MockConfigEntry, mock_restore_cache
 from custom_components.better_thermostat.diagnostics import (
     async_get_config_entry_diagnostics,
 )
-from custom_components.better_thermostat.utils.target_changes import (
-    attribute_target_change,
-)
+from custom_components.better_thermostat.utils.target_changes import attribute_changes
 
 from .conftest import (
     BT_ENTITY,
@@ -476,6 +474,29 @@ async def test_a_turn_at_a_trv_that_cools_names_the_cooler(hass):
     assert state.attributes["cool_target_after"] == 23.0
 
 
+async def test_a_cooler_back_off_seeds_the_cool_target_as_the_cooler(hass):
+    """The preset fills the cooling target a cooler back in OFF leaves unknown."""
+    (_, cooler) = await build_devices(hass, GENERIC_HEAT_TRV, ROOM_AC_COOLER)
+    cooler.set_available(False)
+    set_room_sensor(hass, 22.0)
+    entry = make_entry(SEPARATE_COOLER)
+    await setup_entry(hass, entry)
+    bt = await wait_for_startup(hass, entry)
+    assert bt.cool_target_temperature is None
+
+    with patch(WRITE_BUDGET, 0.0), patch(COOLER_RESEND, 0.0):
+        cooler._attr_hvac_mode = HVACMode.OFF
+        cooler.async_set_context(Context())
+        cooler.set_available(True)
+        await hass.async_block_till_done()
+
+    assert await wait_for(hass, lambda: bt.cool_target_temperature is not None)
+    state = hass.states.get(_sensor_id(hass, bt))
+    assert state.state == "cooler"
+    assert state.attributes["source_entity_id"] == cooler.entity_id
+    assert state.attributes["cool_target_before"] is None
+
+
 async def test_a_cooler_back_with_a_setpoint_seeds_the_cool_target_as_the_cooler(hass):
     """A cooler away at the start names itself for the cooling target it seeds."""
     (_, cooler) = await build_devices(hass, GENERIC_HEAT_TRV, ROOM_AC_COOLER)
@@ -558,7 +579,7 @@ async def test_a_change_that_leaves_the_published_state_is_published(hass):
     bt, _ = await _room(hass)
 
     bt.cool_target_temperature = 26.0
-    attribute_target_change(bt)
+    attribute_changes(bt)
     await hass.async_block_till_done()
 
     state = hass.states.get(_sensor_id(hass, bt))

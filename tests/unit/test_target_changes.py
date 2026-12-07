@@ -3,32 +3,39 @@
 from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
+from homeassistant.components.climate import HVACMode
 from homeassistant.const import UnitOfTemperature
 from homeassistant.core import Context
 import pytest
 
 from custom_components.better_thermostat.core.target_change import (
+    ChangeActor,
+    ChangeCause,
     TargetChange,
-    TargetChangeActor,
-    TargetChangeCause,
     actor_of,
 )
 from custom_components.better_thermostat.sensor import (
     BetterThermostatTargetChangeSensor,
 )
+from custom_components.better_thermostat.utils.preset_manager import PresetManager
 from custom_components.better_thermostat.utils.target_changes import (
     TARGET_CHANGE_HISTORY,
-    attribute_target_change,
+    attribute_changes,
+    change_cause,
     target_change_attributes,
-    target_change_cause,
 )
 from tests.factories import ThermostatStandIn
 
 
 def _tracking_thermostat(heat: float = 20.0, cool: float | None = None):
-    bt = ThermostatStandIn(heat_target_temperature=heat, cool_target_temperature=cool)
+    bt = ThermostatStandIn(
+        heat_target_temperature=heat,
+        cool_target_temperature=cool,
+        hvac_mode=HVACMode.HEAT,
+        preset_mgr=PresetManager(),
+    )
     bt.target_changes.start_tracking()
-    attribute_target_change(bt)
+    attribute_changes(bt)
     return bt
 
 
@@ -37,26 +44,26 @@ class TestActor:
     def test_a_user_is_named_first(self, device_report):
         assert (
             actor_of(user_id="u", parent_id="p", device_report=device_report)
-            is TargetChangeActor.USER
+            is ChangeActor.USER
         )
 
     @pytest.mark.parametrize("device_report", [True, False])
     def test_a_parent_names_an_automation(self, device_report):
         assert (
             actor_of(user_id=None, parent_id="p", device_report=device_report)
-            is TargetChangeActor.AUTOMATION
+            is ChangeActor.AUTOMATION
         )
 
     def test_a_bare_report_is_the_devices(self):
         assert (
             actor_of(user_id=None, parent_id=None, device_report=True)
-            is TargetChangeActor.DEVICE
+            is ChangeActor.DEVICE
         )
 
     def test_a_bare_call_is_a_service_call(self):
         assert (
             actor_of(user_id=None, parent_id=None, device_report=False)
-            is TargetChangeActor.SERVICE
+            is ChangeActor.SERVICE
         )
 
 
@@ -64,23 +71,23 @@ class TestTheLog:
     def test_nothing_is_recorded_before_tracking_starts(self):
         bt = ThermostatStandIn()
         bt.heat_target_temperature = 25.0
-        assert attribute_target_change(bt) is None
+        assert attribute_changes(bt) is None
         assert bt.target_changes.latest is None
 
     def test_the_first_targets_seen_are_the_reference(self):
         bt = _tracking_thermostat(heat=20.0)
         assert bt.target_changes.latest is None
-        assert attribute_target_change(bt) is None
+        assert attribute_changes(bt) is None
 
     def test_a_move_without_a_declared_cause_is_the_thermostats(self):
         bt = _tracking_thermostat(heat=20.0)
         bt.heat_target_temperature = 18.5
 
-        change = attribute_target_change(bt)
+        change = attribute_changes(bt)
 
         assert change is not None
-        assert change.cause is TargetChangeCause.OTHER
-        assert change.actor is TargetChangeActor.BETTER_THERMOSTAT
+        assert change.cause is ChangeCause.OTHER
+        assert change.actor is ChangeActor.BETTER_THERMOSTAT
         assert (change.heat_before, change.heat_after) == (20.0, 18.5)
         assert bt.target_changes.latest is change
 
@@ -88,14 +95,14 @@ class TestTheLog:
         bt = _tracking_thermostat(heat=20.0, cool=25.0)
         call = Context(user_id="a-user")
 
-        with target_change_cause(bt, TargetChangeCause.SET_TEMPERATURE, origin=call):
+        with change_cause(bt, ChangeCause.SET_TEMPERATURE, origin=call):
             bt.heat_target_temperature = 21.0
             bt.cool_target_temperature = 26.0
 
         change = bt.target_changes.latest
         assert change is not None
-        assert change.cause is TargetChangeCause.SET_TEMPERATURE
-        assert change.actor is TargetChangeActor.USER
+        assert change.cause is ChangeCause.SET_TEMPERATURE
+        assert change.actor is ChangeActor.USER
         assert change.user_id == "a-user"
         assert change.context_id == call.id
         assert (change.cool_before, change.cool_after) == (25.0, 26.0)
@@ -103,20 +110,20 @@ class TestTheLog:
     def test_a_cause_without_a_call_is_the_thermostats(self):
         bt = _tracking_thermostat(heat=20.0)
 
-        with target_change_cause(bt, TargetChangeCause.RANGE):
+        with change_cause(bt, ChangeCause.RANGE):
             bt.heat_target_temperature = 19.0
 
         change = bt.target_changes.latest
         assert change is not None
-        assert change.cause is TargetChangeCause.RANGE
-        assert change.actor is TargetChangeActor.BETTER_THERMOSTAT
+        assert change.cause is ChangeCause.RANGE
+        assert change.actor is ChangeActor.BETTER_THERMOSTAT
 
     def test_a_device_report_names_the_device(self):
         bt = _tracking_thermostat(heat=20.0)
 
-        with target_change_cause(
+        with change_cause(
             bt,
-            TargetChangeCause.TRV,
+            ChangeCause.TRV,
             origin=Context(),
             device_report=True,
             entity_id="climate.trv",
@@ -125,36 +132,32 @@ class TestTheLog:
 
         change = bt.target_changes.latest
         assert change is not None
-        assert change.actor is TargetChangeActor.DEVICE
+        assert change.actor is ChangeActor.DEVICE
         assert change.entity_id == "climate.trv"
 
     def test_a_move_before_the_block_is_not_the_blocks(self):
         bt = _tracking_thermostat(heat=20.0)
         bt.heat_target_temperature = 19.0
 
-        with target_change_cause(bt, TargetChangeCause.PRESET, origin=Context()):
+        with change_cause(bt, ChangeCause.PRESET, origin=Context()):
             first = bt.target_changes.latest
             bt.heat_target_temperature = 17.0
 
         assert first is not None
-        assert first.cause is TargetChangeCause.OTHER
-        assert bt.target_changes.latest.cause is TargetChangeCause.PRESET
+        assert first.cause is ChangeCause.OTHER
+        assert bt.target_changes.latest.cause is ChangeCause.PRESET
         assert bt.target_changes.latest.heat_before == 19.0
 
     def test_the_outer_cause_holds_inside_a_nested_one(self):
         bt = _tracking_thermostat(heat=20.0)
 
         with (
-            target_change_cause(
-                bt, TargetChangeCause.PRESET_TEMPERATURE, origin=Context()
-            ),
-            target_change_cause(
-                bt, TargetChangeCause.SET_TEMPERATURE, origin=Context()
-            ),
+            change_cause(bt, ChangeCause.PRESET_TEMPERATURE, origin=Context()),
+            change_cause(bt, ChangeCause.SET_TEMPERATURE, origin=Context()),
         ):
             bt.heat_target_temperature = 18.0
 
-        assert bt.target_changes.latest.cause is TargetChangeCause.PRESET_TEMPERATURE
+        assert bt.target_changes.latest.cause is ChangeCause.PRESET_TEMPERATURE
         assert bt.target_changes.declared is None
 
     def test_the_cause_ends_with_its_block_when_it_raises(self):
@@ -162,29 +165,53 @@ class TestTheLog:
 
         with (
             pytest.raises(RuntimeError),
-            target_change_cause(bt, TargetChangeCause.PRESET, origin=Context()),
+            change_cause(bt, ChangeCause.PRESET, origin=Context()),
         ):
             bt.heat_target_temperature = 18.0
             raise RuntimeError
 
-        assert bt.target_changes.latest.cause is TargetChangeCause.PRESET
+        assert bt.target_changes.latest.cause is ChangeCause.PRESET
         assert bt.target_changes.declared is None
 
     def test_the_log_keeps_the_latest_changes_oldest_first(self):
         bt = _tracking_thermostat(heat=20.0)
         for step in range(TARGET_CHANGE_HISTORY + 1):
             bt.heat_target_temperature = 21.0 + step
-            attribute_target_change(bt)
+            attribute_changes(bt)
 
         history = bt.target_changes.history
         assert len(history) == TARGET_CHANGE_HISTORY
         assert history[0].heat_after == 22.0
         assert history[-1] is bt.target_changes.latest
 
+    def test_a_mode_and_a_preset_are_recorded_under_the_same_cause(self):
+        bt = _tracking_thermostat(heat=20.0)
+        call = Context(user_id="a-user")
+
+        with change_cause(bt, ChangeCause.PRESET, origin=call):
+            bt.preset_mgr.mode = "away"
+            bt.hvac_mode = HVACMode.OFF
+            bt.heat_target_temperature = 16.0
+
+        mode = bt.target_changes.latest_mode
+        assert mode is not None
+        assert mode.cause is ChangeCause.PRESET
+        assert mode.actor is ChangeActor.USER
+        assert (mode.hvac_mode_before, mode.hvac_mode_after) == ("heat", "off")
+        assert (mode.preset_before, mode.preset_after) == ("none", "away")
+        assert bt.target_changes.latest.cause is ChangeCause.PRESET
+        assert list(bt.target_changes.mode_history) == [mode]
+
+    def test_a_move_of_the_target_alone_records_no_mode_change(self):
+        bt = _tracking_thermostat(heat=20.0)
+        bt.heat_target_temperature = 21.0
+        attribute_changes(bt)
+        assert bt.target_changes.latest_mode is None
+
     def test_a_block_that_moves_nothing_records_nothing(self):
         bt = _tracking_thermostat(heat=20.0)
 
-        with target_change_cause(bt, TargetChangeCause.PRESET, origin=Context()):
+        with change_cause(bt, ChangeCause.PRESET, origin=Context()):
             pass
 
         assert bt.target_changes.latest is None
@@ -197,8 +224,8 @@ def _hass(unit: UnitOfTemperature) -> MagicMock:
 
 
 _CHANGE = TargetChange(
-    cause=TargetChangeCause.TRV,
-    actor=TargetChangeActor.DEVICE,
+    cause=ChangeCause.TRV,
+    actor=ChangeActor.DEVICE,
     changed_at=datetime(2026, 12, 7, 12, 0, tzinfo=UTC),
     heat_before=20.0,
     heat_after=22.0,
@@ -256,4 +283,4 @@ class TestTheSensor:
 
     def test_the_options_are_the_causes(self):
         sensor, _ = self._sensor(None)
-        assert sensor.options == [cause.value for cause in TargetChangeCause]
+        assert sensor.options == [cause.value for cause in ChangeCause]

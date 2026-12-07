@@ -12,9 +12,11 @@ from homeassistant.components.logbook.const import (
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.translation import async_get_cached_translations
 
-from .utils.const import DOMAIN, EVENT_TARGET_CHANGED
+from .utils.const import DOMAIN, EVENT_MODE_CHANGED, EVENT_TARGET_CHANGED
 
 _ENTITY_KEY = f"component.{DOMAIN}.entity.sensor"
+# Home Assistant's own names for the HVAC modes and presets of a climate.
+_CLIMATE_KEY = "component.climate.entity_component._"
 
 # The phrase when only the cooling target moved; any other change names
 # the heating target. Home Assistant translates entity states without
@@ -22,6 +24,10 @@ _ENTITY_KEY = f"component.{DOMAIN}.entity.sensor"
 # reads the same way.
 _HEATING_MESSAGE = "changed the target temperature"
 _COOLING_MESSAGE = "changed the cooling target"
+# The phrase when the HVAC mode moved; one where only the preset moved
+# names the preset.
+_MODE_MESSAGE = "switched the mode"
+_PRESET_MESSAGE = "changed the preset"
 
 
 @callback
@@ -53,6 +59,28 @@ def async_describe_events(
 
     async_describe_event(DOMAIN, EVENT_TARGET_CHANGED, describe_target_change)
 
+    @callback
+    def describe_mode_change(event: Event) -> dict[str, str]:
+        """Name the thermostat and say what switched its mode or preset."""
+        data = event.data
+        entity_id = str(data.get("entity_id") or "")
+        state = hass.states.get(entity_id)
+        translations = {
+            **async_get_cached_translations(
+                hass, hass.config.language, "entity_component", "climate"
+            ),
+            **async_get_cached_translations(
+                hass, hass.config.language, "entity", DOMAIN
+            ),
+        }
+        return {
+            LOGBOOK_ENTRY_NAME: state.name if state is not None else entity_id,
+            LOGBOOK_ENTRY_MESSAGE: mode_change_message(data, translations),
+            LOGBOOK_ENTRY_ENTITY_ID: entity_id,
+        }
+
+    async_describe_event(DOMAIN, EVENT_MODE_CHANGED, describe_mode_change)
+
 
 def target_change_message(
     data: Mapping[str, object], translations: Mapping[str, str], unit: str
@@ -83,10 +111,75 @@ def target_change_message(
         else ("cooling_target_changed", _COOLING_MESSAGE)
     )
     phrase = translations.get(f"{_ENTITY_KEY}.logbook.state.{key}", fallback)
+    return _sentence(
+        phrase,
+        _temperature(data.get(f"{channel}_target_before"), unit),
+        _temperature(data.get(f"{channel}_target_after"), unit),
+        data,
+        translations,
+    )
+
+
+def mode_change_message(
+    data: Mapping[str, object], translations: Mapping[str, str]
+) -> str:
+    """Return the logbook sentence for one change of the mode or the preset.
+
+    Parameters
+    ----------
+    data : Mapping[str, object]
+        The data of the event.
+    translations : Mapping[str, str]
+        The integration's entity translations and Home Assistant's climate
+        translations in the user's language, as Home Assistant caches them;
+        a missing one falls back to English, a missing mode or preset name
+        to its raw value.
+
+    Returns
+    -------
+    str
+        The sentence that follows the thermostat's name.
+    """
+    mode_moved = data.get("hvac_mode_before") != data.get("hvac_mode_after")
+    setting, key, fallback = (
+        ("hvac_mode", "mode_changed", _MODE_MESSAGE)
+        if mode_moved
+        else ("preset", "preset_changed", _PRESET_MESSAGE)
+    )
+    phrase = translations.get(f"{_ENTITY_KEY}.logbook.state.{key}", fallback)
+    value_key = (
+        f"{_CLIMATE_KEY}.state"
+        if setting == "hvac_mode"
+        else f"{_CLIMATE_KEY}.state_attributes.preset_mode.state"
+    )
+
+    def shown(value: object) -> str:
+        if not value:
+            return "-"
+        return translations.get(f"{value_key}.{value}", str(value))
+
+    return _sentence(
+        phrase,
+        shown(data.get(f"{setting}_before")),
+        shown(data.get(f"{setting}_after")),
+        data,
+        translations,
+    )
+
+
+def _sentence(
+    phrase: str,
+    before: str,
+    after: str,
+    data: Mapping[str, object],
+    translations: Mapping[str, str],
+) -> str:
+    """Return the phrase, both values and the cause and actor of a change.
+
+    The cause and the actor are named in the user's language.
+    """
     cause = str(data.get("cause"))
     actor = str(data.get("actor"))
-    before = _temperature(data.get(f"{channel}_target_before"), unit)
-    after = _temperature(data.get(f"{channel}_target_after"), unit)
     cause_name = translations.get(f"{_ENTITY_KEY}.target_change.state.{cause}", cause)
     actor_name = translations.get(
         f"{_ENTITY_KEY}.target_change.state_attributes.actor.state.{actor}", actor
