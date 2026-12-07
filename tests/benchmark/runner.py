@@ -11,14 +11,18 @@ Usage::
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
+from functools import partial
 import math
 import sys
 from typing import Any, Protocol
 import zlib
 
 from custom_components.better_thermostat.core.watchdog import CONTROL_TICK_S
+from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
+    make_plant_prior,
+)
 
 from .actuator import Actuator, ActuatorParams, ActuatorProfile
 from .adapters.base import BenchmarkContext, ControlCycleGate, ControllerAdapter
@@ -595,12 +599,44 @@ PLANT_AWARE_FACTORIES: dict[str, Callable[[PlantParams], ControllerAdapter]] = {
 }
 
 
-def _make_adapter(name: str, plant_override: PlantParams | None) -> ControllerAdapter:
+#: Row name prefix of the MPC v2 rows ``--mpc-v2-prior-tau`` adds.
+MPC_V2_PRIOR_TAU_ROW_PREFIX = "mpc_v2@tau"
+
+
+def _mpc_v2_with_prior_tau(tau_room_minutes: float, name: str) -> MpcV2Adapter:
+    """Build the MPC v2 adapter whose default prior has the given room τ."""
+    adapter = MpcV2Adapter(
+        plant=replace(make_plant_prior(), tau_room_min=tau_room_minutes)
+    )
+    adapter.name = name
+    return adapter
+
+
+def mpc_v2_prior_tau_factories(
+    tau_room_minutes: Iterable[float],
+) -> dict[str, Callable[[], ControllerAdapter]]:
+    """Return one ``mpc_v2@tau<N>`` row factory per prior room time constant.
+
+    Each row is the default ``mpc_v2`` row with only ``tau_room_min`` of its
+    plant prior replaced. A repeated value yields one row.
+    """
+    factories: dict[str, Callable[[], ControllerAdapter]] = {}
+    for tau in tau_room_minutes:
+        name = f"{MPC_V2_PRIOR_TAU_ROW_PREFIX}{tau:g}"
+        factories[name] = partial(_mpc_v2_with_prior_tau, tau, name)
+    return factories
+
+
+def _make_adapter(
+    name: str,
+    plant_override: PlantParams | None,
+    factories: dict[str, Callable[[], ControllerAdapter]] = ADAPTER_FACTORIES,
+) -> ControllerAdapter:
     """Instantiate an adapter, threading plant params into model-aware adapters."""
     plant_aware_factory = PLANT_AWARE_FACTORIES.get(name)
     if plant_override is not None and plant_aware_factory is not None:
         return plant_aware_factory(plant_override)
-    return ADAPTER_FACTORIES[name]()
+    return factories[name]()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -613,7 +649,19 @@ def main(argv: list[str] | None = None) -> int:
         help=(
             "Controller(s) to run. Choices: "
             f"{sorted(ADAPTER_FACTORIES.keys())}. Repeat for multiple. "
-            "Omit for all."
+            "Omit for all, or for none when --mpc-v2-prior-tau is given."
+        ),
+    )
+    parser.add_argument(
+        "--mpc-v2-prior-tau",
+        action="append",
+        type=float,
+        default=[],
+        metavar="MINUTES",
+        help=(
+            "Add a row mpc_v2@tau<MINUTES>: mpc_v2 with the room time constant "
+            "of its plant prior set to MINUTES. Repeat for a sweep. Works with "
+            "--plant, --plant-sweep and --seeds."
         ),
     )
     parser.add_argument(
@@ -772,13 +820,28 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
+    if any(not math.isfinite(tau) or tau <= 0.0 for tau in args.mpc_v2_prior_tau):
+        print("--mpc-v2-prior-tau must be finite and > 0", file=sys.stderr)
+        return 2
+    if args.mpc_v2_prior_tau and args.multi_trv:
+        print("--mpc-v2-prior-tau cannot be combined with --multi-trv", file=sys.stderr)
+        return 2
 
-    controllers = args.controller or list(ADAPTER_FACTORIES.keys())
+    prior_tau_factories = mpc_v2_prior_tau_factories(args.mpc_v2_prior_tau)
+    args.adapter_factories = {**ADAPTER_FACTORIES, **prior_tau_factories}
+    controllers: list[str]
+    if args.controller:
+        controllers = list(args.controller)
+    elif prior_tau_factories:
+        controllers = []
+    else:
+        controllers = list(ADAPTER_FACTORIES.keys())
+    controllers.extend(name for name in prior_tau_factories if name not in controllers)
     scenarios = args.scenario or list(ALL_SCENARIOS.keys())
 
     # Validate names before any filtering indexes into the registries.
     for c in controllers:
-        if c not in ADAPTER_FACTORIES:
+        if c not in args.adapter_factories:
             print(f"Unknown controller: {c}", file=sys.stderr)
             return 2
     for s in scenarios:
@@ -873,7 +936,7 @@ def main(argv: list[str] | None = None) -> int:
                 adapter_plant = (
                     plant_override if plant_override is not None else scen.plant
                 )
-                adapter = _make_adapter(c, adapter_plant)
+                adapter = _make_adapter(c, adapter_plant, args.adapter_factories)
                 section.append(
                     run_scenario(
                         adapter,
@@ -993,7 +1056,7 @@ def _score_over_seeds(
             ).metrics
             block.extend(
                 run_scenario(
-                    _make_adapter(c, scen.plant),
+                    _make_adapter(c, scen.plant, args.adapter_factories),
                     scen,
                     step_s=args.step_s,
                     stabilisation_min=args.stabilisation_min,

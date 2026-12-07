@@ -13,9 +13,13 @@ import io
 
 import pytest
 
+from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
+    make_plant_prior,
+)
 from tests.benchmark import runner
 from tests.benchmark.adapters.base import ControllerAdapter
 from tests.benchmark.adapters.baselines import LinearPAdapter
+from tests.benchmark.adapters.mpc_v2_adapter import MpcV2Adapter
 from tests.benchmark.plant import PlantParams
 from tests.benchmark.reporter import ScenarioResult
 from tests.benchmark.runner import main, run_scenario
@@ -405,3 +409,131 @@ def test_main_rejects_unusable_sensor_flags(extra: list[str]) -> None:
     rc, out = _run(["--controller", "linear_p", *extra])
     assert rc == 2
     assert "--sensor-noise, --report-threshold" in out
+
+
+def test_prior_tau_rows_carry_their_tau_and_the_default_prior_otherwise():
+    """Each row is the default prior with only the room time constant replaced."""
+    factories = runner.mpc_v2_prior_tau_factories([60.0, 62.5, 60.0])
+    assert list(factories) == ["mpc_v2@tau60", "mpc_v2@tau62.5"]
+    for name, tau in (("mpc_v2@tau60", 60.0), ("mpc_v2@tau62.5", 62.5)):
+        adapter = factories[name]()
+        assert isinstance(adapter, MpcV2Adapter)
+        assert adapter.name == name
+        assert adapter._params.plant == replace(make_plant_prior(), tau_room_min=tau)
+    assert not set(factories) & set(runner.ADAPTER_FACTORIES)
+
+
+def _record_adapters(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, float]]:
+    """Record the name and prior τ of every MPC v2 adapter the runner drives."""
+    seen: list[tuple[str, float]] = []
+    real_run_scenario = runner.run_scenario
+
+    def _recording_run_scenario(
+        adapter: ControllerAdapter,
+        scenario: ScenarioConfig,
+        *,
+        step_s: float,
+        stabilisation_min: float,
+        plant_params: PlantParams | None = None,
+        learned_sensor: bool = False,
+    ) -> ScenarioResult:
+        if isinstance(adapter, MpcV2Adapter):
+            seen.append((adapter.name, adapter._params.plant.tau_room_min))
+        return real_run_scenario(
+            adapter,
+            scenario,
+            step_s=step_s,
+            plant_params=plant_params,
+            stabilisation_min=stabilisation_min,
+            learned_sensor=learned_sensor,
+        )
+
+    monkeypatch.setattr(runner, "run_scenario", _recording_run_scenario)
+    return seen
+
+
+@pytest.mark.parametrize(
+    ("extra", "runs_per_row"),
+    [
+        pytest.param([], 1, id="scenario-plant"),
+        pytest.param(["--plant", "fast_small"], 1, id="plant"),
+        pytest.param(["--seeds", "2"], 2, id="seeds"),
+        pytest.param(["--plant-sweep"], 5, id="plant-sweep"),
+    ],
+)
+def test_main_runs_only_the_prior_tau_rows_without_a_controller(
+    monkeypatch: pytest.MonkeyPatch, extra: list[str], runs_per_row: int
+) -> None:
+    """Without --controller the sweep runs its rows and nothing else."""
+    seen = _record_adapters(monkeypatch)
+    rc, out = _run(
+        [
+            "--mpc-v2-prior-tau",
+            "60",
+            "--mpc-v2-prior-tau",
+            "1500",
+            "--scenario",
+            "S01_setpoint_step_small",
+            "--stabilisation-min",
+            "0",
+            "--step-s",
+            "60",
+            *extra,
+        ]
+    )
+    assert rc == 0
+    assert "mpc_v2@tau60 " in out
+    assert "mpc_v2@tau1500 " in out
+    assert "linear_p" not in out
+    assert seen == [("mpc_v2@tau60", 60.0), ("mpc_v2@tau1500", 1500.0)] * runs_per_row
+
+
+def test_main_adds_the_prior_tau_rows_to_the_named_controllers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A named controller and a sweep row run side by side."""
+    seen = _record_adapters(monkeypatch)
+    rc, out = _run(
+        [
+            "--controller",
+            "mpc_v2",
+            "--mpc-v2-prior-tau",
+            "120",
+            "--scenario",
+            "S01_setpoint_step_small",
+            "--stabilisation-min",
+            "0",
+            "--step-s",
+            "60",
+        ]
+    )
+    assert rc == 0
+    assert seen == [
+        ("mpc_v2", make_plant_prior().tau_room_min),
+        ("mpc_v2@tau120", 120.0),
+    ]
+    assert "mpc_v2@tau120 " in out
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        pytest.param(["--mpc-v2-prior-tau", "0"], id="zero"),
+        pytest.param(["--mpc-v2-prior-tau", "-60"], id="negative"),
+        pytest.param(["--mpc-v2-prior-tau", "nan"], id="nan"),
+        pytest.param(["--mpc-v2-prior-tau", "inf"], id="infinite"),
+        pytest.param(["--mpc-v2-prior-tau", "60", "--multi-trv"], id="multi-trv"),
+    ],
+)
+def test_main_rejects_unusable_prior_tau(extra: list[str]) -> None:
+    """A non-positive τ or a multi-TRV run exits with code 2."""
+    rc, out = _run(["--controller", "linear_p", *extra])
+    assert rc == 2
+    assert "--mpc-v2-prior-tau" in out
+
+
+def test_main_knows_a_prior_tau_row_only_through_the_flag() -> None:
+    """The sweep rows are not registered controllers."""
+    rc, out = _run(["--controller", "mpc_v2@tau60"])
+    assert rc == 2
+    assert "Unknown controller" in out

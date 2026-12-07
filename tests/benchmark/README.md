@@ -61,6 +61,7 @@ the four vendor presets, so they aggregate more runs than direct rows.
 | `uv run python -m tests.benchmark.runner --multi-trv` | Add multi-TRV matrices (parallel radiators sharing one room) |
 | `uv run python -m tests.benchmark.runner --plant-sweep` | Realistic + DOE envelope classes, cross-plant summary |
 | `uv run python -m tests.benchmark.runner --report-threshold 0.5 --heartbeat-s 3600 --learned-sensor` | A sensor that reports on a 0.5 K change or hourly, with MPC v2 past its first day |
+| `uv run python -m tests.benchmark.runner --mpc-v2-prior-tau 120 --mpc-v2-prior-tau 1500 --plant fast_small` | MPC v2 with its prior room time constant at 120 and 1500 min, on the fast room |
 
 Each scenario draws its sensor noise from a fixed seed, so every run is
 reproducible. A single seed is one realisation, though: across five
@@ -311,6 +312,34 @@ scenario, so the two rows bracket the first day of a new installation: the
 480 min prior is the more favourable start, the 1500 min prior the one that
 ships. On the default scenarios the shipped prior scores lower overall,
 mostly on actuator wear.
+
+### Prior time constant sweep (`--mpc-v2-prior-tau`)
+
+Each `--mpc-v2-prior-tau MINUTES` adds a row `mpc_v2@tau<MINUTES>`: the
+`mpc_v2` row with only the room time constant of its plant prior replaced.
+The rows are not registered controllers, so `--controller` does not accept
+them; without `--controller` a run scores the sweep rows alone. They work
+with `--plant`, `--plant-sweep` and `--seeds`, not with `--multi-trv`.
+On the AUTO preset production derives the prior from the learned heat-loss
+rate, which is capped at 0.05 °C/min; at the assumed 15 K indoor–outdoor
+difference that gives a room time constant of at least 300 min. A faster
+prior comes only from the small-room preset (180 min) or an offline
+re-identification, and no registered row starts from either, so these rows
+are the way to score one.
+
+Overall score, balanced profile, one seed, 38 scenarios:
+
+| plant | τ 60 | 120 | 180 | 240 | 480 | 960 | 1500 | 2000 |
+|---|---|---|---|---|---|---|---|---|
+| scenario default | 0.770 | 0.800 | 0.814 | 0.832 | **0.852** | 0.816 | 0.753 | 0.732 |
+| `fast_small` | 0.776 | **0.779** | 0.741 | 0.684 | 0.574 | 0.485 | 0.463 | 0.436 |
+| `standard_rc3` | 0.456 | **0.555** | 0.527 | 0.499 | 0.341 | 0.270 | 0.247 | 0.224 |
+| `real_living_room_rc3` | 0.465 | 0.572 | **0.574** | 0.533 | 0.369 | 0.278 | 0.252 | 0.243 |
+
+τ 480 is the `mpc_v2` row and τ 1500 the `mpc_v2+cold_start` row. On the
+default scenarios 480 min is the best of the sweep; on the fast room and
+the two RC3 rooms the best prior lies at 120 to 180 min, and the shipped
+1500 min prior scores roughly half of it.
 
 ### Indirect TRVs (`pid+indirect_trv`, `tpi+indirect_trv`, `mpc+indirect_trv`, `mpc_v2+indirect_trv`)
 
