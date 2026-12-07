@@ -105,6 +105,7 @@
   "custom_components/better_thermostat/utils/calibration/strategies.py": 98.4,
   "custom_components/better_thermostat/utils/calibration/tpi.py": 97.9,
   "custom_components/better_thermostat/utils/clock.py": 100.0,
+  "custom_components/better_thermostat/utils/command_context.py": 100.0,
   "custom_components/better_thermostat/utils/const.py": 98.5,
   "custom_components/better_thermostat/utils/controlling.py": 97.0,
   "custom_components/better_thermostat/utils/entry_schema.py": 100.0,

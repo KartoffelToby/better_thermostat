@@ -469,6 +469,9 @@ def _schedule_budget_retry(
         scheduled.task.cancel()
         trv.budget_retry = None
 
+    # The deferred write answers the cause of the cycle that deferred it.
+    origin = self.context
+
     async def _retry() -> None:
         try:
             await asyncio.sleep(delay)
@@ -476,7 +479,7 @@ def _schedule_budget_retry(
             # A replacement retry owns the bookkeeping from here on.
             if trv.budget_retry is not None and trv.budget_retry.due_at == due_at:
                 trv.budget_retry = None
-        request_control_cycle(self)
+        request_control_cycle(self, origin=origin)
 
     task = self.task_manager.create_task(_retry(), name=f"bt_budget_retry_{entity_id}")
     if task is not None:
@@ -1799,6 +1802,7 @@ async def control_queue(self: BetterThermostat) -> None:
                 await self.control_queue_task.get()
                 try:
                     self.ignore_states = True
+                    self.context = self.command_contexts.open()
                     self.control_cycle_started_monotonic = self.clock.monotonic()
                     pause_changes_before_learners = self.learning_pause_changes
 
@@ -2010,6 +2014,8 @@ async def control_queue(self: BetterThermostat) -> None:
                     # reaches this loop between the get() and the end of the
                     # work it hands out.
                     self.control_cycle_started_monotonic = None
+                    # A write made between cycles answers none of them.
+                    self.context = self.command_contexts.open_unrelated()
                     self.control_queue_task.task_done()
     except asyncio.CancelledError:
         _LOGGER.debug(

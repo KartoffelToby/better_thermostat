@@ -141,6 +141,7 @@ from .utils.advanced_flags import advanced_flag
 from .utils.calibration.pid import PIDParams, resolve_unique_id
 from .utils.calibration.state_key import StateKey, format_bucket, round_to_bucket
 from .utils.clock import SystemClock
+from .utils.command_context import CommandContexts, call_context
 from .utils.const import (
     ATTR_STATE_ACTIVE_OVERRIDES,
     ATTR_STATE_BATTERIES,
@@ -1552,6 +1553,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         self.forecast_temperature: float | None = None
         self._available = False
         self.context: Context | None = None
+        self.command_contexts = CommandContexts()
         self.attr_hvac_action: HVACAction | None = None
         self.old_attr_hvac_action: HVACAction | None = None
         self._hysteresis = ToleranceHysteresis()
@@ -1941,7 +1943,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             _ :
                     All parameters are piped.
             """
-            self.context = Context()
+            self.context = self.command_contexts.open()
             self._spawn_owned(
                 self.startup(), name=f"better_thermostat_startup_{self.device_name}"
             )
@@ -4977,9 +4979,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         # and must not override maintenance valve exercise.
         if self.in_maintenance:
             self._control_needed_after_maintenance = True
+            self.command_contexts.note_origin(call_context(self))
             return
 
-        request_control_cycle(self)
+        request_control_cycle(self, origin=call_context(self))
 
     def _seed_cool_target_from_cooler(self, log_source: str) -> bool:
         """Fill a cooling target that is still unknown from the cooler's state.
@@ -5641,8 +5644,9 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 self.async_write_ha_state()
                 if self.in_maintenance:
                     self._control_needed_after_maintenance = True
+                    self.command_contexts.note_origin(call_context(self))
                     return
-                request_control_cycle(self)
+                request_control_cycle(self, origin=call_context(self))
                 return
             _LOGGER.debug(
                 "better_thermostat %s: received a new setpoint from HA, but temperature attribute was not set, ignoring",
@@ -5721,8 +5725,9 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             # (Queue maxsize=1) and must not override maintenance.
             if self.in_maintenance:
                 self._control_needed_after_maintenance = True
+                self.command_contexts.note_origin(call_context(self))
                 return
-            request_control_cycle(self)
+            request_control_cycle(self, origin=call_context(self))
 
     @override
     async def async_turn_off(self) -> None:
@@ -5752,6 +5757,9 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         the room's settings. That cycle still holds the learners, so none of
         them learns over the time the devices were the user's.
         """
+        # Read before the awaits below, which publish reports under
+        # other contexts.
+        origin = call_context(self)
         if released == self.devices_released:
             return
         self.devices_released = released
@@ -5784,7 +5792,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             return
         await self._initialize_arrived_trvs()
         await self._external_temperature_keepalive()
-        request_control_cycle(self)
+        request_control_cycle(self, origin=origin)
 
     async def async_set_trv_released(self, entity_id: str, released: bool) -> None:
         """Hand one TRV to the user, or take it back.
@@ -5811,6 +5819,9 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         released : bool
             Whether the TRV is the user's from now on
         """
+        # Read before the awaits below, which publish reports under
+        # other contexts.
+        origin = call_context(self)
         if entity_id not in self.real_trvs or released == (
             entity_id in self.released_trvs
         ):
@@ -5842,7 +5853,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             return
         await self._initialize_arrived_trvs()
         await self._external_temperature_keepalive()
-        request_control_cycle(self)
+        request_control_cycle(self, origin=origin)
 
     def _restored_released_trvs(self) -> set[str]:
         """Return the TRVs the saved state names as released one by one.
@@ -6110,7 +6121,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             if new_temperature is not None:
                 _supersede_held_reports(self, snapshot_setpoints=True)
             self.async_write_ha_state()
-            request_control_cycle(self)
+            request_control_cycle(self, origin=call_context(self))
         finally:
             self.bt_update_lock = False
 
@@ -6218,7 +6229,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             announce_learned_state(self.hass, self._unique_id)
             if seeded:
                 # Kick the control loop so the new gains are used promptly
-                request_control_cycle(self)
+                request_control_cycle(self, origin=call_context(self))
         except Exception as err:
             _LOGGER.exception(
                 "better_thermostat %s: resetting the PID learnings failed",

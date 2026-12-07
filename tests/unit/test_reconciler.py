@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 from homeassistant.components.climate.const import HVACMode
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import State
+from homeassistant.core import Context, State
 import pytest
 
 from custom_components.better_thermostat.core.clock import FakeClock
@@ -548,15 +548,22 @@ class TestBudgetRetry:
         assert captured == []
 
         bt.clock.advance(10.0)
+        deferring_cycle = Context(user_id="a-user")
+        bt.context = deferring_cycle
         set_temperature = await _run_setpoint_cycle(bt, target=23.0)
         set_temperature.assert_not_called()
         assert len(captured) == 1
         coro, name = captured[0]
         assert "budget_retry" in name
+        # The deferring cycle has ended before the retry fires.
+        bt.context = bt.command_contexts.open_unrelated()
 
         with patch("asyncio.sleep", new=AsyncMock()):
             await coro
         bt.control_queue_task.put_nowait.assert_called_once()
+        # The retry answers the cause of the cycle that deferred the write.
+        retry_context = bt.command_contexts.open()
+        assert retry_context.parent_id == deferring_cycle.id
         assert bt.real_trvs["climate.trv"].budget_retry_pending is False
 
     @pytest.mark.asyncio
