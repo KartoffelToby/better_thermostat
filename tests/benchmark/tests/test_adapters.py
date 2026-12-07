@@ -34,6 +34,7 @@ from tests.benchmark.sensor import SensorParams
 _ADAPTERS = [
     pytest.param(MpcAdapter, id="mpc"),
     pytest.param(MpcV2Adapter, id="mpc_v2"),
+    pytest.param(MpcV2Adapter.shipped_cold_start, id="mpc_v2+cold_start"),
     pytest.param(TpiAdapter, id="tpi"),
     pytest.param(PidAdapter, id="pid"),
     pytest.param(HeatingPowerAdapter, id="heating_power"),

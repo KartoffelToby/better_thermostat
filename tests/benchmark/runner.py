@@ -77,6 +77,7 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     "mpc": MpcAdapter,
     "mpc_v2": MpcV2Adapter,
     "mpc_v2+flow_temperature": lambda: MpcV2Adapter(configure_flow_temperature=True),
+    "mpc_v2+cold_start": MpcV2Adapter.shipped_cold_start,
     "tpi": TpiAdapter,
     "pid": PidAdapter,
     "heating_power": HeatingPowerAdapter,

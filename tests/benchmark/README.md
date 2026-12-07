@@ -298,6 +298,20 @@ were given the nominal flow temperature. The plain `mpc_v2` row models
 temperature around the nominal 35 °C; no controller sees that movement
 except the oracle.
 
+### Shipped cold start (`mpc_v2+cold_start`)
+
+The `mpc_v2` row starts MPC v2 from `make_plant_prior()` with no inputs, a
+room time constant of 480 min. Production on the AUTO preset passes the
+learned heat-loss rate instead, and a new thermostat starts that rate at
+0.01 °C/min, which gives 1500 min until a rate or an offline
+re-identification is learned. The `mpc_v2+cold_start` row starts from that
+shipped prior, read from the trackers' defaults, and otherwise matches
+`mpc_v2`. Neither row learns a heat-loss rate or re-identifies during a
+scenario, so the two rows bracket the first day of a new installation: the
+480 min prior is the more favourable start, the 1500 min prior the one that
+ships. On the default scenarios the shipped prior scores lower overall,
+mostly on actuator wear.
+
 ### Indirect TRVs (`pid+indirect_trv`, `tpi+indirect_trv`, `mpc+indirect_trv`, `mpc_v2+indirect_trv`)
 
 A wrapper that mediates the controller's valve-% intent through an
@@ -468,7 +482,7 @@ inspect what shape `fit_plant` expects.
 ## Tests
 
 ```sh
-uv run python -m pytest tests/benchmark/tests -p no:homeassistant
+uv run pytest tests/benchmark/tests
 ```
 
 `tests/test_regression_gate.py` runs `mpc`, `mpc_v2`, `pid`, `tpi` and

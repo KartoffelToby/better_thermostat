@@ -5,10 +5,13 @@ adapter — no module-level time virtualisation is needed: the simulation clock
 is passed straight through. Controller state is caller-owned; each adapter
 keeps its own ``MpcV2State`` so concurrent instances never share learned state.
 
-The plant prior is built the way production builds it for a room on the AUTO
-preset before any heat-loss learning or offline re-identification exists:
-``make_plant_prior()`` with no inputs. With ``configure_flow_temperature`` the
-prior carries the context's ``nominal_flow_temperature``, as if the flow
+The default plant prior is ``make_plant_prior()`` with no inputs, which gives
+``tau_room_min`` 480. Production does not start there: on the AUTO preset it
+passes ``HeatLossTracker.heat_loss_rate``, whose initial 0.01 °C/min gives
+``tau_room_min`` 1500 until a heat-loss rate or an offline re-identification is
+learned. :meth:`MpcV2Adapter.shipped_cold_start` builds that shipped prior; the
+``plant`` argument takes any other prior. With ``configure_flow_temperature``
+the prior carries the context's ``nominal_flow_temperature``, as if the flow
 temperature were known; without it the prior keeps the 65 °C production uses.
 
 This is benchmark-only code: never imported by production.
@@ -24,7 +27,9 @@ from typing import Any, override
 from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
     MpcV2Input,
     MpcV2Params,
+    MpcV2PlantPreset,
     MpcV2State,
+    PlantParams,
     compute_mpc_v2,
     export_mpc_v2_state,
     import_mpc_v2_state,
@@ -39,6 +44,10 @@ from custom_components.better_thermostat.utils.calibration.mpc_v2_internals.repo
 from custom_components.better_thermostat.utils.state_manager import (
     MpcV2StateData,
     write_mpc_v2_state,
+)
+from custom_components.better_thermostat.utils.thermal_learning import (
+    HeatingPowerTracker,
+    HeatLossTracker,
 )
 
 from ..sensor import SensorParams
@@ -61,8 +70,16 @@ class MpcV2Adapter(ControlCycleGate):
         key: str | None = None,
         configure_flow_temperature: bool = False,
         applied_valve_known: bool = True,
+        plant: PlantParams | None = None,
     ) -> None:
+        """Build the adapter.
+
+        ``plant`` replaces the plant prior of ``params``; without either the
+        prior is ``make_plant_prior()`` with no inputs.
+        """
         params = params if params is not None else MpcV2Params(plant=make_plant_prior())
+        if plant is not None:
+            params = replace(params, plant=plant)
         # The controller reads the plant prior by reference, so a private copy
         # lets the configured flow temperature reach it without touching the
         # caller's object.
@@ -73,6 +90,26 @@ class MpcV2Adapter(ControlCycleGate):
             self.name = "mpc_v2+flow_temperature"
         self._state = MpcV2State()
         self._key = key if key is not None else f"bench:trv:mpc_v2{next(_KEY_COUNTER)}"
+
+    @classmethod
+    def shipped_cold_start(cls, **kwargs: Any) -> MpcV2Adapter:
+        """Build the adapter with the prior production uses on its first cycle.
+
+        A room on the AUTO preset with no learned heat-loss rate and no
+        re-identification passes the trackers' initial values to
+        ``make_plant_prior``. They are read from the trackers here, so the row
+        follows production when those defaults change.
+        """
+        adapter = cls(
+            plant=make_plant_prior(
+                heating_power=HeatingPowerTracker().heating_power,
+                heat_loss_rate=HeatLossTracker().heat_loss_rate,
+                preset=MpcV2PlantPreset.AUTO,
+            ),
+            **kwargs,
+        )
+        adapter.name = adapter.name.replace("mpc_v2", "mpc_v2+cold_start", 1)
+        return adapter
 
     def reset(self, prior: dict[str, Any] | None = None) -> None:
         """Reset to a cold start, or rehydrate from a prior export.
