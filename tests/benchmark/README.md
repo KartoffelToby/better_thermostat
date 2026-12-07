@@ -62,6 +62,7 @@ the four vendor presets, so they aggregate more runs than direct rows.
 | `uv run python -m tests.benchmark.runner --plant-sweep` | Realistic + DOE envelope classes, cross-plant summary |
 | `uv run python -m tests.benchmark.runner --report-threshold 0.5 --heartbeat-s 3600 --learned-sensor` | A sensor that reports on a 0.5 K change or hourly, with MPC v2 past its first day |
 | `uv run python -m tests.benchmark.runner --mpc-v2-prior-tau 120 --mpc-v2-prior-tau 1500 --plant fast_small` | MPC v2 with its prior room time constant at 120 and 1500 min, on the fast room |
+| `uv run python -m tests.benchmark.stability` | How much faster than its prior a room may be before MPC v2 limit-cycles |
 
 Each scenario draws its sensor noise from a fixed seed, so every run is
 reproducible. A single seed is one realisation, though: across five
@@ -341,6 +342,46 @@ default scenarios 480 min is the best of the sweep; on the fast room and
 the two RC3 rooms the best prior lies at 120 to 180 min, and the shipped
 1500 min prior scores roughly half of it.
 
+### Oscillation margin (`stability`)
+
+`uv run python -m tests.benchmark.stability` asks how much faster than its
+prior a room may be before a controller row falls into a limit cycle. The
+answer is reported on its own and never enters the score.
+
+Each row runs against clean RC2 rooms of the prior's model class. A room
+takes the prior's radiator time constant, heater gain, coupling and flow
+temperature; only its room time constant is the prior's divided by a ratio
+of 1, 2, 3, 4 or 6. The sensor reports every minute without noise, the TRV
+reports its radiator, and the valve is linear. The setpoint steps from 19 to
+21 °C after 4 h at 5 °C outdoors, and hours 12 to 20 are judged. A row
+without an MPC v2 prior is measured against the default prior, 480 min.
+
+A room oscillates when the judged window meets all three conditions:
+
+- the true room temperature spans at least 0.04 K,
+- the valve command spans at least 4 percentage points,
+- the room span over hours 16 to 20 is at least half the span over hours
+  12 to 16, so the cycle is sustained and not dying out.
+
+Valve travel is printed but not tested: a valve that alternates between
+two neighbouring whole percents travels several points an hour while the
+room stays settled. A row is "stable up to N×" for the largest tested
+ratio below the first room that oscillates.
+
+The defaults measure `mpc_v2` and `mpc_v2+cold_start`; `--controller`
+names other registered rows, `--mpc-v2-prior-tau` adds sweep rows and
+`--ratio` replaces the ratios. With the default ratios:
+
+| row | prior τ | stable up to | room swing at 4× | at 6× |
+|---|---|---|---|---|
+| `mpc_v2` | 480 min | 3× | 0.60 K | 1.53 K |
+| `mpc_v2+cold_start` | 1500 min | 3× | 0.28 K | 0.83 K |
+| `mpc_v2@tau120` | 120 min | 2× | 0.81 K | 1.61 K |
+| `tpi` | none, 480 min used | at least 6× | 0.01 K | 0.02 K |
+
+`pid` swings by about 0.5 to 0.8 K in every room, including the one that
+matches the prior.
+
 ### Indirect TRVs (`pid+indirect_trv`, `tpi+indirect_trv`, `mpc+indirect_trv`, `mpc_v2+indirect_trv`)
 
 A wrapper that mediates the controller's valve-% intent through an
@@ -483,6 +524,7 @@ tests/benchmark/
 ├── runner.py             CLI entry point
 ├── multi_trv_runner.py   Drives the multi-TRV plant
 ├── multi_zone_runner.py  Sweeps the valve split over multi-zone rooms
+├── stability.py          Oscillation margin against rooms faster than the prior
 ├── plant_fit/            Plant-fit demo + synthetic dataset generator
 └── tests/                Unit tests
 ```

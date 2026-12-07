@@ -105,6 +105,11 @@ class MpcV2Adapter(ControlCycleGate):
         adapter.name = adapter.name.replace("mpc_v2", "mpc_v2+cold_start", 1)
         return adapter
 
+    @property
+    def prior_plant(self) -> PlantParams:
+        """The plant prior the controller starts from."""
+        return self._params.plant
+
     def reset(self, prior: dict[str, Any] | None = None) -> None:
         """Reset to a cold start, or rehydrate from a prior export.
 
