@@ -532,8 +532,37 @@ def test_main_rejects_unusable_prior_tau(extra: list[str]) -> None:
     assert "--mpc-v2-prior-tau" in out
 
 
-def test_main_knows_a_prior_tau_row_only_through_the_flag() -> None:
-    """The sweep rows are not registered controllers."""
-    rc, out = _run(["--controller", "mpc_v2@tau60"])
+@pytest.mark.parametrize(
+    "extra",
+    [
+        pytest.param([], id="without-flag"),
+        pytest.param(["--mpc-v2-prior-tau", "60"], id="with-flag"),
+    ],
+)
+def test_main_knows_a_prior_tau_row_only_through_the_flag(extra: list[str]) -> None:
+    """The sweep rows are not registered controllers, flag or not."""
+    rc, out = _run(["--controller", "mpc_v2@tau60", *extra])
     assert rc == 2
-    assert "Unknown controller" in out
+    assert "Unknown controller: mpc_v2@tau60" in out
+
+
+@pytest.mark.parametrize(
+    ("taus", "names"),
+    [
+        pytest.param([60.0, 60.0], ["mpc_v2@tau60"], id="repeated"),
+        pytest.param([60.0, 60.5], ["mpc_v2@tau60", "mpc_v2@tau60.5"], id="short"),
+        pytest.param(
+            [60.0, 60.0000001],
+            ["mpc_v2@tau60", "mpc_v2@tau60.0000001"],
+            id="beyond-six-digits",
+        ),
+        pytest.param(
+            [1234567.0, 1234568.0],
+            ["mpc_v2@tau1234567.0", "mpc_v2@tau1234568.0"],
+            id="large",
+        ),
+    ],
+)
+def test_prior_tau_rows_are_named_apart(taus: list[float], names: list[str]) -> None:
+    """Each distinct value gets a row of its own; a repeated one yields one."""
+    assert list(runner.mpc_v2_prior_tau_factories(taus)) == names

@@ -618,11 +618,14 @@ def mpc_v2_prior_tau_factories(
     """Return one ``mpc_v2@tau<N>`` row factory per prior room time constant.
 
     Each row is the default ``mpc_v2`` row with only ``tau_room_min`` of its
-    plant prior replaced. A repeated value yields one row.
+    plant prior replaced. A repeated value yields one row, and two different
+    values never share a name: a value that ``:g`` does not reproduce exactly
+    is named by its ``repr``.
     """
     factories: dict[str, Callable[[], ControllerAdapter]] = {}
     for tau in tau_room_minutes:
-        name = f"{MPC_V2_PRIOR_TAU_ROW_PREFIX}{tau:g}"
+        short = f"{tau:g}"
+        name = f"{MPC_V2_PRIOR_TAU_ROW_PREFIX}{short if float(short) == tau else repr(tau)}"
         factories[name] = partial(_mpc_v2_with_prior_tau, tau, name)
     return factories
 
@@ -839,9 +842,10 @@ def main(argv: list[str] | None = None) -> int:
     controllers.extend(name for name in prior_tau_factories if name not in controllers)
     scenarios = args.scenario or list(ALL_SCENARIOS.keys())
 
-    # Validate names before any filtering indexes into the registries.
-    for c in controllers:
-        if c not in args.adapter_factories:
+    # Validate names before any filtering indexes into the registries. The
+    # sweep rows come from their flag alone, never from --controller.
+    for c in args.controller:
+        if c not in ADAPTER_FACTORIES:
             print(f"Unknown controller: {c}", file=sys.stderr)
             return 2
     for s in scenarios:
