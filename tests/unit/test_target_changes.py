@@ -229,6 +229,7 @@ class TestTheSensor:
             "source_entity_id": "climate.trv",
             "user_id": None,
             "context_id": "ctx",
+            "temperature_unit": "°C",
         }
 
     def test_the_sensor_publishes_the_latest_change(self):

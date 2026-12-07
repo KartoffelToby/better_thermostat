@@ -583,8 +583,8 @@
           "degraded_mode_resolved": "exited degraded mode because all sensors are available",
           "door_open": "turned off because a door was opened",
           "door_close": "resumed heating because a door was closed",
-          "target_changed": "changed the target temperature from {before} to {after} ({cause}, {actor})",
-          "cooling_target_changed": "changed the cooling target from {before} to {after} ({cause}, {actor})"
+          "target_changed": "changed the target temperature",
+          "cooling_target_changed": "changed the cooling target"
         }
       },
       "external_temp_ema": {
@@ -677,6 +677,9 @@
           },
           "context_id": {
             "name": "Context ID"
+          },
+          "temperature_unit": {
+            "name": "Temperature unit"
           }
         }
       },

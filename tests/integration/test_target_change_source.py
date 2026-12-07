@@ -25,6 +25,9 @@ from pytest_homeassistant.common import MockConfigEntry, mock_restore_cache
 from custom_components.better_thermostat.diagnostics import (
     async_get_config_entry_diagnostics,
 )
+from custom_components.better_thermostat.utils.target_changes import (
+    attribute_target_change,
+)
 
 from .conftest import (
     BT_ENTITY,
@@ -548,3 +551,40 @@ async def test_the_active_presets_cool_number_names_the_preset_temperature(
     assert state.attributes["context_id"] == call.id
     assert state.attributes["cool_target_before"] == before
     assert state.attributes["cool_target_after"] == before + 1.0
+
+
+async def test_a_change_that_leaves_the_published_state_is_published(hass):
+    """A recorded move reaches the sensor without a climate state change."""
+    bt, _ = await _room(hass)
+
+    bt.cool_target_temperature = 26.0
+    attribute_target_change(bt)
+    await hass.async_block_till_done()
+
+    state = hass.states.get(_sensor_id(hass, bt))
+    assert state.state == "other"
+    assert state.attributes["cool_target_after"] == 26.0
+
+
+async def test_a_change_saved_in_another_unit_comes_back_in_this_one(hass):
+    mock_restore_cache(
+        hass,
+        [
+            State(
+                "sensor.bt_test_last_target_change",
+                "trv",
+                {
+                    "actor": "device",
+                    "heat_target_before": 68.0,
+                    "heat_target_after": 71.6,
+                    "temperature_unit": "°F",
+                },
+            )
+        ],
+    )
+    bt, _ = await _room(hass)
+
+    state = hass.states.get(_sensor_id(hass, bt))
+    assert state.attributes["heat_target_before"] == 20.0
+    assert state.attributes["heat_target_after"] == 22.0
+    assert state.attributes["temperature_unit"] == "°C"

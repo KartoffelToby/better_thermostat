@@ -16,14 +16,12 @@ from .utils.const import DOMAIN, EVENT_TARGET_CHANGED
 
 _ENTITY_KEY = f"component.{DOMAIN}.entity.sensor"
 
-# The sentence when only the cooling target moved; any other change names
-# the heating target.
-_HEATING_MESSAGE = (
-    "changed the target temperature from {before} to {after} ({cause}, {actor})"
-)
-_COOLING_MESSAGE = (
-    "changed the cooling target from {before} to {after} ({cause}, {actor})"
-)
+# The phrase when only the cooling target moved; any other change names
+# the heating target. Home Assistant translates entity states without
+# placeholders, so the values follow the phrase in a form every language
+# reads the same way.
+_HEATING_MESSAGE = "changed the target temperature"
+_COOLING_MESSAGE = "changed the cooling target"
 
 
 @callback
@@ -84,17 +82,16 @@ def target_change_message(
         if channel == "heat"
         else ("cooling_target_changed", _COOLING_MESSAGE)
     )
-    template = translations.get(f"{_ENTITY_KEY}.logbook.state.{key}", fallback)
+    phrase = translations.get(f"{_ENTITY_KEY}.logbook.state.{key}", fallback)
     cause = str(data.get("cause"))
     actor = str(data.get("actor"))
-    return template.format(
-        before=_temperature(data.get(f"{channel}_target_before"), unit),
-        after=_temperature(data.get(f"{channel}_target_after"), unit),
-        cause=translations.get(f"{_ENTITY_KEY}.target_change.state.{cause}", cause),
-        actor=translations.get(
-            f"{_ENTITY_KEY}.target_change.state_attributes.actor.state.{actor}", actor
-        ),
+    before = _temperature(data.get(f"{channel}_target_before"), unit)
+    after = _temperature(data.get(f"{channel}_target_after"), unit)
+    cause_name = translations.get(f"{_ENTITY_KEY}.target_change.state.{cause}", cause)
+    actor_name = translations.get(
+        f"{_ENTITY_KEY}.target_change.state_attributes.actor.state.{actor}", actor
     )
+    return f"{phrase}: {before} → {after} ({cause_name}, {actor_name})"
 
 
 def _temperature(value: object, unit: str) -> str:
