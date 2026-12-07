@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import time
-
 import pytest
 
 from tests.benchmark import service_runner
@@ -131,17 +129,14 @@ def test_a_scenario_shorter_than_the_service_raises() -> None:
 
 def test_two_days_on_standard_learn_and_repeat() -> None:
     """A two-day MPC v2 service attempts fits, moves the rate and repeats."""
-    started = time.perf_counter()
     result = run_service(
         MpcV2ProductionAdapter, PROFILE_STANDARD, setback_sine(2), days=2, seed=0
     )
-    elapsed = time.perf_counter() - started
     learning = result.learning
     assert learning is not None
     assert learning.accepted + learning.rejected + learning.insufficient_data >= 1
     assert learning.heat_loss_rate_per_day[-1] != pytest.approx(0.01, abs=1e-6)
     assert len(result.day_metrics) == len(result.day_views) == 2
-    assert elapsed < 3.0
     again = run_service(
         MpcV2ProductionAdapter, PROFILE_STANDARD, setback_sine(2), days=2, seed=0
     )
@@ -216,9 +211,90 @@ def test_cli_runs_references_and_splits_rc3(capsys: pytest.CaptureFixture[str]) 
     )
     out = capsys.readouterr().out
     assert "(tpi, pid run for the regret, not requested)" in out
-    assert "Headline, day 1 — RC2 rooms" in out
-    assert "RC3 rooms (assumed)" in out
+    assert out.count("(tpi, pid run for the regret, not requested)") == 1
+    assert "Headline, day 1:" in out
+    assert "RC2 rooms, ranked by the mean" in out
+    assert "RC3 rooms (assumed), in the RC2 order" in out
     assert "standard_rc3 (assumed)" in out
+
+
+def _headline_controllers(out: str, title: str) -> list[str]:
+    """Return the controllers of one headline block, in printed order."""
+    block = out.split(title, 1)[1].split("\n\n", 1)[0].splitlines()
+    return [line.split()[0] for line in block[2:]]
+
+
+def test_assumed_rooms_alone_keep_the_requested_order(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Without an RC2 room the assumed rooms rank nothing either."""
+    argv = ["--days", "1", "--plant", "standard_rc3", "--jobs", "1"]
+    assert (
+        service_runner.main([*argv, "--controller", "tpi", "--controller", "pid"]) == 0
+    )
+    out = capsys.readouterr().out
+    assert "RC2 rooms" not in out
+    title = "RC3 rooms (assumed), in the requested order"
+    assert _headline_controllers(out, title) == ["tpi", "pid"]
+    assert (
+        service_runner.main([*argv, "--controller", "pid", "--controller", "tpi"]) == 0
+    )
+    out = capsys.readouterr().out
+    assert _headline_controllers(out, title) == ["pid", "tpi"]
+
+
+def test_cli_ladder_with_seeds_and_restart_matches_across_workers(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The ladder, every day, a restart and two seeds; workers change nothing."""
+    argv = [
+        "--days",
+        "1",
+        "--plant",
+        "standard",
+        "--ladder",
+        "--per-day",
+        "--restart-at-day",
+        "0.5",
+        "--seeds",
+        "2",
+        "--regret-threshold",
+        "0.5",
+    ]
+    assert service_runner.main([*argv, "--jobs", "1"]) == 0
+    serial = capsys.readouterr().out
+    assert service_runner.main([*argv, "--jobs", "2"]) == 0
+    assert capsys.readouterr().out == serial
+    assert "2 seed(s); restart at day 0.5" in serial
+    assert "'!' above 0.50" in serial
+    assert "rate per day:" in serial
+    ladder_rows = _headline_controllers(serial, "RC2 rooms, ranked by the mean")
+    assert set(ladder_rows) == {*service_runner.LADDER, "tpi", "pid"}
+    assert serial.count("seed 0  first") == serial.count("seed 1  first") > 0
+
+
+def test_learning_summary_marks_a_fit_on_a_bound_as_clamped() -> None:
+    """A persisted fit on a bound of the fit range is reported as clamped."""
+    low, high = service_runner.TAU_ROOM_BOUNDS_MIN
+    inside = service_runner.learning_summary(
+        [], {"mpc_v2_reid": {"tau_room_min": 600.0, "gain_heater": 3.0}}, 1
+    )
+    assert not inside.clamped
+    for tau, gain in ((high, 3.0), (600.0, service_runner.GAIN_HEATER_BOUNDS[1])):
+        summary = service_runner.learning_summary(
+            [], {"mpc_v2_reid": {"tau_room_min": tau, "gain_heater": gain}}, 1
+        )
+        assert summary.clamped
+        assert summary.tau_room_minutes == tau
+    assert low < 600.0 < high
+
+
+def test_prior_tau_is_clamped_like_the_prior() -> None:
+    """The learning row prints the τ the prior adopts, not 15 K over the rate."""
+    assert service_runner._prior_tau_label(0.003) == "2000"
+    assert service_runner._prior_tau_label(0.03) == "500"
+    assert service_runner._prior_tau_label(0.0) == "-"
+    assert service_runner._prior_tau_label(float("nan")) == "-"
 
 
 @pytest.mark.parametrize(

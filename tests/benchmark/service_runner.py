@@ -34,6 +34,9 @@ import os
 import statistics
 import sys
 
+from custom_components.better_thermostat.utils.calibration.mpc_v2.params import (
+    make_plant_prior,
+)
 from custom_components.better_thermostat.utils.calibration.mpc_v2_internals.plant import (
     GAIN_HEATER_BOUNDS,
     TAU_ROOM_BOUNDS_MIN,
@@ -505,6 +508,13 @@ def _seed_mean(values: list[list[float]]) -> list[float]:
     return [statistics.fmean(day) for day in zip(*values, strict=True)]
 
 
+def _prior_tau_label(heat_loss_rate: float) -> str:
+    """Return the prior τ a heat-loss rate gives, clamped as the prior is."""
+    if not heat_loss_rate > 0.0:
+        return "-"
+    return f"{make_plant_prior(heat_loss_rate=heat_loss_rate).tau_room_min:.0f}"
+
+
 def _room_label(room: str) -> str:
     return f"{room} (assumed)" if is_assumed(room) else room
 
@@ -599,7 +609,8 @@ def render_report(
         lines.append(
             "Learning: first accepted fit (day), adopted τ min / gain, "
             "fits accepted/rejected/insufficient_data, heat-loss rate K/min "
-            "(implied τ min) at the end of day 1 and of the last day"
+            "(the prior τ min it gives, clamped to the fit range) at the end "
+            "of day 1 and of the last day"
         )
         for controller in shown:
             for room in rooms:
@@ -622,8 +633,8 @@ def render_report(
                         f"seed {seed}  first {first:>5}  {fit:<20}"
                         f"{summary.accepted}/{summary.rejected}/"
                         f"{summary.insufficient_data:<6}"
-                        f"{rates[0]:.4f} ({15.0 / rates[0]:.0f}) → "
-                        f"{rates[-1]:.4f} ({15.0 / rates[-1]:.0f})"
+                        f"{rates[0]:.4f} ({_prior_tau_label(rates[0])}) → "
+                        f"{rates[-1]:.4f} ({_prior_tau_label(rates[-1])})"
                     )
                     if per_day:
                         lines.append(
@@ -635,29 +646,35 @@ def render_report(
     scores = {key: period_mean(v, last) for key, v in mean_daily.items()}
     rc2 = [room for room in rooms if not is_assumed(room)]
     rc3 = [room for room in rooms if is_assumed(room)]
-    ranking: list[str] = []
+    # The assumed rooms rank nothing: they keep the RC2 order, or the
+    # requested order when no RC2 room ran.
+    ranking: list[str] = list(shown)
+    lines.append("")
+    lines.append(
+        f"Headline, {period_label(last)}: mean score, worst regret against the "
+        f"better of TPI and PID per room, '!' above {regret_threshold:.2f}"
+    )
+    if implicit:
+        lines.append(f"({', '.join(implicit)} run for the regret, not requested)")
     for title, block in (
-        ("RC2 rooms", rc2),
-        ("RC3 rooms (assumed): wall layers are assumptions, in the RC2 order", rc3),
+        ("RC2 rooms, ranked by the mean", rc2),
+        (
+            "RC3 rooms (assumed), "
+            + ("in the RC2 order" if rc2 else "in the requested order"),
+            rc3,
+        ),
     ):
         if not block:
             continue
         lines.append("")
-        lines.append(
-            f"Headline, {period_label(last)} — {title}: mean score, worst regret "
-            f"against the better of TPI and PID per room, '!' above "
-            f"{regret_threshold:.2f}"
-        )
-        if implicit:
-            lines.append(f"({', '.join(implicit)} run for the regret, not requested)")
+        lines.append(title)
         lines.append(
             f"{'controller':<{width}}{'mean':>8}{'regret':>9}  {'room':<{room_width}}"
         )
         rows = headline(scores, shown, block, regret_threshold)
         if block is rc2:
             ranking = [row.controller for row in rows]
-        elif ranking:
-            # The assumed rooms rank nothing: they keep the RC2 order.
+        else:
             rows.sort(key=lambda row: ranking.index(row.controller))
         for row in rows:
             lines.append(
