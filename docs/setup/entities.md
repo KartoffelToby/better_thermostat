@@ -115,6 +115,7 @@ These sensors exist for every device.
 | Heating Power | K/min | How fast the room warms up while it heats, as learned from past heating cycles. |
 | Heat Loss | K/min | How fast the room cools down while it does not heat, as learned from past idle periods. |
 | Last target change | none | What last moved the thermostat's target temperature. See [Why the target changed](#why-the-target-changed). |
+| TRV status | none | Whether the TRVs take what Better Thermostat writes to them. See [Whether the TRVs follow](#whether-the-trvs-follow). |
 
 ### Why the target changed
 
@@ -163,6 +164,25 @@ actions:
 ```
 
 The states, the `actor` values and the event's name and data are a contract like the ones above: a later version may add a value but does not rename one.
+
+### Whether the TRVs follow
+
+**TRV status** shows whether the TRVs take what Better Thermostat writes to them. Its state is the most severe state among the TRVs, in the order of this table, and its `trvs` attribute holds the state of each TRV:
+
+| Value | The TRV |
+| --- | --- |
+| `offline` | is reported unavailable or unknown by Home Assistant. |
+| `write_failing` | raises an error on every write attempt. `failing_writes` names what fails, out of `temperature`, `hvac_mode`, `offset`, `valve adapter` and `valve override`, and `failing_since` when the attempts ran out. |
+| `setpoint_not_applied` | keeps a setpoint other than the one Better Thermostat writes, write after write. A repair issue says the same. |
+| `valve_refused` | refused the last valve position. `refused_valve_writes` counts the refusals in a row. |
+| `offset_at_limit` | has its calibration offset at the limit of its range, so the calibration cannot go further. |
+| `initializing` | joined after the startup and is being set up. |
+| `released` | is released to you with its **Release** switch or with **Release devices**, and Better Thermostat writes nothing to it. |
+| `ok` | is controlled and takes what it is sent. |
+
+The sensor updates at the end of every control cycle. Its values are a contract like the others on this page.
+
+The thermostat's `errors` attribute lists the TRVs that are `offline` or `setpoint_not_applied`, and the `device_error` device trigger fires on it. The sensor adds the reason for the others. It shows every TRV that is unreachable and not released as `offline`, also where `errors` stays empty on purpose: during the grace period after a restart, and while an [availability guard](/faq/missing-entity/) says the heating is switched off. The diagnostics download carries the sensor's state as well.
 
 ## Algorithm sensors
 

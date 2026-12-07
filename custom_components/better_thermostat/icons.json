@@ -42,6 +42,19 @@
       },
       "target_change": {
         "default": "mdi:thermometer-check"
+      },
+      "trv_status": {
+        "default": "mdi:radiator",
+        "state": {
+          "ok": "mdi:radiator",
+          "released": "mdi:hand-back-right",
+          "offline": "mdi:radiator-off",
+          "write_failing": "mdi:alert-circle",
+          "setpoint_not_applied": "mdi:alert",
+          "valve_refused": "mdi:alert",
+          "offset_at_limit": "mdi:arrow-collapse-vertical",
+          "initializing": "mdi:progress-clock"
+        }
       }
     },
     "switch": {

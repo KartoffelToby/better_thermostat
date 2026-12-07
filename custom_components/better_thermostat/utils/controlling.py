@@ -35,6 +35,7 @@ from homeassistant.util.unit_conversion import TemperatureConverter
 
 from custom_components.better_thermostat.adapters.base import published_reading
 from custom_components.better_thermostat.adapters.delegate import (
+    WritePath,
     calibration_entity_disabled,
     get_calibration_offset,
     set_calibration_offset,
@@ -66,7 +67,10 @@ from custom_components.better_thermostat.core.watchdog import (
     WATCHDOG_MAX_AGE_S,
     control_loop_stalled,
 )
-from custom_components.better_thermostat.entity import announce_learned_state
+from custom_components.better_thermostat.entity import (
+    announce_cycle_done,
+    announce_learned_state,
+)
 from custom_components.better_thermostat.events.cooler import cooling_writes_as_held
 from custom_components.better_thermostat.events.trv import (
     convert_outbound_states,
@@ -489,6 +493,35 @@ def _schedule_budget_retry(
     task = self.task_manager.create_task(_retry(), name=f"bt_budget_retry_{entity_id}")
     if task is not None:
         trv.budget_retry = BudgetRetry(due_at=due_at, task=task, origin=origin)
+
+
+def _offset_entity_reports_an_offset(state: State | None) -> bool:
+    """Return whether a calibration entity reports an offset it holds.
+
+    Only such a report confirms an offset write. Without an entity, or with
+    one that is unavailable, holds no number or holds a value it reserves,
+    the adapter reads 0.0, which says nothing about the TRV.
+    """
+    if not state_is_live(state):
+        return False
+    try:
+        return published_reading(state) is not None
+    except ValueError, TypeError:
+        return False
+
+
+def _end_write_outage(
+    self: BetterThermostat, entity_id: str, channel: WritePath
+) -> None:
+    """End the outage of a write channel whose value the device holds."""
+    if self.real_trvs[entity_id].unreachable_write_channels.pop(channel, None):
+        _LOGGER.info(
+            "better_thermostat %s: %s holds what its failed %s write carried; "
+            "the channel no longer counts as failing",
+            self.device_name,
+            entity_id,
+            channel,
+        )
 
 
 def _schedule_reachability_retry(self: BetterThermostat, entity_id: str) -> None:
@@ -1989,6 +2022,7 @@ async def control_queue(self: BetterThermostat) -> None:
                     )
 
                     announce_learned_state(self.hass, resolve_unique_id(self))
+                    announce_cycle_done(self.hass, resolve_unique_id(self))
 
                     if not self.in_maintenance:
                         # The inbound handler stood down for the whole
@@ -2933,6 +2967,13 @@ async def control_trv(
                     # it is not written again takes the repeat once its
                     # keepalive is due.
                     _repeat = _valve_repeat_readback(self, entity_id, target_percent)
+                    if _repeat is ValveReadback.HOLDS:
+                        # The valve holds the position wanted, so a run of
+                        # refused writes or a failing channel is over, whether
+                        # or not a keepalive goes out now.
+                        self.real_trvs[entity_id].refused_valve_writes = 0
+                        _end_write_outage(self, entity_id, "valve adapter")
+                        _end_write_outage(self, entity_id, "valve override")
                     _safety_close = target_percent == 0 and (
                         trv_desired.suppression
                         in (Suppression.WINDOW, Suppression.DOOR)
@@ -3102,6 +3143,10 @@ async def control_trv(
                         else None
                     )
                 _mode_trv.last_hvac_mode = _new_hvac_mode
+            if _new_hvac_mode is not None and _new_hvac_mode == _reported_hvac_mode:
+                # The device holds the mode a failed write carried, so the
+                # write landed after all, or no longer matters.
+                _end_write_outage(self, entity_id, "hvac_mode")
             # A device seen holding the mode last sent has taken it, also when
             # its report did not reach the inbound handler.
             if (
@@ -3278,6 +3323,17 @@ async def control_trv(
 
                 trv = self.real_trvs[entity_id]
                 _offset_tolerance = _calibration_match_tolerance(self, entity_id)
+                # An adapter reads an offset entity that reports nothing as
+                # 0.0, which is no offset the TRV holds.
+                _offset_entity = trv.local_temperature_calibration_entity
+                _offset_state = (
+                    self.hass.states.get(_offset_entity)
+                    if _offset_entity is not None
+                    else None
+                )
+                _offset_report_live = _offset_entity is None or state_is_live(
+                    _offset_state
+                )
 
                 # COMMAND: what the adapter actually put on the wire. Only
                 # that value can be acknowledged; before the first write it is
@@ -3350,18 +3406,18 @@ async def control_trv(
                                 entity_id,
                                 _budget_remaining(self, entity_id, "offset"),
                             )
+                    elif _command_confirmed and _offset_entity_reports_an_offset(
+                        _offset_state
+                    ):
+                        # The device holds the offset the room asks for, so a
+                        # write that raised on its way there is over.
+                        _end_write_outage(self, entity_id, "offset")
 
-                # An adapter reads an offset entity that reports nothing as
-                # 0.0, which is no offset the TRV holds.
-                _offset_entity = trv.local_temperature_calibration_entity
                 follow_calibration_offset_at_limit(
                     self,
                     entity_id,
                     _calibration,
-                    _current_calibration
-                    if _offset_entity is None
-                    or state_is_live(self.hass.states.get(_offset_entity))
-                    else None,
+                    _current_calibration if _offset_report_live else None,
                     resolve_offset_bounds(snapshot.trvs.get(entity_id)),
                     effective_room_temperature(self),
                     _offset_at_limit,
@@ -3496,6 +3552,7 @@ async def control_trv(
                     # again. That value is BT's own from here on.
                     self.real_trvs[entity_id].remember_setpoint_held(_temperature)
                     clear_unapplied_setpoint(self, entity_id)
+                    _end_write_outage(self, entity_id, "temperature")
 
         # Watchdog heartbeat: the control loop demonstrably ran.
         _stamp_heartbeat(self)

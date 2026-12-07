@@ -6,6 +6,7 @@ non-safety writes to one TRV keep a minimum spacing.
 
 import asyncio
 from dataclasses import replace
+from datetime import UTC, datetime
 import logging
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
@@ -14,6 +15,7 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Context, State
 import pytest
 
+from custom_components.better_thermostat.adapters.delegate import WriteOutage
 from custom_components.better_thermostat.core.clock import FakeClock
 from custom_components.better_thermostat.core.decide import running_kernel_state
 from custom_components.better_thermostat.core.fsm.mode import ModeState
@@ -1315,8 +1317,8 @@ class TestValveReadbackInEntityUnits:
 class TestAClosedValveReportedOpen:
     """A closed valve is not written again unless the device reports it open."""
 
-    async def _close(self, valve_position, percent=0, answered=False):
-        bt = _control_bt()
+    async def _close(self, valve_position, percent=0, answered=False, bt=None):
+        bt = bt or _control_bt()
         trv = bt.real_trvs["climate.trv"]
         trv.last_valve_percent = percent
         trv.valve_position = valve_position
@@ -1359,6 +1361,45 @@ class TestAClosedValveReportedOpen:
     async def test_an_open_valve_at_its_target_is_not_written_again(self):
         """Only a closed valve is held against the report; 50 % is not rewritten."""
         assert await self._close(0.5, percent=50) == []
+
+    @pytest.mark.asyncio
+    async def test_a_valve_holding_its_target_ends_a_refusal_run(self):
+        """Refused writes and a failing valve channel end once the valve holds."""
+        bt = _control_bt()
+        trv = bt.real_trvs["climate.trv"]
+        trv.refused_valve_writes = 2
+        trv.unreachable_write_channels = {
+            "valve adapter": WriteOutage(
+                since=datetime(2026, 12, 7, 8, tzinfo=UTC), reported_at=0.0
+            )
+        }
+
+        with patch(f"{_CTRL}._valve_repeat_readback", return_value=ValveReadback.HOLDS):
+            assert await self._close(0.0, bt=bt) == []
+
+        assert trv.refused_valve_writes == 0
+        assert trv.unreachable_write_channels == {}
+
+    @pytest.mark.asyncio
+    async def test_a_valve_holding_its_target_ends_a_run_when_a_keepalive_is_due(self):
+        """The keepalive still goes out, and the refusals before it are over."""
+        bt = _control_bt()
+        trv = bt.real_trvs["climate.trv"]
+        trv.refused_valve_writes = 2
+        trv.unreachable_write_channels = {
+            "valve adapter": WriteOutage(
+                since=datetime(2026, 12, 7, 8, tzinfo=UTC), reported_at=0.0
+            )
+        }
+
+        with (
+            patch(f"{_CTRL}._valve_repeat_readback", return_value=ValveReadback.HOLDS),
+            patch(f"{_CTRL}._valve_keepalive_due", return_value=True),
+        ):
+            assert await self._close(0.0, bt=bt) == [0]
+
+        assert trv.refused_valve_writes == 0
+        assert trv.unreachable_write_channels == {}
 
 
 class TestReconcileOnADualRoleEntity:
