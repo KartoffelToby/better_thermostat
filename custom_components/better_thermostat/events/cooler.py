@@ -223,12 +223,17 @@ async def trigger_cooler_change(
             _new_cooling_setpoint.raw - _settled
         ) < setpoint_echo_window(_step)
     if self.cool_target_temperature is None and not _cooling_report:
-        if (
-            self._seed_cool_target_from_preset(
+        with change_cause(
+            self,
+            ChangeCause.COOLER,
+            origin=event.context,
+            device_report=True,
+            entity_id=entity_id,
+        ):
+            _seeded = self._seed_cool_target_from_preset(
                 entity_id, f"reports mode {new_state.state}"
             )
-            and self.bt_hvac_mode != HVACMode.OFF
-        ):
+        if _seeded and self.bt_hvac_mode != HVACMode.OFF:
             _main_change = True
     elif _new_cooling_setpoint is not None and self.cool_target_temperature is None:
         # An unknown cool target holds the cooler OFF on every control cycle,
