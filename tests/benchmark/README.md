@@ -60,6 +60,7 @@ the four vendor presets, so they aggregate more runs than direct rows.
 | `uv run python -m tests.benchmark.runner --per-scenario --seeds 5` | Average every cell over five sensor-noise seeds, plus each cell's spread |
 | `uv run python -m tests.benchmark.runner --multi-trv` | Add multi-TRV matrices (parallel radiators sharing one room) |
 | `uv run python -m tests.benchmark.runner --plant-sweep` | Realistic + DOE envelope classes, cross-plant summary |
+| `uv run python -m tests.benchmark.runner --plant-sweep --plant-sweep-set rooms --seeds 3` | The fitted rooms and their RC3 counterparts, each scenario's own sensor and actuator, ranked by the room mean with each room's regret against TPI and PID |
 | `uv run python -m tests.benchmark.runner --report-threshold 0.5 --heartbeat-s 3600 --learned-sensor` | A sensor that reports on a 0.5 K change or hourly, with MPC v2 past its first day |
 
 Each scenario draws its sensor noise from a fixed seed, so every run is
@@ -70,6 +71,62 @@ controllers changes in 47 of 360 scenario × pair cells. Read the
 matrix from one seed; read `--per-scenario` with `--seeds`.
 
 Run `uv run python -m tests.benchmark.runner --help` for the full flag list.
+
+### Cross-plant summary
+
+`--plant-sweep`, and `--plant` with more than one plant, end with one row
+per controller over every plant. Each cell is the controller's mean
+overall score on that plant.
+
+A plain `--plant-sweep` prints the compact summary: the plant cells, then
+`mean`, `±σ` (population stdev of the plant means) and `cov` (plants with
+results), ranked by coverage, then mean. Passing `--plant-sweep-set`,
+`--room-overlay`, `--room-weights` or `--regret-threshold`, or several
+`--plant` names, switches to the regret summary. Its first table holds
+the RC2 rooms:
+
+| Column | Meaning |
+|---|---|
+| `mean` | Weighted mean of the room cells; the ranking key |
+| `min` | The lowest room cell, for information |
+| `worst regret` | The largest room regret |
+| `room` | The room that gave it |
+| `!` | Worst regret above `--regret-threshold` (default 0.05) |
+| `cov` | Ranked rooms with results |
+
+A room's regret is the better of the TPI and PID scores on that room
+minus the controller's score, so a positive value is how much the
+simple baselines would have gained there and a negative one is the
+controller's lead. TPI's and PID's own regret is their gap to each
+other, or 0. When `--controller` leaves either out, the run adds it as
+the reference and the summary says so. A table of every room's regret
+follows the first one.
+
+Rows rank by coverage, then the mean, and nothing else: the `!` flag
+marks a room worth a look but never moves a row. The rooms weigh 1
+each; `--room-weights fast_small=2,real_kitchen=0.5` changes that, and
+the heading lists the weights in use.
+
+Plants with a wall layer (`tau_wall_min > 0`, the RC3 profiles and
+`realistic`) carry `(assumed)` and weigh 0. They give the air node an
+eighth of the room's heat capacity, which nobody has checked against a
+measured room. A room ranks when its weight is above 0: only then does
+it count for the mean, `min`, `cov` and the first table's worst regret
+and flag. Rooms at weight 0, RC3 rooms included, get their own block
+with its own worst regret and flag. Giving an RC3 room a weight above 0
+in `--room-weights` moves it into the mean; a weight set that leaves no
+room above 0 is rejected.
+
+`--plant-sweep-set` picks the plants: `doe` (default) is `realistic` plus
+the four DOE envelope classes, `rooms` is the fitted rooms with their RC3
+counterparts, and `all` is every profile; `--help` lists each set's
+plants. `--room-overlay realistic` puts the realistic sensor and the
+equal-percentage actuator on every scenario, `clean` keeps each
+scenario's own. The default is `realistic` for `doe` and `clean`
+otherwise, so on `rooms` the room is the only thing that changes between
+columns. `--seeds N` averages each plant's cells over N noise seeds
+before the summary; add `--per-scenario` for each plant's
+per-scenario table and its spread over the seeds.
 
 ## How to read the results
 

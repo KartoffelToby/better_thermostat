@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 import math
 import statistics
+from typing import Literal
 
 from .metrics import MetricValues
 from .scoring import DimensionScores, UserProfile, compute_scores
@@ -223,13 +224,30 @@ def render_score_matrix(scored: list[ScoredResult], profile: UserProfile) -> str
     return "\n".join(lines)
 
 
-def render_plant_sweep(
-    scored_per_plant: Mapping[str, list[ScoredResult]], profile: UserProfile
-) -> str:
-    """Cross-plant overall-score matrix — one column per plant.
+PLANT_LABEL_PREFIX = "plant="
 
-    Each cell is the controller's mean overall score on that plant.
-    Rows are sorted by the mean across all plants.
+#: ``regret`` ranks by the weighted room mean and adds the regret columns;
+#: ``compact`` is the plain plant-sweep table ranked by the mean.
+PlantSweepLayout = Literal["regret", "compact"]
+
+#: Controllers whose better score on a room is that room's regret reference.
+REGRET_REFERENCES: tuple[str, ...] = ("tpi", "pid")
+
+#: Worst regret above which the cross-plant summary flags a controller.
+DEFAULT_REGRET_THRESHOLD = 0.05
+
+
+def _rank_value(value: float) -> float:
+    """Return ``value`` for sorting, with a missing value ranking last."""
+    return -math.inf if math.isnan(value) else value
+
+
+def _plant_cells(
+    scored_per_plant: Mapping[str, list[ScoredResult]],
+) -> tuple[list[str], list[str], dict[tuple[str, str], float]]:
+    """Return the plant labels, the controllers and each (controller, plant) mean.
+
+    Controllers keep the order in which they first appear.
     """
     plant_names = list(scored_per_plant.keys())
     controllers: list[str] = []
@@ -240,7 +258,6 @@ def render_plant_sweep(
                 controllers.append(sr.controller)
                 seen.add(sr.controller)
 
-    # mean(overall) per (controller, plant)
     cell: dict[tuple[str, str], float] = {}
     for label, items in scored_per_plant.items():
         per_ctrl: dict[str, list[float]] = {}
@@ -248,10 +265,305 @@ def render_plant_sweep(
             per_ctrl.setdefault(sr.controller, []).append(sr.scores.overall)
         for ctrl, vs in per_ctrl.items():
             cell[(ctrl, label)] = _mean(vs)
+    return plant_names, controllers, cell
 
-    # mean + cross-plant stdev + plant coverage. Controllers with results
-    # on only a subset of plants must not outrank full-sweep controllers
-    # on an inflated mean, so coverage sorts first.
+
+def render_plant_sweep(
+    scored_per_plant: Mapping[str, list[ScoredResult]],
+    profile: UserProfile,
+    *,
+    layout: PlantSweepLayout = "regret",
+    assumed_plants: Collection[str] = (),
+    room_weights: Mapping[str, float] | None = None,
+    references: Sequence[str] = REGRET_REFERENCES,
+    implicit_references: Collection[str] = (),
+    regret_threshold: float = DEFAULT_REGRET_THRESHOLD,
+) -> str:
+    """Cross-plant overall-score matrix — one column per plant.
+
+    Each cell is the controller's mean overall score on that plant.
+
+    Parameters
+    ----------
+    scored_per_plant : Mapping of str to list of ScoredResult
+        Scored results per plant block label (``plant=<name>``).
+    profile : UserProfile
+        The profile the scores were weighted with, named in the heading.
+    layout : {"regret", "compact"}
+        ``compact`` renders the plant cells, mean, stdev and coverage,
+        sorted by coverage, then mean. ``regret`` ranks by coverage of the
+        ranked rooms, then the weighted mean over them, and adds each room's
+        regret against the better of ``references``.
+    assumed_plants : Collection of str
+        Block labels of the RC3 plants. Their wall layer is an assumption
+        rather than a fit to a measured room, so their columns carry
+        ``(assumed)`` and they weigh 0 unless ``room_weights`` names them.
+    room_weights : Mapping of str to float, optional
+        Weight of a block label in the ranking mean. A label it does not
+        name weighs 1, or 0 when it is in ``assumed_plants``. Rooms above
+        0 rank: they set the mean, min, coverage and the first table's
+        worst regret. Rooms at 0 render in a separate block outside the
+        mean, the order and the coverage.
+    references : Sequence of str
+        Controllers whose better score on a room is that room's regret
+        reference.
+    implicit_references : Collection of str
+        Reference controllers that ran only for the regret, named in the
+        heading.
+    regret_threshold : float
+        A worst regret above it gets the ``!`` flag. The flag never
+        changes the order.
+
+    Returns
+    -------
+    str
+        The rendered table.
+    """
+    if layout == "compact":
+        return _render_compact_plant_sweep(scored_per_plant, profile)
+    plant_names, controllers, cell = _plant_cells(scored_per_plant)
+    named_weights = room_weights or {}
+    weights = {
+        p: named_weights.get(p, 0.0 if p in assumed_plants else 1.0)
+        for p in plant_names
+    }
+    ranked_rooms = [p for p in plant_names if weights[p] > 0.0]
+    unranked_rooms = [p for p in plant_names if weights[p] <= 0.0]
+    regret = room_regrets(cell, controllers, plant_names, references)
+
+    # Controllers with results on only a subset of plants must not outrank
+    # full-sweep controllers on an inflated mean, so coverage sorts first.
+    coverage_rooms = ranked_rooms or plant_names
+    coverage = {
+        c: sum(1 for p in coverage_rooms if not math.isnan(cell.get((c, p), math.nan)))
+        for c in controllers
+    }
+    ranking_mean = {
+        c: _weighted_mean(
+            {p: cell.get((c, p), math.nan) for p in ranked_rooms}, weights
+        )
+        for c in controllers
+    }
+    controllers.sort(key=lambda c: (-coverage[c], -_rank_value(ranking_mean[c])))
+
+    scenario_count = len(
+        {sr.scenario for items in scored_per_plant.values() for sr in items}
+    )
+    reference_names = " and ".join(references)
+    lines = [
+        "",
+        f"Cross-plant overall — profile: {profile.name}  "
+        f"({len(plant_names)} plants × {scenario_count} scenarios)",
+        "Rows rank by coverage of the ranked rooms (cov), then their mean "
+        f"({_weights_note(ranked_rooms, weights)}). min = the lowest "
+        "ranked room, for information.",
+        f"regret = the better of {reference_names} on the room − the "
+        "controller's score. ! = worst regret above "
+        f"{regret_threshold:.3f}; it never changes the order.",
+    ]
+    implicit = [r for r in references if r in implicit_references]
+    if implicit:
+        lines.append(
+            f"{' and '.join(implicit)} ran as the regret reference only; "
+            "they were not requested."
+        )
+    if not any((r, p) in cell for r in references for p in plant_names):
+        lines.append(f"Neither {' nor '.join(references)} ran, so regret stays empty.")
+
+    def _flag(rooms: list[str], ctrl: str) -> list[str]:
+        worst_value, worst_label = _worst_regret(regret, ctrl, rooms)
+        flag = "!" if worst_value > regret_threshold else ""
+        room = "-" if worst_label is None else _room_name(worst_label)
+        return [_signed(worst_value), room, flag]
+
+    if ranked_rooms:
+        lines.append("")
+        lines.extend(
+            _room_table(
+                ranked_rooms,
+                controllers,
+                cell,
+                assumed_plants,
+                tail_headings=["mean", "min", "worst regret", "room", "!", "cov"],
+                tail_cells=lambda c: [
+                    _plain(ranking_mean[c]),
+                    _plain(
+                        min(
+                            (
+                                v
+                                for p in ranked_rooms
+                                if not math.isnan(v := cell.get((c, p), math.nan))
+                            ),
+                            default=math.nan,
+                        )
+                    ),
+                    *_flag(ranked_rooms, c),
+                    f"{coverage[c]}/{len(coverage_rooms)}",
+                ],
+            )
+        )
+        lines.append("")
+        lines.append(
+            f"Regret per ranked room (the better of {reference_names} − score)"
+        )
+        lines.extend(
+            _room_table(ranked_rooms, controllers, regret, assumed_plants, signed=True)
+        )
+    else:
+        lines.append("No room weighs above 0; rows rank by coverage alone.")
+    if unranked_rooms:
+        lines.append("")
+        lines.append(
+            "Rooms at weight 0: they stay outside the mean, the order and the coverage."
+        )
+        if any(p in assumed_plants for p in unranked_rooms):
+            lines.append(
+                "(assumed) = an RC3 room whose wall layer is assumed, not "
+                "fitted to a measured room."
+            )
+        lines.extend(
+            _room_table(
+                unranked_rooms,
+                controllers,
+                cell,
+                assumed_plants,
+                tail_headings=["worst regret", "room", "!"],
+                tail_cells=lambda c: _flag(unranked_rooms, c),
+            )
+        )
+        lines.append("")
+        lines.append(
+            f"Regret per room at weight 0 (the better of {reference_names} − score)"
+        )
+        lines.extend(
+            _room_table(
+                unranked_rooms, controllers, regret, assumed_plants, signed=True
+            )
+        )
+    return "\n".join(lines)
+
+
+def room_regrets(
+    cell: Mapping[tuple[str, str], float],
+    controllers: Sequence[str],
+    plant_names: Sequence[str],
+    references: Sequence[str],
+) -> dict[tuple[str, str], float]:
+    """Return each (controller, plant) regret against the better reference.
+
+    The regret is the best of the ``references`` scores on that plant minus
+    the controller's score, so a reference's own regret is its gap to the
+    other reference, or 0. A plant no reference ran on has NaN regret.
+    """
+    regret: dict[tuple[str, str], float] = {}
+    for p in plant_names:
+        reference = max(
+            (v for r in references if not math.isnan(v := cell.get((r, p), math.nan))),
+            default=math.nan,
+        )
+        for c in controllers:
+            regret[(c, p)] = reference - cell.get((c, p), math.nan)
+    return regret
+
+
+def _worst_regret(
+    regret: Mapping[tuple[str, str], float], controller: str, rooms: Sequence[str]
+) -> tuple[float, str | None]:
+    """Return the largest regret of ``controller`` over ``rooms`` and its room."""
+    finite = {
+        p: v
+        for p in rooms
+        if not math.isnan(v := regret.get((controller, p), math.nan))
+    }
+    label = max(finite, key=finite.__getitem__, default=None)
+    return (finite[label], label) if label is not None else (math.nan, None)
+
+
+def _weighted_mean(values: Mapping[str, float], weights: Mapping[str, float]) -> float:
+    """Return the ``weights``-weighted mean of the finite ``values``, or NaN."""
+    pairs = [
+        (v, weights.get(p, 0.0))
+        for p, v in values.items()
+        if not math.isnan(v) and weights.get(p, 0.0) > 0.0
+    ]
+    total = sum(w for _, w in pairs)
+    return sum(v * w for v, w in pairs) / total if total > 0.0 else math.nan
+
+
+def _weights_note(rooms: Sequence[str], weights: Mapping[str, float]) -> str:
+    """Describe the ranking weights: ``equal weights`` or each room's weight."""
+    if all(weights[p] == 1.0 for p in rooms):
+        return "equal weights"
+    return "weights " + ", ".join(f"{_room_name(p)}={weights[p]:g}" for p in rooms)
+
+
+def _room_name(label: str) -> str:
+    """Return the plant name of a block label."""
+    return label.removeprefix(PLANT_LABEL_PREFIX)
+
+
+def _plain(value: float) -> str:
+    """Format a score cell, ``-`` when missing."""
+    return "-" if math.isnan(value) else f"{value:.3f}"
+
+
+def _signed(value: float) -> str:
+    """Format a regret cell with its sign, ``-`` when missing."""
+    return "-" if math.isnan(value) else f"{value:+.3f}"
+
+
+def _room_table(
+    rooms: Sequence[str],
+    controllers: Sequence[str],
+    values: Mapping[tuple[str, str], float],
+    assumed_plants: Collection[str],
+    *,
+    signed: bool = False,
+    tail_headings: Sequence[str] = (),
+    tail_cells: Callable[[str], list[str]] | None = None,
+) -> list[str]:
+    """Render one controller × room block plus optional trailing columns.
+
+    Each room column is as wide as its full heading, so names that share a
+    prefix (the three doe_sfd_* plants) stay distinct.
+    """
+    headings = [
+        _room_name(p) + (" (assumed)" if p in assumed_plants else "") for p in rooms
+    ]
+    widths = [max(len("+0.000"), len(h)) + 2 for h in headings]
+    tails = {c: tail_cells(c) for c in controllers} if tail_cells else {}
+    tail_widths = [
+        max([len(h), *(len(tails[c][i]) for c in controllers)]) + 2
+        for i, h in enumerate(tail_headings)
+    ]
+    fmt = _signed if signed else _plain
+    header = (
+        f"  {'controller':<18}"
+        + "".join(f"{h:>{w}}" for h, w in zip(headings, widths, strict=True))
+        + "".join(f"{h:>{w}}" for h, w in zip(tail_headings, tail_widths, strict=True))
+    )
+    lines = [header, "  " + "-" * (len(header) - 2)]
+    for c in controllers:
+        row = f"  {c:<18}" + "".join(
+            f"{fmt(values.get((c, p), math.nan)):>{w}}"
+            for p, w in zip(rooms, widths, strict=True)
+        )
+        row += "".join(
+            f"{cell:>{w}}"
+            for cell, w in zip(tails.get(c, []), tail_widths, strict=True)
+        )
+        lines.append(row.rstrip())
+    return lines
+
+
+def _render_compact_plant_sweep(
+    scored_per_plant: Mapping[str, list[ScoredResult]], profile: UserProfile
+) -> str:
+    """Render the compact cross-plant table, rows sorted by coverage, then mean."""
+    plant_names, controllers, cell = _plant_cells(scored_per_plant)
+
+    # Controllers with results on only a subset of plants must not outrank
+    # full-sweep controllers on an inflated mean, so coverage sorts first.
     cross_mean: dict[str, float] = {}
     cross_std: dict[str, float] = {}
     cross_cov: dict[str, int] = {}

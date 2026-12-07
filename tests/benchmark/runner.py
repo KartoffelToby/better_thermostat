@@ -61,6 +61,9 @@ from .plant import (
     TwoStatePlant,
 )
 from .reporter import (
+    DEFAULT_REGRET_THRESHOLD,
+    REGRET_REFERENCES,
+    PlantSweepLayout,
     ScenarioResult,
     ScoredResult,
     average_over_seeds,
@@ -146,6 +149,29 @@ PLANT_PROFILES: dict[str, PlantParams] = {
     "doe_sfd_2004": PROFILE_DOE_SFD_2004,
     "doe_sfd_2010": PROFILE_DOE_SFD_2010,
     "doe_midrise_apt": PROFILE_DOE_MIDRISE_APT,
+}
+
+#: Plant sets ``--plant-sweep-set`` selects. ``doe`` is the realistic
+#: anchor plus the four DOE envelope classes; ``rooms`` is the fitted
+#: rooms with their RC3 counterparts; ``all`` is every profile.
+PLANT_SWEEP_SETS: dict[str, tuple[str, ...]] = {
+    "doe": (
+        "realistic",
+        "doe_sfd_pre1980",
+        "doe_sfd_2004",
+        "doe_sfd_2010",
+        "doe_midrise_apt",
+    ),
+    "rooms": (
+        "standard",
+        "fast_small",
+        "real_living_room",
+        "real_kitchen",
+        "standard_rc3",
+        "real_living_room_rc3",
+        "realistic",
+    ),
+    "all": tuple(PLANT_PROFILES),
 }
 
 
@@ -663,13 +689,63 @@ def main(argv: list[str] | None = None) -> int:
         "--plant-sweep",
         action="store_true",
         help=(
-            "Cross-plant comparison preset: run on the realistic anchor plant "
-            "plus the four DOE Reference Building envelope classes, with the "
-            "realistic sensor and equal-percentage actuator overrides applied. "
-            "Scenarios that pin a non-standard plant (UFH, boiler-limited, "
-            "cooling, pipe-fill) are excluded — they carry plant-specific "
-            "intent. Output is the per-plant score matrix plus a cross-plant "
-            "overall summary."
+            "Cross-plant comparison preset: run on the plant set "
+            "--plant-sweep-set names, by default the realistic anchor plant "
+            "plus the four DOE Reference Building envelope classes; "
+            "--room-overlay picks the sensor and actuator. Scenarios that pin "
+            "a non-standard plant (UFH, boiler-limited, cooling, pipe-fill) "
+            "are excluded — they carry plant-specific intent. Output is the "
+            "per-plant score matrix plus a cross-plant summary: the compact "
+            "mean table when no other cross-plant flag is given, otherwise "
+            "ranked by the weighted mean over the RC2 rooms with each room's "
+            "regret against TPI and PID."
+        ),
+    )
+    parser.add_argument(
+        "--plant-sweep-set",
+        choices=list(PLANT_SWEEP_SETS),
+        default=None,
+        help="Plants --plant-sweep runs on (default doe): "
+        + "; ".join(
+            f"{name} = {', '.join(plants)}"
+            for name, plants in PLANT_SWEEP_SETS.items()
+            if name != "all"
+        )
+        + "; all = every plant profile.",
+    )
+    parser.add_argument(
+        "--room-overlay",
+        choices=["realistic", "clean"],
+        default=None,
+        help=(
+            "Sensor and actuator under --plant-sweep: realistic replaces every "
+            "scenario's with the realistic sensor and the equal-percentage "
+            "actuator, clean keeps each scenario's own. Default: realistic "
+            "for the doe set, clean otherwise, so the room is the only "
+            "difference between columns."
+        ),
+    )
+    parser.add_argument(
+        "--room-weights",
+        default=None,
+        metavar="NAME=W,...",
+        help=(
+            "Weights of the rooms in the cross-plant ranking mean, for "
+            "--plant-sweep or several --plant names. Rooms not named weigh 1, "
+            "RC3 rooms 0. A room above 0 ranks; a room at 0 moves to the "
+            "block outside the mean, order and coverage. At least one room "
+            "must weigh above 0."
+        ),
+    )
+    parser.add_argument(
+        "--regret-threshold",
+        type=float,
+        default=None,
+        metavar="SCORE",
+        help=(
+            "Flag a controller with ! when its worst room regret against the "
+            "better of TPI and PID exceeds this (default "
+            f"{DEFAULT_REGRET_THRESHOLD}). The flag never changes the order."
         ),
     )
     parser.add_argument(
@@ -678,8 +754,9 @@ def main(argv: list[str] | None = None) -> int:
         default=1,
         help=(
             "Average every controller × scenario cell over this many sensor "
-            "noise realisations (default 1). With --per-scenario, a second "
-            "table shows each cell's spread (max − min) across them."
+            "noise realisations (default 1), per plant under --plant and "
+            "--plant-sweep. With --per-scenario, a second table shows each "
+            "cell's spread (max − min) across them."
         ),
     )
     parser.add_argument(
@@ -765,12 +842,45 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
     args.sensor_overrides = sensor_overrides
-    if args.seeds > 1 and (args.plant or args.plant_sweep or args.multi_trv):
+    if args.seeds > 1 and args.multi_trv:
+        print("--seeds cannot be combined with --multi-trv", file=sys.stderr)
+        return 2
+    if not args.plant_sweep and (
+        args.plant_sweep_set is not None or args.room_overlay is not None
+    ):
         print(
-            "--seeds cannot be combined with --plant, --plant-sweep or --multi-trv",
+            "--plant-sweep-set and --room-overlay need --plant-sweep", file=sys.stderr
+        )
+        return 2
+    sweep_set = args.plant_sweep_set or "doe"
+    room_overlay = args.room_overlay or ("realistic" if sweep_set == "doe" else "clean")
+    regret_threshold = (
+        DEFAULT_REGRET_THRESHOLD
+        if args.regret_threshold is None
+        else args.regret_threshold
+    )
+    if not math.isfinite(regret_threshold):
+        print("--regret-threshold must be finite", file=sys.stderr)
+        return 2
+    room_weights = _parse_room_weights(args.room_weights)
+    if room_weights is None:
+        print(
+            "--room-weights takes NAME=W pairs separated by commas, each W "
+            "finite and >= 0",
             file=sys.stderr,
         )
         return 2
+    # The plain --plant-sweep keeps its compact mean summary; any other
+    # cross-plant flag, or several --plant names, adds the regret columns.
+    layout: PlantSweepLayout = (
+        "compact"
+        if args.plant_sweep
+        and args.plant_sweep_set is None
+        and args.room_overlay is None
+        and args.room_weights is None
+        and args.regret_threshold is None
+        else "regret"
+    )
 
     controllers = args.controller or list(ADAPTER_FACTORIES.keys())
     scenarios = args.scenario or list(ALL_SCENARIOS.keys())
@@ -788,15 +898,9 @@ def main(argv: list[str] | None = None) -> int:
     # Resolve plant selection.
     plant_args: list[str] = args.plant or []
     if args.plant_sweep:
-        # Realistic anchor + four DOE envelope classes. Restrict to scenarios
-        # that don't pin their own plant — those carry plant-specific intent.
-        plant_names = [
-            "realistic",
-            "doe_sfd_pre1980",
-            "doe_sfd_2004",
-            "doe_sfd_2010",
-            "doe_midrise_apt",
-        ]
+        # Restrict to scenarios that don't pin their own plant — those carry
+        # plant-specific intent.
+        plant_names = list(PLANT_SWEEP_SETS[sweep_set])
         scenarios = [s for s in scenarios if ALL_SCENARIOS[s].plant is PROFILE_STANDARD]
         if not scenarios:
             print(
@@ -816,13 +920,44 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Unknown plant profile: {p}", file=sys.stderr)
             return 2
 
-    # Under --plant-sweep, every scenario gets the noisy realistic sensor
-    # and the equal-percentage actuator overlay so the comparison is at the
-    # "realistic dwelling" operating point rather than the simulator's clean
-    # defaults.
+    cross_plant = args.plant_sweep or len(set(plant_names)) > 1
+    if not cross_plant and (
+        args.room_weights is not None or args.regret_threshold is not None
+    ):
+        print(
+            "--room-weights and --regret-threshold need --plant-sweep or "
+            "several --plant names",
+            file=sys.stderr,
+        )
+        return 2
+    unknown_rooms = sorted(set(room_weights) - set(plant_names))
+    if unknown_rooms:
+        print(
+            f"--room-weights names plants this run does not cover: "
+            f"{', '.join(unknown_rooms)}",
+            file=sys.stderr,
+        )
+        return 2
+    if room_weights and not any(
+        room_weights.get(n, 0.0 if _is_assumed(n) else 1.0) > 0.0
+        for n in set(plant_names)
+    ):
+        print("--room-weights leaves no room above 0", file=sys.stderr)
+        return 2
+    # The regret needs TPI and PID on every room; run the missing ones as
+    # references and say so in the summary.
+    implicit_references: list[str] = []
+    if cross_plant and layout == "regret":
+        implicit_references = [r for r in REGRET_REFERENCES if r not in controllers]
+        controllers = [*controllers, *implicit_references]
+
+    # Under --plant-sweep with the realistic overlay, every scenario gets the
+    # noisy realistic sensor and the equal-percentage actuator so the
+    # comparison is at the "realistic dwelling" operating point rather than
+    # the simulator's clean defaults.
     def _scenario_for(name: str) -> ScenarioConfig:
         sc = ALL_SCENARIOS[name]
-        if not args.plant_sweep:
+        if not args.plant_sweep or room_overlay == "clean":
             return _with_sensor_overrides(sc, sensor_overrides)
         from dataclasses import replace as _dc_replace
 
@@ -838,9 +973,7 @@ def main(argv: list[str] | None = None) -> int:
     # normalises everything against them.
     oracle_cache: dict[tuple[str, str], MetricValues] = {}
     for plant_name in plant_names:
-        plant_override = (
-            None if plant_name == "__default__" else PLANT_PROFILES[plant_name]
-        )
+        plant_override = _plant_override(plant_name)
         for s in scenarios:
             scen = _scenario_for(s)
             oracle_run = run_scenario(
@@ -854,12 +987,8 @@ def main(argv: list[str] | None = None) -> int:
 
     grouped: dict[str, list[ScenarioResult]] = {}
     for plant_name in plant_names:
-        plant_override = (
-            None if plant_name == "__default__" else PLANT_PROFILES[plant_name]
-        )
-        label = (
-            "scenario default" if plant_name == "__default__" else f"plant={plant_name}"
-        )
+        plant_override = _plant_override(plant_name)
+        label = _block_label(plant_name)
         section: list[ScenarioResult] = []
         for c in controllers:
             for s in scenarios:
@@ -888,41 +1017,77 @@ def main(argv: list[str] | None = None) -> int:
     # Key the oracle cache by (block_label, scenario) for the scorer.
     oracle_by_label: dict[tuple[str, str], MetricValues] = {}
     for plant_name in plant_names:
-        label = (
-            "scenario default" if plant_name == "__default__" else f"plant={plant_name}"
-        )
+        label = _block_label(plant_name)
         for s in scenarios:
             m = oracle_cache.get((plant_name, s))
             if m is not None:
                 oracle_by_label[(label, s)] = m
 
-    if args.plant_sweep:
-        # Per-plant matrices plus a cross-plant summary table.
-        scored_per_plant: dict[str, list[ScoredResult]] = {}
-        for label, block in grouped.items():
-            scored_per_plant[label] = score_results(
-                {label: block}, oracle_by_label, profile
+    if len(grouped) > 1 or args.plant_sweep:
+        # Several plant blocks (--plant-sweep, --plant all or multiple
+        # --plant names): render one labelled matrix per plant, then the
+        # cross-plant summary. Collapsing them into a single matrix would
+        # average scores across unrelated plants into one meaningless row,
+        # hiding which plant a result came from.
+        spread_all: list[ScoredResult] = []
+        if args.seeds > 1:
+            scored_all, spread_all = _score_over_seeds(
+                controllers,
+                scenarios,
+                plant_names,
+                _scenario_for,
+                args,
+                profile,
+                oracle_by_label,
+                grouped,
             )
-        for label, items in scored_per_plant.items():
-            print(f"\n[{label}]")
-            print(render_score_matrix(items, profile))
-        print(render_plant_sweep(scored_per_plant, profile))
-    elif len(grouped) > 1:
-        # Several plant blocks (e.g. --plant all or multiple --plant names):
-        # render one labelled matrix per plant. Collapsing them into a single
-        # matrix would average scores across unrelated plants into one
-        # meaningless row, hiding which plant a result came from.
-        for label, block in grouped.items():
-            scored = score_results({label: block}, oracle_by_label, profile)
-            print(f"\n[{label}]")
+        else:
+            scored_all = score_results(grouped, oracle_by_label, profile)
+        seeds_note = f", mean of {args.seeds} noise seeds" if args.seeds > 1 else ""
+        scored_per_plant: dict[str, list[ScoredResult]] = {}
+        for label in grouped:
+            scored = [sr for sr in scored_all if sr.block_label == label]
+            scored_per_plant[label] = scored
+            print(f"\n[{label}{seeds_note}]")
             print(render_score_matrix(scored, profile))
             if args.per_scenario:
                 print(render_per_scenario(scored, profile))
+                if spread_all:
+                    print(
+                        render_per_scenario(
+                            [sr for sr in spread_all if sr.block_label == label],
+                            profile,
+                            title=(
+                                "Per-scenario spread (max − min) over "
+                                f"{args.seeds} seeds"
+                            ),
+                        )
+                    )
+        assumed_plants = {_block_label(n) for n in plant_names if _is_assumed(n)}
+        print(
+            render_plant_sweep(
+                scored_per_plant,
+                profile,
+                layout=layout,
+                assumed_plants=assumed_plants,
+                room_weights={_block_label(n): w for n, w in room_weights.items()},
+                implicit_references=implicit_references,
+                regret_threshold=regret_threshold,
+            )
+        )
     elif args.seeds > 1:
         scored, spread = _score_over_seeds(
-            controllers, scenarios, args, profile, oracle_by_label, grouped
+            controllers,
+            scenarios,
+            plant_names,
+            _scenario_for,
+            args,
+            profile,
+            oracle_by_label,
+            grouped,
         )
-        print(f"\n[single-TRV, mean of {args.seeds} noise seeds]")
+        title = "single-TRV" if plant_names == ["__default__"] else next(iter(grouped))
+        print(f"\n[{title}, mean of {args.seeds} noise seeds]")
         print(render_score_matrix(scored, profile))
         if args.per_scenario:
             print(render_per_scenario(scored, profile))
@@ -941,7 +1106,8 @@ def main(argv: list[str] | None = None) -> int:
             print(render_per_scenario(scored, profile))
 
     if args.multi_trv:
-        _run_multi_trv_block(controllers, scenarios, args, profile)
+        requested = [c for c in controllers if c not in implicit_references]
+        _run_multi_trv_block(requested, scenarios, args, profile)
 
     return 0
 
@@ -956,9 +1122,49 @@ def _with_sensor_overrides(
     return replace(scenario, sensor_params=replace(sensor, **overrides))
 
 
+def _parse_room_weights(text: str | None) -> dict[str, float] | None:
+    """Parse ``--room-weights`` into a plant-name → weight map.
+
+    Returns ``None`` when ``text`` is malformed or a weight is negative or
+    not finite, and an empty map when ``text`` is ``None``.
+    """
+    if text is None:
+        return {}
+    weights: dict[str, float] = {}
+    for pair in text.split(","):
+        name, sep, value = pair.partition("=")
+        if not sep or not name.strip():
+            return None
+        try:
+            weight = float(value)
+        except ValueError:
+            return None
+        if not math.isfinite(weight) or weight < 0.0:
+            return None
+        weights[name.strip()] = weight
+    return weights
+
+
+def _plant_override(plant_name: str) -> PlantParams | None:
+    """Return the plant a block runs on, or ``None`` for each scenario's own."""
+    return None if plant_name == "__default__" else PLANT_PROFILES[plant_name]
+
+
+def _is_assumed(plant_name: str) -> bool:
+    """Return whether a plant's wall layer is assumed rather than fitted."""
+    return plant_name != "__default__" and PLANT_PROFILES[plant_name].tau_wall_min > 0.0
+
+
+def _block_label(plant_name: str) -> str:
+    """Return the label a plant block's results are grouped and scored under."""
+    return "scenario default" if plant_name == "__default__" else f"plant={plant_name}"
+
+
 def _score_over_seeds(
     controllers: list[str],
     scenarios: list[str],
+    plant_names: list[str],
+    scenario_for: Callable[[str], ScenarioConfig],
     args: argparse.Namespace,
     profile: UserProfile,
     oracle_by_label: dict[tuple[str, str], MetricValues],
@@ -967,7 +1173,8 @@ def _score_over_seeds(
     """Score every cell over ``args.seeds`` noise seeds.
 
     Seed 0 is the run already in ``grouped``; each further seed reruns the
-    oracle and every controller on an independent noise realisation.
+    oracle and every controller on an independent noise realisation, on
+    every plant in ``plant_names``.
 
     Returns
     -------
@@ -978,29 +1185,33 @@ def _score_over_seeds(
     per_seed = [score_results(grouped, oracle_by_label, profile)]
     for seed in range(1, args.seeds):
         oracles: dict[tuple[str, str], MetricValues] = {}
-        block: list[ScenarioResult] = []
-        for s in scenarios:
-            scen = replace(
-                _with_sensor_overrides(ALL_SCENARIOS[s], args.sensor_overrides),
-                noise_seed=seed,
-            )
-            oracles[("scenario default", s)] = run_scenario(
-                IdealOracleAdapter(plant_params=scen.plant),
-                scen,
-                step_s=args.step_s,
-                stabilisation_min=args.stabilisation_min,
-            ).metrics
-            block.extend(
-                run_scenario(
-                    _make_adapter(c, scen.plant),
+        blocks: dict[str, list[ScenarioResult]] = {}
+        for plant_name in plant_names:
+            plant_override = _plant_override(plant_name)
+            label = _block_label(plant_name)
+            block: list[ScenarioResult] = []
+            for s in scenarios:
+                scen = replace(scenario_for(s), noise_seed=seed)
+                oracles[(label, s)] = run_scenario(
+                    IdealOracleAdapter(plant_params=plant_override or scen.plant),
                     scen,
                     step_s=args.step_s,
+                    plant_params=plant_override,
                     stabilisation_min=args.stabilisation_min,
-                    learned_sensor=args.learned_sensor,
+                ).metrics
+                block.extend(
+                    run_scenario(
+                        _make_adapter(c, plant_override or scen.plant),
+                        scen,
+                        step_s=args.step_s,
+                        plant_params=plant_override,
+                        stabilisation_min=args.stabilisation_min,
+                        learned_sensor=args.learned_sensor,
+                    )
+                    for c in controllers
                 )
-                for c in controllers
-            )
-        per_seed.append(score_results({"scenario default": block}, oracles, profile))
+            blocks[label] = block
+        per_seed.append(score_results(blocks, oracles, profile))
     return average_over_seeds(per_seed)
 
 

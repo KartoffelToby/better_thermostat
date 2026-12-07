@@ -7,6 +7,7 @@ manageable by restricting the controller/scenario set.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import contextlib
 from dataclasses import replace
 import io
@@ -16,10 +17,12 @@ import pytest
 from tests.benchmark import runner
 from tests.benchmark.adapters.base import ControllerAdapter
 from tests.benchmark.adapters.baselines import LinearPAdapter
+from tests.benchmark.metrics import MetricValues
 from tests.benchmark.plant import PlantParams
-from tests.benchmark.reporter import ScenarioResult
+from tests.benchmark.reporter import ScenarioResult, ScoredResult
 from tests.benchmark.runner import main, run_scenario
 from tests.benchmark.scenarios import S01_SETPOINT_STEP_SMALL, ScenarioConfig
+from tests.benchmark.scoring import UserProfile
 from tests.benchmark.sensor import REALISTIC_SENSOR_PARAMS, SensorParams
 
 
@@ -299,14 +302,7 @@ def test_main_seeds_prints_the_mean_and_the_spread():
     assert "Per-scenario spread (max − min) over 2 seeds" in out
 
 
-@pytest.mark.parametrize(
-    "extra",
-    [
-        ["--seeds", "0"],
-        ["--seeds", "2", "--plant", "standard"],
-        ["--seeds", "2", "--multi-trv"],
-    ],
-)
+@pytest.mark.parametrize("extra", [["--seeds", "0"], ["--seeds", "2", "--multi-trv"]])
 def test_main_rejects_unusable_seeds(extra: list[str]):
     rc, out = _run(["--controller", "linear_p", *extra])
     assert rc == 2
@@ -405,3 +401,382 @@ def test_main_rejects_unusable_sensor_flags(extra: list[str]) -> None:
     rc, out = _run(["--controller", "linear_p", *extra])
     assert rc == 2
     assert "--sensor-noise, --report-threshold" in out
+
+
+def test_main_plant_sweep_rooms_set_runs_on_the_fitted_rooms():
+    """``--plant-sweep-set rooms`` sweeps the rooms and flags the RC3 ones."""
+    rc, out = _run(
+        [
+            "--controller",
+            "linear_p",
+            "--scenario",
+            "S01_setpoint_step_small",
+            "--stabilisation-min",
+            "0",
+            "--step-s",
+            "120",
+            "--plant-sweep",
+            "--plant-sweep-set",
+            "rooms",
+        ]
+    )
+    assert rc == 0
+    for name in runner.PLANT_SWEEP_SETS["rooms"]:
+        assert f"[plant={name}]" in out
+    assert "[plant=doe_sfd_2004]" not in out
+    assert "standard_rc3 (assumed)" in out
+    assert "real_living_room_rc3 (assumed)" in out
+    assert "Rooms at weight 0" in out
+    assert "tpi and pid ran as the regret reference only" in out
+
+
+@pytest.mark.parametrize(
+    ("extra", "expected_overlay"),
+    [
+        pytest.param([], True, id="doe-default-realistic"),
+        pytest.param(["--plant-sweep-set", "rooms"], False, id="rooms-default-clean"),
+        pytest.param(
+            ["--plant-sweep-set", "rooms", "--room-overlay", "realistic"],
+            True,
+            id="rooms-realistic",
+        ),
+        pytest.param(["--room-overlay", "clean"], False, id="doe-clean"),
+    ],
+)
+def test_main_room_overlay_picks_the_sensor_and_actuator(
+    monkeypatch: pytest.MonkeyPatch, extra: list[str], expected_overlay: bool
+) -> None:
+    """The realistic overlay replaces every run's sensor and actuator; clean keeps them."""
+    seen: list[bool] = []
+    real_run = runner.run_scenario
+
+    def _record(
+        adapter: ControllerAdapter,
+        scenario: ScenarioConfig,
+        *,
+        step_s: float,
+        stabilisation_min: float,
+        plant_params: PlantParams | None = None,
+        learned_sensor: bool = False,
+    ) -> ScenarioResult:
+        seen.append(
+            scenario.sensor_params is REALISTIC_SENSOR_PARAMS
+            and scenario.actuator_params is not None
+        )
+        return real_run(
+            adapter,
+            scenario,
+            step_s=step_s,
+            plant_params=plant_params,
+            stabilisation_min=stabilisation_min,
+            learned_sensor=learned_sensor,
+        )
+
+    monkeypatch.setattr(runner, "run_scenario", _record)
+    rc, _ = _run(
+        [
+            "--controller",
+            "linear_p",
+            "--scenario",
+            "S01_setpoint_step_small",
+            "--stabilisation-min",
+            "0",
+            "--step-s",
+            "240",
+            "--plant-sweep",
+            *extra,
+        ]
+    )
+    assert rc == 0
+    assert seen
+    assert set(seen) == {expected_overlay}
+
+
+def test_main_plant_list_ends_with_the_cross_plant_summary():
+    """Several ``--plant`` names print one matrix each, then the summary."""
+    rc, out = _run(
+        [
+            "--controller",
+            "linear_p",
+            "--scenario",
+            "S01_setpoint_step_small",
+            "--stabilisation-min",
+            "0",
+            "--step-s",
+            "120",
+            "--plant",
+            "standard",
+            "--plant",
+            "standard_rc3",
+        ]
+    )
+    assert rc == 0
+    assert out.index("[plant=standard_rc3]") < out.index("Cross-plant")
+    assert "standard_rc3 (assumed)" in out
+
+
+@pytest.mark.parametrize(
+    ("plant_args", "controller_count"),
+    [
+        pytest.param(["--plant", "standard"], 1, id="one-plant"),
+        # Several plants add tpi and pid as the regret reference.
+        pytest.param(["--plant", "standard", "--plant", "fast_small"], 3, id="plants"),
+        pytest.param(["--plant-sweep", "--plant-sweep-set", "rooms"], 3, id="sweep"),
+    ],
+)
+def test_main_seeds_average_each_plant(
+    monkeypatch: pytest.MonkeyPatch, plant_args: list[str], controller_count: int
+) -> None:
+    """``--seeds`` reruns every plant on each further seed and averages per plant."""
+    seen: list[tuple[int, PlantParams | None]] = []
+    real_run = runner.run_scenario
+
+    def _record(
+        adapter: ControllerAdapter,
+        scenario: ScenarioConfig,
+        *,
+        step_s: float,
+        stabilisation_min: float,
+        plant_params: PlantParams | None = None,
+        learned_sensor: bool = False,
+    ) -> ScenarioResult:
+        seen.append((scenario.noise_seed, plant_params))
+        return real_run(
+            adapter,
+            scenario,
+            step_s=step_s,
+            plant_params=plant_params,
+            stabilisation_min=stabilisation_min,
+            learned_sensor=learned_sensor,
+        )
+
+    monkeypatch.setattr(runner, "run_scenario", _record)
+    rc, out = _run(
+        [
+            "--controller",
+            "linear_p",
+            "--scenario",
+            "S01_setpoint_step_small",
+            "--stabilisation-min",
+            "0",
+            "--step-s",
+            "240",
+            "--seeds",
+            "2",
+            *plant_args,
+        ]
+    )
+    assert rc == 0
+    assert "mean of 2 noise seeds" in out
+    plants_by_seed = {seed: {id(p) for s, p in seen if s == seed} for seed in (0, 1)}
+    assert plants_by_seed[1] == plants_by_seed[0]
+    # One oracle and one run per controller, plant and seed.
+    assert len(seen) == 2 * (1 + controller_count) * len(plants_by_seed[0])
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        pytest.param(["--plant-sweep-set", "rooms"], id="set-without-sweep"),
+        pytest.param(["--room-overlay", "clean"], id="overlay-without-sweep"),
+    ],
+)
+def test_main_rejects_sweep_flags_without_plant_sweep(extra: list[str]) -> None:
+    """The plant set and the overlay apply to --plant-sweep only."""
+    rc, out = _run(["--controller", "linear_p", *extra])
+    assert rc == 2
+    assert "need --plant-sweep" in out
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        pytest.param(["--plant-sweep-set", "nope"], id="unknown-set"),
+        pytest.param(["--room-overlay", "noisy"], id="unknown-overlay"),
+    ],
+)
+def test_main_rejects_unknown_sweep_choices(extra: list[str]) -> None:
+    """An unknown plant set or overlay is an argparse error."""
+    with pytest.raises(SystemExit) as excinfo:
+        _run(["--controller", "linear_p", "--plant-sweep", *extra])
+    assert excinfo.value.code == 2
+
+
+_SWEEP_ARGS = [
+    "--controller",
+    "linear_p",
+    "--scenario",
+    "S01_setpoint_step_small",
+    "--stabilisation-min",
+    "0",
+    "--step-s",
+    "240",
+]
+
+
+@pytest.mark.parametrize(
+    "plant_args",
+    [
+        pytest.param(["--plant", "standard", "--plant", "fast_small"], id="plants"),
+        pytest.param(["--plant-sweep", "--plant-sweep-set", "rooms"], id="sweep"),
+    ],
+)
+def test_main_seed_means_reach_the_plant_matrices_and_the_summary(
+    monkeypatch: pytest.MonkeyPatch, plant_args: list[str]
+) -> None:
+    """Each plant's cells and the summary's mean are the seed means."""
+    real_score_results = runner.score_results
+    calls: list[int] = []
+
+    def _seed_dependent(
+        results: Mapping[str, list[ScenarioResult]],
+        oracle: Mapping[tuple[str, str], MetricValues],
+        profile: UserProfile,
+    ) -> list[ScoredResult]:
+        # Seed 0 scores overall 0.2 everywhere, seed 1 scores 0.6.
+        overall = 0.2 + 0.4 * len(calls)
+        calls.append(len(calls))
+        return [
+            replace(sr, scores=replace(sr.scores, overall=overall))
+            for sr in real_score_results(results, oracle, profile)
+        ]
+
+    monkeypatch.setattr(runner, "score_results", _seed_dependent)
+    rc, out = _run([*_SWEEP_ARGS, "--seeds", "2", "--per-scenario", *plant_args])
+    assert rc == 0
+    assert len(calls) == 2
+    summary = out[out.index("Cross-plant") :]
+    header = next(
+        line for line in summary.splitlines() if line.split()[:1] == ["controller"]
+    )
+    # controller, ranked rooms, mean, min, worst regret, room, !, cov
+    ranked_count = len(header.split()) - 8
+    row = next(
+        line for line in summary.splitlines() if line.split()[:1] == ["linear_p"]
+    )
+    cells = row.split()
+    assert cells[-1] == f"{ranked_count}/{ranked_count}"
+    plant_count = int(summary.split(" plants × ")[0].rsplit("(", 1)[1])
+    assert cells[1 : 1 + ranked_count] == ["0.400"] * ranked_count
+    assert cells[1 + ranked_count : 4 + ranked_count] == ["0.400", "0.400", "+0.000"]
+    matrices = out[: out.index("Cross-plant")]
+    assert matrices.count("mean of 2 noise seeds") == plant_count
+    assert matrices.count("Per-scenario spread (max − min) over 2 seeds") == (
+        plant_count
+    )
+
+
+def test_main_plain_plant_sweep_prints_the_compact_mean_summary() -> None:
+    """Without another cross-plant flag, the summary has no regret columns."""
+    rc, out = _run([*_SWEEP_ARGS, "--plant-sweep"])
+    assert rc == 0
+    summary = out[out.index("Cross-plant") :]
+    assert "regret" not in summary
+    assert "regret reference" not in out
+    assert "incomplete rows rank below complete ones" in summary
+    assert "plant=realist" in summary
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        pytest.param(["--plant-sweep-set", "doe"], id="set"),
+        pytest.param(["--room-weights", "realistic=2"], id="weights"),
+        pytest.param(["--regret-threshold", "0.1"], id="threshold"),
+    ],
+)
+def test_main_cross_plant_flags_switch_to_the_regret_summary(extra: list[str]) -> None:
+    """Any cross-plant flag ranks by the room mean and adds the regret."""
+    rc, out = _run([*_SWEEP_ARGS, "--plant-sweep", *extra])
+    assert rc == 0
+    summary = out[out.index("Cross-plant") :]
+    assert "worst regret" in summary
+    assert "realistic (assumed)" in summary
+    assert "tpi and pid ran as the regret reference only" in summary
+
+
+def test_main_requested_references_are_not_called_implicit() -> None:
+    """A requested tpi stays a normal row; only the missing pid is implicit."""
+    rc, out = _run(
+        [
+            *_SWEEP_ARGS,
+            "--controller",
+            "tpi",
+            "--plant",
+            "standard",
+            "--plant",
+            "fast_small",
+        ]
+    )
+    assert rc == 0
+    assert "pid ran as the regret reference only" in out
+    assert "tpi and pid ran" not in out
+
+
+def test_main_room_weights_reach_the_summary() -> None:
+    """--room-weights names the weights the ranking mean uses."""
+    rc, out = _run(
+        [
+            *_SWEEP_ARGS,
+            "--plant",
+            "standard",
+            "--plant",
+            "fast_small",
+            "--room-weights",
+            "fast_small=2",
+        ]
+    )
+    assert rc == 0
+    assert "weights standard=1, fast_small=2" in out
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        pytest.param(
+            ["--room-weights", "standard"], "NAME=W pairs", id="weights-no-value"
+        ),
+        pytest.param(
+            ["--room-weights", "standard=-1"], "NAME=W pairs", id="weights-negative"
+        ),
+        pytest.param(
+            ["--room-weights", "standard=x"], "NAME=W pairs", id="weights-not-number"
+        ),
+        pytest.param(
+            ["--room-weights", "standard=nan"], "NAME=W pairs", id="weights-nan"
+        ),
+        pytest.param(
+            ["--room-weights", "large_slow=2"],
+            "does not cover: large_slow",
+            id="weights-unknown-room",
+        ),
+        pytest.param(
+            ["--room-weights", "standard=0,fast_small=0"],
+            "leaves no room above 0",
+            id="weights-all-zero",
+        ),
+        pytest.param(
+            ["--regret-threshold", "inf"], "must be finite", id="threshold-inf"
+        ),
+    ],
+)
+def test_main_rejects_bad_regret_flags(extra: list[str], message: str) -> None:
+    rc, out = _run(
+        [*_SWEEP_ARGS, "--plant", "standard", "--plant", "fast_small", *extra]
+    )
+    assert rc == 2
+    assert message in out
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        pytest.param(["--room-weights", "standard=2"], id="weights"),
+        pytest.param(["--regret-threshold", "0.1"], id="threshold"),
+    ],
+)
+def test_main_rejects_regret_flags_on_one_plant(extra: list[str]) -> None:
+    """The regret flags need a cross-plant summary to act on."""
+    rc, out = _run([*_SWEEP_ARGS, "--plant", "standard", *extra])
+    assert rc == 2
+    assert "need --plant-sweep or several --plant names" in out

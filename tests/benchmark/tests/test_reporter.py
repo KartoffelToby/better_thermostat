@@ -17,6 +17,7 @@ from tests.benchmark.reporter import (
     render_per_scenario,
     render_plant_sweep,
     render_score_matrix,
+    room_regrets,
     score_results,
 )
 from tests.benchmark.scoring import PROFILES, DimensionScores
@@ -177,7 +178,9 @@ def test_render_plant_sweep_columns_and_cross_mean():
     block_a = [_scored("pid", "S01", 0.8), _scored("pid", "S02", 0.7)]
     block_b = [_scored("pid", "S01", 0.85), _scored("pid", "S02", 0.75)]
     out = render_plant_sweep(
-        {"plant=alpha": block_a, "plant=beta": block_b}, PROFILES["balanced"]
+        {"plant=alpha": block_a, "plant=beta": block_b},
+        PROFILES["balanced"],
+        layout="compact",
     )
     assert "Cross-plant" in out
     assert "plant=alpha" in out or "alpha" in out
@@ -191,7 +194,7 @@ def test_render_plant_sweep_sorts_controllers_by_cross_mean():
     block_a = [_scored("strong", "S01", 0.95), _scored("weak", "S01", 0.40)]
     block_b = [_scored("strong", "S01", 0.90), _scored("weak", "S01", 0.50)]
     out = render_plant_sweep(
-        {"plant=a": block_a, "plant=b": block_b}, PROFILES["balanced"]
+        {"plant=a": block_a, "plant=b": block_b}, PROFILES["balanced"], layout="compact"
     )
     assert out.index("strong") < out.index("weak")
 
@@ -262,3 +265,257 @@ def test_average_over_seeds_keeps_plant_blocks_apart():
     means, _ = average_over_seeds([seed0])
     by_block = {sr.block_label: sr.scores.overall for sr in means}
     assert by_block == {"plant=a": pytest.approx(0.8), "plant=b": pytest.approx(0.4)}
+
+
+def _table(out: str, title: str | None = None) -> str:
+    """Return the first table in ``out``, or the one after ``title``."""
+    start = 0 if title is None else out.index(title)
+    rest = out[start:]
+    header = rest.index("  controller")
+    end = rest.find("\n\n", header)
+    return rest[header:] if end == -1 else rest[header:end]
+
+
+def _row(table: str, controller: str) -> list[str]:
+    """Return the cells of ``controller``'s row in ``table``."""
+    line = next(line for line in table.splitlines() if line.split()[:1] == [controller])
+    return line.split()
+
+
+def _order(table: str) -> list[str]:
+    """Return the controllers of ``table`` in row order."""
+    return [line.split()[0] for line in table.splitlines()[2:]]
+
+
+def test_plant_sweep_ranks_a_higher_mean_above_a_higher_minimum():
+    """A controller with one weak room but the higher mean ranks first."""
+    scored_per_plant = {
+        "plant=x": [_scored("peaky", "S01", 0.99), _scored("steady", "S01", 0.70)],
+        "plant=y": [_scored("peaky", "S01", 0.50), _scored("steady", "S01", 0.70)],
+        "plant=z": [_scored("peaky", "S01", 0.99), _scored("steady", "S01", 0.70)],
+    }
+    out = render_plant_sweep(scored_per_plant, PROFILES["balanced"])
+    assert _order(_table(out)) == ["peaky", "steady"]
+    # controller, three rooms, mean, min, worst regret, room, (flag), cov
+    cells = _row(_table(out), "peaky")
+    assert cells[4] == f"{(0.99 + 0.50 + 0.99) / 3:.3f}"
+    assert cells[5] == "0.500"
+
+
+def test_plant_sweep_room_weights_change_the_mean():
+    """--room-weights weighs the rooms in the ranking mean and is named."""
+    scored_per_plant = {
+        "plant=x": [_scored("a", "S01", 0.9), _scored("b", "S01", 0.6)],
+        "plant=y": [_scored("a", "S01", 0.5), _scored("b", "S01", 0.75)],
+    }
+    equal = render_plant_sweep(scored_per_plant, PROFILES["balanced"])
+    weighted = render_plant_sweep(
+        scored_per_plant, PROFILES["balanced"], room_weights={"plant=y": 3.0}
+    )
+    assert _order(_table(equal)) == ["a", "b"]
+    assert _order(_table(weighted)) == ["b", "a"]
+    assert "equal weights" in equal
+    assert "weights x=1, y=3" in weighted
+    assert _row(_table(weighted), "b")[3] == f"{(0.6 + 3 * 0.75) / 4:.3f}"
+
+
+def test_room_regrets_take_the_better_reference_per_room():
+    """Each room's reference is the better of TPI and PID on that room."""
+    cell = {
+        ("tpi", "x"): 0.8,
+        ("pid", "x"): 0.6,
+        ("tpi", "y"): 0.5,
+        ("pid", "y"): 0.7,
+        ("mpc_v2", "x"): 0.9,
+        ("mpc_v2", "y"): 0.55,
+    }
+    regret = room_regrets(cell, ["tpi", "pid", "mpc_v2"], ["x", "y"], ("tpi", "pid"))
+    assert regret[("mpc_v2", "x")] == pytest.approx(-0.1)
+    assert regret[("mpc_v2", "y")] == pytest.approx(0.15)
+    # A reference's regret is its gap to the other reference, or 0.
+    assert regret[("tpi", "x")] == pytest.approx(0.0)
+    assert regret[("pid", "x")] == pytest.approx(0.2)
+    assert regret[("tpi", "y")] == pytest.approx(0.2)
+
+
+def test_plant_sweep_flags_a_worst_regret_without_changing_the_order():
+    """! marks a worst regret above the threshold; the mean still sorts."""
+    scored_per_plant = {
+        "plant=x": [
+            _scored("tpi", "S01", 0.80),
+            _scored("pid", "S01", 0.70),
+            _scored("mpc_v2", "S01", 0.95),
+        ],
+        "plant=y": [
+            _scored("tpi", "S01", 0.80),
+            _scored("pid", "S01", 0.75),
+            _scored("mpc_v2", "S01", 0.72),
+        ],
+    }
+    out = render_plant_sweep(scored_per_plant, PROFILES["balanced"])
+    table = _table(out)
+    assert _order(table) == ["mpc_v2", "tpi", "pid"]
+    assert _row(table, "mpc_v2")[5:9] == ["+0.080", "y", "!", "2/2"]
+    assert _row(table, "tpi")[5:8] == ["+0.000", "x", "2/2"]
+    relaxed = render_plant_sweep(
+        scored_per_plant, PROFILES["balanced"], regret_threshold=0.1
+    )
+    assert _order(_table(relaxed)) == ["mpc_v2", "tpi", "pid"]
+    assert "!" not in _row(_table(relaxed), "mpc_v2")
+    regret = _table(out, "Regret per ranked room")
+    assert _row(regret, "mpc_v2")[1:] == ["-0.150", "+0.080"]
+
+
+def test_plant_sweep_keeps_the_assumed_rooms_out_of_the_mean():
+    """RC3 rooms render in their own (assumed) block and do not rank."""
+    scored_per_plant = {
+        "plant=rc2": [
+            _scored("tpi", "S01", 0.70),
+            _scored("pid", "S01", 0.60),
+            _scored("mpc_v2", "S01", 0.80),
+        ],
+        "plant=rc3": [
+            _scored("tpi", "S01", 0.60),
+            _scored("pid", "S01", 0.40),
+            _scored("mpc_v2", "S01", 0.30),
+        ],
+    }
+    out = render_plant_sweep(
+        scored_per_plant, PROFILES["balanced"], assumed_plants={"plant=rc3"}
+    )
+    ranked = _table(out)
+    assert "rc3" not in ranked.splitlines()[0]
+    assert _row(ranked, "mpc_v2")[2] == "0.800"
+    assert _order(ranked)[0] == "mpc_v2"
+    assumed = _table(out, "Rooms at weight 0")
+    assert "rc3 (assumed)" in assumed.splitlines()[0]
+    assert _row(assumed, "mpc_v2")[1:] == ["0.300", "+0.300", "rc3", "!"]
+    assert _order(assumed) == _order(ranked)
+
+
+def test_plant_sweep_room_weights_move_an_assumed_room_into_the_mean():
+    """Naming an RC3 room in the weights ranks it with the RC2 rooms."""
+    scored_per_plant = {
+        "plant=rc2": [_scored("a", "S01", 0.8), _scored("b", "S01", 0.7)],
+        "plant=rc3": [_scored("a", "S01", 0.2), _scored("b", "S01", 0.7)],
+    }
+    out = render_plant_sweep(
+        scored_per_plant,
+        PROFILES["balanced"],
+        assumed_plants={"plant=rc3"},
+        room_weights={"plant=rc3": 1.0},
+    )
+    assert "Rooms at weight 0" not in out
+    assert _order(_table(out)) == ["b", "a"]
+
+
+def test_plant_sweep_coverage_counts_the_ranked_rooms_only():
+    """A missing assumed-room cell neither costs coverage nor moves a row."""
+    scored_per_plant = {
+        "plant=x": [
+            _scored("a", "S01", 0.9),
+            _scored("b", "S01", 0.5),
+            _scored("tpi", "S01", 0.6),
+            _scored("pid", "S01", 0.6),
+        ],
+        "plant=rc3": [
+            _scored("b", "S01", 0.5),
+            _scored("tpi", "S01", 0.6),
+            _scored("pid", "S01", 0.6),
+        ],
+    }
+    out = render_plant_sweep(
+        scored_per_plant, PROFILES["balanced"], assumed_plants={"plant=rc3"}
+    )
+    ranked = _table(out)
+    assert _order(ranked)[0] == "a"
+    assert _row(ranked, "a")[-1] == "1/1"
+
+
+def test_plant_sweep_room_at_weight_0_stays_outside_the_ranked_table():
+    """A room weighted 0 sets neither the mean, min, worst regret nor flag."""
+    scored_per_plant = {
+        "plant=rc2": [
+            _scored("tpi", "S01", 0.70),
+            _scored("pid", "S01", 0.60),
+            _scored("m", "S01", 0.80),
+        ],
+        "plant=y": [
+            _scored("tpi", "S01", 0.70),
+            _scored("pid", "S01", 0.60),
+            _scored("m", "S01", 0.20),
+        ],
+        "plant=rc3": [
+            _scored("tpi", "S01", 0.70),
+            _scored("pid", "S01", 0.60),
+            _scored("m", "S01", 0.20),
+        ],
+    }
+    out = render_plant_sweep(
+        scored_per_plant,
+        PROFILES["balanced"],
+        assumed_plants={"plant=rc3"},
+        room_weights={"plant=y": 0.0, "plant=rc3": 0.0},
+    )
+    ranked = _table(out)
+    assert ranked.splitlines()[0].split()[:3] == ["controller", "rc2", "mean"]
+    # controller, rc2, mean, min, worst regret, room, (flag), cov
+    assert _row(ranked, "m")[1:7] == ["0.800", "0.800", "0.800", "-0.100", "rc2", "1/1"]
+    unranked = _table(out, "Rooms at weight 0")
+    assert unranked.splitlines()[0].split()[1:4] == ["y", "rc3", "(assumed)"]
+    assert _row(unranked, "m")[3:] == ["+0.500", "y", "!"]
+
+
+def test_plant_sweep_with_no_room_above_0_says_so():
+    out = render_plant_sweep(
+        {"plant=x": [_scored("tpi", "S01", 0.8), _scored("pid", "S01", 0.7)]},
+        PROFILES["balanced"],
+        room_weights={"plant=x": 0.0},
+    )
+    assert "No room weighs above 0; rows rank by coverage alone." in out
+
+
+def test_plant_sweep_names_the_implicit_references():
+    """References that ran only for the regret are named in the heading."""
+    out = render_plant_sweep(
+        {"plant=x": [_scored("tpi", "S01", 0.8), _scored("pid", "S01", 0.7)]},
+        PROFILES["balanced"],
+        implicit_references=("tpi", "pid"),
+    )
+    assert "tpi and pid ran as the regret reference only" in out
+
+
+def test_plant_sweep_without_a_reference_leaves_the_regret_empty():
+    out = render_plant_sweep(
+        {"plant=x": [_scored("linear_p", "S01", 0.8)]}, PROFILES["balanced"]
+    )
+    assert "Neither tpi nor pid ran" in out
+    # controller, room, mean, min, worst regret, room, cov
+    assert _row(_table(out), "linear_p")[2:6] == ["0.800", "0.800", "-", "-"]
+
+
+def test_plant_sweep_headers_keep_the_doe_sfd_plants_apart():
+    """Plant headers are not truncated, so the three doe_sfd_* stay distinct."""
+    names = ("doe_sfd_pre1980", "doe_sfd_2004", "doe_sfd_2010")
+    out = render_plant_sweep(
+        {f"plant={n}": [_scored("pid", "S01", 0.8)] for n in names},
+        PROFILES["balanced"],
+    )
+    header = _table(out).splitlines()[0]
+    for name in names:
+        assert name in header.split()
+
+
+def test_plant_sweep_compact_layout_renders_the_plain_table():
+    """layout="compact" shows the plant cells, mean, σ and coverage only."""
+    out = render_plant_sweep(
+        {"plant=alpha": [_scored("pid", "S01", 0.8)]},
+        PROFILES["balanced"],
+        assumed_plants={"plant=alpha"},
+        layout="compact",
+    )
+    assert "regret" not in out
+    assert "(assumed)" not in out
+    header = _table(out).splitlines()[0]
+    assert header.split() == ["controller", "plant=alpha", "mean", "±σ", "cov"]
+    assert _row(_table(out), "pid")[1:] == ["0.800", "0.800", "0.000", "1/1"]
