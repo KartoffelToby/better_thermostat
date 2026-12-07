@@ -25,6 +25,7 @@ from custom_components.better_thermostat.calibration import (
     calculate_calibration_setpoint,
 )
 from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
+from custom_components.better_thermostat.core.target_change import TargetChangeCause
 from custom_components.better_thermostat.events.cooler import cooling_writes_as_held
 from custom_components.better_thermostat.model_fixes.model_quirks import (
     lowest_setpoint,
@@ -70,6 +71,7 @@ from custom_components.better_thermostat.utils.helpers import (
 )
 from custom_components.better_thermostat.utils.hvac_action import parse_hvac_action
 from custom_components.better_thermostat.utils.scheduler import request_control_cycle
+from custom_components.better_thermostat.utils.target_changes import target_change_cause
 
 if TYPE_CHECKING:
     from custom_components.better_thermostat.climate import BetterThermostat
@@ -650,6 +652,16 @@ def _read_internal_temperature_later(
     task.add_done_callback(_release_unstarted)
 
 
+def _report_origin(self: BetterThermostat, context: Context) -> Context | None:
+    """Return the cause a device report speaks for, or None for the device.
+
+    A report under the context of one of BT's own writes that still moves
+    the target is no copy of that write: the device moved it, and the cause
+    of BT's write does not stand behind the move.
+    """
+    return None if is_own_context(self, context) else context
+
+
 async def trigger_trv_change(
     self: BetterThermostat,
     event: Event[EventStateChangedData],
@@ -660,6 +672,7 @@ async def trigger_trv_change(
     earlier_turn: bool = False,
     handovers: int | None = None,
     held_state: bool = False,
+    report_context: Context | None = None,
 ) -> None:
     """Trigger a change in the trv state.
 
@@ -683,6 +696,10 @@ async def trigger_trv_change(
     made since the handover reaches the handler as a report of its own, and
     one made before it was the user's. The setpoint is never adopted, so
     what the TRV holds is read without becoming the room's target.
+
+    ``report_context`` is the context the device reported under, for a
+    caller that hands the report over under a context of its own; without it
+    the event's context is. A target the report moves is attributed to it.
     """
     if self.startup_running:
         return
@@ -1161,95 +1178,104 @@ async def trigger_trv_change(
                     self.device_name,
                     entity_id,
                 )
-            if _cooling_owns:
-                # The device is running as the cooler, so a press on its own
-                # remote names a cooling setpoint. It is filed under the
-                # cooling channel with the same bound the cooler handler
-                # applies: the value is raised to clear the heating target
-                # rather than pulling that target down.
-                _adopted_cooling_setpoint = self._clamp_inbound_cool_target(
-                    _new_heating_setpoint
-                )
-                if _adopted_cooling_setpoint != _new_heating_setpoint:
-                    _LOGGER.info(
-                        "better_thermostat %s: TRV %s reported setpoint %.2f does "
-                        "not clear the heating target %.2f, keeping %.2f",
+            with target_change_cause(
+                self,
+                TargetChangeCause.COOLER if _cooling_owns else TargetChangeCause.TRV,
+                origin=_report_origin(self, report_context or event.context),
+                device_report=True,
+                entity_id=entity_id,
+            ):
+                if _cooling_owns:
+                    # The device is running as the cooler, so a press on its own
+                    # remote names a cooling setpoint. It is filed under the
+                    # cooling channel with the same bound the cooler handler
+                    # applies: the value is raised to clear the heating target
+                    # rather than pulling that target down.
+                    _adopted_cooling_setpoint = self._clamp_inbound_cool_target(
+                        _new_heating_setpoint
+                    )
+                    if _adopted_cooling_setpoint != _new_heating_setpoint:
+                        _LOGGER.info(
+                            "better_thermostat %s: TRV %s reported setpoint %.2f does "
+                            "not clear the heating target %.2f, keeping %.2f",
+                            self.device_name,
+                            entity_id,
+                            _new_heating_setpoint,
+                            self.heat_target_temperature,
+                            _adopted_cooling_setpoint,
+                        )
+                    _LOGGER.debug(
+                        "better_thermostat %s: TRV %s decoded cooling target changed "
+                        "from %s to %s",
                         self.device_name,
                         entity_id,
-                        _new_heating_setpoint,
-                        self.heat_target_temperature,
+                        self.cool_target_temperature,
                         _adopted_cooling_setpoint,
                     )
-                _LOGGER.debug(
-                    "better_thermostat %s: TRV %s decoded cooling target changed "
-                    "from %s to %s",
-                    self.device_name,
-                    entity_id,
-                    self.cool_target_temperature,
-                    _adopted_cooling_setpoint,
-                )
-                _heating_target_before = self.heat_target_temperature
-                self.cool_target_temperature = _adopted_cooling_setpoint
-                # The turn takes the place of the cooling channel's last write
-                # as what the device holds, so the cycle compares the cooling
-                # target with the turn rather than with a write the device no
-                # longer holds. The turn was not sent, so it carries no send
-                # time for the resend throttle, and the device has not settled
-                # on any write since.
-                _cooler_sent = cooler_send_cache(self)
-                _cooler_sent["temperature"] = SentCommand(_raw_heating_setpoint, None)
-                _cooler_sent.pop("temperature_settled", None)
-                # Residual tie-break only, the counterpart of the one below.
-                self._enforce_heat_below_cool()
-                # A turn at the device is a manual target like one set through
-                # the entity: it leaves a preset it does not match.
-                self._record_manual_targets(
-                    heating=self.heat_target_temperature != _heating_target_before,
-                    cooling=True,
-                )
-            else:
-                # What the TRV reports speaks for the heating channel alone: a
-                # value that would cross the cooling target is lowered below
-                # it, so a knob turn on a radiator valve cannot move the
-                # cooler's target.
-                _adopted_heating_setpoint = self._clamp_inbound_heat_target(
-                    _new_heating_setpoint
-                )
-                if _adopted_heating_setpoint != _new_heating_setpoint:
-                    # A user turning the knob up step by step would collect one
-                    # warning per press, so yielding to the cooling target is an
-                    # INFO: the range clamp above and the ordering fallback below
-                    # own the WARNING level.
-                    _LOGGER.info(
-                        "better_thermostat %s: TRV %s reported setpoint %.2f does not "
-                        "clear the cooling target %.2f, keeping %.2f",
+                    _heating_target_before = self.heat_target_temperature
+                    self.cool_target_temperature = _adopted_cooling_setpoint
+                    # The turn takes the place of the cooling channel's last write
+                    # as what the device holds, so the cycle compares the cooling
+                    # target with the turn rather than with a write the device no
+                    # longer holds. The turn was not sent, so it carries no send
+                    # time for the resend throttle, and the device has not settled
+                    # on any write since.
+                    _cooler_sent = cooler_send_cache(self)
+                    _cooler_sent["temperature"] = SentCommand(
+                        _raw_heating_setpoint, None
+                    )
+                    _cooler_sent.pop("temperature_settled", None)
+                    # Residual tie-break only, the counterpart of the one below.
+                    self._enforce_heat_below_cool()
+                    # A turn at the device is a manual target like one set through
+                    # the entity: it leaves a preset it does not match.
+                    self._record_manual_targets(
+                        heating=self.heat_target_temperature != _heating_target_before,
+                        cooling=True,
+                    )
+                else:
+                    # What the TRV reports speaks for the heating channel alone: a
+                    # value that would cross the cooling target is lowered below
+                    # it, so a knob turn on a radiator valve cannot move the
+                    # cooler's target.
+                    _adopted_heating_setpoint = self._clamp_inbound_heat_target(
+                        _new_heating_setpoint
+                    )
+                    if _adopted_heating_setpoint != _new_heating_setpoint:
+                        # A user turning the knob up step by step would collect one
+                        # warning per press, so yielding to the cooling target is an
+                        # INFO: the range clamp above and the ordering fallback below
+                        # own the WARNING level.
+                        _LOGGER.info(
+                            "better_thermostat %s: TRV %s reported setpoint %.2f does not "
+                            "clear the cooling target %.2f, keeping %.2f",
+                            self.device_name,
+                            entity_id,
+                            _new_heating_setpoint,
+                            self.cool_target_temperature,
+                            _adopted_heating_setpoint,
+                        )
+                    _LOGGER.debug(
+                        "better_thermostat %s: TRV %s decoded TRV target temp changed from %s to %s",
                         self.device_name,
                         entity_id,
-                        _new_heating_setpoint,
-                        self.cool_target_temperature,
+                        self.heat_target_temperature,
                         _adopted_heating_setpoint,
                     )
-                _LOGGER.debug(
-                    "better_thermostat %s: TRV %s decoded TRV target temp changed from %s to %s",
-                    self.device_name,
-                    entity_id,
-                    self.heat_target_temperature,
-                    _adopted_heating_setpoint,
-                )
-                self.heat_target_temperature = _adopted_heating_setpoint
-                trv.remember_setpoint_adopted(_raw_heating_setpoint)
-                # The clamp leaves the cooling target alone, so this only settles
-                # the degenerate case where no heating value below the cooling
-                # target exists inside the range: at a cooling target within one
-                # step of bt_min_temp it lifts that target by one step, and a
-                # range the children narrowed above a target already in place is
-                # what moves it further — that move is what brings it back inside
-                # the range.
-                self._enforce_cool_above_heat()
-                # A turn at the device is a manual target like one set through
-                # the entity: it leaves a preset it does not match, and in
-                # PRESET_NONE it is recorded as the manual temperature.
-                self._record_manual_targets(heating=True, cooling=False)
+                    self.heat_target_temperature = _adopted_heating_setpoint
+                    trv.remember_setpoint_adopted(_raw_heating_setpoint)
+                    # The clamp leaves the cooling target alone, so this only settles
+                    # the degenerate case where no heating value below the cooling
+                    # target exists inside the range: at a cooling target within one
+                    # step of bt_min_temp it lifts that target by one step, and a
+                    # range the children narrowed above a target already in place is
+                    # what moves it further — that move is what brings it back inside
+                    # the range.
+                    self._enforce_cool_above_heat()
+                    # A turn at the device is a manual target like one set through
+                    # the entity: it leaves a preset it does not match, and in
+                    # PRESET_NONE it is recorded as the manual temperature.
+                    self._record_manual_targets(heating=True, cooling=False)
 
             _main_change = True
         elif (
@@ -1305,33 +1331,40 @@ async def trigger_trv_change(
             # all the same; the contact keeps the heating suppressed until it
             # closes.
             _room_before = (self.bt_hvac_mode, self.cool_target_temperature)
-            if setpoint_at_minimum(
-                _raw_heating_setpoint,
-                trv.min_temp,
-                step=trv.target_temp_step,
-                whole_degrees=published_in_whole_fahrenheit(
-                    new_state, self.hass.config.units.temperature_unit
-                ),
+            with target_change_cause(
+                self,
+                TargetChangeCause.TRV,
+                origin=_report_origin(self, report_context or event.context),
+                device_report=True,
+                entity_id=entity_id,
             ):
-                # Only when the whole group agrees, so a single no_off valve
-                # dropping to min_temp cannot switch the room off.
-                if group_all_members_off(self):
-                    if self.bt_hvac_mode != HVACMode.OFF:
-                        _LOGGER.debug(
-                            "better_thermostat %s: TRV %s reported min_temp %s on a "
-                            "no_off_system_mode device -> interpreting as heating OFF",
-                            self.device_name,
-                            entity_id,
-                            _new_heating_setpoint,
-                        )
-                    self.bt_hvac_mode = HVACMode.OFF
-            else:
-                self.bt_hvac_mode = HVACMode.HEAT
-                # Leaving OFF is what puts a group with a cooler into HEAT_COOL,
-                # so this is the first moment the ordering of the two targets is
-                # checked at all: a setpoint adopted while the group was still
-                # off has not passed that check yet.
-                self._enforce_cool_above_heat()
+                if setpoint_at_minimum(
+                    _raw_heating_setpoint,
+                    trv.min_temp,
+                    step=trv.target_temp_step,
+                    whole_degrees=published_in_whole_fahrenheit(
+                        new_state, self.hass.config.units.temperature_unit
+                    ),
+                ):
+                    # Only when the whole group agrees, so a single no_off valve
+                    # dropping to min_temp cannot switch the room off.
+                    if group_all_members_off(self):
+                        if self.bt_hvac_mode != HVACMode.OFF:
+                            _LOGGER.debug(
+                                "better_thermostat %s: TRV %s reported min_temp %s on a "
+                                "no_off_system_mode device -> interpreting as heating OFF",
+                                self.device_name,
+                                entity_id,
+                                _new_heating_setpoint,
+                            )
+                        self.bt_hvac_mode = HVACMode.OFF
+                else:
+                    self.bt_hvac_mode = HVACMode.HEAT
+                    # Leaving OFF is what puts a group with a cooler into HEAT_COOL,
+                    # so this is the first moment the ordering of the two targets is
+                    # checked at all: a setpoint adopted while the group was still
+                    # off has not passed that check yet.
+                    self._enforce_cool_above_heat()
             if (self.bt_hvac_mode, self.cool_target_temperature) != _room_before:
                 _main_change = True
 

@@ -28,6 +28,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util.unit_conversion import TemperatureConverter
 
 from . import BetterThermostatConfigEntry, store_live_setting
+from .core.target_change import TargetChangeCause
 from .entity import (
     ControlsOneTrv,
     FollowsThermostat,
@@ -65,6 +66,7 @@ from .utils.helpers import (
     get_heat_temperature_range,
 )
 from .utils.scheduler import request_control_cycle
+from .utils.target_changes import target_change_cause
 
 if TYPE_CHECKING:
     from .climate import BetterThermostat
@@ -385,7 +387,12 @@ class BetterThermostatPresetNumber(FollowsThermostat, NumberEntity, RestoreEntit
         # If this preset is currently active, update the target temperature immediately
         if self._bt_climate.preset_mode == self._preset_mode:
             pass_call_context(self, self._bt_climate)
-            await self._bt_climate.async_set_temperature(temperature=value)
+            with target_change_cause(
+                self._bt_climate,
+                TargetChangeCause.PRESET_TEMPERATURE,
+                origin=call_context(self),
+            ):
+                await self._bt_climate.async_set_temperature(temperature=value)
 
         self.async_write_ha_state()
         # Force update of climate entity state to persist the new preset temperature in attributes
@@ -515,8 +522,13 @@ class BetterThermostatPresetCoolNumber(BetterThermostatPresetNumber):
         self._bt_climate._preset_cool_temperatures[self._preset_mode] = cool_value
 
         if self._bt_climate.preset_mode == self._preset_mode:
-            self._bt_climate.cool_target_temperature = cool_value
-            self._bt_climate._enforce_cool_above_heat()
+            with target_change_cause(
+                self._bt_climate,
+                TargetChangeCause.PRESET_TEMPERATURE,
+                origin=call_context(self),
+            ):
+                self._bt_climate.cool_target_temperature = cool_value
+                self._bt_climate._enforce_cool_above_heat()
             # The ordering only moves a cooling target that is set, so it stays set.
             enforced = self._bt_climate.cool_target_temperature
             assert enforced is not None

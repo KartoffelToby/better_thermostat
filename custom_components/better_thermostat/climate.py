@@ -104,6 +104,7 @@ from .core.fsm.mode import (
 from .core.fsm.window import WindowPhase, WindowState
 from .core.recorder import FlightRecorder
 from .core.snapshot import WorldSnapshot
+from .core.target_change import TargetChangeCause
 from .core.watchdog import CONTROL_TICK_S
 from .device_binding import async_bind_trv_device, async_unbind_trv_device
 from .entity import (
@@ -277,6 +278,11 @@ from .utils.restore import (
 from .utils.retry import command_cancellation_as_disconnect
 from .utils.scheduler import request_control_cycle
 from .utils.state_manager import FilterState, StateManager, ThermalStats
+from .utils.target_changes import (
+    TargetChangeLog,
+    attribute_target_change,
+    target_change_cause,
+)
 from .utils.telemetry import (
     TELEMETRY_ATTRIBUTES,
     collect_balance_attrs,
@@ -1554,6 +1560,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         self._available = False
         self.context: Context | None = None
         self.command_contexts = CommandContexts()
+        self.target_changes = TargetChangeLog()
         self.attr_hvac_action: HVACAction | None = None
         self.old_attr_hvac_action: HVACAction | None = None
         self._hysteresis = ToleranceHysteresis()
@@ -2660,11 +2667,12 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             return
         _bound_heating_channel(self, minimums, maxes)
         _warn_if_inverted(self, "heating", self.bt_min_temp, self.bt_max_temp)
-        self.heat_target_temperature = self._bound_target_to_range(
-            self.heat_target_temperature
-        )
-        if self.cool_target_temperature is not None:
-            self._enforce_cool_above_heat(regardless_of_hvac_mode=True)
+        with target_change_cause(self, TargetChangeCause.RANGE):
+            self.heat_target_temperature = self._bound_target_to_range(
+                self.heat_target_temperature
+            )
+            if self.cool_target_temperature is not None:
+                self._enforce_cool_above_heat(regardless_of_hvac_mode=True)
 
     def _initialize_sensors(self, sensor_state: State | None) -> None:
         """Set up room temperature, humidity, window and door sensors."""
@@ -3468,14 +3476,15 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         brought into the new range.
         """
         self._resolve_temperature_range(self._collect_trv_states())
-        self.heat_target_temperature = self._bound_target_to_range(
-            self.heat_target_temperature
-        )
-        if self.cool_target_temperature is not None:
-            self.cool_target_temperature = self._bound_cool_target_to_range(
-                self.cool_target_temperature
+        with target_change_cause(self, TargetChangeCause.RANGE):
+            self.heat_target_temperature = self._bound_target_to_range(
+                self.heat_target_temperature
             )
-            self._enforce_cool_above_heat(regardless_of_hvac_mode=True)
+            if self.cool_target_temperature is not None:
+                self.cool_target_temperature = self._bound_cool_target_to_range(
+                    self.cool_target_temperature
+                )
+                self._enforce_cool_above_heat(regardless_of_hvac_mode=True)
 
     async def _startup_control_trvs(self) -> None:
         """Write the initial mode/setpoint/calibration to every TRV.
@@ -3610,6 +3619,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 self.kernel_state.lifecycle, grace_until=self._degraded_grace_until
             ),
         )
+        # The targets startup filled in are where the room starts from. From
+        # here on calls and device reports move them again, and every move is
+        # recorded.
+        self._start_recording_target_changes()
         await self._startup_control_trvs()
         # The schedule is in place before the first state goes out, so the
         # published date is the one that holds.
@@ -3899,10 +3912,14 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             # read. It names itself rather than the startup it runs under, so a
             # conversion this read cannot complete is not attributed to the
             # earlier one.
-            if (
-                self._seed_cool_target_from_cooler("_finalize_startup()")
-                and self.bt_hvac_mode != HVACMode.OFF
+            with target_change_cause(
+                self,
+                TargetChangeCause.COOLER,
+                device_report=True,
+                entity_id=self.cooler_entity_id,
             ):
+                seeded = self._seed_cool_target_from_cooler("_finalize_startup()")
+            if seeded and self.bt_hvac_mode != HVACMode.OFF:
                 # A thermostat that is off has nothing to act on: the target is
                 # stored for the first cycle after it is switched on, and that
                 # switch requests a cycle of its own.
@@ -4597,6 +4614,23 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             self.room_temperature_filtered,
             None if slope is None else published_temperature_slope(slope),
         )
+
+    def _start_recording_target_changes(self) -> None:
+        """Take the targets in force as the reference and record from now on."""
+        self.target_changes.start_tracking()
+        attribute_target_change(self)
+
+    @override
+    @callback
+    def _async_write_ha_state(self) -> None:
+        """Attribute a move of the targets, then publish the state.
+
+        A path that moved the targets without declaring a cause is recorded
+        here, as the thermostat's own move, before the moved targets are
+        published.
+        """
+        attribute_target_change(self)
+        super()._async_write_ha_state()
 
     @property
     @override
@@ -5666,43 +5700,50 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         if _new_setpointhigh is not None:
             _new_setpointhigh = self._applied_target(_new_setpointhigh, cooling=True)
 
-        _heating_target_before = self.heat_target_temperature
-        # Preserve explicit 0.0 values (avoid Python truthiness bug)
-        if _new_setpoint is not None:
-            self.heat_target_temperature = _new_setpoint
-        elif _new_setpointlow is not None:
-            self.heat_target_temperature = _new_setpointlow
+        with target_change_cause(
+            self, TargetChangeCause.SET_TEMPERATURE, origin=call_context(self)
+        ):
+            _heating_target_before = self.heat_target_temperature
+            # Preserve explicit 0.0 values (avoid Python truthiness bug)
+            if _new_setpoint is not None:
+                self.heat_target_temperature = _new_setpoint
+            elif _new_setpointlow is not None:
+                self.heat_target_temperature = _new_setpointlow
 
-        if _new_setpointhigh is not None:
-            self.cool_target_temperature = _new_setpointhigh
+            if _new_setpointhigh is not None:
+                self.cool_target_temperature = _new_setpointhigh
 
-        # Enforce the ordering of the pair: the target the payload did not set
-        # is the one that yields. A payload that sets only the cooling target
-        # moves the heating target below it; any payload that sets a heating
-        # target moves the cooling target above that. With a cooler the pair is
-        # ordered whatever the mode: a switch to HEAT_COOL runs on it without
-        # looking at it again.
-        _order_in_every_mode = self.cooler_entity_id is not None
-        if _new_setpoint is None and _new_setpointlow is None:
-            self._enforce_heat_below_cool(regardless_of_hvac_mode=_order_in_every_mode)
-        else:
-            self._enforce_cool_above_heat(regardless_of_hvac_mode=_order_in_every_mode)
+            # Enforce the ordering of the pair: the target the payload did not set
+            # is the one that yields. A payload that sets only the cooling target
+            # moves the heating target below it; any payload that sets a heating
+            # target moves the cooling target above that. With a cooler the pair is
+            # ordered whatever the mode: a switch to HEAT_COOL runs on it without
+            # looking at it again.
+            _order_in_every_mode = self.cooler_entity_id is not None
+            if _new_setpoint is None and _new_setpointlow is None:
+                self._enforce_heat_below_cool(
+                    regardless_of_hvac_mode=_order_in_every_mode
+                )
+            else:
+                self._enforce_cool_above_heat(
+                    regardless_of_hvac_mode=_order_in_every_mode
+                )
 
-        # A heating target the ordering moved is a manual heating target like
-        # one the payload set: it leaves the preset and is recorded, so the
-        # value in force is the one that persists and comes back on restart.
-        _heating_target_set = (
-            _new_setpoint is not None
-            or _new_setpointlow is not None
-            or self.heat_target_temperature != _heating_target_before
-        )
+            # A heating target the ordering moved is a manual heating target like
+            # one the payload set: it leaves the preset and is recorded, so the
+            # value in force is the one that persists and comes back on restart.
+            _heating_target_set = (
+                _new_setpoint is not None
+                or _new_setpointlow is not None
+                or self.heat_target_temperature != _heating_target_before
+            )
 
-        # A heating target the payload or the ordering set and a cooling
-        # target the payload set are manual targets: they leave a preset they
-        # do not match and the heating one is recorded.
-        self._record_manual_targets(
-            heating=_heating_target_set, cooling=_new_setpointhigh is not None
-        )
+            # A heating target the payload or the ordering set and a cooling
+            # target the payload set are manual targets: they leave a preset they
+            # do not match and the heating one is recorded.
+            self._record_manual_targets(
+                heating=_heating_target_set, cooling=_new_setpointhigh is not None
+            )
 
         if _heating_target_set:
             _supersede_held_reports(self, snapshot_setpoints=True)
@@ -6076,46 +6117,49 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
 
             # Capture the manual cooling target before a preset overwrites it, so it
             # can be preserved and restored when returning to PRESET_NONE.
-            previous_cooltemp = self.cool_target_temperature
-            if new_temperature is not None:
-                self.heat_target_temperature = self._applied_target(new_temperature)
+            with target_change_cause(
+                self, TargetChangeCause.PRESET, origin=call_context(self)
+            ):
+                previous_cooltemp = self.cool_target_temperature
+                if new_temperature is not None:
+                    self.heat_target_temperature = self._applied_target(new_temperature)
+                    if (
+                        self.cooler_entity_id is not None
+                        and preset_mode != PRESET_NONE
+                        and preset_mode in self._preset_cool_temperatures
+                    ):
+                        self.cool_target_temperature = self._applied_target(
+                            self._preset_cool_temperatures[preset_mode], cooling=True
+                        )
+                        _LOGGER.debug(
+                            "better_thermostat %s: Applied preset %s cooling temperature: %s°C",
+                            self.device_name,
+                            preset_mode,
+                            self.cool_target_temperature,
+                        )
+
                 if (
-                    self.cooler_entity_id is not None
+                    old_preset == PRESET_NONE
                     and preset_mode != PRESET_NONE
-                    and preset_mode in self._preset_cool_temperatures
+                    and self.cooler_entity_id is not None
+                    and self._preset_cool_temperature is None
                 ):
-                    self.cool_target_temperature = self._applied_target(
-                        self._preset_cool_temperatures[preset_mode], cooling=True
+                    self._preset_cool_temperature = previous_cooltemp
+                elif (
+                    preset_mode == PRESET_NONE
+                    and self.cooler_entity_id is not None
+                    and self._preset_cool_temperature is not None
+                ):
+                    self.cool_target_temperature = self._bound_cool_target_to_range(
+                        self._preset_cool_temperature
                     )
-                    _LOGGER.debug(
-                        "better_thermostat %s: Applied preset %s cooling temperature: %s°C",
-                        self.device_name,
-                        preset_mode,
-                        self.cool_target_temperature,
-                    )
+                    self._preset_cool_temperature = None
 
-            if (
-                old_preset == PRESET_NONE
-                and preset_mode != PRESET_NONE
-                and self.cooler_entity_id is not None
-                and self._preset_cool_temperature is None
-            ):
-                self._preset_cool_temperature = previous_cooltemp
-            elif (
-                preset_mode == PRESET_NONE
-                and self.cooler_entity_id is not None
-                and self._preset_cool_temperature is not None
-            ):
-                self.cool_target_temperature = self._bound_cool_target_to_range(
-                    self._preset_cool_temperature
-                )
-                self._preset_cool_temperature = None
-
-            # Both targets a preset change writes are re-injected rather than
-            # chosen, so the pair is ordered the moment it is stored: the HVAC
-            # mode can change without it being looked at again, and
-            # async_set_hvac_mode does not re-enforce the ordering.
-            self._enforce_cool_above_heat(regardless_of_hvac_mode=True)
+                # Both targets a preset change writes are re-injected rather than
+                # chosen, so the pair is ordered the moment it is stored: the HVAC
+                # mode can change without it being looked at again, and
+                # async_set_hvac_mode does not re-enforce the ordering.
+                self._enforce_cool_above_heat(regardless_of_hvac_mode=True)
 
             _LOGGER.debug(
                 "better_thermostat %s: After preset change %s -> %s, heat_target_temperature=%s, bt_hvac_mode=%s",
