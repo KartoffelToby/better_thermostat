@@ -379,10 +379,11 @@ library. Both start at 18 °C and keep 21 °C from 06:00 to 22:00 and
   window open from 08:00 to 08:15 every day.
 
 `--days` defaults to 14. A fit on a full buffer of 2016 samples takes
-about 0.02 s and a run of 14 days about 1.4 s of CPU, so the default
-sweep runs in full: seven rooms, five controllers and three seeds take
-14 s with one worker per CPU (`--jobs`, 14 here). The tests run two
-days; the sweep itself is not in CI.
+about 0.02 s and a run of 14 days about 1.4 s of CPU, so a sweep runs
+in full: the seven rooms with three requested controllers and three
+seeds, plus TPI, PID and the oracle, took 14 s with one worker per CPU
+(`--jobs`) on a 14-core machine. The tests run one or two days;
+the sweep itself is not in CI.
 
 The report prints, per controller and room:
 
@@ -394,16 +395,17 @@ The report prints, per controller and room:
   gain the last accepted fit adopted (`clamped` on a bound of the fit
   range), how many fits were accepted, rejected or found too little
   data, and the heat-loss rate at the end of day 1 and of the last day
-  with the τ it implies (`--per-day` adds every day);
+  with the prior τ it gives, clamped to 60–2000 min as the prior is
+  (`--per-day` adds every day);
 * the headline: the mean days 8–14 score over the RC2 rooms with equal
   weights, ranked by that mean. Each room's regret is the better of TPI
   and PID in that room minus the controller's score, and the room with
   the largest regret is named; `!` marks a regret above 0.05
   (`--regret-threshold`) and never changes the order. TPI and PID run in
   every service run for this, requested or not. The RC3 rooms follow
-  in a block of their own marked "(assumed)", in the RC2 order, because
-  their wall layers are assumptions. The plant-sweep summary uses the
-  same definition.
+  in a block of their own marked "(assumed)", in the RC2 order (the
+  requested order when no RC2 room ran), because their wall layers are
+  assumptions.
 
 `--ladder` adds MPC v2 one production element at a time:
 `mpc_v2+prior480` and `mpc_v2+cold_start` keep a fixed prior,
@@ -434,6 +436,11 @@ than 0.01; re-identification lifts it by 0.24. The fits:
 | fast_small (120 min) | day 0.45–0.96 | 118–130 / 1.53–1.57 | 3–6 / 37–52 / 1–16 |
 | the three RC3 rooms | none | none | 0 / 0 / 56 |
 
+In fast_small the first fit, at day 0.45, starts from the prior the
+learned heat-loss rate has already moved to τ ≈ 1290 min and adopts
+230 / 2.42; without heat-loss learning it starts from 1500 min and lands
+on 387 / 5.0, clamped.
+
 In the 10–22 h view MPC v2 in `standard` goes from a swing of 0.26 K
 and 917 points of travel on day 1 to 0.14 K and 275 on days 8–14;
 `mpc_v2+cold_start` stays at 0.25 K and about 790. In fast_small the
@@ -449,7 +456,8 @@ room reached 18 °C. With the valve shut, `standard` cools from 21 to
 it, because the better plant changes how the controller holds the
 room. In the RC3 rooms the rate falls to 0.003–0.005 K/min, so the
 prior from it sits at the 2000 min upper bound, while
-real_living_room_rc3 cools freely at 0.044 K/min.
+real_living_room_rc3, its wall at about 11 °C at 22:00 in steady
+service, cools freely from 21 to 18 °C at 0.065–0.09 K/min.
 
 ### Indirect TRVs (`pid+indirect_trv`, `tpi+indirect_trv`, `mpc+indirect_trv`, `mpc_v2+indirect_trv`)
 
@@ -597,8 +605,8 @@ tests/benchmark/
 ├── runner.py             CLI entry point
 ├── multi_trv_runner.py   Drives the multi-TRV plant
 ├── multi_zone_runner.py  Sweeps the valve split over multi-zone rooms
-├── service_scenarios.py Multi-day scenarios for the service runs
-├── service_runner.py    Keeps one controller for days and scores each day
+├── service_scenarios.py  Multi-day scenarios for the service runs
+├── service_runner.py     Keeps one controller for days and scores each day
 ├── plant_fit/            Plant-fit demo + synthetic dataset generator
 └── tests/                Unit tests
 ```
