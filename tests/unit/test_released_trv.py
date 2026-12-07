@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.components.climate import HVACMode
-from homeassistant.core import State
+from homeassistant.core import Context, State
 import pytest
 
 from custom_components.better_thermostat.climate import BetterThermostat
@@ -564,3 +564,24 @@ class TestTheSwitch:
 
         setter.assert_awaited_once_with(RELEASED, turn_on)
         write.assert_called_once()
+
+
+class TestTheTakeBackNamesItsCall:
+    """Every cycle a take-back starts answers the take-back call."""
+
+    @pytest.mark.asyncio
+    async def test_the_call_is_the_cause_before_a_late_trv_is_set_up(self):
+        bt = _room()
+        bt.released_trvs = {RELEASED}
+        call = Context(user_id="a-user")
+        seen = []
+
+        async def initialize() -> None:
+            seen.append(bt.command_contexts.open().parent_id)
+
+        bt._initialize_arrived_trvs = initialize
+        with patch(f"{_CLIMATE}.call_context", return_value=call):
+            await _set_released(bt, RELEASED, False)
+
+        assert seen == [call.id]
+        assert bt.command_contexts.open().parent_id == call.id

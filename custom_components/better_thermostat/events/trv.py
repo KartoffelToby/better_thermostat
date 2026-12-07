@@ -1331,33 +1331,40 @@ async def trigger_trv_change(
             # all the same; the contact keeps the heating suppressed until it
             # closes.
             _room_before = (self.bt_hvac_mode, self.cool_target_temperature)
-            if setpoint_at_minimum(
-                _raw_heating_setpoint,
-                trv.min_temp,
-                step=trv.target_temp_step,
-                whole_degrees=published_in_whole_fahrenheit(
-                    new_state, self.hass.config.units.temperature_unit
-                ),
+            with target_change_cause(
+                self,
+                TargetChangeCause.TRV,
+                origin=_report_origin(self, report_context or event.context),
+                device_report=True,
+                entity_id=entity_id,
             ):
-                # Only when the whole group agrees, so a single no_off valve
-                # dropping to min_temp cannot switch the room off.
-                if group_all_members_off(self):
-                    if self.bt_hvac_mode != HVACMode.OFF:
-                        _LOGGER.debug(
-                            "better_thermostat %s: TRV %s reported min_temp %s on a "
-                            "no_off_system_mode device -> interpreting as heating OFF",
-                            self.device_name,
-                            entity_id,
-                            _new_heating_setpoint,
-                        )
-                    self.bt_hvac_mode = HVACMode.OFF
-            else:
-                self.bt_hvac_mode = HVACMode.HEAT
-                # Leaving OFF is what puts a group with a cooler into HEAT_COOL,
-                # so this is the first moment the ordering of the two targets is
-                # checked at all: a setpoint adopted while the group was still
-                # off has not passed that check yet.
-                self._enforce_cool_above_heat()
+                if setpoint_at_minimum(
+                    _raw_heating_setpoint,
+                    trv.min_temp,
+                    step=trv.target_temp_step,
+                    whole_degrees=published_in_whole_fahrenheit(
+                        new_state, self.hass.config.units.temperature_unit
+                    ),
+                ):
+                    # Only when the whole group agrees, so a single no_off valve
+                    # dropping to min_temp cannot switch the room off.
+                    if group_all_members_off(self):
+                        if self.bt_hvac_mode != HVACMode.OFF:
+                            _LOGGER.debug(
+                                "better_thermostat %s: TRV %s reported min_temp %s on a "
+                                "no_off_system_mode device -> interpreting as heating OFF",
+                                self.device_name,
+                                entity_id,
+                                _new_heating_setpoint,
+                            )
+                        self.bt_hvac_mode = HVACMode.OFF
+                else:
+                    self.bt_hvac_mode = HVACMode.HEAT
+                    # Leaving OFF is what puts a group with a cooler into HEAT_COOL,
+                    # so this is the first moment the ordering of the two targets is
+                    # checked at all: a setpoint adopted while the group was still
+                    # off has not passed that check yet.
+                    self._enforce_cool_above_heat()
             if (self.bt_hvac_mode, self.cool_target_temperature) != _room_before:
                 _main_change = True
 

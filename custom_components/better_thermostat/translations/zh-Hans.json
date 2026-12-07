@@ -677,6 +677,9 @@
           },
           "context_id": {
             "name": "Context ID"
+          },
+          "temperature_unit": {
+            "name": "Temperature unit"
           }
         }
       }
