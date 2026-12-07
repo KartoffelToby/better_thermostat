@@ -5790,6 +5790,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         self.async_write_ha_state()
         if released or self.startup_running:
             return
+        # The cycles the take-back starts answer the take-back, the one that
+        # sets up a TRV that arrived meanwhile included.
+        if origin is not None:
+            self.command_contexts.note_origin(origin)
         await self._initialize_arrived_trvs()
         await self._external_temperature_keepalive()
         request_control_cycle(self, origin=origin)
@@ -5851,6 +5855,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         self.async_write_ha_state()
         if released or self.startup_running or self.devices_released:
             return
+        # The cycles the take-back starts answer the take-back, the one that
+        # sets up a TRV that arrived meanwhile included.
+        if origin is not None:
+            self.command_contexts.note_origin(origin)
         await self._initialize_arrived_trvs()
         await self._external_temperature_keepalive()
         request_control_cycle(self, origin=origin)

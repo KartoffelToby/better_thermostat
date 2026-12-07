@@ -28,6 +28,7 @@ from custom_components.better_thermostat.utils.const import (
 from custom_components.better_thermostat.utils.controlling import (
     MIN_WRITE_INTERVAL_S,
     ValveReadback,
+    _requeue_failed_cycle,
     _valve_readback,
     control_trv,
     reconcile_tick,
@@ -1674,3 +1675,15 @@ class TestReleasedDevices:
         retry.assert_not_called()
         set_temperature.assert_not_called()
         set_hvac_mode.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_a_failed_cycles_retry_answers_the_failed_cycles_cause():
+    bt = _control_bt()
+    failed_cycle = Context()
+
+    with patch("asyncio.sleep", new=AsyncMock()):
+        await _requeue_failed_cycle(bt, 30.0, failed_cycle)
+
+    bt.control_queue_task.put_nowait.assert_called_once()
+    assert bt.command_contexts.open().parent_id == failed_cycle.id

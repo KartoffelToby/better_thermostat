@@ -1273,10 +1273,15 @@ def _user_intent(self: BetterThermostat) -> _UserIntent:
     )
 
 
-async def _requeue_failed_cycle(self: BetterThermostat, delay_seconds: float) -> None:
-    """Request a control cycle once a failed cycle's pause has passed."""
+async def _requeue_failed_cycle(
+    self: BetterThermostat, delay_seconds: float, origin: Context | None
+) -> None:
+    """Request a control cycle once a failed cycle's pause has passed.
+
+    The retry answers the cause of the cycle that failed, ``origin``.
+    """
     await asyncio.sleep(delay_seconds)
-    request_control_cycle(self)
+    request_control_cycle(self, origin=origin)
 
 
 def _controlled_cleanly(
@@ -1414,7 +1419,7 @@ def _pace_failed_cycle(
     if at_ceiling and warn_again:
         warned_at = now
     retry = asyncio.create_task(
-        _requeue_failed_cycle(self, delay_seconds),
+        _requeue_failed_cycle(self, delay_seconds, self.context),
         name=f"bt_failed_cycle_retry_{self.device_name}",
     )
     return _FailedCycleRun(

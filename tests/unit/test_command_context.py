@@ -79,6 +79,15 @@ class TestCommandContexts:
         opened = contexts.open()
         assert opened.parent_id == latest.id
 
+    def test_an_older_cause_noted_later_leaves_the_newer_one(self):
+        """A retry naming an earlier cause does not displace a newer call."""
+        contexts = CommandContexts()
+        older = Context(id="01KC0000000000000000000000")
+        newer = Context(id="01KC0000010000000000000000")
+        contexts.note_origin(newer)
+        contexts.note_origin(older)
+        assert contexts.open().parent_id == newer.id
+
     def test_the_cause_is_consumed_by_the_cycle_that_answers_it(self):
         contexts = CommandContexts()
         contexts.note_origin(Context())
