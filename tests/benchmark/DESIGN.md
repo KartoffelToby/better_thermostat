@@ -162,8 +162,10 @@ cares about. Four are measured per run; the fifth is suite-level.
    indirectly in the cold-start and restart scenarios (§7-H). The
    `mpc_v2` row learns within a run what production learns: the
    heat-loss rate, the re-identified plant and one controller state per
-   target bucket. A scenario lasts 3 h to 7 days, so the row scores a
-   new installation's first days, not a room that has learned for weeks.
+   target bucket. A scenario lasts 3 h to 7 days, so the score matrix
+   scores a new installation's first days; the service runs keep one
+   controller for two weeks and score each day, so a room that has
+   learned is scored as well.
 
 The score matrix reports the first three as explicit columns; resilience
 and adaptation are emergent across scenarios. This is why the per-scenario
@@ -434,8 +436,7 @@ single-effect scenarios.
 The library intentionally does **not** model: multi-zone thermal coupling
 between rooms, occupancy/presence schedules beyond the diurnal profile,
 photovoltaic-driven setpoint shifts, HVAC topologies beyond
-radiator + boiler / heat pump, and cross-session learning state beyond the
-single restart scenario. These are plant-architecture extensions, not
+radiator + boiler / heat pump. These are plant-architecture extensions, not
 missing controller coverage — appropriate follow-up work, called out so
 the absence reads as a choice, not an oversight.
 

@@ -1,0 +1,236 @@
+"""Service runs: multi-day scenarios, per-day scoring and the headline."""
+
+from __future__ import annotations
+
+import time
+
+import pytest
+
+from tests.benchmark import service_runner
+from tests.benchmark.adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
+from tests.benchmark.adapters.tpi_adapter import TpiAdapter
+from tests.benchmark.metrics import TimeSeries
+from tests.benchmark.plant import PROFILE_REAL_LIVING_ROOM_RC3, PROFILE_STANDARD
+from tests.benchmark.scenarios import ALL_SCENARIOS
+from tests.benchmark.service_runner import (
+    STEP_SECONDS,
+    day_metrics,
+    headline,
+    periods,
+    run_service,
+    simulate_service,
+)
+from tests.benchmark.service_scenarios import (
+    COMFORT_TEMPERATURE,
+    SECONDS_PER_DAY,
+    SERVICE_SCENARIOS,
+    SETBACK_TEMPERATURE,
+    daily_airing,
+    daily_setback,
+    setback_sine,
+    winter_weather,
+)
+
+HOUR = 3600.0
+
+
+def _series(times: list[float]) -> TimeSeries:
+    zeros = [0.0] * len(times)
+    return TimeSeries(
+        t_s=times,
+        T_room=zeros,
+        T_setpoint=zeros,
+        valve_percent=zeros,
+        heat_to_room_K_per_min=zeros,
+    )
+
+
+def test_window_includes_the_start_and_excludes_the_end() -> None:
+    """Adjacent windows share no sample and together hold every one."""
+    series = _series([0.0, 30.0, 60.0, 90.0])
+    assert list(series.window(0.0, 60.0).t_s) == [0.0, 30.0]
+    assert list(series.window(60.0, 120.0).t_s) == [60.0, 90.0]
+
+
+def test_window_without_a_sample_raises() -> None:
+    """An empty window is an error, not an empty series."""
+    with pytest.raises(ValueError, match="no sample"):
+        _series([0.0, 30.0]).window(40.0, 50.0)
+
+
+def test_daily_setback_switches_at_six_and_at_twenty_two() -> None:
+    """The comfort hours are 06:00 up to 22:00 on every day."""
+    for day in (0, 3):
+        base = day * SECONDS_PER_DAY
+        assert daily_setback(base + 6 * HOUR - 1) == SETBACK_TEMPERATURE
+        assert daily_setback(base + 6 * HOUR) == COMFORT_TEMPERATURE
+        assert daily_setback(base + 22 * HOUR - 1) == COMFORT_TEMPERATURE
+        assert daily_setback(base + 22 * HOUR) == SETBACK_TEMPERATURE
+
+
+def test_daily_airing_lasts_a_quarter_hour_from_eight() -> None:
+    """The window opens at 08:00 for 15 minutes, every day."""
+    base = 2 * SECONDS_PER_DAY
+    assert not daily_airing(base + 8 * HOUR - 1)
+    assert daily_airing(base + 8 * HOUR)
+    assert daily_airing(base + 8.25 * HOUR - 1)
+    assert not daily_airing(base + 8.25 * HOUR)
+
+
+def test_service_scenarios_stay_out_of_the_single_scenario_registry() -> None:
+    """The scenario library holds no service scenario."""
+    for build in SERVICE_SCENARIOS.values():
+        assert build(1).name not in ALL_SCENARIOS
+
+
+def test_scenarios_last_the_requested_days() -> None:
+    """Both scenarios are built for the horizon asked for."""
+    assert setback_sine(5).duration_minutes == 5 * 24 * 60
+    assert winter_weather(3).duration_minutes == 3 * 24 * 60
+    assert winter_weather(3).window_open_schedule is daily_airing
+
+
+def test_periods_cut_to_the_service() -> None:
+    """Day 1, days 2–3, days 4–7 and days 8 to the end."""
+    assert periods(14) == [(1, 1), (2, 3), (4, 7), (8, 14)]
+    assert periods(10) == [(1, 1), (2, 3), (4, 7), (8, 10)]
+    assert periods(5) == [(1, 1), (2, 3), (4, 5)]
+    assert periods(1) == [(1, 1)]
+
+
+def test_a_day_is_a_day_on_a_slow_room() -> None:
+    """A day of service is a calendar day in a slow RC3 room as well."""
+    series = simulate_service(
+        TpiAdapter(), PROFILE_REAL_LIVING_ROOM_RC3, setback_sine(1), days=1, seed=0
+    )
+    assert series.t_s[0] == 0.0
+    assert series.t_s[-1] == SECONDS_PER_DAY - STEP_SECONDS
+    assert len(series.t_s) == SECONDS_PER_DAY / STEP_SECONDS
+
+
+def test_days_split_at_midnight_with_equal_samples() -> None:
+    """Every day is scored on its own samples, all days the same count."""
+    series = simulate_service(
+        TpiAdapter(), PROFILE_STANDARD, setback_sine(2), days=2, seed=0
+    )
+    first, second = (
+        series.window(d * SECONDS_PER_DAY, (d + 1) * SECONDS_PER_DAY) for d in range(2)
+    )
+    assert len(first.t_s) == len(second.t_s)
+    assert second.t_s[0] == SECONDS_PER_DAY
+    assert len(day_metrics(series, 2)) == 2
+
+
+def test_a_scenario_shorter_than_the_service_raises() -> None:
+    """The weather slice ends with the scenario, so no run outlasts it."""
+    with pytest.raises(ValueError, match="shorter"):
+        simulate_service(
+            TpiAdapter(), PROFILE_STANDARD, setback_sine(1), days=2, seed=0
+        )
+
+
+def test_two_days_on_standard_learn_and_repeat() -> None:
+    """A two-day MPC v2 service attempts fits, moves the rate and repeats."""
+    started = time.perf_counter()
+    result = run_service(
+        MpcV2ProductionAdapter, PROFILE_STANDARD, setback_sine(2), days=2, seed=0
+    )
+    elapsed = time.perf_counter() - started
+    learning = result.learning
+    assert learning is not None
+    assert learning.accepted + learning.rejected + learning.insufficient_data >= 1
+    assert learning.heat_loss_rate_per_day[-1] != pytest.approx(0.01, abs=1e-6)
+    assert len(result.day_metrics) == len(result.day_views) == 2
+    assert elapsed < 3.0
+    again = run_service(
+        MpcV2ProductionAdapter, PROFILE_STANDARD, setback_sine(2), days=2, seed=0
+    )
+    assert again == result
+
+
+def test_a_restart_keeps_the_learning_trace() -> None:
+    """The trace observes the service, so it runs on through a restart."""
+    adapter = MpcV2ProductionAdapter()
+    series = simulate_service(
+        adapter, PROFILE_STANDARD, setback_sine(1), days=1, seed=0, restart_at_day=0.5
+    )
+    trace = adapter.learning_trace()
+    assert trace[0].t < 0.5 * SECONDS_PER_DAY < trace[-1].t
+    assert trace[-1].t <= series.t_s[-1]
+
+
+def _scores(**by_room: tuple[float, float, float]) -> dict[tuple[str, str], float]:
+    """Return (controller, room) scores for mpc_v2, tpi and pid per room."""
+    out: dict[tuple[str, str], float] = {}
+    for room, (mpc, tpi, pid) in by_room.items():
+        out[("mpc_v2", room)] = mpc
+        out[("tpi", room)] = tpi
+        out[("pid", room)] = pid
+    return out
+
+
+def test_headline_ranks_by_mean_and_flags_without_reordering() -> None:
+    """The mean ranks; the regret flag only marks a room."""
+    scores = _scores(a=(0.95, 0.70, 0.60), b=(0.50, 0.62, 0.65))
+    rows = headline(scores, ["mpc_v2", "tpi", "pid"], ["a", "b"])
+    assert [row.controller for row in rows] == ["mpc_v2", "tpi", "pid"]
+    mpc = rows[0]
+    assert mpc.mean == pytest.approx(0.725)
+    assert mpc.worst_regret == pytest.approx(0.15)
+    assert (mpc.worst_regret_room, mpc.flagged) == ("b", True)
+    tpi = rows[1]
+    assert tpi.worst_regret == pytest.approx(0.03)
+    assert not tpi.flagged
+
+
+def test_headline_threshold_is_configurable() -> None:
+    """The regret threshold only moves the flag."""
+    scores = _scores(a=(0.60, 0.70, 0.60))
+    (strict,) = (r for r in headline(scores, ["mpc_v2"], ["a"], 0.2))
+    assert not strict.flagged
+
+
+def test_rc3_rooms_are_assumed() -> None:
+    """A room with a wall layer is reported apart, as an assumption."""
+    assert service_runner.is_assumed("standard_rc3")
+    assert service_runner.is_assumed("realistic")
+    assert not service_runner.is_assumed("fast_small")
+
+
+def test_cli_runs_references_and_splits_rc3(capsys: pytest.CaptureFixture[str]) -> None:
+    """TPI and PID run for the regret, and RC3 rooms sit in their own block."""
+    assert (
+        service_runner.main(
+            [
+                "--days",
+                "1",
+                "--plant",
+                "standard",
+                "--plant",
+                "standard_rc3",
+                "--jobs",
+                "1",
+            ]
+        )
+        == 0
+    )
+    out = capsys.readouterr().out
+    assert "(tpi, pid run for the regret, not requested)" in out
+    assert "Headline, day 1 — RC2 rooms" in out
+    assert "RC3 rooms (assumed)" in out
+    assert "standard_rc3 (assumed)" in out
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--controller", "nope"],
+        ["--days", "0"],
+        ["--restart-at-day", "20"],
+        ["--jobs", "0"],
+    ],
+)
+def test_cli_rejects_bad_arguments(argv: list[str]) -> None:
+    """Bad arguments stop before anything runs."""
+    with pytest.raises(SystemExit):
+        service_runner.main(argv)

@@ -7,6 +7,7 @@ specific resolution document their assumptions.
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections.abc import Sequence
 from dataclasses import dataclass
 import math
@@ -54,6 +55,31 @@ class TimeSeries:
                 raise ValueError(f"TimeSeries.{name} must contain only finite values")
         if any(t2 <= t1 for t1, t2 in zip(self.t_s, self.t_s[1:])):
             raise ValueError("TimeSeries.t_s must be strictly increasing")
+
+    def window(self, start_seconds: float, end_seconds: float) -> TimeSeries:
+        """Return the samples taken from ``start_seconds`` up to ``end_seconds``.
+
+        The start is included and the end is not, so adjacent windows
+        share no sample.
+
+        Raises
+        ------
+        ValueError
+            If no sample falls into the window.
+        """
+        first = bisect_left(self.t_s, start_seconds)
+        last = bisect_left(self.t_s, end_seconds)
+        if first >= last:
+            raise ValueError(
+                f"TimeSeries holds no sample in [{start_seconds}, {end_seconds})"
+            )
+        return TimeSeries(
+            t_s=self.t_s[first:last],
+            T_room=self.T_room[first:last],
+            T_setpoint=self.T_setpoint[first:last],
+            valve_percent=self.valve_percent[first:last],
+            heat_to_room_K_per_min=self.heat_to_room_K_per_min[first:last],
+        )
 
 
 @dataclass(frozen=True)

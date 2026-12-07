@@ -215,6 +215,7 @@ class MpcV2ProductionAdapter(ControlCycleGate):
             self.name = "mpc_v2+flow_temperature"
         self._unique_id = f"bench{next(_UNIQUE_ID_COUNTER)}"
         self._sensor_report_step: float | None = None
+        self._trace: list[LearningTracePoint] = []
         self.reset()
 
     @classmethod
@@ -235,6 +236,8 @@ class MpcV2ProductionAdapter(ControlCycleGate):
         restored through the same readers and clamps. The sample buffer and
         the time of the last fit attempt live in memory only and start
         over, as do the trackers' cycles in progress and the hysteresis.
+        The learning trace observes the whole service, so a restart keeps
+        it and a new thermostat starts an empty one.
         """
         self._held = None
         self._hysteresis = ToleranceHysteresis()
@@ -245,9 +248,10 @@ class MpcV2ProductionAdapter(ControlCycleGate):
         self._reid_result: MpcV2ReidData | None = None
         self._reid_runtime = MpcV2ReidRuntime()
         self._monotonic_seconds = self._monotonic_offset_seconds
-        self._trace: list[LearningTracePoint] = []
         if prior:
             self._restore(prior)
+        else:
+            self._trace = []
 
     def _restore(self, prior: Mapping[str, Any]) -> None:
         stored = prior.get("mpc_v2")
