@@ -623,6 +623,54 @@
       },
       "pid_error": {
         "name": "PID-Abweichung"
+      },
+      "target_change": {
+        "name": "Letzte Sollwertänderung",
+        "state": {
+          "set_temperature": "Sollwert gesetzt",
+          "preset": "Voreinstellung",
+          "preset_temperature": "Temperatur der Voreinstellung",
+          "trv": "Thermostatventil",
+          "cooler": "Kühlgerät",
+          "range": "Gerätebereich",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "Geändert durch",
+            "state": {
+              "user": "Benutzer",
+              "automation": "Automatisierung",
+              "service": "Dienstaufruf",
+              "device": "Gerät",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "Geändert am"
+          },
+          "heat_target_before": {
+            "name": "Heiz-Sollwert vorher"
+          },
+          "heat_target_after": {
+            "name": "Heiz-Sollwert nachher"
+          },
+          "cool_target_before": {
+            "name": "Kühl-Sollwert vorher"
+          },
+          "cool_target_after": {
+            "name": "Kühl-Sollwert nachher"
+          },
+          "source_entity_id": {
+            "name": "Auslösendes Gerät"
+          },
+          "user_id": {
+            "name": "Benutzer-ID"
+          },
+          "context_id": {
+            "name": "Kontext-ID"
+          }
+        }
       }
     }
   },

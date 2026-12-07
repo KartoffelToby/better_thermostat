@@ -47,6 +47,7 @@ from custom_components.better_thermostat.utils.const import (
 )
 from custom_components.better_thermostat.utils.controlling import TaskManager
 from custom_components.better_thermostat.utils.preset_manager import PresetManager
+from custom_components.better_thermostat.utils.target_changes import TargetChangeLog
 from custom_components.better_thermostat.utils.telemetry import CalibrationBalance
 from custom_components.better_thermostat.utils.thermal_learning import (
     HeatingCycle,
@@ -300,6 +301,7 @@ STAND_IN_DEFAULTS: dict[str, Callable[[], object]] = {
     # availability guard, before Home Assistant assigned it a unique id.
     "flight_recorder": FlightRecorder,
     "command_contexts": CommandContexts,
+    "target_changes": TargetChangeLog,
     "task_manager": TaskManager,
     "bt_target_temperature_step": lambda: None,
     "availability_guard_entity_id": lambda: None,

@@ -623,6 +623,54 @@
       },
       "pid_error": {
         "name": "Σφάλμα PID"
+      },
+      "target_change": {
+        "name": "Last target change",
+        "state": {
+          "set_temperature": "Target set",
+          "preset": "Preset",
+          "preset_temperature": "Preset temperature",
+          "trv": "Thermostat valve",
+          "cooler": "Cooler",
+          "range": "Device range",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "Changed by",
+            "state": {
+              "user": "User",
+              "automation": "Automation",
+              "service": "Service call",
+              "device": "Device",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "Changed at"
+          },
+          "heat_target_before": {
+            "name": "Heating target before"
+          },
+          "heat_target_after": {
+            "name": "Heating target after"
+          },
+          "cool_target_before": {
+            "name": "Cooling target before"
+          },
+          "cool_target_after": {
+            "name": "Cooling target after"
+          },
+          "source_entity_id": {
+            "name": "Source device"
+          },
+          "user_id": {
+            "name": "User ID"
+          },
+          "context_id": {
+            "name": "Context ID"
+          }
+        }
       }
     }
   },

@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.components.climate.const import HVACAction, HVACMode
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfTemperature
-from homeassistant.core import State
+from homeassistant.core import Context, State
 from homeassistant.util import dt as dt_util
 import pytest
 
@@ -20,6 +20,10 @@ from custom_components.better_thermostat.climate import BetterThermostat
 from custom_components.better_thermostat.core.clock import FakeClock
 from custom_components.better_thermostat.core.decide import running_kernel_state
 from custom_components.better_thermostat.core.recorder import FlightRecorder
+from custom_components.better_thermostat.core.target_change import (
+    TargetChangeActor,
+    TargetChangeCause,
+)
 from custom_components.better_thermostat.events.trv import trigger_trv_change
 from custom_components.better_thermostat.trv import Trv, UnreadReport
 from custom_components.better_thermostat.utils.const import (
@@ -34,6 +38,9 @@ from custom_components.better_thermostat.utils.controlling import (
     refresh_cached_trv_modes,
 )
 from custom_components.better_thermostat.utils.helpers import SentCommand
+from custom_components.better_thermostat.utils.target_changes import (
+    attribute_target_change,
+)
 from tests.factories import ThermostatStandIn, trv_record
 
 ENTITY_ID = "climate.test_trv"
@@ -825,6 +832,87 @@ class TestHeldReportAgainstThePreviousState:
         )
 
         assert thermostat.heat_target_temperature == 23.0
+
+    @pytest.mark.asyncio
+    async def test_a_turn_read_at_the_cycle_end_keeps_the_cause_it_was_sent_under(
+        self, thermostat, reported_states
+    ):
+        """The automation behind a turn a cycle held off is still named."""
+        thermostat.target_changes.start_tracking()
+        attribute_target_change(thermostat)
+        automation = Context(parent_id="the-trigger")
+        previous = _reported_state("heat", setpoint=19.0)
+        reported_states[ENTITY_ID] = State(
+            ENTITY_ID,
+            "heat",
+            attributes={
+                "current_temperature": 18.0,
+                "temperature": 23.0,
+                "hvac_modes": OFFERED_MODES,
+            },
+            context=automation,
+        )
+        event = MagicMock()
+        event.data = {
+            "old_state": previous,
+            "new_state": reported_states[ENTITY_ID],
+            "entity_id": ENTITY_ID,
+        }
+        event.context = automation
+        thermostat.control_queue_task = MagicMock()
+        thermostat.ignore_states = True
+        await trigger_trv_change(thermostat, event)
+        thermostat.ignore_states = False
+        with patch(f"{_CTRL}.request_control_cycle"):
+            await read_reports_held_during_cycle(thermostat)
+
+        change = thermostat.target_changes.latest
+        assert change is not None
+        assert change.cause is TargetChangeCause.TRV
+        assert change.actor is TargetChangeActor.AUTOMATION
+        assert change.context_id == automation.id
+
+    @pytest.mark.asyncio
+    async def test_a_turn_hidden_by_a_later_switch_off_keeps_its_cause(
+        self, thermostat, reported_states
+    ):
+        """The automation behind a turn a later off report hides is still named."""
+        thermostat.target_changes.start_tracking()
+        attribute_target_change(thermostat)
+        automation = Context(parent_id="the-trigger")
+        turned = State(
+            ENTITY_ID,
+            "heat",
+            attributes={
+                "current_temperature": 18.0,
+                "temperature": 23.0,
+                "hvac_modes": OFFERED_MODES,
+            },
+            context=automation,
+        )
+        thermostat.control_queue_task = MagicMock()
+        thermostat.ignore_states = True
+        for state in (turned, _reported_state("off", setpoint=23.0)):
+            event = MagicMock()
+            event.data = {
+                "old_state": reported_states[ENTITY_ID],
+                "new_state": state,
+                "entity_id": ENTITY_ID,
+            }
+            event.context = state.context
+            reported_states[ENTITY_ID] = state
+            await trigger_trv_change(thermostat, event)
+        assert thermostat.real_trvs[ENTITY_ID].held_turn is not None
+        thermostat.ignore_states = False
+        with patch(f"{_CTRL}.request_control_cycle"):
+            await read_reports_held_during_cycle(thermostat)
+
+        assert thermostat.heat_target_temperature == 23.0
+        change = thermostat.target_changes.latest
+        assert change is not None
+        assert change.cause is TargetChangeCause.TRV
+        assert change.actor is TargetChangeActor.AUTOMATION
+        assert change.context_id == automation.id
 
 
 class TestHeldReportsAcrossAnOutage:

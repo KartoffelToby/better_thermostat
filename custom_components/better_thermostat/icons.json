@@ -39,6 +39,9 @@
       },
       "pid_error": {
         "default": "mdi:thermometer-alert"
+      },
+      "target_change": {
+        "default": "mdi:thermometer-check"
       }
     },
     "switch": {

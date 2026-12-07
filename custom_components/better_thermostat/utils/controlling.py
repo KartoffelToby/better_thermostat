@@ -1609,6 +1609,7 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
                     prior_hvac_mode=turned_from.state,
                     earlier_turn=True,
                     handovers=handovers,
+                    report_context=turned_to.context,
                 )
             await trigger_trv_change(
                 self,
@@ -1620,6 +1621,7 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
                 and _state_shows_held_turn(self, held_turn, state),
                 handovers=handovers,
                 held_state=unread.held_state,
+                report_context=state.context if state is not None else None,
             )
         except Exception:
             _LOGGER.exception(

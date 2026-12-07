@@ -40,6 +40,7 @@ from custom_components.better_thermostat.climate import (
 )
 from custom_components.better_thermostat.core.clock import FakeClock
 from custom_components.better_thermostat.core.decide import KernelState
+from custom_components.better_thermostat.core.target_change import TargetChangeCause
 from custom_components.better_thermostat.events.temperature import (
     PLATEAU_ACCEPT_WINDOW,
     trigger_temperature_change,
@@ -66,6 +67,9 @@ from custom_components.better_thermostat.utils.state_manager import (
     FilterState,
     StateManager,
     ThermalStats,
+)
+from custom_components.better_thermostat.utils.target_changes import (
+    attribute_target_change,
 )
 from custom_components.better_thermostat.utils.watcher import BatteryReading
 from tests.factories import ThermostatStandIn, make_trv, trv_record
@@ -4163,6 +4167,28 @@ class TestATrvThatArrivesAfterStartup:
         assert read_with == [[TRV_ID, TRV_ID_2, COOLER_ID]]
         assert bt.heat_target_temperature == 26.0
         assert bt.cool_target_temperature == 26.0
+
+    @pytest.mark.asyncio
+    async def test_a_target_the_narrower_range_bounds_names_the_range(self, bt):
+        """The move of a target into the range the new TRV narrowed is the range's."""
+        _room_with_a_trv_left_behind(bt, available=True)
+        bt.heat_target_temperature = 27.0
+        bt.target_changes.start_tracking()
+        attribute_target_change(bt)
+
+        def narrow(states):
+            bt.bt_max_temp = 26.0
+
+        bt._resolve_temperature_range.side_effect = narrow
+        bt._collect_trv_states = lambda: BetterThermostat._collect_trv_states(bt)
+
+        with patch(f"{_CLIMATE}.request_control_cycle"):
+            await BetterThermostat._initialize_arrived_trvs(bt)
+
+        change = bt.target_changes.latest
+        assert change is not None
+        assert change.cause is TargetChangeCause.RANGE
+        assert (change.heat_before, change.heat_after) == (27.0, 26.0)
 
     @pytest.mark.asyncio
     async def test_it_is_left_alone_while_it_is_still_unavailable(self, bt):

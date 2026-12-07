@@ -43,6 +43,8 @@ TRV(s):
 IMPORTANT:
 Download and paste the diagnostic data from your Better Thermostat Entity(s) below.
 https://www.home-assistant.io/docs/configuration/troubleshooting/#download-diagnostics
+If the target temperature changes by itself, download the diagnostics right after
+it happened: they list the last 20 changes, what caused each one and who stood behind it.
 -->
 
 ```json
