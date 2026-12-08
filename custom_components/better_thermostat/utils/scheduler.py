@@ -15,13 +15,18 @@ import logging
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from homeassistant.core import Context
+
     from ..climate import BetterThermostat
 
 _LOGGER = logging.getLogger(__name__)
 
 
 def request_control_cycle(
-    self: BetterThermostat, *, replace_pending: bool = False
+    self: BetterThermostat,
+    *,
+    replace_pending: bool = False,
+    origin: Context | None = None,
 ) -> None:
     """Request one control cycle, coalescing with any pending request.
 
@@ -34,7 +39,12 @@ def request_control_cycle(
         BetterThermostat entity instance that owns the control queue.
     replace_pending : bool
         Whether to drop any pending request before enqueueing this one.
+    origin : Context | None
+        The context of the call or report the cycle answers; the cycle's
+        writes carry a context derived from it.
     """
+    if origin is not None:
+        self.command_contexts.note_origin(origin)
     queue = self.control_queue_task
     if replace_pending:
         empty_queue(queue)

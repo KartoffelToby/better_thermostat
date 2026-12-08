@@ -47,6 +47,9 @@ ENTITY_TRANSLATION_KEYS = {
         "mpc_v2_room_time_constant",
         "pid_output",
         "pid_error",
+        "target_change",
+        "mode_change",
+        "trv_status",
     },
     "number": {
         *(

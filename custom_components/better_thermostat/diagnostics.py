@@ -22,6 +22,8 @@ from .utils.const import (
     VERSION,
 )
 from .utils.helpers import entry_settings, setting_str, stored_trv_configs
+from .utils.target_changes import mode_change_diagnostics, target_change_diagnostics
+from .utils.trv_status import room_trv_statuses
 from .utils.weather import summer_mode_facts
 
 if TYPE_CHECKING:
@@ -150,6 +152,21 @@ async def async_get_config_entry_diagnostics(
         diagnostics_data["climate"] = _state(hass, bt.entity_id)
         # Flight recorder: the last decision tuples for offline replay.
         diagnostics_data["flight_recorder"] = bt.flight_recorder.export()
+        # Whether each TRV takes what the thermostat writes, and why not.
+        room_status, trv_statuses = room_trv_statuses(bt)
+        diagnostics_data["trv_status"] = {
+            "room": room_status.value,
+            "trvs": trv_statuses,
+        }
+        # What moved the target lately, and who stood behind it, oldest first.
+        diagnostics_data["target_changes"] = [
+            target_change_diagnostics(change, hass)
+            for change in bt.target_changes.history
+        ]
+        # What switched the mode or the preset lately, oldest first.
+        diagnostics_data["mode_changes"] = [
+            mode_change_diagnostics(change) for change in bt.target_changes.mode_history
+        ]
         # Why the room heats or rests: the damped outdoor temperature and
         # the threshold it was held against.
         if settings.get(CONF_OUTDOOR_SENSOR) or settings.get(CONF_WEATHER):

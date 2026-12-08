@@ -114,6 +114,107 @@ These sensors exist for every device.
 | Temperature Slope | K/min | How fast the smoothed room temperature changes, in kelvin per minute. Positive while the room warms up, negative while it cools down. |
 | Heating Power | K/min | How fast the room warms up while it heats, as learned from past heating cycles. |
 | Heat Loss | K/min | How fast the room cools down while it does not heat, as learned from past idle periods. |
+| Last target change | none | What last moved the thermostat's target temperature. See [Why the target changed](#why-the-target-changed). |
+| Last mode change | none | What last switched the thermostat's HVAC mode or preset. See [Why the mode changed](#why-the-mode-changed). |
+| TRV status | none | Whether the TRVs take what Better Thermostat writes to them. See [Whether the TRVs follow](#whether-the-trvs-follow). |
+
+### Why the target changed
+
+**Last target change** shows what last moved the heating or the cooling target, and who stood behind it. It changes only when a target moves, and it keeps its value across a restart. Its state is one of these values:
+
+| Value | The target moved because |
+| --- | --- |
+| `set_temperature` | Someone set the thermostat's target, from a dashboard, an automation, a script or another integration. |
+| `set_hvac_mode` | Someone switched the thermostat's mode. This value shows up on **Last mode change**. |
+| `preset` | A preset was selected or left. |
+| `preset_temperature` | The number of the active preset was changed. |
+| `trv` | A TRV reported a new setpoint and the room took it over. That is a turn at the TRV, the TRV's own schedule, or a call made on the TRV entity rather than on the thermostat. |
+| `cooler` | The cooler reported a new setpoint and the room took it over. |
+| `range` | A TRV reported a narrower range and the target had to move into it. |
+| `other` | Better Thermostat moved the target on a path that names no other cause. |
+
+The attribute `actor` says who stood behind the cause:
+
+| Value | Who |
+| --- | --- |
+| `user` | A user, from the frontend or with an access token. `user_id` names the user. |
+| `automation` | An automation, a script or anything else Home Assistant traces back to another event. |
+| `service` | A call that names neither a user nor an automation, typically another integration. |
+| `device` | The TRV or cooler on its own: a turn at the device, its own schedule, or its integration. |
+| `better_thermostat` | Better Thermostat itself. |
+
+A TRV that reports a setpoint a few seconds after an automation or a user set it on the TRV entity carries that call along, so `trv` together with `automation` points at an automation that targets the TRV instead of the thermostat. The attributes `heat_target_before` and `heat_target_after`, and `cool_target_before` and `cool_target_after` with a cooler, hold both targets around the change, in your system's temperature unit, which `temperature_unit` names. `source_entity_id` names the device whose report caused the change and `changed_at` says when it happened. `context_id` is the Home Assistant context of the call or report, which the logbook and the automation traces show as well. The [diagnostics download](https://www.home-assistant.io/docs/configuration/troubleshooting/#download-diagnostics) lists up to 20 changes since Home Assistant started or the entry was reloaded, oldest first, so a report about a target that moved by itself can carry them.
+
+Each change also appears in the logbook, for example *Living room changed the target temperature: 20 °C → 18.5 °C (Thermostat valve, Device)*, and Better Thermostat fires the event `better_thermostat_target_changed`. Its data holds `entity_id`, the thermostat, and `cause`, the state above, followed by the attributes of the sensor, `temperature_unit` among them. The event carries the context of the call or report that caused the change, so the logbook names the user or the automation behind it. This automation sends a notification whenever a TRV moves the living room's target on its own:
+
+```yaml
+alias: Living room target moved at the TRV
+triggers:
+  - trigger: event
+    event_type: better_thermostat_target_changed
+    event_data:
+      entity_id: climate.living_room
+      cause: trv
+      actor: device
+actions:
+  - action: notify.notify
+    data:
+      message: >-
+        {{ trigger.event.data.source_entity_id }} moved the living room's target
+        from {{ trigger.event.data.heat_target_before }}
+        to {{ trigger.event.data.heat_target_after }}.
+```
+
+The states, the `actor` values and the event's name and data are a contract like the ones above: a later version may add a value but does not rename one.
+
+### Why the mode changed
+
+**Last mode change** does for the HVAC mode and the preset what **Last target change** does for the target. Its state is one of the causes in the table above: `set_hvac_mode` for a mode someone set, `set_temperature` for a target set together with a mode or one that left the preset, `preset` for a preset someone selected, `trv` for a TRV switched at the device, a TRV without an off mode turned to its minimum, or a turn at a TRV that left the preset, and `cooler` for a press on the cooler that left the preset. The attribute `actor` names who stood behind it, with the same values as above. The attributes `hvac_mode_before` and `hvac_mode_after`, and `preset_before` and `preset_after`, hold the mode and the preset around the change. The mode is the one the thermostat shows, so a room with a cooler names `heat_cool`. `source_entity_id`, `changed_at`, `user_id` and `context_id` mean the same as on **Last target change**.
+
+Each change appears in the logbook, for example *Living room switched the mode: Heat → Off (Thermostat valve, Device)*, and Better Thermostat fires the event `better_thermostat_mode_changed`. Its data holds `entity_id`, `cause` and the attributes of the sensor. The diagnostics download lists up to 20 mode changes since the start as well. An open window does not appear here: it holds the heating off without switching the mode, and `heating_blocked_by` names it.
+
+### Whether the TRVs follow
+
+**TRV status** shows whether the TRVs take what Better Thermostat writes to them. Its state is the most severe state among the TRVs, in the order of this table, and its `trvs` attribute holds the state of each TRV:
+
+| Value | The TRV |
+| --- | --- |
+| `offline` | is reported unavailable or unknown by Home Assistant. |
+| `write_failing` | raises an error on every write attempt. `failing_writes` names what fails, out of `temperature`, `hvac_mode`, `offset`, `valve adapter` and `valve override`, and `failing_since` when the attempts ran out. |
+| `setpoint_not_applied` | keeps a setpoint other than the one Better Thermostat writes, write after write. A repair issue says the same. |
+| `valve_refused` | refused the last valve position. `refused_valve_writes` counts the refusals in a row. |
+| `offset_at_limit` | has its calibration offset at the limit of its range, so the calibration cannot go further. |
+| `initializing` | joined after the startup and is being set up. |
+| `released` | is released to you with its **Release** switch or with **Release devices**, and Better Thermostat writes nothing to it. |
+| `ok` | is controlled and takes what it is sent. |
+
+The sensor updates at the end of every control cycle. Its values are a contract like the others on this page.
+
+This automation sends a notification once a TRV in the living room has been offline or failing to take writes for 30 minutes, and names each TRV with its state:
+
+```yaml
+alias: Living room TRV does not follow
+triggers:
+  - trigger: state
+    entity_id: sensor.living_room_trv_status
+    to:
+      - offline
+      - write_failing
+      - setpoint_not_applied
+    for:
+      minutes: 30
+actions:
+  - action: notify.notify
+    data:
+      message: >-
+        Living room: {% for trv, entry in
+        state_attr('sensor.living_room_trv_status', 'trvs').items()
+        if entry.status != 'ok' %}{{ trv }} is {{ entry.status }}{{ ', ' if not loop.last else '' }}{% endfor %}.
+```
+
+A TRV that is only `released`, `initializing`, `valve_refused` or `offset_at_limit` does not trigger it, because those states rank below the three in the list. The 30 minutes count for the room's state, not for each TRV: a switch from one listed state to another starts them again, and when one TRV recovers while another fails, the room stays in the state and the message can name a TRV that has failed only for a minute. The message names every TRV that is not `ok` when it is sent. Like every state trigger with `for`, it forgets a running wait when you reload or edit the automation, so a room that is already failing then is not reported until its state changes again.
+
+The thermostat's `errors` attribute lists the TRVs that are `offline` or `setpoint_not_applied`, and the `device_error` device trigger fires on it. The sensor adds the reason for the others. It shows every TRV that is unreachable and not released as `offline`, also where `errors` stays empty on purpose: during the grace period after a restart, and while an [availability guard](/faq/missing-entity/) says the heating is switched off. The diagnostics download carries the sensor's state as well.
 
 ## Algorithm sensors
 
