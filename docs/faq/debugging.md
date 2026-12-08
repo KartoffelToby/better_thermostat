@@ -21,8 +21,9 @@ file contains:
   *why* Better Thermostat did what it did, which a log line usually
   cannot (see [Internals: Observability](/internals/observability-and-testing/)
   for how it works),
-- the last 20 changes of the target and of the mode, each with its
-  cause and who stood behind it, and the state of every TRV as the
+- up to 20 changes of the target and of the mode since Home Assistant
+  started or the entry was reloaded, each with its cause and who stood
+  behind it, and the state of every TRV as the
   **TRV status** sensor shows it; see
   [Entities](/setup/entities/#why-the-target-changed).
 
