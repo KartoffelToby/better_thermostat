@@ -604,22 +604,38 @@ class TestControlTrvAvailablePath:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
-        ("integration", "reported_mode", "reported_setpoint", "expect_write"),
+        (
+            "integration",
+            "reported_mode",
+            "reported_setpoint",
+            "mode_setpoint",
+            "expect_write",
+        ),
         [
-            ("ramses_cc", HVACMode.OFF, 22.0, True),  # Matched setpoint: force restore
-            ("ramses_cc", HVACMode.OFF, 20.0, True),  # Different setpoint: normal write
-            ("ramses_cc", HVACMode.HEAT, 22.0, False),  # Already heating: skip
-            ("generic", HVACMode.OFF, 22.0, False),  # Other adapters: unchanged
+            # Stale mode setpoint: force restore
+            ("ramses_cc", HVACMode.OFF, 22.0, 5.0, True),
+            # System HeatingOff: skip
+            ("ramses_cc", HVACMode.OFF, 22.0, 22.0, False),
+            # Setpoint mismatch: normal write
+            ("ramses_cc", HVACMode.OFF, 20.0, 20.0, True),
+            # Already HEAT: skip
+            ("ramses_cc", HVACMode.HEAT, 22.0, 22.0, False),
+            # Non-RAMSES: unchanged
+            ("generic", HVACMode.OFF, 22.0, 22.0, False),
         ],
     )
     async def test_ramses_restores_heat_when_setpoint_already_matches(
-        self, integration, reported_mode, reported_setpoint, expect_write
+        self, integration, reported_mode, reported_setpoint, mode_setpoint, expect_write
     ):
         """Only RAMSES OFF -> HEAT forces a write despite matching temperatures."""
         entity_id = "climate.trv1"
         mock_self = _make_mock_self(
             trv_state=reported_mode,
-            trv_attrs={"temperature": reported_setpoint},
+            trv_attrs={
+                "temperature": reported_setpoint,
+                "mode": {"setpoint": mode_setpoint},
+                "config": {"min_temp": 5.0, "max_temp": 35.0},
+            },
             call_for_heat=True,
             heat_target_temperature=22.0,
             real_trvs={
