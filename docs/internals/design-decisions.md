@@ -81,15 +81,16 @@ relative to the flow temperature: a 65 °C model with a boiler-sized
 radiator and a 35 °C model with a radiator about three times as large
 need the same opening at every outdoor temperature. In the benchmark, a
 configured value without the matching radiator size hurt rooms on a
-heat pump overall. As MPC v2 ships, it scores higher on S29 and S33
-(0.780 vs 0.689, 0.677 vs 0.649) but lower on S39 and S40 (0.581 vs
-0.700, 0.581 vs 0.754) and on the mean of the four (0.655 vs 0.698).
-The mean over S39 and S40 is a peak overshoot of 1.18 vs 0.31 K and a valve travel of 1022 vs 738 %/day, at
-a steady-state deviation of 0.025 vs 0.037 K; on the fixed 480 min room
-model the steady-state deviation is 0.121 vs 0.050 K and the valve
-travel 2624 vs 773 %/day. The remaining figures were measured on the
-fixed 480 min room model. With the radiator size derived from it, a configured value
-scored the same as the default and lost the gain it had on undersized
+heat pump overall. As MPC v2 ships, a configured value scores higher
+than the default on S29 and S33 (0.780 vs 0.689, 0.677 vs 0.649) but
+lower on S39 and S40 (0.581 vs 0.700, 0.581 vs 0.754) and on the mean
+of the four (0.655 vs 0.698). Over S39 and S40 it gives a peak
+overshoot of 1.18 vs 0.31 K and a valve travel of 1022 vs 738 %/day,
+at a steady-state deviation of 0.025 vs 0.037 K; on the fixed 480 min
+room model the steady-state deviation is 0.121 vs 0.050 K and the
+valve travel 2624 vs 773 %/day. The remaining figures were measured on
+the fixed 480 min room model. With the radiator size derived from it, a
+configured value scored the same as the default and lost the gain it had on undersized
 radiators (S29, S33). A live sensor lowered the mean deviation by
 0.016 K and the valve travel by about 45 %, and only with the matching
 radiator size. The hot water pauses in S40 cost every controller the
