@@ -190,6 +190,30 @@ Each change appears in the logbook, for example *Living room switched the mode: 
 
 The sensor updates at the end of every control cycle. Its values are a contract like the others on this page.
 
+This automation sends a notification once a TRV in the living room has been offline or failing to take writes for 30 minutes, and names each TRV with its state:
+
+```yaml
+alias: Living room TRV does not follow
+triggers:
+  - trigger: state
+    entity_id: sensor.living_room_trv_status
+    to:
+      - offline
+      - write_failing
+      - setpoint_not_applied
+    for:
+      minutes: 30
+actions:
+  - action: notify.notify
+    data:
+      message: >-
+        Living room: {% for trv, entry in
+        state_attr('sensor.living_room_trv_status', 'trvs').items()
+        if entry.status != 'ok' %}{{ trv }} is {{ entry.status }}{{ ', ' if not loop.last else '' }}{% endfor %}.
+```
+
+A TRV that is only `released`, `initializing`, `valve_refused` or `offset_at_limit` does not trigger it, because those states rank below the three in the list. The message names every TRV that is not `ok`.
+
 The thermostat's `errors` attribute lists the TRVs that are `offline` or `setpoint_not_applied`, and the `device_error` device trigger fires on it. The sensor adds the reason for the others. It shows every TRV that is unreachable and not released as `offline`, also where `errors` stays empty on purpose: during the grace period after a restart, and while an [availability guard](/faq/missing-entity/) says the heating is switched off. The diagnostics download carries the sensor's state as well.
 
 ## Algorithm sensors
