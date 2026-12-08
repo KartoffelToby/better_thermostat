@@ -150,7 +150,6 @@ class QuirkTaskOwner(Protocol):
         """
         ...
 
-
 class ModelFixHost(Protocol):
     """Minimal BetterThermostat surface the model-fix quirks read."""
 
@@ -490,6 +489,12 @@ class ValveKeepaliveQuirk(Protocol):
     VALVE_KEEPALIVE_INTERVAL_SECONDS: Final[float]
     """Seconds after a valve write at which the same opening is written again."""
 
+
+@runtime_checkable
+class ValveOnlyQuirk(Protocol):
+    """A model can require valve-only control on a particular adapter."""
+
+    def requires_valve_only(self, adapter: object, /) -> bool: ...
 
 __all__ = [
     "DEFAULT_VALVE_MAINTENANCE_INTERVAL_HOURS",
