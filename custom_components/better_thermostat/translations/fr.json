@@ -406,7 +406,7 @@
     },
     "mpc_v2_plant_preset": {
       "options": {
-        "auto": "Auto (utiliser le taux de déperdition appris)",
+        "auto": "Auto (apprend le modèle de la pièce)",
         "small_room": "Petite pièce (~10 m², réponse rapide)",
         "medium_room": "Pièce moyenne (~20 m², standard)",
         "large_room": "Grande pièce (~40 m², enveloppe lente)"

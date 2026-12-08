@@ -406,7 +406,7 @@
     },
     "mpc_v2_plant_preset": {
       "options": {
-        "auto": "Automatisk (brug den lærte varmetabsrate)",
+        "auto": "Automatisk (lærer rummodellen)",
         "small_room": "Lille rum (~10 m², hurtig reaktion)",
         "medium_room": "Mellemstort rum (~20 m², standard)",
         "large_room": "Stort rum (~40 m², langsom klimaskærm)"

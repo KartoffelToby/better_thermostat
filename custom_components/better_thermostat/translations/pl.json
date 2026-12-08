@@ -406,7 +406,7 @@
     },
     "mpc_v2_plant_preset": {
       "options": {
-        "auto": "Automatycznie (użyj wyuczonej szybkości strat ciepła)",
+        "auto": "Automatycznie (uczy się modelu pomieszczenia)",
         "small_room": "Małe pomieszczenie (~10 m², szybka reakcja)",
         "medium_room": "Średnie pomieszczenie (~20 m², standard)",
         "large_room": "Duże pomieszczenie (~40 m², wolna przegroda)"

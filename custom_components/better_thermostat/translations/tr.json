@@ -406,7 +406,7 @@
     },
     "mpc_v2_plant_preset": {
       "options": {
-        "auto": "Otomatik (öğrenilen ısı kaybı oranını kullan)",
+        "auto": "Otomatik (oda modelini öğrenir)",
         "small_room": "Küçük oda (~10 m², hızlı tepki)",
         "medium_room": "Orta oda (~20 m², standart)",
         "large_room": "Büyük oda (~40 m², yavaş yapı kabuğu)"

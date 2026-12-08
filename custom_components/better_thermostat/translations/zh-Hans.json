@@ -412,7 +412,7 @@
     },
     "mpc_v2_plant_preset": {
       "options": {
-        "auto": "自动（使用学习到的热损失率）",
+        "auto": "自动（学习房间模型）",
         "small_room": "小房间（约 10 m²，快速响应）",
         "medium_room": "中等房间（约 20 m²，标准）",
         "large_room": "大房间（约 40 m²，慢速响应）"

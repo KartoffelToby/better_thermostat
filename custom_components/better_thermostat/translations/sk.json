@@ -406,7 +406,7 @@
     },
     "mpc_v2_plant_preset": {
       "options": {
-        "auto": "Automaticky (použiť naučenú mieru tepelných strát)",
+        "auto": "Automaticky (učí sa model miestnosti)",
         "small_room": "Malá miestnosť (~10 m², rýchla odozva)",
         "medium_room": "Stredná miestnosť (~20 m², štandard)",
         "large_room": "Veľká miestnosť (~40 m², pomalý obvodový plášť)"

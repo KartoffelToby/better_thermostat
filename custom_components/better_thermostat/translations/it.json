@@ -406,7 +406,7 @@
     },
     "mpc_v2_plant_preset": {
       "options": {
-        "auto": "Automatico (usa il tasso di dispersione appreso)",
+        "auto": "Automatico (apprende il modello della stanza)",
         "small_room": "Stanza piccola (~10 m², risposta rapida)",
         "medium_room": "Stanza media (~20 m², standard)",
         "large_room": "Stanza grande (~40 m², involucro lento)"

@@ -412,7 +412,7 @@
     },
     "mpc_v2_plant_preset": {
       "options": {
-        "auto": "Auto (use learned heat-loss rate)",
+        "auto": "Auto (learns the room model)",
         "small_room": "Small room (~10 m², fast response)",
         "medium_room": "Medium room (~20 m², standard)",
         "large_room": "Large room (~40 m², slow envelope)"

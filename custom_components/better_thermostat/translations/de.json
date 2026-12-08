@@ -406,7 +406,7 @@
     },
     "mpc_v2_plant_preset": {
       "options": {
-        "auto": "Automatisch (gelernte Wärmeverlustrate verwenden)",
+        "auto": "Automatisch (lernt das Raummodell)",
         "small_room": "Kleiner Raum (~10 m², schnelle Reaktion)",
         "medium_room": "Mittlerer Raum (~20 m², Standard)",
         "large_room": "Großer Raum (~40 m², träge Gebäudehülle)"
