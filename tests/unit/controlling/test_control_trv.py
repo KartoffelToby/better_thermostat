@@ -27,7 +27,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 import pytest
 
-from custom_components.better_thermostat.adapters import delegate, generic
+from custom_components.better_thermostat.adapters import delegate, generic, ramses_cc
 from custom_components.better_thermostat.climate import _refresh_trv_model
 from custom_components.better_thermostat.core.clock import FakeClock
 from custom_components.better_thermostat.core.decide import running_kernel_state
@@ -601,6 +601,79 @@ class TestControlTrvAvailablePath:
 
     This tests the available TRV path (after the unavailable check).
     """
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        (
+            "integration",
+            "reported_mode",
+            "reported_setpoint",
+            "mode_setpoint",
+            "expect_write",
+        ),
+        [
+            # Stale mode setpoint: force restore
+            ("ramses_cc", HVACMode.OFF, 22.0, 5.0, True),
+            # System HeatingOff: skip
+            ("ramses_cc", HVACMode.OFF, 22.0, 22.0, False),
+            # Setpoint mismatch: normal write
+            ("ramses_cc", HVACMode.OFF, 20.0, 20.0, True),
+            # Already HEAT: skip
+            ("ramses_cc", HVACMode.HEAT, 22.0, 22.0, False),
+            # Non-RAMSES: unchanged
+            ("generic", HVACMode.OFF, 22.0, 22.0, False),
+        ],
+    )
+    async def test_ramses_restores_heat_when_setpoint_already_matches(
+        self, integration, reported_mode, reported_setpoint, mode_setpoint, expect_write
+    ):
+        """Only RAMSES OFF -> HEAT forces a write despite matching temperatures."""
+        entity_id = "climate.trv1"
+        mock_self = _make_mock_self(
+            trv_state=reported_mode,
+            trv_attrs={
+                "temperature": reported_setpoint,
+                "mode": {"setpoint": mode_setpoint},
+                "config": {"min_temp": 5.0, "max_temp": 35.0},
+            },
+            call_for_heat=True,
+            heat_target_temperature=22.0,
+            real_trvs={
+                entity_id: _default_trv_config(
+                    integration=integration,
+                    hvac_mode=reported_mode,
+                    last_hvac_mode=reported_mode,
+                )
+            },
+        )
+
+        with (
+            patch(
+                _PATCHES["convert_outbound_states"],
+                return_value={"temperature": 22.0, "system_mode": HVACMode.HEAT},
+            ),
+            patch(
+                _PATCHES["override_set_hvac_mode"], autospec=True, return_value=False
+            ),
+            patch(
+                _PATCHES["override_set_temperature"], autospec=True, return_value=False
+            ),
+            patch(_PATCHES["set_hvac_mode"], autospec=True),
+            patch(_PATCHES["set_temperature"], autospec=True) as mock_set_temperature,
+            # This test targets the control-path write/skip decision, not
+            # RAMSES zone-bounds validation (covered by separate tests).
+            patch(
+                f"{_CTRL}.setpoint_on_device_grid",
+                side_effect=lambda _bt, _entity_id, value: value,
+            ),
+            patch("asyncio.sleep", new=AsyncMock()),
+        ):
+            assert await control_trv(mock_self, entity_id) is True
+
+        if expect_write:
+            mock_set_temperature.assert_awaited_once_with(mock_self, entity_id, 22.0)
+        else:
+            mock_set_temperature.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_available_trv_normal_operation(self):
@@ -4791,6 +4864,141 @@ class TestSetpointWatchdogAcrossAFailingWrite:
         )
         assert report is not None
         assert report.is_echo is True
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "first_write_applied",
+        [False, True],
+        ids=["first_write_lost", "first_write_applied"],
+    )
+    async def test_ramses_bounds_change_during_retry_recovers(
+        self, first_write_applied
+    ):
+        """A withheld retry must recover without losing earlier write history."""
+        entity_id = "climate.trv1"
+        mock_self = _make_mock_self(
+            trv_state=HVACMode.HEAT, trv_attrs={"temperature": 20.0}
+        )
+        trv = mock_self.real_trvs[entity_id]
+        trv.integration = "ramses_cc"
+        trv.adapter = ramses_cc
+        trv.target_temp_step = 0.5
+
+        mock_self.hass.config.units.temperature_unit = UnitOfTemperature.CELSIUS
+        mock_self.hass.services.has_service.return_value = True
+
+        min_temp = 5.0
+        device_setpoint = 20.0
+        service_setpoints = []
+
+        def zone_state():
+            return State(
+                entity_id,
+                HVACMode.HEAT,
+                {
+                    "temperature": device_setpoint,
+                    "zone_index": 0,
+                    "config": {"min_temp": 5.0, "max_temp": 35.0},
+                    "setpoint_bounds": {"min_temp": min_temp, "max_temp": 30.0},
+                    "target_temp_step": 0.5,
+                },
+            )
+
+        mock_self.hass.states.get.side_effect = lambda _: zone_state()
+
+        async def write_service(domain, service, data, **kwargs):
+            nonlocal device_setpoint
+
+            assert domain == "ramses_cc"
+            assert service == "set_zone_mode"
+            assert data["entity_id"] == entity_id
+
+            setpoint = data["setpoint"]
+            service_setpoints.append(setpoint)
+
+            if len(service_setpoints) == 1:
+                if first_write_applied:
+                    device_setpoint = setpoint
+                raise HomeAssistantError("Service response lost")
+
+            device_setpoint = setpoint
+
+        mock_self.hass.services.async_call = AsyncMock(side_effect=write_service)
+
+        async def fast_sleep(_seconds):
+            nonlocal min_temp
+
+            # The controller changes its bounds during retry backoff.
+            if service_setpoints == [6.0]:
+                min_temp = 7.0
+
+        watchdogs = _collect_setpoint_watchdogs(mock_self)
+        registry = make_entity_registry(
+            make_registry_entry(entity_id, platform="ramses_cc")
+        )
+
+        with (
+            patch.object(er, "async_get", return_value=registry),
+            patch(_PATCHES["convert_outbound_states"]) as mock_convert,
+            patch(
+                _PATCHES["override_set_temperature"], autospec=True, return_value=False
+            ),
+            patch(
+                _PATCHES["override_set_hvac_mode"], autospec=True, return_value=False
+            ),
+            patch(_PATCHES["set_hvac_mode"], autospec=True),
+            patch("asyncio.sleep", new=AsyncMock(side_effect=fast_sleep)),
+        ):
+            mock_convert.return_value = {
+                "temperature": 6.0,
+                "system_mode": HVACMode.HEAT,
+            }
+
+            # First attempt fails; retry is withheld at the new 7°C minimum.
+            await control_trv(mock_self, entity_id)
+
+            assert min_temp == 7.0
+            assert service_setpoints == [6.0]
+            assert device_setpoint == (6.0 if first_write_applied else 20.0)
+            assert trv.commanded_setpoint == 6.0
+            assert trv.echo_setpoint_values() == [6.0]
+            assert len(watchdogs) == 1
+            assert _watched_write(watchdogs[0])[1] == 6.0
+
+            # The next control cycle recalculates against the new bounds.
+            mock_self.clock.advance(MIN_WRITE_INTERVAL_S + 1)
+            await control_trv(mock_self, entity_id)
+
+            assert service_setpoints == [6.0, 7.0]
+            assert trv.commanded_setpoint == 7.0
+            assert device_setpoint == 7.0
+            assert len(watchdogs) == 2
+            assert _watched_write(watchdogs[1]) == (trv.last_setpoint_write_id, 7.0)
+
+            # The earlier, possibly delivered 6°C command remains known.
+            report = resolve_inbound_setpoint(
+                mock_self,
+                State(entity_id, HVACMode.HEAT, {"temperature": 6.0}),
+                keys=("temperature",),
+                known_values=(
+                    trv.commanded_setpoint,
+                    trv.confirmed_setpoint,
+                    *trv.echo_setpoint_values(),
+                ),
+                step=0.5,
+                log_source="test",
+            )
+            assert report is not None
+            assert report.is_echo is True
+
+            # The old watchdog yields to the newer command.
+            await watchdogs[0]
+
+            # The new watchdog confirms the actual 7°C device state.
+            await watchdogs[1]
+
+            assert trv.target_temperature_received is True
+            assert trv.confirmed_setpoint == 7.0
 
 
 # ---------------------------------------------------------------------------

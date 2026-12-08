@@ -40,6 +40,7 @@ from ..utils.retry import (
     command_cancellation_as_disconnect,
     device_call_deadline,
 )
+from . import ramses_cc
 from .types import TrvAdapter
 
 if TYPE_CHECKING:
@@ -333,11 +334,29 @@ def _onto_device_grid(
     except TypeError, ValueError, OverflowError:
         rounded = float(t)
 
-    # Clamp to the device range once startup has read its minimum
+    # Clamp to the device range once startup has read its minimum.
     trv = self.real_trvs.get(entity_id)
     if trv is not None and trv.min_temp is not None:
         low = float(trv.min_temp)
         high = float(trv.setpoint_ceiling)
+
+        if trv.integration == "ramses_cc":
+            try:
+                bounds = ramses_cc.resolve_zone_bounds(self.hass, entity_id)
+                low, high = bounds.min_heat, bounds.max_heat
+
+                # Preserve a learned ceiling for the current zone maximum.
+                ceiling = trv.held_ceiling
+                if (
+                    ceiling is not None
+                    and ceiling.published == high
+                    and ceiling.held >= low
+                ):
+                    high = min(high, ceiling.held)
+            except WriteWithheldError:
+                # Config (000A) is pending; the adapter will withhold the write.
+                pass
+
         if rounded < low:
             rounded = low
         elif rounded > high:

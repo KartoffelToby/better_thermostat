@@ -3471,6 +3471,22 @@ async def control_trv(
             if _temperature is not None and (
                 _new_hvac_mode != HVACMode.OFF or _trv_has_no_off
             ):
+                # RAMSES set_hvac_mode(heat) is a no-op. Force a temperature write
+                # when the zone-mode setpoint is still at the OFF threshold,
+                # even if the reported target temperature already matches.
+                # Avoid repeated writes when OFF is caused by system-wide HeatingOff.
+                _ramses_restoring_heat = (
+                    self.real_trvs[entity_id].integration == "ramses_cc"
+                    and _reported_hvac_mode == HVACMode.OFF
+                    and trv_desired.hvac_mode == HVACMode.HEAT
+                    and isinstance(mode := _trv.attributes.get("mode"), dict)
+                    and isinstance(config := _trv.attributes.get("config"), dict)
+                    and isinstance(setpoint := mode.get("setpoint"), (int, float))
+                    and not isinstance(setpoint, bool)
+                    and isinstance(min_temp := config.get("min_temp"), (int, float))
+                    and setpoint <= min_temp
+                )
+
                 # Tolerance-based comparison: the outbound value lies on the
                 # device step grid, the read-back values on the 0.01 grid, so
                 # exact set membership would re-send identical setpoints.
@@ -3483,11 +3499,14 @@ async def control_trv(
                         self.device_name,
                         entity_id,
                     )
-                elif not matches_any_setpoint(
-                    as_published_setpoint(
-                        _temperature, _trv, self.hass.config.units.temperature_unit
-                    ),
-                    _current_set_temperatures,
+                elif (
+                    not matches_any_setpoint(
+                        as_published_setpoint(
+                            _temperature, _trv, self.hass.config.units.temperature_unit
+                        ),
+                        _current_set_temperatures,
+                    )
+                    or _ramses_restoring_heat
                 ):
                     if _released_during_cycle(self, entity_id):
                         return True
@@ -3500,6 +3519,13 @@ async def control_trv(
                     if _consume_budget(
                         self, entity_id, "setpoint", bypass=_safety_relevant_setpoint
                     ):
+                        if _ramses_restoring_heat:
+                            _LOGGER.debug(
+                                "better_thermostat %s: Forcing RAMSES zone %s temperature write "
+                                "to restore HEAT despite matching reported setpoint",
+                                self.device_name,
+                                entity_id,
+                            )
                         if _current_set_temperatures:
                             trv.unapplied_setpoint_writes += 1
                         old = trv.commanded_setpoint
