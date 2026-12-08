@@ -126,7 +126,7 @@ The oracle is a strong reference, not an upper bound. Its feedforward
 does not see sun, open windows or a non-linear valve, and its feedback
 is proportional only, so those disturbances leave it a steady-state
 error. Candidates beat its discomfort in about a quarter of the runs
-(59 of 216 for `mpc_v2`, `tpi`, `pid`, `mpc`, `heating_power` and
+(58 of 228 for `mpc_v2`, `tpi`, `pid`, `mpc`, `heating_power` and
 BangBang); the clamp then scores them 1.0, so a 1.0 means "at least as
 good as the oracle", not "perfect". An integral term would not sharpen
 the reference: it removes little discomfort (4.9 → 4.7 K·h on average)
@@ -159,7 +159,11 @@ cares about. Four are measured per run; the fifth is suite-level.
 5. **Adaptation** — learning quality across runs (e.g. `heating_power`'s
    EMA, MPC's online estimates). This is a *suite-level* property, not a
    single-run metric, so it is not in the score matrix; it shows up
-   indirectly in the cold-start and restart scenarios (§7-H).
+   indirectly in the cold-start and restart scenarios (§7-H). The
+   `mpc_v2` row learns within a run what production learns for MPC v2:
+   the re-identified plant and one controller state per target bucket.
+   A scenario lasts 3 h to 7 days, so the row scores a new
+   installation's first days, not a room that has learned for weeks.
 
 The score matrix reports the first three as explicit columns; resilience
 and adaptation are emergent across scenarios. This is why the per-scenario
@@ -247,8 +251,10 @@ arbitrary:
   brief event in a short scenario still weighs; overshoot fails at +1 K
   extra, settling at 5× the oracle's time. Discomfort carries half the
   weight because it is the only component that sees the whole run.
-  Between 0.25 K and 1 K for the discomfort threshold the order of
-  `mpc_v2`, `tpi`, `pid` and `mpc` stays the same; only the controllers
+  Between 0.25 K and 1 K for the discomfort threshold `mpc_v2`, `tpi`
+  and `pid` stay the top three, within 0.07 of each other, but their
+  order moves: PID passes TPI at 0.25 K, and at 1 K TPI draws level
+  with MPC v2. Below them `mpc`, `heating_power` and the controllers
   near the BangBang floor trade places.
 * **Actuator** = 1 − excess travel / (4 × max(oracle travel, 125 %)).
   Failure at 5× the oracle's total travel. When the oracle barely moves,
@@ -505,7 +511,7 @@ Read the matrix top-down with three anchors (full tables in
   scores 1.0 on every scenario by construction.
 * **BangBang ≈ 0.66** — the noise floor. A naive on/off controller;
   anything near it has a real problem.
-* **Production controllers ≈ 0.70–0.78, `mpc_v2` ≈ 0.86** — the realistic band.
+* **Production controllers ≈ 0.69–0.80** — the realistic band.
 
 Then read *across* the dimension columns, not just `overall`:
 

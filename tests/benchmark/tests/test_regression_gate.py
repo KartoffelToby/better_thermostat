@@ -49,7 +49,15 @@ _DIMENSIONS = ("overall", "comfort", "actuator", "energy")
 # below the measured value and rounded down to the hundredth.
 _FLOORS: dict[str, dict[str, float]] = {
     "mpc": {"overall": 0.68, "comfort": 0.83, "actuator": 0.25, "energy": 0.98},
-    "mpc_v2": {"overall": 0.89, "comfort": 0.97, "actuator": 0.72, "energy": 0.97},
+    "mpc_v2": {"overall": 0.79, "comfort": 0.94, "actuator": 0.44, "energy": 0.97},
+    # The same controller on the fixed 480 min prior without the learning
+    # around it, so a change to the controller cannot hide behind the prior.
+    "mpc_v2+prior480": {
+        "overall": 0.89,
+        "comfort": 0.97,
+        "actuator": 0.72,
+        "energy": 0.97,
+    },
     "pid": {"overall": 0.77, "comfort": 0.77, "actuator": 0.63, "energy": 0.97},
     "tpi": {"overall": 0.76, "comfort": 0.65, "actuator": 0.79, "energy": 0.98},
     "default": {"overall": 0.59, "comfort": 0.25, "actuator": 0.91, "energy": 0.98},
@@ -65,6 +73,9 @@ def _make_adapter(name: str):
     from tests.benchmark.adapters.baselines import IdealOracleAdapter
     from tests.benchmark.adapters.mpc_adapter import MpcAdapter
     from tests.benchmark.adapters.mpc_v2_adapter import MpcV2Adapter
+    from tests.benchmark.adapters.mpc_v2_production_adapter import (
+        MpcV2ProductionAdapter,
+    )
     from tests.benchmark.adapters.passive_modes import DefaultCalibrationAdapter
     from tests.benchmark.adapters.pid_adapter import PidAdapter
     from tests.benchmark.adapters.tpi_adapter import TpiAdapter
@@ -72,7 +83,8 @@ def _make_adapter(name: str):
     factories = {
         "ideal_oracle": IdealOracleAdapter,
         "mpc": MpcAdapter,
-        "mpc_v2": MpcV2Adapter,
+        "mpc_v2": MpcV2ProductionAdapter,
+        "mpc_v2+prior480": MpcV2Adapter,
         "pid": PidAdapter,
         "tpi": TpiAdapter,
         "default": DefaultCalibrationAdapter,
@@ -89,7 +101,15 @@ def scenario_scores() -> dict[str, dict[str, DimensionScores]]:
     average.
     """
     profile = PROFILES["balanced"]
-    controllers = ["ideal_oracle", "mpc", "mpc_v2", "pid", "tpi", "default"]
+    controllers = [
+        "ideal_oracle",
+        "mpc",
+        "mpc_v2",
+        "mpc_v2+prior480",
+        "pid",
+        "tpi",
+        "default",
+    ]
 
     # Oracle metrics per scenario are the normalisation baseline.
     oracle_metrics = {

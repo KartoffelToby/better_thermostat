@@ -9,7 +9,7 @@ import pytest
 
 from custom_components.better_thermostat.utils.calibration.mpc_v2 import MpcV2Input
 from tests.benchmark import multi_zone_runner
-from tests.benchmark.adapters import mpc_v2_adapter
+from tests.benchmark.adapters import mpc_v2_adapter, mpc_v2_production_adapter
 from tests.benchmark.adapters.base import BenchmarkContext
 from tests.benchmark.adapters.mpc_v2_adapter import MpcV2Adapter
 from tests.benchmark.multi_trv_plant import (
@@ -652,6 +652,7 @@ def test_mpc_v2_gets_no_applied_valve_in_a_multi_trv_room(
         return compute(inp, params, state=state, now=now)
 
     monkeypatch.setattr(mpc_v2_adapter, "compute_mpc_v2", _recording)
+    monkeypatch.setattr(mpc_v2_production_adapter, "compute_mpc_v2", _recording)
 
     adapter().step(
         BenchmarkContext(

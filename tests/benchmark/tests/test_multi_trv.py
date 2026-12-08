@@ -9,6 +9,7 @@ import pytest
 
 from tests.benchmark import multi_trv_runner
 from tests.benchmark.adapters.baselines import IdealOracleAdapter
+from tests.benchmark.adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
 from tests.benchmark.adapters.pid_adapter import PidAdapter
 from tests.benchmark.multi_trv_plant import (
     PROFILE_MULTI_ASYMMETRIC,
@@ -133,6 +134,15 @@ def test_make_multi_trv_adapter_for_non_plant_aware():
     """Make multi trv adapter for non plant aware."""
     adapter = make_multi_trv_adapter("pid", PROFILE_MULTI_SYMMETRIC)
     assert isinstance(adapter, PidAdapter)
+
+
+def test_make_multi_trv_adapter_runs_mpc_v2_as_it_ships_for_a_group():
+    """A group's MPC v2 gets no applied valve and re-identifies nothing."""
+    adapter = make_multi_trv_adapter("mpc_v2", PROFILE_MULTI_SYMMETRIC)
+    assert isinstance(adapter, MpcV2ProductionAdapter)
+    assert adapter._direct_valve is False
+    assert adapter._valve_position_reported is False
+    assert adapter._reid is False
 
 
 def test_run_multi_trv_scenario_completes_and_marks_label():
