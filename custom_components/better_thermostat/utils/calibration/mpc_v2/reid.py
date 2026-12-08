@@ -433,7 +433,7 @@ def run_reid_fit(
     start_gain = math.log(_clamp(prior.gain_heater, GAIN_HEATER_BOUNDS))
     starts = [
         [math.log(_clamp(tau, TAU_ROOM_BOUNDS_MIN)), start_gain]
-        for tau in (prior.tau_room_min, *_FIT_START_TAU_ROOM_MIN)
+        for tau in dict.fromkeys((prior.tau_room_min, *_FIT_START_TAU_ROOM_MIN))
     ]
     x_best = min(
         (
