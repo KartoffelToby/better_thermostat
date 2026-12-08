@@ -154,6 +154,12 @@ class Segment:
         return self.samples[-1].t_s
 
 
+# Room time constants (minutes) the fit also starts from besides the prior.
+# The training error has local minima at the parameter bounds; a single start
+# from a prior far from the room can settle in one of them.
+_FIT_START_TAU_ROOM_MIN: Final = (120.0, 480.0, 1500.0)
+
+
 @dataclass
 class ReidConfig:
     """Thresholds for segment extraction, fitting, and validation."""
@@ -393,8 +399,10 @@ def run_reid_fit(
 
     The holdout is the most recent segment; training needs at least one
     heat-up (the only place ``gain_heater`` is identifiable — cool-downs
-    constrain only ``tau_room_min``). The candidate is accepted when its
-    holdout RMSE beats the prior's by at least ``config.min_improvement``.
+    constrain only ``tau_room_min``). The fit starts from the prior and from
+    each of :data:`_FIT_START_TAU_ROOM_MIN` and keeps the lowest training
+    error. The candidate is accepted when its holdout RMSE beats the prior's
+    by at least ``config.min_improvement``.
 
     A holdout without meaningful heating (all valve fractions at or below
     ``config.u_idle_frac``) carries no information about ``gain_heater``: the
@@ -422,12 +430,19 @@ def run_reid_fit(
     def objective(x: list[float]) -> float:
         return _sse(_params_from_x(x, prior), train, config)
 
-    x0 = [
-        math.log(_clamp(prior.tau_room_min, TAU_ROOM_BOUNDS_MIN)),
-        math.log(_clamp(prior.gain_heater, GAIN_HEATER_BOUNDS)),
+    start_gain = math.log(_clamp(prior.gain_heater, GAIN_HEATER_BOUNDS))
+    starts = [
+        [math.log(_clamp(tau, TAU_ROOM_BOUNDS_MIN)), start_gain]
+        for tau in (prior.tau_room_min, *_FIT_START_TAU_ROOM_MIN)
     ]
-    x_best = _nelder_mead(
-        objective, x0, step=math.log(1.3), max_iterations=config.max_iterations
+    x_best = min(
+        (
+            _nelder_mead(
+                objective, x0, step=math.log(1.3), max_iterations=config.max_iterations
+            )
+            for x0 in starts
+        ),
+        key=objective,
     )
     fitted = _params_from_x(x_best, prior)
 

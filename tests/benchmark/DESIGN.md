@@ -253,9 +253,9 @@ arbitrary:
   weight because it is the only component that sees the whole run.
   Between 0.25 K and 1 K for the discomfort threshold `mpc_v2`, `tpi`
   and `pid` stay the top three, within 0.07 of each other, but their
-  order moves: PID passes TPI at 0.25 K, TPI passes MPC v2 at 1 K. Below
-  them `mpc`, `heating_power` and the controllers near the BangBang
-  floor trade places.
+  order moves: PID passes TPI at 0.25 K, and at 1 K TPI draws level
+  with MPC v2. Below them `mpc`, `heating_power` and the controllers
+  near the BangBang floor trade places.
 * **Actuator** = 1 − excess travel / (4 × max(oracle travel, 125 %)).
   Failure at 5× the oracle's total travel. When the oracle barely moves,
   the 125 % floor takes its place, so 500 % of travel scores 0 against an

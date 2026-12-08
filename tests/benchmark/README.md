@@ -27,7 +27,7 @@ Scores are 0..1, oracle-normalised; 1.0 = oracle-equivalent.
   controller          overall      σ  comfort      σ  actuator      σ   energy      σ    n
  *ideal_oracle          1.000  0.000    1.000  0.000     1.000  0.000    1.000  0.000   38
   mpc_v2+prior480       0.852  0.102    0.975  0.026     0.557  0.333    0.988  0.030   38
-  mpc_v2                0.796  0.078    0.954  0.038     0.406  0.270    0.988  0.026   38
+  mpc_v2                0.800  0.076    0.955  0.039     0.416  0.261    0.988  0.026   38
   tpi                   0.770  0.177    0.779  0.215     0.603  0.348    1.000  0.002   38
   pid                   0.763  0.139    0.865  0.130     0.442  0.375    0.989  0.026   38
   mpc                   0.714  0.124    0.873  0.135     0.263  0.297    0.993  0.025   38
@@ -67,7 +67,7 @@ Each scenario draws its sensor noise from a fixed seed, so every run is
 reproducible. A single seed is one realisation, though: across five
 seeds the means of `mpc_v2`, `tpi`, `pid`, `mpc` and `heating_power`
 move by at most 0.007, but a single scenario cell moves by up to 0.20
-(PID on S12), and the better of two controllers changes in 47 of 380
+(PID on S12), and the better of two controllers changes in 45 of 380
 scenario × pair cells. Read the
 matrix from one seed; read `--per-scenario` with `--seeds`.
 
@@ -180,11 +180,11 @@ score by noise and reporting threshold (balanced profile, 38 scenarios):
 | σ | threshold | mpc_v2 | mpc_v2 learned | mpc_v2+prior480 | tpi | pid | mpc | heating_power | bangbang |
 |---|---|---|---|---|---|---|---|---|---|
 | 0.00 K | 0.1 K | 0.809 | 0.810 | 0.859 | 0.827 | 0.765 | 0.713 | 0.742 | 0.660 |
-| **0.02 K** | **0.1 K** | **0.796** | **0.801** | **0.852** | **0.770** | **0.763** | **0.714** | **0.690** | **0.662** |
-| 0.05 K | 0.1 K | 0.774 | 0.774 | 0.861 | 0.685 | 0.765 | 0.703 | 0.587 | 0.663 |
-| 0.00 K | 0.5 K | 0.764 | 0.813 | 0.865 | 0.807 | 0.693 | 0.670 | 0.737 | 0.635 |
-| 0.02 K | 0.5 K | 0.766 | 0.813 | 0.858 | 0.800 | 0.698 | 0.671 | 0.728 | 0.635 |
-| 0.05 K | 0.5 K | 0.760 | 0.809 | 0.851 | 0.797 | 0.703 | 0.674 | 0.717 | 0.635 |
+| **0.02 K** | **0.1 K** | **0.800** | **0.801** | **0.852** | **0.770** | **0.763** | **0.714** | **0.690** | **0.662** |
+| 0.05 K | 0.1 K | 0.778 | 0.774 | 0.861 | 0.685 | 0.765 | 0.703 | 0.587 | 0.663 |
+| 0.00 K | 0.5 K | 0.772 | 0.813 | 0.865 | 0.807 | 0.693 | 0.670 | 0.737 | 0.635 |
+| 0.02 K | 0.5 K | 0.769 | 0.813 | 0.858 | 0.800 | 0.698 | 0.671 | 0.728 | 0.635 |
+| 0.05 K | 0.5 K | 0.765 | 0.809 | 0.851 | 0.797 | 0.703 | 0.674 | 0.717 | 0.635 |
 
 Bold is the default; the 0.5 K rows add an hourly report. At the 0.1 K
 threshold TPI leads PID up to about 0.02 K of noise and falls behind it
@@ -206,7 +206,7 @@ the threshold already learned (`--learned-sensor`), which is where it
 stands once enough steps are stored; they survive restarts. On a 0.1 K
 sensor the two columns agree; on a 0.5 K sensor the learned threshold
 puts MPC v2 ahead of TPI. On a 1.0 K sensor with an hourly report, MPC v2
-scores 0.723 on its first day and 0.751 learned, TPI 0.773 (mean of
+scores 0.724 on its first day and 0.751 learned, TPI 0.773 (mean of
 three seeds). On the fixed 480 min prior MPC v2 scores 0.829 and 0.887
 there. S05, a 1 K setpoint step on underfloor heating, drops once the
 threshold is learned: from 0.83 to 0.47 as MPC v2 ships and from 0.92
@@ -320,7 +320,7 @@ On the default scenarios the three rows score:
 
 | row | overall | comfort | actuator | energy |
 |---|---|---|---|---|
-| `mpc_v2` | 0.796 | 0.954 | 0.406 | 0.988 |
+| `mpc_v2` | 0.800 | 0.955 | 0.416 | 0.988 |
 | `mpc_v2+cold_start` | 0.800 | 0.955 | 0.417 | 0.987 |
 | `mpc_v2+prior480` | 0.852 | 0.975 | 0.557 | 0.988 |
 
@@ -328,17 +328,15 @@ Every scenario room has a 480 min time constant, so `mpc_v2+prior480`
 runs on the room's own value and the 120 min start on one four times
 too fast; that costs actuator wear above all. The learning moves the
 mean little within the 3 h to 7 days a scenario lasts: only S15 (a 24 h
-daily cycle) accepts fits, after 12 h at τ 1475 min and after 18 h at
-τ 780 min, both with the heating gain on its lower bound of 0.5 against
-the plant's 2.0. Every other scenario collects too few heat-up and
-cool-down phases or never fills the buffer. Four scenarios move by 0.02
-or more against `mpc_v2+cold_start`:
+daily cycle) accepts a fit, after 12 h, at τ 742 min and a heating gain
+of 3.7 against the plant's 480 min and 2.0. Every other scenario collects
+too few heat-up and cool-down phases or never fills the buffer. Three
+scenarios move by 0.02 or more against `mpc_v2+cold_start`:
 
 | scenario | cold start | as shipped | why |
 |---|---|---|---|
 | S05, 20 → 21 °C underfloor | 0.803 | 0.783 | the cold 21 °C controller moves the valve about 15 % more in its first hour |
 | S06, 20 → 22 → 21 °C | 0.778 | 0.799 | three cold controllers settle with about 13 % less valve travel |
-| S15, daily cycle | 0.805 | 0.671 | buckets +0.027, the accepted fits −0.161 |
 | S25, 20 → 22 → 19 → 20 °C | 0.819 | 0.840 | back at 20 °C the first bucket resumes its state and moves the valve a third less in that hour |
 
 The setback scenarios S14 and S16 move by at most 0.001: after each
