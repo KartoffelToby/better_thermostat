@@ -10,7 +10,12 @@ from __future__ import annotations
 import pytest
 
 from tests.benchmark.adapters.baselines import SteadyStateOracleAdapter
-from tests.benchmark.runner import MEASURED_ROOMS, PLANT_PROFILES, flow_temperature_at
+from tests.benchmark.runner import (
+    FITTED_PLANTS,
+    MEASURED_ROOMS,
+    flow_temperature_at,
+    plant_named,
+)
 from tests.benchmark.scenarios import ALL_SCENARIOS, runs_in_every_room
 
 # Steady-state valve opening above which the oracle has too little authority
@@ -21,7 +26,9 @@ _SAMPLE_INTERVAL_S = 300
 _RUNS = [
     (name, room)
     for name, scenario in sorted(ALL_SCENARIOS.items())
-    for room in (MEASURED_ROOMS if runs_in_every_room(scenario) else (None,))
+    for room in (
+        (*MEASURED_ROOMS, *FITTED_PLANTS) if runs_in_every_room(scenario) else (None,)
+    )
 ]
 
 
@@ -31,10 +38,11 @@ def test_oracle_can_hold_every_setpoint_of_the_scenario(
 ) -> None:
     """The steady-state valve stays below the headroom limit at every sample.
 
-    A scenario that runs in every room is checked in each measured room.
+    A scenario that runs in every room is checked in each named measured
+    room and each fitted room of the split.
     """
     scenario = ALL_SCENARIOS[name]
-    plant = scenario.plant if room is None else PLANT_PROFILES[room]
+    plant = scenario.plant if room is None else plant_named(room)
     oracle = SteadyStateOracleAdapter(plant_params=plant)
     duration_s = scenario.duration_minutes * 60
     worst = max(

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from tests.benchmark import service_runner
@@ -9,7 +11,7 @@ from tests.benchmark.adapters.mpc_v2_production_adapter import MpcV2ProductionAd
 from tests.benchmark.adapters.tpi_adapter import TpiAdapter
 from tests.benchmark.metrics import TimeSeries
 from tests.benchmark.plant import PROFILE_MEASURED_P50, PROFILE_MEASURED_P90
-from tests.benchmark.runner import MEASURED_ROOMS
+from tests.benchmark.runner import HOLDOUT_RULE, MEASURED_ROOMS, ROOM_SETS
 from tests.benchmark.scenarios import ALL_SCENARIOS
 from tests.benchmark.service_runner import (
     STEP_SECONDS,
@@ -192,11 +194,51 @@ def test_headline_threshold_is_configurable() -> None:
 
 
 def test_measured_rooms_are_measured_and_the_rest_assumed() -> None:
-    """The measured rooms rank; underfloor heating is reported apart."""
-    assert service_runner.ROOM_SET == MEASURED_ROOMS
-    for room in MEASURED_ROOMS:
+    """The measured and fitted rooms rank; underfloor heating is reported apart."""
+    for room in [*MEASURED_ROOMS, *ROOM_SETS["train"], *ROOM_SETS["holdout"]]:
         assert not service_runner.is_assumed(room)
     assert service_runner.is_assumed("underfloor")
+
+
+def test_cli_gives_the_room_set_an_interval_and_compares(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The headline over a room set carries intervals, ranks and comparisons."""
+    argv = ["--days", "1", "--rooms", "gate", "--controller", "linear_p"]
+    assert service_runner.main([*argv, "--compare", "pid", "tpi", "--jobs", "1"]) == 0
+    out = capsys.readouterr().out
+    for room in ROOM_SETS["gate"]:
+        assert room in out
+    title = "Measured rooms, ranked by the mean"
+    assert set(_headline_controllers(out, title)) == {"linear_p", "pid", "tpi"}
+    rows = out.split(title, 1)[1].split("\n\n", 1)[0].splitlines()[2:]
+    assert rows and all(" [" in row for row in rows)
+    assert "Adjacent ranks over the measured rooms" in out
+    requested = out.split("Requested comparisons", 1)[1].strip().splitlines()
+    assert requested[0].startswith("pid − tpi")
+
+
+def test_cli_reminds_a_holdout_run_of_its_rule(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A holdout run prints the rule and runs exactly the holdout rooms."""
+    seen: set[str] = set()
+    real = service_runner._run_unit
+    first_room = ROOM_SETS["holdout"][0]
+    runs: dict[str, service_runner.ServiceResult] = {}
+
+    def _record(unit: service_runner._Unit) -> service_runner.ServiceResult:
+        """Run each controller in the first room only and reuse it elsewhere."""
+        seen.add(unit.plant)
+        if unit.controller not in runs:
+            runs[unit.controller] = real(replace(unit, plant=first_room))
+        return replace(runs[unit.controller], plant=unit.plant)
+
+    monkeypatch.setattr(service_runner, "_run_unit", _record)
+    argv = ["--days", "1", "--rooms", "holdout", "--controller", "tpi", "--jobs", "1"]
+    assert service_runner.main(argv) == 0
+    assert seen == set(ROOM_SETS["holdout"])
+    assert HOLDOUT_RULE in capsys.readouterr().out
 
 
 def test_cli_runs_references_and_splits_assumed_rooms(

@@ -21,9 +21,9 @@ from tests.benchmark.metrics import TimeSeries
 from tests.benchmark.runner import (
     HOLDING_DAY_S,
     MEASURED_ROOMS,
-    PLANT_PROFILES,
     _drive_adapter,
     held_room_temperature,
+    plant_named,
     run_scenario,
     start_holding,
     starts_holding,
@@ -57,7 +57,7 @@ _NO_SETTLING_REFERENCE = {"S17_sensor_bias"}
 
 
 def _plant(scenario: ScenarioConfig, room: str | None):
-    return scenario.plant if room is None else PLANT_PROFILES[room]
+    return scenario.plant if room is None else plant_named(room)
 
 
 def _frozen(scenario: ScenarioConfig) -> ScenarioConfig:
@@ -176,13 +176,34 @@ def test_every_other_scenario_starts_at_its_first_setpoint() -> None:
     assert cold == {"S13_cold_start"}
 
 
+#: Per settling scenario, the split room in which the run without
+#: foresight settles slowest, from a sweep of all 40 split rooms. The
+#: sweep takes minutes; the test runs these rooms beside the named ones.
+_SLOWEST_SPLIT_ROOM = {
+    "S01_setpoint_step_small": "ideal_208_bedroom1937",
+    "S02_setpoint_step_large": "ideal_227_bedroom2100",
+    "S03_frost_to_comfort": "ideal_227_bedroom2100",
+    "S04_setpoint_drop": "ideal_208_utility1939",
+    "S06_setpoint_during_heating": "ideal_105_bedroom1114",
+    "S09_window_open_short": "ideal_145_bedroom1350",
+    "S10_window_open_long": "ideal_145_bedroom1350",
+    "S13_cold_start": "ideal_227_bedroom2100",
+    "S16_vacation": "ideal_227_bedroom2100",
+    "S20_valve_deadband": "ideal_208_bedroom1937",
+    "S28_indirect_trv_tado": "ideal_105_bedroom1115",
+    "S30_frost_drift_recovery": "ideal_227_bedroom2100",
+    "S35_sample_jitter": "ideal_208_bedroom1937",
+}
+
+
 @pytest.mark.parametrize(
     ("name", "room"),
     [
         (name, room)
         for name, room in _RUNS
         if name not in _SCHEDULED | _NO_SETTLING_REFERENCE
-    ],
+    ]
+    + sorted(_SLOWEST_SPLIT_ROOM.items()),
 )
 def test_a_settling_scenario_outlasts_the_oracle_settling(
     name: str, room: str | None

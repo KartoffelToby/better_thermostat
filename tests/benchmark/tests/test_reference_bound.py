@@ -29,6 +29,7 @@ from tests.benchmark.runner import (
     PLANT_PROFILES,
     _Block,
     _block_cell,
+    plant_named,
     reference_metrics,
     run_reference,
     run_scenario,
@@ -198,3 +199,18 @@ def test_no_candidate_beats_the_reference(name: str, room: str) -> None:
             ADAPTER_FACTORIES[controller](), scenario, plant_params=plant
         ).metrics
         assert beaten_components(metrics, reference) == [], controller
+
+
+def test_the_reference_plans_a_room_the_sun_heats_past_the_flow() -> None:
+    """Under a sun held for its whole horizon the radiator outruns the flow.
+
+    The run without foresight plans with the sun of the moment held for
+    days; in a room with a radiator coupled this strongly that leaves the
+    planned radiator hotter than the flow, where it can take no heat.
+    """
+    plant = plant_named("ideal_73_bathroom787")
+    run_scenario(
+        IdealOracleAdapter(plant_params=plant),
+        ALL_SCENARIOS["S11_solar_gain_morning"],
+        plant_params=plant,
+    )

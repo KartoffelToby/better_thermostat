@@ -16,18 +16,39 @@ import pytest
 from tests.benchmark import runner
 from tests.benchmark.adapters.base import ControllerAdapter
 from tests.benchmark.adapters.baselines import LinearPAdapter
+from tests.benchmark.metrics import MetricValues
 from tests.benchmark.plant import PlantParams
 from tests.benchmark.reporter import ScenarioResult
 from tests.benchmark.runner import main, run_scenario
 from tests.benchmark.scenarios import S01_SETPOINT_STEP_SMALL, ScenarioConfig
 from tests.benchmark.sensor import REALISTIC_SENSOR_PARAMS, SensorParams
 
+_FLAT_METRICS = MetricValues(
+    max_overshoot_K=0.2,
+    max_undershoot_K=0.1,
+    settling_time_min=10.0,
+    steady_state_error_K=0.05,
+    rmse_tracking_K=0.1,
+    valve_cycle_count=10,
+    integral_valve_percent_minutes=100.0,
+    delivered_heat_K=0.1,
+    total_valve_travel_percent=500.0,
+    time_above_setpoint_K_h=0.1,
+    time_below_setpoint_K_h=0.1,
+    valve_sweet_spot_residency_percent=50.0,
+    discomfort_K_h=0.0,
+    transient_duration_h=2.0,
+    run_duration_h=3.0,
+)
+
 
 def _run(argv: list[str]) -> tuple[int, str]:
+    """Run ``main`` in one process, on the gate's five rooms unless told otherwise."""
+    rooms = [] if {"--plant", "--rooms"} & set(argv) else ["--rooms", "gate"]
     buf_out = io.StringIO()
     buf_err = io.StringIO()
     with contextlib.redirect_stdout(buf_out), contextlib.redirect_stderr(buf_err):
-        rc = main([*argv, "--jobs", "1"])
+        rc = main([*argv, *rooms, "--jobs", "1"])
     return rc, buf_out.getvalue() + buf_err.getvalue()
 
 
@@ -192,8 +213,8 @@ def test_main_plant_sweep_prints_cross_plant_summary():
     )
     assert rc == 0
     assert "Cross-plant" in out
-    # Every measured room gets its own labelled matrix.
-    for room in runner.MEASURED_ROOMS:
+    # Every room of the set gets its own labelled matrix.
+    for room in runner.ROOM_SETS["gate"]:
         assert f"[{room}]" in out
 
 
@@ -377,12 +398,11 @@ def test_main_hands_the_sensor_flags_to_every_run(
         report_threshold_K=0.5,
         heartbeat_s=1800.0,
     )
-    # The reference runs per measured room, then one controller run per
+    # The reference runs per room, then one controller run per
     # room and seed.
     first_seed = [(None, False)] * len(runner.ORACLE_RUNS) + [(expected, True)]
-    assert seen == first_seed * len(runner.MEASURED_ROOMS) + [(expected, True)] * (
-        len(runner.MEASURED_ROOMS) * (int(seeds) - 1)
-    )
+    rooms = len(runner.ROOM_SETS["gate"])
+    assert seen == first_seed * rooms + [(expected, True)] * (rooms * (int(seeds) - 1))
 
 
 @pytest.mark.parametrize(
@@ -424,6 +444,9 @@ def test_workers_change_nothing() -> None:
         "S05_slow_radiator",
         "--step-s",
         "120",
+        "--rooms",
+        "gate",
+        "--per-room",
     ]
     outputs = []
     for jobs in ("1", "2"):
@@ -432,5 +455,107 @@ def test_workers_change_nothing() -> None:
             assert main([*argv, "--jobs", jobs]) == 0
         outputs.append(buf.getvalue())
     assert outputs[0] == outputs[1]
-    assert "mean over the 5 measured rooms" in outputs[0]
+    assert "mean over the 5 gate rooms" in outputs[0]
     assert "Per room" in outputs[0]
+    assert "Headline: overall mean over 5 rooms × 2 scenarios" in outputs[0]
+
+
+def test_main_runs_the_training_rooms_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without --rooms or --plant the matrix runs every training room."""
+    seen: list[str | None] = []
+
+    def _record(cell: runner._Cell) -> ScenarioResult:
+        seen.append(cell.plant)
+        return ScenarioResult(cell.controller, cell.scenario, _FLAT_METRICS)
+
+    monkeypatch.setattr(runner, "_run_cell", _record)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        assert (
+            main(
+                [
+                    "--controller",
+                    "linear_p",
+                    "--scenario",
+                    "S01_setpoint_step_small",
+                    "--jobs",
+                    "1",
+                ]
+            )
+            == 0
+        )
+    assert set(seen) == set(runner.ROOM_SETS["train"])
+    assert "mean over the 20 training rooms" in buf.getvalue()
+
+
+def test_main_reminds_a_holdout_run_of_its_rule() -> None:
+    rc, out = _run(
+        [
+            "--controller",
+            "linear_p",
+            "--scenario",
+            "S07_outdoor_step_cold",
+            "--step-s",
+            "120",
+            "--rooms",
+            "holdout",
+        ]
+    )
+    assert rc == 0
+    assert runner.HOLDOUT_RULE in out
+    assert "mean over the 20 holdout rooms" in out
+
+
+def test_main_compares_two_controllers() -> None:
+    """--compare alone runs the pair and prints its difference and verdict."""
+    rc, out = _run(
+        [
+            "--compare",
+            "linear_p",
+            "bangbang",
+            "--scenario",
+            "S07_outdoor_step_cold",
+            "--step-s",
+            "120",
+        ]
+    )
+    assert rc == 0
+    requested = out.split("Requested comparisons")[1].strip().splitlines()
+    assert requested[0].startswith("linear_p − bangbang")
+    assert requested[0].endswith(("better", "worse", "not distinguishable"))
+    assert "default" not in out.split("Headline")[1]
+
+
+@pytest.mark.parametrize(
+    ("argv", "message"),
+    [
+        pytest.param(
+            ["--rooms", "train", "--plant", "measured_p50"],
+            "--rooms cannot be combined with --plant",
+            id="rooms-and-plant",
+        ),
+        pytest.param(
+            ["--compare", "pid", "tpi", "--plant", "measured_p50"],
+            "--compare needs a room set",
+            id="compare-on-a-plant",
+        ),
+        pytest.param(
+            ["--compare", "pid+indirect_tado", "pid+indirect_bosch"],
+            "both report as pid+indirect_trv",
+            id="compare-one-row",
+        ),
+        pytest.param(
+            ["--compare", "pid", "no_such_controller"],
+            "Unknown controller",
+            id="compare-unknown",
+        ),
+    ],
+)
+def test_main_rejects_unusable_room_and_compare_flags(
+    argv: list[str], message: str
+) -> None:
+    rc, out = _run(argv)
+    assert rc == 2
+    assert message in out

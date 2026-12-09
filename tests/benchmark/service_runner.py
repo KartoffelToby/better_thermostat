@@ -11,15 +11,19 @@ periods, so the score after a week of service sits next to the first day.
 Usage::
 
     uv run python -m tests.benchmark.service_runner \\
-        --scenario setback_sine --days 14 --plant-set rooms \\
+        --scenario setback_sine --days 14 --rooms train \\
         --controller mpc_v2 --controller mpc_v2+prior480 --seeds 3 \\
-        [--per-day] [--ladder] [--restart-at-day N] [--jobs N]
+        [--per-day] [--ladder] [--restart-at-day N] [--compare A B] [--jobs N]
 
 The headline is the mean of the last period's score over the measured
-rooms, with each room's regret against the better of TPI and PID in that
-room; any other room requested with ``--plant`` (underfloor heating) is
-reported beside it as "(assumed)" and ranks nothing. TPI and PID run in
-every service run, requested or not, because the regret needs them.
+rooms, with its interval from a bootstrap over the rooms (seeds averaged
+in each room) and each room's regret against the better of TPI and PID
+in that room; any other room requested with ``--plant`` (underfloor
+heating) is reported beside it as "(assumed)" and ranks nothing. TPI and
+PID run in every service run, requested or not, because the regret needs
+them. The rooms are the training rooms unless ``--rooms`` or ``--plant``
+names others; the holdout rooms only confirm a change decided on the
+training rooms.
 """
 
 from __future__ import annotations
@@ -48,17 +52,23 @@ from .adapters.mpc_v2_production_adapter import (
     MpcV2ProductionAdapter,
 )
 from .adapters.oracle import IdealOracleAdapter
+from .bootstrap import CONFIDENCE, ClusteredBootstrap
 from .metrics import MetricValues, TimeSeries, compute_metrics
 from .plant import PlantParams
+from .reporter import render_comparison
 from .runner import (
     ADAPTER_FACTORIES,
-    MEASURED_ROOMS,
+    DEFAULT_ROOM_SET,
+    FITTED_PLANTS,
+    HOLDOUT_RULE,
     ORACLE,
     ORACLE_RUNS,
     PLANT_PROFILES,
+    ROOM_SETS,
     _drive_adapter,
     is_measured,
     oracle_objective,
+    plant_named,
     reference_metrics,
     start_holding,
 )
@@ -72,9 +82,6 @@ STEP_SECONDS = 30.0
 #: The hours of each day the room is in use and the 10–22 h view covers.
 VIEW_START_HOUR = 10.0
 VIEW_END_HOUR = 22.0
-
-#: The rooms of ``--plant-set rooms``: the measured rooms.
-ROOM_SET = MEASURED_ROOMS
 
 #: The controllers each room's regret is measured against.
 REFERENCE_CONTROLLERS = ("tpi", "pid")
@@ -430,7 +437,7 @@ class _Unit:
 def _run_unit(unit: _Unit) -> ServiceResult:
     """Run one unit of a sweep; module level so worker processes can run it."""
     logging.disable(logging.CRITICAL)
-    plant = PLANT_PROFILES[unit.plant]
+    plant = plant_named(unit.plant)
     objective = oracle_objective(unit.controller)
     factory: Callable[[], ControllerAdapter] = (
         SERVICE_FACTORIES[unit.controller]
@@ -529,6 +536,10 @@ def _prior_tau_label(heat_loss_rate: float) -> str:
     return f"{make_plant_prior(heat_loss_rate=heat_loss_rate).tau_room_min:.0f}"
 
 
+#: The one scenario column of a service run's bootstrap grid.
+_SERVICE_COLUMN = "service"
+
+
 def _room_label(room: str) -> str:
     return f"{room} (assumed)" if is_assumed(room) else room
 
@@ -543,8 +554,14 @@ def render_report(
     per_day: bool = False,
     implicit: Sequence[str] = (),
     regret_threshold: float = DEFAULT_REGRET_THRESHOLD,
+    compare: Sequence[tuple[str, str]] = (),
 ) -> str:
-    """Render the tables of a service sweep."""
+    """Render the tables of a service sweep.
+
+    The measured rooms' headline gives each controller's interval from a
+    bootstrap over those rooms, compares each controller with the one
+    ranked next below it, and then every pair in ``compare``.
+    """
     oracle = reference_days(results)
     daily: dict[tuple[str, str], list[list[float]]] = {}
     views: dict[tuple[str, str], list[tuple[DayView, ...]]] = {}
@@ -663,9 +680,17 @@ def render_report(
     # The assumed rooms rank nothing: they keep the measured order, or the
     # requested order when no measured room ran.
     ranking: list[str] = list(shown)
+    bootstrap = ClusteredBootstrap(measured, [_SERVICE_COLUMN]) if measured else None
+    grids = {
+        controller: {
+            (room, _SERVICE_COLUMN): scores[(controller, room)] for room in measured
+        }
+        for controller in shown
+    }
     lines.append("")
     lines.append(
-        f"Headline, {period_label(last)}: mean score, worst regret against the "
+        f"Headline, {period_label(last)}: mean score with its {CONFIDENCE * 100:.0f} % interval from "
+        "a bootstrap over the measured rooms, worst regret against the "
         f"better of TPI and PID per room, '!' above {regret_threshold:.2f}"
     )
     if implicit:
@@ -683,7 +708,8 @@ def render_report(
         lines.append("")
         lines.append(title)
         lines.append(
-            f"{'controller':<{width}}{'mean':>8}{'regret':>9}  {'room':<{room_width}}"
+            f"{'controller':<{width}}{'mean':>8}{'interval':>18}{'regret':>9}  "
+            f"{'room':<{room_width}}"
         )
         rows = headline(scores, shown, block, regret_threshold)
         if block is measured:
@@ -691,10 +717,33 @@ def render_report(
         else:
             rows.sort(key=lambda row: ranking.index(row.controller))
         for row in rows:
+            interval = ""
+            if block is measured and bootstrap is not None:
+                i = bootstrap.interval(grids[row.controller])
+                interval = f"[{i.low:.3f}, {i.high:.3f}]"
             lines.append(
-                f"{row.controller:<{width}}{row.mean:>8.3f}{row.worst_regret:>+9.3f}  "
+                f"{row.controller:<{width}}{row.mean:>8.3f}{interval:>18}"
+                f"{row.worst_regret:>+9.3f}  "
                 f"{_room_label(row.worst_regret_room):<{room_width}}"
                 + ("!" if row.flagged else "")
+            )
+    if bootstrap is not None and len(ranking) > 1:
+        lines.append("")
+        lines.append(
+            "Adjacent ranks over the measured rooms: difference in mean score, "
+            "its interval, and whether the first is better, worse or not "
+            "distinguishable"
+        )
+        lines.extend(
+            render_comparison(bootstrap.compare(first, second, grids))
+            for first, second in zip(ranking, ranking[1:], strict=False)
+        )
+        if compare:
+            lines.append("")
+            lines.append("Requested comparisons")
+            lines.extend(
+                render_comparison(bootstrap.compare(first, second, grids))
+                for first, second in compare
             )
     return "\n".join(lines)
 
@@ -709,17 +758,37 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--days", type=int, default=14, help="Days of service.")
     parser.add_argument(
-        "--plant-set",
-        choices=("rooms",),
+        "--rooms",
+        choices=list(ROOM_SETS),
         default=None,
-        help="Run every room of the set (the default without --plant).",
+        help=(
+            "Run every room of this set; the default without --plant is "
+            f"{DEFAULT_ROOM_SET}. 'holdout' only confirms a change decided "
+            "on 'train', never tunes."
+        ),
     )
     parser.add_argument(
         "--plant",
         action="append",
         default=[],
-        choices=sorted(PLANT_PROFILES),
-        help="A room to run; repeatable.",
+        choices=sorted([*PLANT_PROFILES, *FITTED_PLANTS]),
+        metavar="PLANT",
+        help=(
+            "A room to run; repeatable. A named profile "
+            f"({', '.join(sorted(PLANT_PROFILES))}) or a fitted room "
+            "(ideal_<home>_<room>, see rooms.py)."
+        ),
+    )
+    parser.add_argument(
+        "--compare",
+        nargs=2,
+        action="append",
+        default=[],
+        metavar=("A", "B"),
+        help=(
+            "Print A's mean score minus B's over the measured rooms with its "
+            "interval and a verdict. Repeatable; both run."
+        ),
     )
     parser.add_argument(
         "--controller",
@@ -761,19 +830,23 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"--jobs must be at least 1, got {args.jobs}")
     if args.restart_at_day is not None and not 0.0 < args.restart_at_day < args.days:
         parser.error("--restart-at-day must fall inside the service")
-    unknown = [c for c in args.controller if c not in SERVICE_FACTORIES]
+    compared = [name for pair in args.compare for name in pair]
+    unknown = [c for c in [*args.controller, *compared] if c not in SERVICE_FACTORIES]
     if unknown:
         parser.error(f"unknown controller(s): {', '.join(unknown)}")
 
     requested = list(
-        dict.fromkeys(args.controller or ([] if args.ladder else ["mpc_v2"]))
+        dict.fromkeys(
+            [*args.controller, *compared] or ([] if args.ladder else ["mpc_v2"])
+        )
     )
     if args.ladder:
         requested += [c for c in LADDER if c not in requested]
     implicit = [c for c in REFERENCE_CONTROLLERS if c not in requested]
-    rooms = list(dict.fromkeys(args.plant)) or list(ROOM_SET)
-    if args.plant_set == "rooms":
-        rooms += [room for room in ROOM_SET if room not in rooms]
+    rooms = list(dict.fromkeys(args.plant))
+    if args.rooms is not None or not rooms:
+        room_set = ROOM_SETS[args.rooms or DEFAULT_ROOM_SET]
+        rooms += [room for room in room_set if room not in rooms]
 
     # The reference reads the true room and never the sensor, so one seed
     # serves every seed.
@@ -802,6 +875,8 @@ def main(argv: list[str] | None = None) -> int:
             else f"; restart at day {args.restart_at_day:g}"
         )
     )
+    if args.rooms == "holdout":
+        print(HOLDOUT_RULE)
     print(
         render_report(
             results,
@@ -812,6 +887,7 @@ def main(argv: list[str] | None = None) -> int:
             per_day=args.per_day,
             implicit=implicit,
             regret_threshold=args.regret_threshold,
+            compare=[(first, second) for first, second in args.compare],
         )
     )
     return 0

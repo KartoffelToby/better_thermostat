@@ -105,7 +105,7 @@ DEFAULT_ROOM = PROFILE_MEASURED_P50
 
 
 def runs_in_every_room(scenario: ScenarioConfig) -> bool:
-    """Return whether ``scenario`` runs in each measured room.
+    """Return whether ``scenario`` runs in each room of a room set.
 
     A scenario that pins a plant of its own (underfloor heating, a
     low-temperature supply, a pipe delay, a heat pump) carries that plant's
@@ -153,7 +153,7 @@ S03_FROST_TO_COMFORT = ScenarioConfig(
 S04_SETPOINT_DROP = ScenarioConfig(
     name="S04_setpoint_drop",
     description="Downward setpoint step 22 → 19 °C — heat-off recovery",
-    duration_minutes=3 * 24 * 60,
+    duration_minutes=6 * 24 * 60,
     plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.step(30 * 60.0, 22.0, 19.0),
     outdoor_schedule=schedules.constant(5.0),
@@ -164,7 +164,7 @@ S04_SETPOINT_DROP = ScenarioConfig(
 S06_SETPOINT_DURING_HEATING = ScenarioConfig(
     name="S06_setpoint_during_heating",
     description="Multi-step setpoint: 20 → 22 → 21 °C while controller is active",
-    duration_minutes=360,
+    duration_minutes=8 * 60,
     plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.piecewise_step(
         [(60 * 60.0, 22.0), (180 * 60.0, 21.0)], initial=20.0
@@ -199,7 +199,7 @@ S08_OUTDOOR_RAMP_WARM = ScenarioConfig(
 S09_WINDOW_OPEN_SHORT = ScenarioConfig(
     name="S09_window_open_short",
     description="5-minute window-open event at t=60 min, setpoint 21",
-    duration_minutes=7 * 60,
+    duration_minutes=12 * 60,
     plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.constant(21.0),
     outdoor_schedule=schedules.constant(5.0),
@@ -347,7 +347,7 @@ S19_VALVE_STICTION = ScenarioConfig(
 S20_VALVE_DEADBAND = ScenarioConfig(
     name="S20_valve_deadband",
     description="Small setpoint step (20 → 21) on a valve with 3 % deadband",
-    duration_minutes=240,
+    duration_minutes=5 * 60,
     plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.step(30 * 60.0, 20.0, 21.0),
     outdoor_schedule=schedules.constant(5.0),
@@ -422,8 +422,8 @@ S25_DEMAND_RESPONSE = ScenarioConfig(
 
 S16_VACATION = ScenarioConfig(
     name="S16_vacation",
-    description="5 d vacation at 8 °C frost-protect, then 11 d back at 20 °C",
-    duration_minutes=16 * 24 * 60,
+    description="5 d vacation at 8 °C frost-protect, then 13 d back at 20 °C",
+    duration_minutes=18 * 24 * 60,
     plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.piecewise_step(
         [
@@ -559,8 +559,8 @@ S28_INDIRECT_TRV_TADO = ScenarioConfig(
 
 S30_FROST_DRIFT_RECOVERY = ScenarioConfig(
     name="S30_frost_drift_recovery",
-    description="7 d frost-protection at 12 °C, then 11 d recovery to 21 °C — only recovery is scored",
-    duration_minutes=18 * 24 * 60,
+    description="7 d frost-protection at 12 °C, then 14 d recovery to 21 °C — only recovery is scored",
+    duration_minutes=21 * 24 * 60,
     plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.piecewise_step([(7 * 24 * 3600.0, 21.0)], initial=12.0),
     outdoor_schedule=schedules.constant(-5.0),

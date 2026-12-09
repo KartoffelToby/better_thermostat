@@ -6,6 +6,8 @@ Usage::
     python -m tests.benchmark.runner --controller mpc             # one controller
     python -m tests.benchmark.runner --scenario S01_setpoint_step_small
     python -m tests.benchmark.runner --controller mpc --scenario S01_setpoint_step_small
+    python -m tests.benchmark.runner --rooms holdout                # confirm a change
+    python -m tests.benchmark.runner --compare pid tpi              # one pair, with its interval
 """
 
 from __future__ import annotations
@@ -47,6 +49,7 @@ from .adapters.passive_modes import (
 )
 from .adapters.pid_adapter import PidAdapter
 from .adapters.tpi_adapter import TpiAdapter
+from .bootstrap import ClusteredBootstrap
 from .input_stage import RoomTemperatureInput
 from .metrics import MetricValues, TimeSeries, compute_metrics
 from .plant import (
@@ -65,11 +68,14 @@ from .reporter import (
     ScenarioResult,
     ScoredResult,
     average_over_seeds,
+    render_headline,
     render_per_scenario,
     render_plant_sweep,
     render_score_matrix,
+    score_grids,
     score_results,
 )
+from .rooms import EXCLUDED, FITTED_ROOMS, GATE_ROOMS, HOLDOUT, TRAIN, rooms_of
 from .scenarios import ALL_SCENARIOS, ScenarioConfig, runs_in_every_room
 from .scoring import PROFILES, UserProfile
 from .sensor import REALISTIC_SENSOR_PARAMS, Sensor, trv_sensor_reading
@@ -178,9 +184,49 @@ MEASURED_ROOMS: tuple[str, ...] = (
 )
 
 
+#: The fitted rooms on either side of the split, by plant name. The
+#: excluded rooms never run (see ``rooms.py``).
+FITTED_PLANTS: dict[str, PlantParams] = {
+    room.name: room.plant for room in FITTED_ROOMS if room.room_set is not EXCLUDED
+}
+
+#: The room sets ``--rooms`` names. ``train`` ranks the controllers and may
+#: be tuned against; ``holdout`` only confirms a change decided on
+#: ``train``; ``gate`` is the regression gate's subset of ``train``;
+#: ``quintiles`` are the five named measured rooms.
+ROOM_SETS: dict[str, tuple[str, ...]] = {
+    "train": tuple(room.name for room in rooms_of(TRAIN)),
+    "holdout": tuple(room.name for room in rooms_of(HOLDOUT)),
+    "gate": tuple(room.name for room in GATE_ROOMS),
+    "quintiles": MEASURED_ROOMS,
+}
+
+#: The room set of a run that names none.
+DEFAULT_ROOM_SET = "train"
+
+#: How a report names each room set.
+ROOM_SET_TITLES: dict[str, str] = {
+    "train": "training rooms",
+    "holdout": "holdout rooms",
+    "gate": "gate rooms",
+    "quintiles": "measured quintile rooms",
+}
+
+#: What a report on the holdout rooms reminds its reader of.
+HOLDOUT_RULE = (
+    "Holdout rooms confirm a change decided on the training rooms; "
+    "a change tuned against them is no longer confirmed by them."
+)
+
+
+def plant_named(name: str) -> PlantParams:
+    """Return the plant of a named profile or of a fitted room."""
+    return PLANT_PROFILES[name] if name in PLANT_PROFILES else FITTED_PLANTS[name]
+
+
 def is_measured(plant_name: str) -> bool:
     """Return whether ``plant_name`` is a room fitted to measured data."""
-    return plant_name in MEASURED_ROOMS
+    return plant_name in MEASURED_ROOMS or plant_name in FITTED_PLANTS
 
 
 def flow_temperature_at(scenario: ScenarioConfig, t: float) -> float | None:
@@ -712,6 +758,11 @@ PLANT_AWARE_FACTORIES: dict[str, Callable[[PlantParams], ControllerAdapter]] = {
 }
 
 
+def _row_label(name: str) -> str:
+    """Return the label a registered controller's results carry."""
+    return ADAPTER_FACTORIES[name]().name
+
+
 def _make_adapter(name: str, plant_override: PlantParams | None) -> ControllerAdapter:
     """Instantiate an adapter, threading plant params into model-aware adapters."""
     plant_aware_factory = PLANT_AWARE_FACTORIES.get(name)
@@ -779,8 +830,8 @@ def run_reference(
 class _Cell:
     """One controller × scenario run, named so a worker process can rebuild it.
 
-    ``plant`` is a ``PLANT_PROFILES`` key that replaces the scenario's own
-    plant, or ``None`` to keep it. ``overlay`` gives the scenario the
+    ``plant`` is a ``PLANT_PROFILES`` or ``FITTED_PLANTS`` key that replaces
+    the scenario's own plant, or ``None`` to keep it. ``overlay`` gives the scenario the
     realistic sensor and the equal-percentage actuator of ``--plant-sweep``.
     """
 
@@ -815,7 +866,7 @@ def _cell_scenario(cell: _Cell) -> ScenarioConfig:
 def _run_cell(cell: _Cell) -> ScenarioResult:
     """Run one cell; module level so a worker process can run it."""
     scenario = _cell_scenario(cell)
-    plant_override = None if cell.plant is None else PLANT_PROFILES[cell.plant]
+    plant_override = None if cell.plant is None else plant_named(cell.plant)
     plant = plant_override if plant_override is not None else scenario.plant
     objective = oracle_objective(cell.controller)
     adapter = (
@@ -862,16 +913,14 @@ class _Block:
 def _blocks(args: argparse.Namespace) -> list[_Block] | str:
     """Return the blocks the arguments ask for, or the unknown plant's name."""
     plant_args: list[str] = args.plant or []
-    if args.plant_sweep:
-        return [_Block(room, room, True) for room in MEASURED_ROOMS]
+    if args.plant_sweep or not plant_args:
+        return [_Block(room, room, True) for room in ROOM_SETS[args.rooms]]
     if "all" in plant_args:
         names = list(PLANT_PROFILES)
-    elif plant_args:
-        names = list(dict.fromkeys(plant_args))
     else:
-        return [_Block(room, room, True) for room in MEASURED_ROOMS]
+        names = list(dict.fromkeys(plant_args))
     for name in names:
-        if name not in PLANT_PROFILES:
+        if name not in PLANT_PROFILES and name not in FITTED_PLANTS:
             return name
     return [_Block(_plant_label(name), name, False) for name in names]
 
@@ -979,10 +1028,41 @@ def main(argv: list[str] | None = None) -> int:
         action="append",
         default=[],
         help=(
-            "Run every selected scenario on this plant instead of the "
-            "measured rooms, one matrix per plant. Choices: "
-            f"{sorted(PLANT_PROFILES.keys())}. Use 'all' for every one."
+            "Run every selected scenario on this plant instead of a room "
+            "set, one matrix per plant. Choices: "
+            f"{sorted(PLANT_PROFILES.keys())} or a fitted room "
+            "(ideal_<home>_<room>, see rooms.py). Use 'all' for every "
+            "named profile."
         ),
+    )
+    parser.add_argument(
+        "--rooms",
+        choices=list(ROOM_SETS),
+        default=None,
+        help=(
+            "The rooms the matrix runs in (default train). 'train' ranks "
+            "the controllers and may be tuned against; 'holdout' only "
+            "confirms a change decided on 'train', never tunes; 'gate' is "
+            "the regression gate's five training rooms; 'quintiles' the "
+            "five named measured rooms."
+        ),
+    )
+    parser.add_argument(
+        "--compare",
+        nargs=2,
+        action="append",
+        default=[],
+        metavar=("A", "B"),
+        help=(
+            "Print A's mean overall minus B's with its interval and a "
+            "verdict (better, worse, not distinguishable). Repeatable. "
+            "Without --controller only the compared controllers run."
+        ),
+    )
+    parser.add_argument(
+        "--per-room",
+        action="store_true",
+        help="Also print each controller's overall score per room.",
     )
     parser.add_argument(
         "--profile",
@@ -1002,8 +1082,8 @@ def main(argv: list[str] | None = None) -> int:
         "--plant-sweep",
         action="store_true",
         help=(
-            "Run the scenarios that run in every room on each measured room "
-            "with the realistic sensor and the equal-percentage actuator, and "
+            "Run the scenarios that run in every room on each room of "
+            "--rooms with the realistic sensor and the equal-percentage actuator, and "
             "print one matrix per room plus a cross-room summary. Scenarios "
             "that pin their own plant (underfloor, low-temperature supply, "
             "pipe delay, heat pump) are left out."
@@ -1118,7 +1198,25 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
 
-    controllers = args.controller or list(ADAPTER_FACTORIES.keys())
+    if args.rooms is not None and args.plant:
+        print("--rooms cannot be combined with --plant", file=sys.stderr)
+        return 2
+    if args.compare and (args.plant or args.plant_sweep):
+        print(
+            "--compare needs a room set; it cannot be combined with --plant "
+            "or --plant-sweep",
+            file=sys.stderr,
+        )
+        return 2
+    args.rooms = args.rooms or DEFAULT_ROOM_SET
+    compared = list(dict.fromkeys(name for pair in args.compare for name in pair))
+    controllers = list(
+        dict.fromkeys(
+            [*args.controller, *compared]
+            if args.controller or compared
+            else ADAPTER_FACTORIES.keys()
+        )
+    )
     scenarios = args.scenario or list(ALL_SCENARIOS.keys())
 
     # Validate names before any filtering indexes into the registries.
@@ -1126,6 +1224,16 @@ def main(argv: list[str] | None = None) -> int:
         if c not in ADAPTER_FACTORIES:
             print(f"Unknown controller: {c}", file=sys.stderr)
             return 2
+    labelled_pairs: list[tuple[str, str]] = []
+    for first, second in args.compare:
+        labels = (_row_label(first), _row_label(second))
+        if labels[0] == labels[1]:
+            print(
+                f"--compare {first} {second}: both report as {labels[0]}",
+                file=sys.stderr,
+            )
+            return 2
+        labelled_pairs.append(labels)
     for s in scenarios:
         if s not in ALL_SCENARIOS:
             print(f"Unknown scenario: {s}", file=sys.stderr)
@@ -1170,9 +1278,22 @@ def main(argv: list[str] | None = None) -> int:
         # Every room holds the same scenarios, so the mean over all its
         # cells is the mean over the rooms of each room's mean.
         seeds_note = "" if args.seeds == 1 else f", mean of {args.seeds} noise seeds"
-        print(f"\n[single-TRV, mean over the {len(blocks)} measured rooms{seeds_note}]")
+        print(
+            f"\n[single-TRV, mean over the {len(blocks)} "
+            f"{ROOM_SET_TITLES[args.rooms]}{seeds_note}]"
+        )
+        if args.rooms == "holdout":
+            print(HOLDOUT_RULE)
         print(render_score_matrix(scored, profile))
-        print(render_plant_sweep(by_block, profile, title="Per room"))
+        print(
+            render_headline(
+                score_grids(scored),
+                ClusteredBootstrap([block.label for block in blocks], scenarios),
+                compare=labelled_pairs,
+            )
+        )
+        if args.per_room:
+            print(render_plant_sweep(by_block, profile, title="Per room"))
         if args.per_scenario:
             print(render_per_scenario(scored, profile))
             if args.seeds > 1:

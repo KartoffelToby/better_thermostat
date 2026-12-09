@@ -3,11 +3,14 @@
 The benchmark's headline output is a 0..1 score matrix. Beyond the unit
 tests of individual components, this test turns the matrix itself into a
 guard: it runs the production controllers over a representative
-scenario set in each of the five measured rooms, each with its seeded
-sensor noise, and asserts the invariants that must always hold if the
-plant, metrics, scoring and controllers are wired up correctly. A
-controller's score is the mean over the rooms of its mean over the
-scenarios, as in the default matrix.
+scenario set in five training rooms, one from each fifth of the split
+rooms by ``t50`` (``rooms.GATE_ROOMS``), each with its seeded sensor
+noise, and asserts the invariants that must always hold if the plant,
+metrics, scoring and controllers are wired up correctly. A controller's
+score is the mean over the rooms of its mean over the scenarios, as in
+the default matrix. The gate never runs a holdout room: its floors are
+what a change is held to, and a change held to a room has been tuned
+against it.
 
 Each controller holds a recorded floor per dimension, about 0.02 below
 its current mean, so a controller change that costs a few hundredths of
@@ -31,12 +34,7 @@ import pytest
 
 from tests.benchmark.adapters.oracle import IdealOracleAdapter
 from tests.benchmark.metrics import MetricValues
-from tests.benchmark.runner import (
-    MEASURED_ROOMS,
-    PLANT_PROFILES,
-    run_reference,
-    run_scenario,
-)
+from tests.benchmark.runner import ROOM_SETS, plant_named, run_reference, run_scenario
 from tests.benchmark.scenarios import (
     S01_SETPOINT_STEP_SMALL,
     S02_SETPOINT_STEP_LARGE,
@@ -62,25 +60,25 @@ _SCENARIOS = [
 
 _DIMENSIONS = ("overall", "comfort", "actuator", "energy")
 
-# Mean balanced score per dimension over _SCENARIOS and MEASURED_ROOMS,
+_ROOMS = ROOM_SETS["gate"]
+
+# Mean balanced score per dimension over _SCENARIOS and _ROOMS,
 # recorded about 0.02 below the measured value and rounded down to the
 # hundredth.
 _FLOORS: dict[str, dict[str, float]] = {
-    # MPC v1 moves the valve more than four floors a day in every run, so
-    # its actuator floor sits at 0 and cannot fall further.
-    "mpc": {"overall": 0.62, "comfort": 0.86, "actuator": 0.0, "energy": 0.98},
-    "mpc_v2": {"overall": 0.69, "comfort": 0.89, "actuator": 0.17, "energy": 0.97},
+    "mpc": {"overall": 0.66, "comfort": 0.84, "actuator": 0.14, "energy": 0.98},
+    "mpc_v2": {"overall": 0.72, "comfort": 0.85, "actuator": 0.36, "energy": 0.95},
     # The same controller on the fixed 480 min prior without the learning
     # around it, so a change to the controller cannot hide behind the prior.
     "mpc_v2+prior480": {
         "overall": 0.79,
-        "comfort": 0.91,
-        "actuator": 0.48,
+        "comfort": 0.90,
+        "actuator": 0.49,
         "energy": 0.97,
     },
-    "pid": {"overall": 0.79, "comfort": 0.89, "actuator": 0.52, "energy": 0.97},
-    "tpi": {"overall": 0.69, "comfort": 0.79, "actuator": 0.34, "energy": 0.97},
-    "default": {"overall": 0.54, "comfort": 0.30, "actuator": 0.66, "energy": 0.98},
+    "pid": {"overall": 0.83, "comfort": 0.87, "actuator": 0.69, "energy": 0.97},
+    "tpi": {"overall": 0.65, "comfort": 0.74, "actuator": 0.31, "energy": 0.93},
+    "default": {"overall": 0.62, "comfort": 0.46, "actuator": 0.64, "energy": 0.98},
 }
 
 # A floor further than this below the measured mean is stale and has to
@@ -117,10 +115,10 @@ _Run = tuple[str, str]
 def run_metrics() -> dict[str, dict[_Run, MetricValues]]:
     """Per-(controller, room, scenario) metrics, the reference's under ``reference``."""
     controllers = ["ideal_oracle", *_FLOORS]
-    runs = [(room, s) for room in MEASURED_ROOMS for s in _SCENARIOS]
+    runs = [(room, s) for room in _ROOMS for s in _SCENARIOS]
 
     def _run(name: str, room: str, scenario: ScenarioConfig) -> MetricValues:
-        plant = PLANT_PROFILES[room]
+        plant = plant_named(room)
         adapter = (
             IdealOracleAdapter(plant_params=plant)
             if name == "ideal_oracle"
@@ -130,7 +128,7 @@ def run_metrics() -> dict[str, dict[_Run, MetricValues]]:
 
     out: dict[str, dict[_Run, MetricValues]] = {
         "reference": {
-            (room, s.name): run_reference(s, plant_params=PLANT_PROFILES[room])
+            (room, s.name): run_reference(s, plant_params=plant_named(room))
             for room, s in runs
         }
     }
