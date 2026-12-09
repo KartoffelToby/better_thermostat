@@ -2,9 +2,9 @@
 
 A service run keeps one controller for days, so what it learns on one day
 shapes the next. These scenarios repeat a daily schedule for that whole
-horizon. They are not part of ``ALL_SCENARIOS``: a single-scenario run
-cold-starts the controller and stretches the duration for slow plants,
-and neither fits a run that is scored day by day.
+horizon. They are not part of ``ALL_SCENARIOS``: a scenario run starts
+every controller after a single day of holding and scores one event,
+which does not fit a run that is scored day by day.
 """
 
 from __future__ import annotations

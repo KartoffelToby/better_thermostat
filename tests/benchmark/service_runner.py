@@ -1,12 +1,13 @@
 """Service runs: one controller kept for days, scored day by day.
 
-A single-scenario run cold-starts every controller and lasts hours, so it
-scores what a thermostat does on the day it is installed. A service run
-keeps one adapter for the whole horizon, as a room keeps its thermostat:
-what MPC v2 learns on one day (the heat-loss rate, a re-identified plant,
-one controller state per target bucket) shapes the next. Each day is
-scored against the oracle on the same day, and the days are reported in
-periods, so the score after a week of service sits next to the first day.
+A scenario run starts every controller after a single day of holding the
+room and scores one event, so it scores what a thermostat does in its
+first days. A service run keeps one adapter for the whole horizon, as a
+room keeps its thermostat: what MPC v2 learns on one day (the heat-loss
+rate, a re-identified plant, one controller state per target bucket)
+shapes the next. Each day is scored against the reference on the same
+day, and the days are reported in periods, so the score after a week of
+service sits next to the first day.
 
 Usage::
 
