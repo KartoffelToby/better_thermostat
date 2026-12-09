@@ -50,7 +50,7 @@ See side-by-side numerical examples in **[Calibration types & algorithms](/calib
 
 Start with **`(AI) Time Based (Default)`** or **`TPI Controller`**.
 - `(AI) Time Based` learns your room's warming speed automatically and refines it after every completed heating cycle.
-- `TPI Controller` needs zero learning wait, moves the valve motor far less than `MPC Predictive` and about as much as `PID` in the single-TRV `balanced` benchmark profile (`uv run python -m tests.benchmark.runner`), and usually reduces overshoot in steady rooms such as bedrooms, well-insulated rooms, and multi-radiator rooms.
+- `TPI Controller` needs zero learning wait, moves the valve motor far less than `MPC Predictive` (less than `PID` on a `0.5 °C` sensor, more on a noisy `0.1 °C` sensor) in the single-TRV `balanced` benchmark profile (`uv run python -m tests.benchmark.runner`), and usually reduces overshoot in steady rooms such as bedrooms, well-insulated rooms, and multi-radiator rooms.
 - On **`Direct Valve Based`** TRVs, **`(AI) MPC v2 (QP + Kalman, experimental)`** adds physics-based predictive braking.
 
 ### Why does my TRV pick up a change with a 30-second (or 10-minute) delay?
