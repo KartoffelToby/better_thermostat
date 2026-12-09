@@ -350,6 +350,22 @@ class TwoStatePlant:
         s = self.state
         return p.coupling_rad_room * (s.T_rad - s.T_room) / p.tau_room_min
 
+    def flows_in_transit(self, dt_s: float) -> list[float]:
+        """Return the valve fractions the radiator sees over the next steps, oldest first.
+
+        With a pipe delay the radiator sees each command
+        ``valve_command_delay_s`` late, so the commands already in the pipe
+        fix what it sees until a new one arrives. Empty without a delay.
+        Before the first step the pipe holds the flow it started with, or
+        ``0`` where the first command will fill it.
+        """
+        if self.params.valve_command_delay_s <= 0.0:
+            return []
+        if self._u_buffer_target_len:
+            return list(self._u_delay_buffer)
+        length = max(1, round(self.params.valve_command_delay_s / dt_s))
+        return [0.0 if self._initial_u is None else self._initial_u] * length
+
     def step(
         self,
         dt_s: float,
