@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 import math
 import statistics
 
+from .bootstrap import CONFIDENCE, ClusteredBootstrap, Comparison, Grid
 from .metrics import MetricValues
 from .scoring import DimensionScores, UserProfile, compute_scores
 
@@ -345,4 +346,88 @@ def render_per_scenario(
             f"{by_scen[scen].get(c, float('nan')):>10.3f}" for c in controllers
         )
         lines.append(f"  {scen:<34}{cells}")
+    return "\n".join(lines)
+
+
+# -----------------------------------------------------------------------------
+# Headline with confidence intervals
+# -----------------------------------------------------------------------------
+
+
+def score_grids(
+    scored: Iterable[ScoredResult], dimension: str = "overall"
+) -> dict[str, Grid]:
+    """Return each controller's score per (block label, scenario) cell.
+
+    Cells a controller label holds more than once (the vendor presets of
+    an indirect TRV) take their mean, as its matrix row does.
+    """
+    cells: dict[str, dict[tuple[str, str], list[float]]] = {}
+    for sr in scored:
+        cells.setdefault(sr.controller, {}).setdefault(
+            (sr.block_label, sr.scenario), []
+        ).append(getattr(sr.scores, dimension))
+    return {
+        controller: {cell: statistics.fmean(v) for cell, v in by_cell.items()}
+        for controller, by_cell in cells.items()
+    }
+
+
+def _percent() -> str:
+    return f"{CONFIDENCE * 100:.0f} %"
+
+
+def render_comparison(comparison: Comparison) -> str:
+    """Render one comparison as ``A − B  +d [low, high]  verdict``."""
+    d = comparison.difference
+    return (
+        f"  {comparison.first} − {comparison.second}  "
+        f"{d.estimate:+.3f} [{d.low:+.3f}, {d.high:+.3f}]  {comparison.verdict}"
+    )
+
+
+def render_headline(
+    grids: Mapping[str, Grid],
+    bootstrap: ClusteredBootstrap,
+    *,
+    compare: Sequence[tuple[str, str]] = (),
+) -> str:
+    """Render each controller's mean with its interval and the comparisons.
+
+    The rows rank by the mean; under them each controller is compared with
+    the one ranked next below it, and then every pair in ``compare``.
+    """
+    intervals = {name: bootstrap.interval(grid) for name, grid in grids.items()}
+    ranked = sorted(intervals, key=lambda name: -intervals[name].estimate)
+    width = max(len(name) for name in [*ranked, "controller"]) + 2
+    lines = [
+        "",
+        f"Headline: overall mean over {len(bootstrap.rooms)} rooms × "
+        f"{len(bootstrap.scenarios)} scenarios, {_percent()} interval from a "
+        f"paired bootstrap over rooms and scenarios ({bootstrap.resamples} draws, "
+        "seeds averaged in each cell)",
+        f"  {'controller':<{width}}{'overall':>8}  {_percent()} interval",
+    ]
+    for name in ranked:
+        i = intervals[name]
+        lines.append(
+            f"  {name:<{width}}{i.estimate:>8.3f}  [{i.low:.3f}, {i.high:.3f}]"
+        )
+    if len(ranked) > 1:
+        lines.append("")
+        lines.append(
+            "Adjacent ranks: difference in overall, its interval, and whether "
+            "the first is better, worse or not distinguishable"
+        )
+        lines.extend(
+            render_comparison(bootstrap.compare(first, second, grids))
+            for first, second in zip(ranked, ranked[1:], strict=False)
+        )
+    if compare:
+        lines.append("")
+        lines.append("Requested comparisons")
+        lines.extend(
+            render_comparison(bootstrap.compare(first, second, grids))
+            for first, second in compare
+        )
     return "\n".join(lines)
