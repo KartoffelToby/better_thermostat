@@ -50,7 +50,7 @@ See side-by-side numerical examples in **[Calibration types & algorithms](/calib
 
 Start with **`(AI) Time Based (Default)`** or **`TPI Controller`**.
 - `(AI) Time Based` learns your room's warming speed automatically and refines it after every completed heating cycle.
-- `TPI Controller` needs zero learning wait, moves the valve motor far less than `PID` or `MPC Predictive` in the single-TRV `balanced` benchmark profile (`uv run python -m tests.benchmark.runner`), and usually reduces overshoot in steady rooms such as bedrooms, well-insulated rooms, and multi-radiator rooms.
+- `TPI Controller` needs zero learning wait, moves the valve motor far less than `MPC Predictive` and about as much as `PID` in the single-TRV `balanced` benchmark profile (`uv run python -m tests.benchmark.runner`), and usually reduces overshoot in steady rooms such as bedrooms, well-insulated rooms, and multi-radiator rooms.
 - On **`Direct Valve Based`** TRVs, **`(AI) MPC v2 (QP + Kalman, experimental)`** adds physics-based predictive braking.
 
 ### Why does my TRV pick up a change with a 30-second (or 10-minute) delay?
@@ -64,7 +64,7 @@ Better Thermostat spaces routine radio writes to each TRV at least **30 seconds 
 
 ### Can Better Thermostat use my boiler or heat-pump flow temperature?
 
-No—and intentionally so. Better Thermostat neither asks for a fixed flow temperature nor reads a supply-pipe sensor, because in thermal benchmarks across 40 boiler and heat-pump scenarios, feeding flow temperature without knowing exact radiator wattage degraded heat-pump accuracy and about doubled daily valve travel. Read the full benchmark breakdown in **[Why MPC v2 does not use the flow temperature](/calibration_algorithms/#why-mpc-v2-does-not-use-the-flow-temperature)**.
+No—and intentionally so. Better Thermostat neither asks for a fixed flow temperature nor reads a supply-pipe sensor, because in thermal benchmarks across 38 boiler and heat-pump scenarios, feeding flow temperature without knowing exact radiator wattage degraded heat-pump accuracy and more than doubled daily valve travel. Read the full benchmark breakdown in **[Why MPC v2 does not use the flow temperature](/calibration_algorithms/#why-mpc-v2-does-not-use-the-flow-temperature)**.
 
 ### How do I collect logs or diagnostics for a bug report?
 

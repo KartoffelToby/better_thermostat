@@ -38,7 +38,8 @@ the *per-dimension breakdown* are what carry meaning.
 
 ### Pure simulation, fully deterministic
 
-No Home Assistant runtime, no hardware, no recorded data. Every result is
+No Home Assistant runtime, no hardware, no recorded data at run time:
+the measured rooms (§8) are five parameter sets fitted once. Every result is
 a deterministic function of *code + seeds*. The same commit always
 produces the same matrix. This is what makes the benchmark usable as a
 regression gate: a number that moves is a number that a code change moved,
@@ -125,13 +126,14 @@ specific situation". The oracle normalises against itself, so it scores
 The oracle is a strong reference, not an upper bound. Its feedforward
 does not see sun, open windows or a non-linear valve, and its feedback
 is proportional only, so those disturbances leave it a steady-state
-error. Candidates beat its discomfort in about a quarter of the runs
-(58 of 228 for `mpc_v2`, `tpi`, `pid`, `mpc`, `heating_power` and
-BangBang); the clamp then scores them 1.0, so a 1.0 means "at least as
-good as the oracle", not "perfect". An integral term would not sharpen
-the reference: it removes little discomfort (4.9 → 4.7 K·h on average)
-and multiplies the oracle's valve travel, which only loosens the
-actuator yardstick. The oracle feeds back on the true room temperature,
+error. Candidates beat its discomfort in 442 of 1140 runs (39 %, for
+`mpc_v2`, `tpi`, `pid`, `mpc`, `heating_power` and BangBang in the five
+measured rooms); the clamp then scores them 1.0, so a 1.0 means "at least as
+good as the oracle", not "perfect". An integral term would sharpen the
+reference only a little: at 50 % per K·h it removes a tenth of the
+oracle's discomfort (35.6 → 32.1 K·h on average over the runs in the
+measured rooms) and adds a quarter to its valve travel (58 → 73 % a
+day), which loosens the actuator yardstick. The oracle feeds back on the true room temperature,
 so sensor lag and noise do not weaken the reference. A sensor's
 calibration error (bias, drift) is the one fault it shares with the
 candidates: nothing can observe it without a second reference, so the
@@ -162,8 +164,9 @@ cares about. Four are measured per run; the fifth is suite-level.
    indirectly in the cold-start and restart scenarios (§7-H). The
    `mpc_v2` row learns within a run what production learns: the
    heat-loss rate, the re-identified plant and one controller state per
-   target bucket. A scenario lasts 3 h to 7 days, so the score matrix
-   scores a new installation's first days; the service runs keep one
+   target bucket. A scenario lasts 2 h to 7 days as designed and 6.6 to
+   19 times that in the measured rooms, so the score matrix scores a new
+   installation's first days to weeks; the service runs keep one
    controller for two weeks and score each day, so a room that has
    learned is scored as well.
 
@@ -204,7 +207,8 @@ All metrics are computed from a `TimeSeries` (`metrics.py`) of
 
 ### Actuator longevity
 
-* **total_valve_travel_percent** = Σ|Δu| over the run. This — not cycle count
+* **total_valve_travel_percent** = Σ|Δu| over the run, scored per 24 h
+  of the run (`run_duration_h`). This — not cycle count
   — is the headline wear/battery proxy. A precise controller (the oracle
   included) makes *many small* moves; counting "cycles" would punish it
   for being smooth. Summed absolute travel is the honest measure: every
@@ -253,14 +257,53 @@ arbitrary:
   brief event in a short scenario still weighs; overshoot fails at +1 K
   extra, settling at 5× the oracle's time. Discomfort carries half the
   weight because it is the only component that sees the whole run.
-  Between 0.25 K and 1 K for the discomfort threshold the order of
-  `mpc_v2`, `tpi`, `pid` and `mpc` stays the same; only the controllers
-  near the BangBang floor trade places.
-* **Actuator** = 1 − excess travel / (4 × max(oracle travel, 125 %)).
-  Failure at 5× the oracle's total travel. When the oracle barely moves,
-  the 125 % floor takes its place, so 500 % of travel scores 0 against an
-  idle oracle and the score does not jump as the oracle's travel nears
-  zero.
+  Between 0.5 K and 1 K for the discomfort threshold the order of
+  `mpc_v2`, `tpi`, `pid` and `mpc` stays the same; at 0.25 K `pid`
+  (0.713) passes `tpi` (0.697), and the controllers near the BangBang
+  floor trade places.
+* **Actuator** = 1 − excess travel per day / (4 × max(oracle travel per
+  day, 200 %)). Travel is Σ|Δu| over the run divided by the run's length
+  in days, for the candidate and the oracle alike, so a run's length does
+  not change the score of the same daily behaviour. Failure at 5× the
+  oracle's travel per day. When the oracle barely moves, the floor of
+  200 % a day takes its place, so 800 % a day scores 0 against an idle
+  oracle and the score does not jump as the oracle's travel nears zero.
+
+  The floor is about what the oracle moves the valve on an ordinary day
+  of use: on a `setback_sine` service day (two setpoint changes and a
+  daily outdoor swing) its median travel is 164–209 % a day across the
+  five measured rooms, on a `winter_weather` day 364–474 %. Within the
+  scenario library the oracle moves much less per day, because a scenario
+  is one event followed by a long settled tail: a median of 33 % a day,
+  104 % at the 90th percentile, so the floor binds in most scenario runs,
+  as 125 % a run did before. A fixed floor per run made the score depend
+  on the run's length: a run stretched tenfold for a slow room kept the
+  same floor over ten times the valve travel, and every modulating
+  controller's actuator score fell to 0.02–0.2. The ranking depends on
+  the floor (balanced, mean over the measured rooms):
+
+  | floor % a day | `mpc_v2+prior480` | `mpc_v2` | `tpi` | `pid` | `mpc` | `no_calibration` | BangBang |
+  |---|---|---|---|---|---|---|---|
+  | 100 | 0.781 | 0.726 | 0.660 | 0.701 | 0.661 | 0.669 | 0.613 |
+  | **200** | **0.860** | **0.761** | **0.722** | **0.720** | **0.662** | **0.672** | **0.614** |
+  | 300 | 0.898 | 0.779 | 0.789 | 0.729 | 0.665 | 0.673 | 0.618 |
+  | 500 | 0.930 | 0.807 | 0.849 | 0.743 | 0.683 | 0.673 | 0.636 |
+
+  TPI moves the valve 534–831 % a day in half its runs (interquartile
+  range), just above where a 200 % floor reaches 0, so it moves most
+  with the floor; MPC v1 and BangBang exceed 800 % a day in 99 % of their
+  runs.
+
+  **Run length elsewhere.** The other dimensions were checked for the same
+  effect. Discomfort is already a mean over the scored phase (K beyond the
+  band per hour, over at least 4 h), overshoot is a peak, settling a
+  ratio to the oracle's settling in the same run, and energy a ratio to
+  the oracle's heat over the same run; none carries a fixed amount per
+  run. The energy floor (0.1 K of heat) is absolute, but it only applies
+  when the oracle delivered less, and no run in the measured rooms comes
+  near it (the least is 21 K). Stretching does dilute a scenario's event
+  in a slow room, in comfort and actuator alike: the scored phase grows,
+  the event does not.
 * **Energy** = 1 − max(ratio − 1, 0) on delivered heat. Failure at 2× the
   oracle's heat. When the oracle's heat is below a small floor (the
   scenario barely heated), the candidate's absolute excess over the
@@ -375,7 +418,7 @@ ignores this hunts and wears the motor.
 not assume a hot, fast, instantly-responding radiator.
 
 S39 and S40 run on `PROFILE_HEAT_PUMP_CURVE`, whose radiator is sized for
-low flow temperatures (three times the standard radiator-to-room
+low flow temperatures (three times the median room's radiator-to-room
 coupling). Its `T_water` of 35 °C is the nominal flow temperature; the scenario's `flow_temperature_schedule` sets the water that
 actually reaches the radiator, and `heat_delivery_schedule` switches the
 heat off. The oracle reads the actual flow temperature from the context,
@@ -388,7 +431,9 @@ saturates every controller at a fully open valve and turns the run into a
 measure of the plant's capacity, in which a naive controller ties the
 oracle. The two synthetic winter weeks reach about −15 °C and therefore run
 on `PROFILE_COLD_CLIMATE`, whose radiator is sized for that design
-temperature; the standard plant needs more than 90 % valve below about −7 °C.
+temperature; the median room's own radiator needs 86 % at −15 °C. A
+scenario that runs in every room is checked in each measured room, over
+the duration it is stretched to there.
 
 ### H — Lifecycle & operational (real-world operation)
 
@@ -461,9 +506,111 @@ A lumped-RC thermal network, integrated with explicit Euler (stable for
 * **Pipe-transport delay**: an optional dead-time on the valve command
   models the boiler→radiator transport lag (≈ 30 s – 3 min).
 
-13 plant profiles span fast small rooms to heavy slow buildings, plus
-DOE-envelope and realistic (fitted) profiles, so a controller is never
-judged on a single house.
+The rooms are measured (see *Measured rooms* below): five RC3 profiles
+that stand for the fifths of 56 real radiator-heated rooms, from the
+fastest to the slowest. Every scenario that does not pin a plant of its
+own runs in all five, and a controller's headline is its mean over them.
+The plants that do pin one keep the median room (`PROFILE_MEASURED_P50`)
+and assume the rest: underfloor heating (`PROFILE_UNDERFLOOR`: a 60 min,
+45 °C emitter at 0.8 of the radiator's coupling), a 42 °C supply
+(`PROFILE_BOILER_LIMITED`), a radiator sized for −15 °C (1.4× the
+coupling, `PROFILE_COLD_CLIMATE`), a heat pump on a heating curve (3× the
+coupling at a nominal 35 °C, `PROFILE_HEAT_PUMP_CURVE`) and a 120 s pipe
+delay (`PROFILE_PIPE_DELAY`). The multi-TRV plants put three such
+radiators into the median room. `runner.MEASURED_ROOMS` names the measured
+rooms; reports mark every other plant as assumed.
+
+A scenario's timings were designed for an RC2 room of 480 min with a
+panel radiator. That room survives only as the runner's time reference:
+a run in a slower room is stretched by the ratio of room + wall + 3 ×
+radiator time constants, 6.6× for p10 up to 19.3× for p90. A scenario
+starts the wall where it holds still with the room at its initial
+temperature, as after a long time there; the 60 min pre-warm could not
+settle a wall of two to six days.
+
+### Measured rooms
+
+The room and wall parameters come from the IDEAL Household Energy
+Dataset: Pullinger, M. et al. (2021), *The IDEAL household energy
+dataset, electricity, gas, contextual sensor data and survey data for
+255 UK homes*, Scientific Data 8:146; data at Edinburgh DataShare,
+doi:[10.7488/ds/2836](https://doi.org/10.7488/ds/2836), licensed
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The profiles
+are derived from it; the data themselves are not part of this repository.
+
+Method:
+
+1. **Rooms.** Every room with a room temperature sensor and both radiator
+   pipe probes (`*_room_temperature`, `*_tempprobe_radiator-input`,
+   `*_tempprobe_radiator-output` from the `sensordata` archive). The
+   radiator temperature is the mean of the flow and return pipe clamps.
+   The outdoor temperature is the dataset's weather feed for the home's
+   location (`weatherreading.csv.gz`, location from `metadata/home.csv`).
+   Readings are in tenths of a degree, resampled to one minute; gaps up to
+   10 min (room, radiator) and 3 h (outdoor) are interpolated.
+2. **Windows.** November to March only, cut into consecutive 10-day
+   windows: 7 days to fit, the following 3 days to test. A window needs
+   more than 95 % of its minutes and a radiator that swings by more than
+   15 K.
+3. **Fits.** The room node of `plant.py` driven by the measured radiator
+   temperature, explicit Euler at one minute:
+   RC2 `dT/dt = (c (T_rad − T) − (T − T_out)) / τ_r + q`, RC3
+   `dT/dt = (c (T_rad − T) − r (T − T_w)) / τ_r + q`,
+   `dT_w/dt = (r (T − T_w) − (T_w − T_out)) / τ_w`, with a constant gain
+   `q` for everything else and the initial wall at a fitted fraction
+   between outdoor and room. Least squares (`scipy.optimize.least_squares`)
+   on log parameters within τ_r 3–5000 min, c and r 0.02–50, τ_w
+   60–50 000 min, q ±0.05 K/min; three starts (τ_r 30, 120, 480 min for
+   RC3), the first 12 h of each window left out of the residual.
+4. **Result.** 420 windows in 110 rooms of 26 homes. RC3 predicts the
+   three test days better than RC2 in 80 % of the windows (median test
+   RMSE 0.75 K against 1.07 K).
+5. **Filters.** Windows with a parameter at a bound are dropped; per room
+   the median parameters are kept. A room stays when its steady-state gain
+   from radiator to room, `G = c / (c + r / (1 + r))`, is at least 0.35 (a
+   lower one cannot be held by its radiator in the simulator) and its
+   median test RMSE is below 1 K: 56 rooms in 23 homes.
+6. **Profiles.** For each room the two modes of the room-and-wall
+   response to a step in radiator temperature: the fast and the slow time
+   constant, the share of the final response reached after three fast
+   time constants, and `G`. The rooms are split into fifths by `t50`, the
+   time that step needs to move the room halfway. Each profile is the
+   set of τ_r, c, r, τ_w that reproduces its fifth's median of all four
+   (least squares on the four, three starts):
+
+| profile | τ_r min | c | r | τ_w min | fast | slow | fast share | G | fifth's median t50 |
+|---|---|---|---|---|---|---|---|---|---|
+| `measured_p10` | 263.5 | 0.549 | 1.089 | 3166 | 155 min | 40 h | 0.64 | 0.51 | 379 min |
+| `measured_p30` | 753.8 | 1.256 | 7.667 | 3439 | 72 min | 32 h | 0.25 | 0.59 | 776 min |
+| `measured_p50` | 703.6 | 1.129 | 6.956 | 4378 | 77 min | 42 h | 0.26 | 0.56 | 1192 min |
+| `measured_p70` | 1060.2 | 0.911 | 9.176 | 4528 | 88 min | 50 h | 0.19 | 0.50 | 1529 min |
+| `measured_p90` | 1312.4 | 1.012 | 8.831 | 8760 | 119 min | 86 h | 0.20 | 0.53 | 2581 min |
+
+`tests/test_measured_rooms.py` recomputes the modes, share and gain from
+the parameters. The profiles' own `t50` (227, 970, 1186, 1668 and
+2718 min) follows the same order; p10 answers faster than its fifth's
+median because most of its response comes through the fast mode. For
+scale: the RC2 room the scenarios were designed for needs 166 min, and
+the synthetic rooms the benchmark used before ranged from 33 to 350 min,
+faster than nine in ten of the measured rooms.
+
+Limits:
+
+* **Scottish homes.** All homes are in and around Edinburgh: one climate
+  and one regional building stock.
+* **Pipe clamps, not the radiator surface.** The input is the mean of the
+  flow and return pipe temperatures, which leads the radiator surface and
+  stands in for it.
+* **No occupancy or sun.** People, cooking and sun enter only through the
+  constant `q` and the residual; a room with large gains fits a slower,
+  weaker radiator than it has.
+* **Radiator side not identified.** The dataset has no valve position or
+  heat flow, so τ_rad, the heater gain and the flow temperature (15 min,
+  2.0, 65 °C) are assumed, the same in every measured room.
+
+The fit scripts are not part of this repository: they need pandas, numba
+and SciPy, which the project does not depend on. The steps above are
+complete enough to repeat them.
 
 ### Sensor (`sensor.py`)
 
@@ -508,9 +655,10 @@ Read the matrix top-down with three anchors (full tables in
 
 * **Oracle = 1.0** — the reference. It normalises against itself, so it
   scores 1.0 on every scenario by construction.
-* **BangBang ≈ 0.66** — the noise floor. A naive on/off controller;
+* **BangBang ≈ 0.61** — the noise floor. A naive on/off controller;
   anything near it has a real problem.
-* **Production controllers ≈ 0.69–0.77** — the realistic band.
+* **Production controllers ≈ 0.61–0.76** — the realistic band, with
+  `heating_power` at the BangBang floor.
 
 Then read *across* the dimension columns, not just `overall`:
 
