@@ -97,7 +97,7 @@ Qualitative ratings below reflect the single-TRV `balanced` profile of Better Th
 | **`TPI Controller`** | **No** (instant) | **Very high** *(in steady rooms)* | Steady / Gentle | Medium *(about as PID and MPC v2)* | **Yes** | No (built-in) | Bedrooms, well-insulated rooms, multi-TRV rooms, overshoot issues |
 | **`(AI) MPC v2 (QP + Kalman, experimental)`** | Optional (`Auto` adapts) | **Very high** *(on direct valve)* | Fast & smooth *(direct valve)* | Medium *(about as TPI and PID)* | **Yes (designed for it)** | No (built-in) | **Direct-valve TRVs** (Sonoff TRVZB, Shelly BLU, Spirit) |
 | **`PID Controller`** *(Beta)* | Auto-Tune or manual | High *(once tuned, `≤0.2 °C` sensor)* | Fast *(direct valve)* | Medium *(higher on `0.5 °C` sensors)* | **Yes (best)** | No (built-in) | Sunny rooms, kitchens, hallways with sudden heat/cold swings (`0.1 °C` sensor) |
-| **`Aggressive`** | No | Low (can overshoot) | **Fast** *(`+2.5 °C` boost, non-valve)* | Low–Medium | No (falls back) | **Yes** | Drafty, poorly insulated, or sluggish rooms where fast heat-up beats precision |
+| **`Aggressive`** | No | Low (can overshoot) | **Fast** *(`+2.5 °C` boost, non-valve)* | **High** | No (falls back) | **Yes** | Drafty, poorly insulated, or sluggish rooms where fast heat-up beats precision |
 | **`External Sensor Offset Only`** | No | TRV's own loop | TRV's own loop | Very low | No (falls back) | No | Smart TRVs (e.g. tado°) whose internal controller you like—just fixes sensor bias |
 | **`MPC Predictive (Beta)`** | Yes (continuous) | Medium | Fast | **High** | Yes | No | Earlier 30-min predictive beta; prefer **TPI** or **MPC v2** for most rooms |
 | **`No Calibration`** | No | TRV's own loop | TRV's own loop | Lowest | No (falls back) | No | Using BT only for window/door pause, Summer Mode, presets, or grouping |
@@ -181,8 +181,8 @@ Users with heat pumps or weather-compensated boilers often ask why MPC v2 has no
 Internally, MPC v2 models a reference `65 °C` heat source because **what determines the required valve opening is the ratio between flow temperature and radiator surface area**: a heat pump running `35 °C` water through oversized low-temperature radiators (or underfloor loops) needs almost the same steady valve percentage as a `65 °C` gas boiler feeding smaller classic radiators.
 
 In Better Thermostat's 38-scenario thermal benchmark (`S29`, `S33`, `S39`, `S40`):
-- Feeding a lower flow temperature *without* knowing the exact physical radiator wattage caused severe under-driving on heat pumps: about **4× the steady-state error** (`0.08 K` vs `0.02 K`) and about **2.6× the daily valve travel**.
-- Even with a live flow-temperature sensor and matched radiator sizing, accuracy improved by just `0.016 °C` (measured on an earlier, synthetic heat-pump room)—far smaller than a room thermometer's own accuracy—while MPC v2's disturbance observer and `Auto` re-identification absorb gradual heating-curve shifts automatically.
+- Feeding a lower flow temperature *without* knowing the exact physical radiator wattage caused under-driving on heat pumps: **several times the steady-state error** and **more daily valve travel**. The figures are in **[Design decisions](/internals/design-decisions/)**.
+- Even with a live flow-temperature sensor and matched radiator sizing, accuracy improved by far less than a room thermometer's own accuracy (measured on an earlier, synthetic heat-pump room), while MPC v2's disturbance observer and `Auto` re-identification absorb gradual heating-curve shifts automatically.
 - If your boiler temporarily stops heating radiators altogether (for example during a 45-minute domestic hot water cycle), use the **[Pause Learning switch](/setup/pause-learning/)** so no algorithm misinterprets cold pipes as room heat loss.
 
 ---

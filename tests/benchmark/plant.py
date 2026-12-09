@@ -154,19 +154,11 @@ def wall_temperature_at_rest(
 
 # --- Room profiles ---
 
-# Measured RC3 rooms. Room and wall parameters come from RC3 fits to 56
-# radiator-heated rooms in 23 homes of the IDEAL Household Energy Dataset
-# (Pullinger et al. 2021, Scientific Data 8:146; Edinburgh DataShare,
-# doi:10.7488/ds/2836, CC BY 4.0): 12-second room temperature, the mean of
-# the radiator's flow and return pipe temperatures as input, and the local
-# outdoor temperature, fitted on seven days of the heating season and
-# checked on the following three. The rooms are split into fifths by the
-# time a step in radiator temperature needs to move the room halfway; each
-# profile reproduces its fifth's median fast and slow time constant, the
-# share of the response the fast one carries, and the steady-state gain.
-# The radiator side (tau_rad_min, gain_heater, T_water) is not
-# identifiable from the data; it is an assumed boiler-fed panel radiator.
-# DESIGN.md §8 describes the fit and its limits.
+# Measured RC3 rooms: RC3 fits to radiator-heated rooms of the IDEAL
+# Household Energy Dataset (Pullinger et al. 2021, Scientific Data 8:146;
+# doi:10.7488/ds/2836, CC BY 4.0), one profile per fifth of the fitted
+# rooms from fast to slow. The radiator side (tau_rad_min, gain_heater,
+# T_water) is assumed. DESIGN.md §8 gives the method and its limits.
 PROFILE_MEASURED_P10 = PlantParams(
     tau_room_min=263.5,
     tau_rad_min=15.0,

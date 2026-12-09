@@ -31,19 +31,19 @@ Scores are 0..1, oracle-normalised; 1.0 = oracle-equivalent.
 ============================================================================================
   controller          overall      σ  comfort      σ  actuator      σ   energy      σ    n
  *ideal_oracle          1.000  0.000    1.000  0.000     1.000  0.000    1.000  0.000  190
-  mpc_v2+prior480       0.860  0.074    0.967  0.053     0.599  0.239    0.987  0.034  190
-  mpc_v2                0.761  0.116    0.955  0.054     0.286  0.348    0.986  0.034  190
-  tpi                   0.722  0.113    0.882  0.171     0.271  0.230    0.999  0.003  190
-  pid                   0.720  0.135    0.900  0.115     0.246  0.365    0.984  0.034  190
-  mpc                   0.662  0.053    0.924  0.110     0.006  0.042    0.992  0.027  190
-  bangbang              0.614  0.065    0.833  0.132     0.003  0.032    0.981  0.036  190
+  mpc_v2+prior480       0.858  0.077    0.966  0.052     0.592  0.248    0.986  0.034  190
+  mpc_v2                0.761  0.116    0.955  0.052     0.286  0.348    0.986  0.034  190
+  pid                   0.721  0.134    0.900  0.111     0.246  0.365    0.984  0.034  190
+  tpi                   0.720  0.111    0.879  0.170     0.270  0.230    0.999  0.003  190
+  mpc                   0.662  0.053    0.923  0.110     0.006  0.042    0.992  0.027  190
+  bangbang              0.614  0.062    0.834  0.127     0.003  0.032    0.981  0.036  190
 
 Per room — profile: balanced  (5 plants × 38 scenarios)
   controller          measured_p10  measured_p30  measured_p50  measured_p70  measured_p90      mean      ±σ     cov
-  mpc_v2+prior480            0.841         0.844         0.857         0.876         0.885     0.860   0.017     5/5
+  mpc_v2+prior480            0.839         0.841         0.854         0.873         0.882     0.858   0.017     5/5
   mpc_v2                     0.723         0.695         0.711         0.834         0.840     0.761   0.063     5/5
-  tpi                        0.706         0.758         0.751         0.688         0.708     0.722   0.027     5/5
-  pid                        0.690         0.681         0.683         0.777         0.772     0.720   0.044     5/5
+  pid                        0.690         0.682         0.683         0.777         0.772     0.721   0.044     5/5
+  tpi                        0.704         0.756         0.749         0.686         0.706     0.720   0.027     5/5
   mpc                        0.659         0.665         0.661         0.661         0.663     0.662   0.002     5/5
   bangbang                   0.602         0.594         0.601         0.638         0.634     0.614   0.018     5/5
 ```
@@ -66,8 +66,8 @@ mean over the rooms of each room's mean, and the per-room table under the
 matrix shows those room means. The 29 scenarios without a plant of their
 own run in every room; the nine that pin one (underfloor heating, a
 low-temperature supply, a pipe delay, a radiator for −15 °C, a heat pump)
-run once on it and count in every room. Each `*+indirect_<vendor>` row
-is one vendor preset.
+run once on it and count in every room. A `*+indirect_trv` row
+aggregates the four vendor presets, so its n is four times as large.
 
 The single-TRV runs spread over one worker process per CPU (`--jobs`);
 the full default run takes about five minutes on 14 cores.
@@ -92,7 +92,7 @@ reproducible. A single seed is one realisation, though: across five
 seeds the means of `mpc_v2`, `tpi`, `pid`, `mpc` and `heating_power`
 move by at most 0.010, but a single room × scenario cell moves by up to
 0.43 (`heating_power` on S16 in `measured_p50`), and the better of two
-controllers changes in 211 of 1540 cell × pair comparisons. Read the
+controllers changes in 214 of 1540 cell × pair comparisons. Read the
 matrix from one seed; read `--per-scenario` with `--seeds`.
 
 Run `uv run python -m tests.benchmark.runner --help` for the full flag list.
@@ -162,12 +162,12 @@ a controller wins.
   multi-day weather) where the disturbance cancels on both sides.
 * **BangBang ≈ 0.61** — noise floor. A deliberately naive on/off
   controller; anything close to BangBang has a problem. `heating_power`
-  (0.611), `default` (0.594) and `linear_p` (0.577) sit there or below:
+  (0.611), `default` (0.592) and `linear_p` (0.572) sit there or below:
   they leave the room below its setpoint, and the discomfort score counts
   every hour of that.
 * **Production controllers (`mpc_v2`, `tpi`, `pid`, `mpc`,
   `heating_power`) ≈ 0.61–0.76.** MPC v2 on the fixed 480 min prior
-  (`mpc_v2+prior480`) scores 0.86 above them, a start a new installation
+  (`mpc_v2+prior480`) scores 0.858 above them, a start a new installation
   does not get (see [MPC v2 as it ships](#mpc-v2-as-it-ships-mpc_v2)).
   Near the BangBang floor means a clear weakness in at least one
   dimension.
@@ -212,18 +212,18 @@ each of the five measured rooms):
 
 | σ | threshold | mpc_v2 | mpc_v2 learned | mpc_v2+prior480 | tpi | pid | mpc | heating_power | bangbang |
 |---|---|---|---|---|---|---|---|---|---|
-| 0.00 K | 0.1 K | 0.770 | 0.770 | 0.889 | 0.854 | 0.723 | 0.666 | 0.735 | 0.615 |
-| **0.02 K** | **0.1 K** | **0.761** | **0.760** | **0.860** | **0.722** | **0.720** | **0.662** | **0.611** | **0.614** |
-| 0.05 K | 0.1 K | 0.778 | 0.779 | 0.813 | 0.645 | 0.681 | 0.665 | 0.535 | 0.618 |
-| 0.00 K | 0.5 K | 0.751 | 0.784 | 0.892 | 0.867 | 0.620 | 0.620 | 0.719 | 0.577 |
-| 0.02 K | 0.5 K | 0.746 | 0.773 | 0.879 | 0.860 | 0.617 | 0.619 | 0.710 | 0.574 |
-| 0.05 K | 0.5 K | 0.730 | 0.745 | 0.864 | 0.826 | 0.609 | 0.626 | 0.679 | 0.566 |
+| 0.00 K | 0.1 K | 0.769 | 0.769 | 0.886 | 0.852 | 0.724 | 0.666 | 0.738 | 0.615 |
+| **0.02 K** | **0.1 K** | **0.761** | **0.760** | **0.858** | **0.720** | **0.721** | **0.662** | **0.611** | **0.614** |
+| 0.05 K | 0.1 K | 0.771 | 0.773 | 0.811 | 0.643 | 0.681 | 0.665 | 0.532 | 0.617 |
+| 0.00 K | 0.5 K | 0.742 | 0.774 | 0.886 | 0.866 | 0.620 | 0.620 | 0.715 | 0.577 |
+| 0.02 K | 0.5 K | 0.737 | 0.762 | 0.874 | 0.859 | 0.618 | 0.619 | 0.706 | 0.574 |
+| 0.05 K | 0.5 K | 0.722 | 0.739 | 0.858 | 0.823 | 0.610 | 0.627 | 0.683 | 0.567 |
 
 Bold is the default; the 0.5 K rows add an hourly report. TPI depends on
-the sensor most: on a noise-free 0.1 K sensor it scores 0.854, ahead of
-MPC v2 as it ships, at the default 0.02 K it falls to 0.722, level with
-PID, and at 0.05 K to 0.645, behind PID and MPC v1. On a 0.5 K sensor
-it scores 0.83–0.87
+the sensor most: on a noise-free 0.1 K sensor it scores 0.852, ahead of
+MPC v2 as it ships, at the default 0.02 K it falls to 0.720, level with
+PID, and at 0.05 K to 0.643, behind PID and MPC v1. On a 0.5 K sensor
+it scores 0.82–0.87
 at every noise level, ahead of MPC v2 as it ships in every 0.5 K row.
 Read the ranking of TPI, PID, `heating_power` and MPC v2 as dependent on
 the sensor. MPC v2 learns the sensor's reporting threshold from the steps
@@ -231,7 +231,7 @@ between readings, treats a repeated value as "still within that
 threshold" rather than as a fresh measurement, and weighs valve moves
 more heavily the coarser the threshold is. A noisy 0.1 K sensor reports
 uneven steps and so counts as somewhat coarser, which is why 0.05 K of
-noise costs MPC v2 no score here (it gains 0.017) while it costs TPI
+noise costs MPC v2 no score here (it gains 0.010) while it costs TPI
 0.077. MPC v2 on the fixed 480 min prior leads in every row.
 
 The `mpc_v2` column is MPC v2's first day. Every scenario starts with
@@ -241,10 +241,10 @@ show three. The `mpc_v2 learned` column starts every target bucket with
 the threshold already learned (`--learned-sensor`), which is where it
 stands once enough steps are stored; they survive restarts. On a 0.1 K
 sensor the two columns agree; on a 0.5 K sensor the learned threshold
-gains MPC v2 0.015–0.033, not enough to reach TPI. On a 1.0 K sensor with
-an hourly report, MPC v2 scores 0.733 on its first day and 0.769
-learned, TPI 0.854 (mean of three seeds). On the fixed 480 min prior
-MPC v2 scores 0.865 and 0.890 there. S05, a 1 K setpoint step on
+gains MPC v2 0.017–0.032, not enough to reach TPI. On a 1.0 K sensor with
+an hourly report, MPC v2 scores 0.722 on its first day and 0.758
+learned, TPI 0.851 (mean of three seeds). On the fixed 480 min prior
+MPC v2 scores 0.859 and 0.884 there. S05, a 1 K setpoint step on
 underfloor heating, which the sensor cannot show, scores 0.89 and 0.91
 on the prior, 0.80 and 0.85 as MPC v2 ships, and 0.73 for TPI.
 
@@ -356,8 +356,8 @@ score:
 | row | overall | comfort | actuator | energy |
 |---|---|---|---|---|
 | `mpc_v2` | 0.761 | 0.955 | 0.286 | 0.986 |
-| `mpc_v2+cold_start` | 0.761 | 0.957 | 0.284 | 0.986 |
-| `mpc_v2+prior480` | 0.860 | 0.967 | 0.599 | 0.987 |
+| `mpc_v2+cold_start` | 0.760 | 0.955 | 0.284 | 0.986 |
+| `mpc_v2+prior480` | 0.858 | 0.966 | 0.592 | 0.986 |
 
 The 1500 min prior costs actuator wear above all. The learning moves the
 mean little within a scenario, even stretched to days and weeks in the
@@ -371,8 +371,7 @@ few heat-up and cool-down phases or never fills the buffer;
 weeks. No scenario moves by more than 0.03 against `mpc_v2+cold_start`
 (mean over the rooms). The largest gains are S30 (+0.030) and S15
 (+0.028, where fits are accepted); the largest losses S05 (−0.027) and
-the winter weeks S37 and S38 (−0.023 and −0.025), which hold one
-setpoint.
+the winter week S37 (−0.017), which holds one setpoint.
 
 ### Known flow temperature (`mpc_v2+flow_temperature`)
 
@@ -480,9 +479,9 @@ and 439 points of travel on day 1 to 0.17 K and 552 on days 8–14;
 moves the valve least or about as little as the fixed prior (160–335
 points), but holds the room 0.24–0.81 K away from the setpoint on
 average, where MPC v2 as it ships stays within 0.03–0.37 K. In
-`measured_p70` and `measured_p90` every controller is still about 1.1 K
-below the setpoint in the first day's 10–22 h and does not move the
-valve there.
+`measured_p70` and `measured_p90` MPC v2 and PID are still about 1.15 K
+below the setpoint in the first day's 10–22 h and do not move the valve
+there; TPI is 1.3 K below and moves it about 100 points.
 
 The heat-loss rate does not learn the room's free cool-down. It is the
 drop of an idle stretch over the time to its lowest reading, and while
@@ -503,8 +502,9 @@ not what the controller intended. While a window is open, or when the
 controller stands down, the wrapper closes the valve instead of mapping
 a zero intent onto a setpoint, as BT turns the TRV off.
 
-Each row is one vendor preset over all single-TRV scenarios in the
-five measured rooms. The vendor parameters are heuristic operating points based
+Each row aggregates the four vendor presets × all single-TRV scenarios
+in the five measured rooms; `--controller tpi+indirect_tado` and the like
+run one preset. The vendor parameters are heuristic operating points based
 on observed user behaviour, **not calibrated truth** — read the row as
 "indicative for offset-mode TRVs in general", not as "calibrated for
 Tado specifically".
@@ -623,7 +623,8 @@ A scenario on `DEFAULT_ROOM` runs in each measured room; one that sets a
 plant of its own (built on `PROFILE_MEASURED_P50`, as the heat-source
 variants in `plant.py` are) runs on that plant alone. The timings are
 written for an RC2 room of 480 min: the runner stretches the duration
-for a slower room, not the events.
+for a slower room, not the events. A scenario whose length is that of a
+schedule record, as a weather week's, sets `stretches_with_plant=False`.
 Schedule shape generators (`step`, `ramp`, `pulse`, `piecewise_step`,
 `sinus_diurnal`, `stochastic_windows`, `solar_trapezoid`) live in
 `schedules.py`.
@@ -656,24 +657,12 @@ tests/benchmark/
 
 ## Where the rooms come from
 
-The five measured rooms are RC3 fits to 56 radiator-heated rooms in 23
-homes of the IDEAL Household Energy Dataset (Pullinger et al. 2021,
-Scientific Data 8:146; Edinburgh DataShare,
-doi:[10.7488/ds/2836](https://doi.org/10.7488/ds/2836), licensed
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)): the room
-temperature every 12 s, the radiator's flow and return pipe temperatures
-as its input, and the local outdoor temperature, fitted on seven days of
-the heating season and tested on the following three. RC3 predicted the
-test days better than RC2 in 80 % of 420 windows. The rooms are split
-into fifths by how fast they answer a step in radiator temperature;
-`measured_p10` to `measured_p90` each reproduce one fifth's median modes
-and steady-state gain. They answer half a radiator step in about 4 to 45
-hours, where the synthetic rooms the benchmark ran before took 0.5 to 6.
-The homes are all in and around Edinburgh, the input is a pipe clamp and
-not the radiator surface, the fit has no model of occupancy or sun, and
-the radiator side (time constant, gain, flow temperature) is assumed.
+The five measured rooms are RC3 fits to radiator-heated rooms of the IDEAL
+Household Energy Dataset (Pullinger et al. 2021, Scientific Data 8:146;
+doi:[10.7488/ds/2836](https://doi.org/10.7488/ds/2836)), licensed
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 [DESIGN.md §8](DESIGN.md#measured-rooms) gives the method, the filters,
-the parameters and these limits in full.
+the parameters and the limits.
 
 ## Plant-fit demo
 
