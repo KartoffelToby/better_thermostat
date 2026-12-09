@@ -3,8 +3,8 @@
 Pure-simulation comparison framework for Better Thermostat's calibration
 controllers (`mpc_v2`, `mpc`, `pid`, `tpi`) against reproducible thermal-dynamics
 scenarios in rooms fitted to measured homes. No Home Assistant runtime and
-no hardware; the measured rooms are five parameter sets, and every result
-is a deterministic function of code + seeds.
+no hardware; the rooms are parameter sets fitted to 40 rooms of 20 homes,
+and every result is a deterministic function of code + seeds.
 
 This README covers *running* the benchmark and *reading* its output. For
 *why* it is designed this way — the simulation approach, the oracle
@@ -17,10 +17,12 @@ see [`DESIGN.md`](DESIGN.md).
 uv run python -m tests.benchmark.runner
 ```
 
-runs every scenario in each of the five measured rooms (see
-[Where the rooms come from](#where-the-rooms-come-from)) and prints a
+runs every scenario in each of the 20 training rooms (see
+[Rooms, holdout and intervals](#rooms-holdout-and-intervals)) and prints a
 controller × dimension score matrix, the mean over the rooms, followed by
-each controller's overall score per room:
+each controller's overall mean with its 95 % interval and a comparison of
+each controller with the one ranked next below it. The example below is
+from the five named measured rooms (`--rooms quintiles --per-room`):
 
 ```text
 [single-TRV, mean over the 5 measured rooms]
@@ -64,30 +66,33 @@ discipline is plant-dependent; a high σ on `comfort` means setpoint
 tracking is scenario-dependent.
 
 **n** is the number of runs aggregated into the row: 38 scenarios in
-each of five rooms. Every room holds the same 38 runs, so the row is the
-mean over the rooms of each room's mean, and the per-room table under the
-matrix shows those room means. The 29 scenarios without a plant of their
-own run in every room; the nine that pin one (underfloor heating, a
-low-temperature supply, a pipe delay, a radiator for −15 °C, a heat pump)
-run once on it and count in every room. A `*+indirect_trv` row
-aggregates the four vendor presets, so its n is four times as large.
+each room of the set. Every room holds the same 38 runs, so the row is
+the mean over the rooms of each room's mean; `--per-room` prints those
+room means. The 29 scenarios without a plant of their own run in every
+room; the nine that pin one (underfloor heating, a low-temperature
+supply, a pipe delay, a radiator for −15 °C, a heat pump) run once on it
+and count in every room. A `*+indirect_trv` row aggregates the four
+vendor presets, so its n is four times as large.
 
 The single-TRV runs spread over one worker process per CPU (`--jobs`);
-the full default run takes about five minutes on 14 cores.
+the full default run takes about eight minutes on 14 cores.
 
 ## Common runs
 
 | Command | What it shows |
 |---|---|
-| `uv run python -m tests.benchmark.runner` | All controllers × all scenarios × the five measured rooms (default) |
+| `uv run python -m tests.benchmark.runner` | All controllers × all scenarios × the 20 training rooms (default) |
+| `uv run python -m tests.benchmark.runner --compare mpc_v2 pid` | Only the two controllers, with their difference, its interval and a verdict |
+| `uv run python -m tests.benchmark.runner --rooms holdout` | The 20 holdout rooms, to confirm a change decided on the training rooms; never tune against them |
+| `uv run python -m tests.benchmark.runner --rooms quintiles --per-room` | The five named measured rooms, one column each |
 | `uv run python -m tests.benchmark.runner --controller mpc --scenario S01_setpoint_step_small` | One controller × one scenario |
 | `uv run python -m tests.benchmark.runner --profile longevity_first` | Re-weight toward actuator wear |
 | `uv run python -m tests.benchmark.runner --per-scenario` | Add per-scenario detail table |
 | `uv run python -m tests.benchmark.runner --per-scenario --seeds 5` | Average every cell over five sensor-noise seeds, plus each cell's spread |
 | `uv run python -m tests.benchmark.runner --multi-trv` | Add multi-TRV matrices (parallel radiators sharing one room) |
-| `uv run python -m tests.benchmark.runner --plant measured_p90` | Every scenario on one plant (`measured_p10` … `measured_p90`, `underfloor`; `all` for each) |
-| `uv run python -m tests.benchmark.runner --plant-sweep` | The measured rooms with the default sensor in every scenario and an equal-percentage valve, one matrix per room |
-| `uv run python -m tests.benchmark.service_runner` | Two weeks of service in each measured room, scored day by day ([Service runs](#service-runs-service_runner)) |
+| `uv run python -m tests.benchmark.runner --plant measured_p90` | Every scenario on one plant (`measured_p10` … `measured_p90`, `underfloor`, a fitted room such as `ideal_65_hall731`; `all` for every named one) |
+| `uv run python -m tests.benchmark.runner --plant-sweep --rooms quintiles` | The rooms of the set with the default sensor in every scenario and an equal-percentage valve, one matrix per room |
+| `uv run python -m tests.benchmark.service_runner` | Two weeks of service in each training room, scored day by day ([Service runs](#service-runs-service_runner)) |
 | `uv run python -m tests.benchmark.runner --report-threshold 0.5 --heartbeat-s 3600 --learned-sensor` | A sensor that reports on a 0.5 K change or hourly, with MPC v2 past its first days |
 
 Each scenario draws its sensor noise from a fixed seed, so every run is
@@ -96,7 +101,36 @@ seeds the means of `mpc_v2`, `tpi`, `pid`, `mpc` and `heating_power`
 move by at most 0.010, but a single room × scenario cell moves by up to
 0.43 (`heating_power` on S16 in `measured_p50`), and the better of two
 controllers changes in 214 of 1540 cell × pair comparisons. Read the
-matrix from one seed; read `--per-scenario` with `--seeds`.
+matrix from one seed; read `--per-scenario` with `--seeds`, and a
+difference between two controllers from its interval (below).
+
+## Rooms, holdout and intervals
+
+The rooms are fitted to the IDEAL dataset (`rooms.py`, DESIGN.md §8):
+56 rooms, of which 16 are excluded because their radiator, as assumed,
+cannot hold every scenario. The other 40 are split by home into 20
+training and 20 holdout rooms, with four rooms of each fifth by response
+time on each side. The split is fixed.
+
+* **Training rooms** (`--rooms train`, the default) rank the controllers.
+  Tune against them.
+* **Holdout rooms** (`--rooms holdout`) confirm a change once it is
+  decided on the training rooms. Never tune against them: a change
+  adjusted until it passes there has seen them, and they no longer
+  confirm anything. The report repeats the rule.
+* **Gate rooms** (`--rooms gate`) are the regression gate's five training
+  rooms, one per fifth.
+* **Quintile rooms** (`--rooms quintiles`) are the five named measured
+  rooms, `measured_p10` … `measured_p90`.
+
+Under the matrix each controller's overall mean carries a 95 % interval
+from a bootstrap that resamples rooms and scenarios (seeds averaged in
+each cell, 4000 draws, fixed seed), and each controller is compared with
+the next one down: the difference of the means, its interval, and
+`better`, `worse` or `not distinguishable` (the interval holds zero).
+The comparison is paired, so a room or scenario that is hard for both
+cancels out. `--compare A B` adds any pair, and without `--controller`
+runs only the compared controllers. DESIGN.md §9 gives the method.
 
 Run `uv run python -m tests.benchmark.runner --help` for the full flag list.
 
@@ -404,6 +438,11 @@ uv run python -m tests.benchmark.service_runner \
     --controller mpc_v2 --controller mpc_v2+prior480 --seeds 3
 ```
 
+It runs in the training rooms unless `--rooms` or `--plant` says
+otherwise. Its headline gives each controller's mean over the measured
+rooms with a 95 % interval from a bootstrap over the rooms, compares
+adjacent ranks, and takes `--compare A B` as the runner does.
+
 A scenario run starts every controller fresh and lasts hours. A service
 run keeps one controller in one room for days, so what MPC v2 learns on
 one day (the heat-loss rate, a re-identified plant, the state of each
@@ -440,12 +479,13 @@ The report prints, per controller and room:
   with the prior τ it gives, clamped to 60–2000 min as the prior is
   (`--per-day` adds every day);
 * the headline: the mean days 8–14 score over the measured rooms with
-  equal weights, ranked by that mean. Each room's regret is the better of
+  equal weights and its 95 % interval from a bootstrap over the rooms,
+  ranked by that mean, then each controller against the next one down. Each room's regret is the better of
   TPI and PID in that room minus the controller's score, and the room
   with the largest regret is named; `!` marks a regret above 0.05
   (`--regret-threshold`) and never changes the order. TPI and PID run in
   every service run for this, requested or not. Without `--plant` the
-  rooms are the five measured ones (`--plant-set rooms`); a room added
+  rooms are the training rooms (`--rooms` picks another set); a room added
   with `--plant underfloor` follows in a block of its own marked
   "(assumed)", in the measured order, and ranks nothing.
 
@@ -635,7 +675,7 @@ SXX_MY_SCENARIO = ScenarioConfig(
 ```
 
 Add the constant to the `ALL_SCENARIOS` dict at the bottom of the file.
-A scenario on `DEFAULT_ROOM` runs in each measured room; one that sets a
+A scenario on `DEFAULT_ROOM` runs in each room of the set; one that sets a
 plant of its own (built on `PROFILE_MEASURED_P50`, as the heat-source
 variants in `plant.py` are) runs on that plant alone. Times are wall
 clock and the same in every room. The run starts from the steady state
@@ -653,7 +693,8 @@ Schedule shape generators (`step`, `ramp`, `pulse`, `piecewise_step`,
 
 ```text
 tests/benchmark/
-├── plant.py              RC2 / RC3 thermal plant, measured rooms, heat-source variants
+├── plant.py              RC2 / RC3 thermal plant, named measured rooms, heat-source variants
+├── rooms.py              The 56 fitted rooms, their training / holdout split and the gate's rooms
 ├── multi_trv_plant.py    N parallel radiators sharing one room
 ├── multi_zone_plant.py   One radiator per air zone, zones exchanging heat
 ├── sensor.py             Room sensor (lag, resolution, reporting, faults) + TRV sensor
@@ -664,7 +705,8 @@ tests/benchmark/
 ├── weather/              Synthetic AR(1) outdoor + solar generator
 ├── metrics.py            Comfort, actuator, energy metrics from a time series
 ├── scoring.py            0..1 dimension scores + UserProfile weighting
-├── reporter.py           Score-matrix rendering
+├── reporter.py           Score-matrix and headline rendering
+├── bootstrap.py          Intervals and paired comparisons over rooms and scenarios
 ├── adapters/             Controller adapters; oracle.py is the reference
 ├── runner.py             CLI entry point
 ├── multi_trv_runner.py   Drives the multi-TRV plant
@@ -677,12 +719,14 @@ tests/benchmark/
 
 ## Where the rooms come from
 
-The five measured rooms are RC3 fits to radiator-heated rooms of the IDEAL
-Household Energy Dataset (Pullinger et al. 2021, Scientific Data 8:146;
+The rooms are RC3 fits to radiator-heated rooms of the IDEAL Household
+Energy Dataset (Pullinger et al. 2021, Scientific Data 8:146;
 doi:[10.7488/ds/2836](https://doi.org/10.7488/ds/2836)), licensed
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). `rooms.py`
+lists the fitted parameters of all 56; the five named measured rooms
+reproduce one fifth of them each.
 [DESIGN.md §8](DESIGN.md#measured-rooms) gives the method, the filters,
-the parameters and the limits.
+the parameters, the split and the limits.
 
 ## Plant-fit demo
 
@@ -713,8 +757,8 @@ uv run pytest tests/benchmark/tests
 ```
 
 `tests/test_regression_gate.py` runs `mpc`, `mpc_v2`, `mpc_v2+prior480`,
-`pid`, `tpi` and `default` over five scenarios in each of the five
-measured rooms (about 25 s) and holds each controller's mean score per
+`pid`, `tpi` and `default` over five scenarios in each of the five gate
+rooms (about a minute) and holds each controller's mean score per
 dimension above a floor recorded in `_FLOORS`, about 0.02 below the
 current value. A floor more than 0.04 below the measured mean
 fails as well, and the message names the value to record. A change that

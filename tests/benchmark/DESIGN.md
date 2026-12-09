@@ -39,7 +39,7 @@ the *per-dimension breakdown* are what carry meaning.
 ### Pure simulation, fully deterministic
 
 No Home Assistant runtime, no hardware, no recorded data at run time:
-the measured rooms (§8) are five parameter sets fitted once. Every result is
+the rooms (§8) are parameter sets fitted once. Every result is
 a deterministic function of *code + seeds*. The same commit always
 produces the same matrix. This is what makes the benchmark usable as a
 regression gate: a number that moves is a number that a code change moved,
@@ -537,7 +537,8 @@ measure of the plant's capacity, in which a naive controller ties the
 reference. The two synthetic winter weeks reach about −15 °C and therefore run
 on `PROFILE_COLD_CLIMATE`, whose radiator is sized for that design
 temperature; the median room's own radiator needs 86 % at −15 °C. A
-scenario that runs in every room is checked in each measured room.
+scenario that runs in every room is checked in each named measured room
+and each fitted room of the split.
 
 ### H — Lifecycle & operational (real-world operation)
 
@@ -557,8 +558,8 @@ state handling and command throughput — and indirectly adaptation (§4).
 |---|---|
 | `S14_nightly_setback` | Setback → wake-up → setback. |
 | `S15_daily_cycle` (24 h) | Morning / away / evening / night profile. |
-| `S16_vacation` (5 d frost-protect, 11 d back) | Long idle then return. |
-| `S30_frost_drift_recovery` (7 d frost, 11 d recovery scored) | Recovery from deep setback. |
+| `S16_vacation` (5 d frost-protect, 13 d back) | Long idle then return. |
+| `S30_frost_drift_recovery` (7 d frost, 14 d recovery scored) | Recovery from deep setback. |
 
 *Why:* real thermostats run setback schedules; behaviour across day/night
 and after long idle is part of everyday use.
@@ -636,13 +637,16 @@ included (`test_wall_clock_scenarios.py`).
 
 **Long enough to settle.** A scenario about settling after a step lasts
 until a controller without foresight that knows the plant has settled in
-every measured room (on its own plant where it pins one), with a scored
+every named measured room and every room of the split (on its own plant
+where it pins one), with a scored
 phase at least twice its longest settling time, rounded up to whole hours below a day and to
 whole days above. The length is the same in every room; scores are per
 hour or per day of the run, so the length weighs a scenario's event
 against the other scenarios, not one room against another.
 `test_wall_clock_scenarios.py` holds every scenario outside the kept
-groups below to the rule, against the reference's run without foresight.
+groups below to the rule, against the reference's run without foresight,
+in the named rooms and in the split room where that run settles slowest
+(found by a sweep of all 40).
 The settling times in the table and the list below are those of the
 steady-state oracle (`SteadyStateOracleAdapter`); the run without
 foresight settles within the rule in every room. For S20 the table gives
@@ -655,24 +659,25 @@ valve curve and never settles there.
 | S35 sample jitter | 4 h | 24 h | 10.0 h (p90) | the S01 step under jittered reports |
 | S02 setpoint step 19 → 23 | 5 h | 5 d | 53.6 h (p90) | settling step |
 | S03 frost to comfort 12 → 21 | 12 h | 9 d | 106.2 h (p90) | recovery from a deep setback takes days in a slow room; the tail is where controllers differ |
-| S04 setpoint drop 22 → 19 | 5 h | 3 d | 26.9 h (p90) | settling step |
-| S09 window open 5 min | 4 h | 7 h | 2.8 h (p70, p90) | recovery after the window |
+| S04 setpoint drop 22 → 19 | 5 h | 6 d | 62.4 h (`ideal_208_utility1939`, without foresight) | settling step |
+| S06 setpoint 20 → 22 → 21 | 5 h | 8 h | 3.1 h (`ideal_105_bedroom1114`, without foresight) | mid-transient re-planning |
+| S09 window open 5 min | 4 h | 12 h | 4.9 h (`ideal_145_bedroom1350`, without foresight) | recovery after the window |
 | S10 window open 20 min | 6 h | 2 d | 17.6 h (p70) | recovery after the window |
 | S13 cold start 15 → 20 | 6 h | 5 d | 50.7 h (p90) | recovery from a room held 5 K below |
-| S16 vacation, return to 20 | 6 d | 16 d | 128.7 h (p90) after the return | recovery from 8 °C |
+| S16 vacation, return to 20 | 6 d | 18 d | 146.3 h (`ideal_227_bedroom2100`, without foresight) after the return | recovery from 8 °C |
 | S28 indirect-TRV step 19 → 21 | 4 h | 3 d | 26.0 h (p90) | settling step |
-| S30 frost recovery 12 → 21 | 7 d 8 h | 18 d | 123.0 h (p90) after the return | recovery from 12 °C; the week at frost stays, it is the controllers' week |
+| S30 frost recovery 12 → 21 | 7 d 8 h | 21 d | 158.0 h (`ideal_227_bedroom2100`, without foresight) after the return | recovery from 12 °C; the week at frost stays, it is the controllers' week |
 | S05 underfloor step | 8 h | 2 d | 17.9 h | settling step on its own plant |
 | S23 42 °C supply, 15 → 21 | 12 h | 6 d | 61.6 h | recovery on its own plant |
 | S27 step through a pipe delay | 4 h | 2 d | 12.5 h | settling step on its own plant |
 | S33 underfloor asymmetric | 16 h | 2 d | 13.7 h | settling step on its own plant |
-| S20 valve deadband, 20 → 21 | 3 h | 4 h | 1.6 h (p90) | settling step on a deadband valve |
+| S20 valve deadband, 20 → 21 | 3 h | 5 h | 2.1 h (`ideal_208_bedroom1937`) | settling step on a deadband valve |
 
 Kept at their designed length:
 
-* **The rule holds already.** S06 (the oracle settles within 2.4 h of a
-  5 h phase), and S07, S08, S11, S12, S18, S19, S21, S22, S24, S29, S31
-  and S32, whose oracle starts in the band and never leaves it.
+* **The rule holds already.** S07, S08, S11, S12, S18, S19, S21, S22,
+  S24, S29, S31 and S32, whose oracle starts in the band and never
+  leaves it.
 * **A schedule sets the length.** S14 (setback, wake-up, setback), S15
   (a day), S25 (a demand-response event) and S36 (a user whipping the
   setpoint for an hour) follow a schedule on the clock; more hours would
@@ -821,6 +826,47 @@ The fit scripts are not part of this repository: they need pandas, numba
 and SciPy, which the project does not depend on. The steps above are
 complete enough to repeat them.
 
+### The rooms a matrix runs in
+
+The five profiles above are named rooms: `measured_p50` carries the
+pinned plants of §7 G, and `--plant` and `--rooms quintiles` run them.
+The ranking comes from the fitted rooms themselves, listed in `rooms.py`
+with their parameters, `t50` and side of the split (the parameters, not
+the data; attribution as above). Each keeps the assumed radiator side of
+the profiles.
+
+**Excluded rooms.** Sixteen of the 56 cannot hold some scenario's
+setpoint with the valve at most 90 % open: their fitted coupling is weak
+(`G` 0.35–0.48), and with the assumed radiator the cold scenarios
+saturate them, so a run there measures the radiator rather than the
+controller (the headroom rule of `test_scenario_feasibility.py`). The
+fit's constant gain holds people, cooking and sun, which the simulator
+leaves out, so these are most likely rooms whose own gains made their
+radiator look weaker than it is. They stay in the table, marked
+`EXCLUDED`; `test_rooms.py` holds each of them to the reason. The other
+40 rooms are in 20 homes.
+
+**Training and holdout rooms.** The 40 are split into 20 training and
+20 holdout rooms by home, so no home has rooms on both sides: rooms of
+one home share a building, a boiler and a household, and a split that
+put them on both sides would let the holdout rooms repeat what the
+training rooms already showed. The split is stratified by `t50`: each
+fifth of the 40, from the fastest to the slowest, has four rooms on each
+side. Of the assignments of the 20 homes that balance every fifth, the
+split is the one whose sides have the closest median `t50` (the medians
+differ by 19 min). It is committed, never drawn again.
+
+The training rooms rank the controllers by default (`--rooms train`,
+also for the service runs), and a change to a controller may be tuned
+against them. The holdout rooms (`--rooms holdout`) only confirm a change
+that was decided on the training rooms; they are never tuned against. A
+change that was tried on them, failed and was adjusted until it passed
+has been tuned against them, and they no longer say whether it
+generalises. The regression gate runs five training rooms
+(`--rooms gate`), in each fifth the training room nearest that fifth's
+median training `t50`, so its floors never hold a change to a holdout
+room.
+
 ### Sensor (`sensor.py`)
 
 Two time-domain effects plus fault injection:
@@ -882,6 +928,29 @@ Then read *across* the dimension columns, not just `overall`:
   against wear/energy differently; pick the profile that matches the
   deployment.
 
+### Is a difference real?
+
+A matrix mean is one draw: other homes would give other rooms, another
+library other events, and another seed other noise. Under the score
+matrix the runner prints each controller's overall mean with a 95 %
+interval and compares each controller with the one ranked next below it
+(`bootstrap.py`). The interval comes from a bootstrap that resamples the
+rooms and the scenarios with replacement, independently, 4000 times;
+each cell is the mean over its noise seeds, so the seeds sit inside the
+cells. Resampling both axes of a crossed grid errs wide (Owen 2007), so
+an interval is, if anything, too long.
+
+Two controllers are compared on the same draws: the difference of their
+means is taken draw by draw, so what both share, a hard room or a hard
+scenario, cancels out of it. The verdict is `better` when the whole
+interval of the difference lies above zero, `worse` when it lies below,
+and `not distinguishable` otherwise. `--compare A B` prints it for any
+pair. The draws come from a fixed seed, so a report repeats to the digit.
+
+A verdict says whether a difference survives other rooms and other
+scenarios like these ones. It does not say the difference matters: a
+gain of 0.002 can be `better` when every room shows it.
+
 ---
 
 ## §10 — What not to conclude
@@ -900,6 +969,9 @@ Then read *across* the dimension columns, not just `overall`:
   extra credit: a missed setpoint is charged once, in comfort, and a
   saving under sun goes unrewarded. If you would trade comfort for
   savings, read the columns separately.
+* **A tuned controller has seen the training rooms.** Its lead there
+  includes what it learned of those rooms. Only the holdout rooms, run
+  once the change is decided, say whether the lead carries over (§8).
 * **Not a deployment validation.** The benchmark spots regressions,
   compares controllers on equal footing, and localises a weakness to a
   dimension. Confirming real-world quality still needs hardware field
