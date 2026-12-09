@@ -8,7 +8,8 @@ from tests.benchmark import service_runner
 from tests.benchmark.adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
 from tests.benchmark.adapters.tpi_adapter import TpiAdapter
 from tests.benchmark.metrics import TimeSeries
-from tests.benchmark.plant import PROFILE_REAL_LIVING_ROOM_RC3, PROFILE_STANDARD
+from tests.benchmark.plant import PROFILE_MEASURED_P50, PROFILE_MEASURED_P90
+from tests.benchmark.runner import MEASURED_ROOMS
 from tests.benchmark.scenarios import ALL_SCENARIOS
 from tests.benchmark.service_runner import (
     STEP_SECONDS,
@@ -97,9 +98,9 @@ def test_periods_cut_to_the_service() -> None:
 
 
 def test_a_day_is_a_day_on_a_slow_room() -> None:
-    """A day of service is a calendar day in a slow RC3 room as well."""
+    """A day of service is a calendar day in the slowest measured room as well."""
     series = simulate_service(
-        TpiAdapter(), PROFILE_REAL_LIVING_ROOM_RC3, setback_sine(1), days=1, seed=0
+        TpiAdapter(), PROFILE_MEASURED_P90, setback_sine(1), days=1, seed=0
     )
     assert series.t_s[0] == 0.0
     assert series.t_s[-1] == SECONDS_PER_DAY - STEP_SECONDS
@@ -109,7 +110,7 @@ def test_a_day_is_a_day_on_a_slow_room() -> None:
 def test_days_split_at_midnight_with_equal_samples() -> None:
     """Every day is scored on its own samples, all days the same count."""
     series = simulate_service(
-        TpiAdapter(), PROFILE_STANDARD, setback_sine(2), days=2, seed=0
+        TpiAdapter(), PROFILE_MEASURED_P50, setback_sine(2), days=2, seed=0
     )
     first, second = (
         series.window(d * SECONDS_PER_DAY, (d + 1) * SECONDS_PER_DAY) for d in range(2)
@@ -123,14 +124,14 @@ def test_a_scenario_shorter_than_the_service_raises() -> None:
     """The weather slice ends with the scenario, so no run outlasts it."""
     with pytest.raises(ValueError, match="shorter"):
         simulate_service(
-            TpiAdapter(), PROFILE_STANDARD, setback_sine(1), days=2, seed=0
+            TpiAdapter(), PROFILE_MEASURED_P50, setback_sine(1), days=2, seed=0
         )
 
 
-def test_two_days_on_standard_learn_and_repeat() -> None:
+def test_two_days_in_the_median_room_learn_and_repeat() -> None:
     """A two-day MPC v2 service attempts fits, moves the rate and repeats."""
     result = run_service(
-        MpcV2ProductionAdapter, PROFILE_STANDARD, setback_sine(2), days=2, seed=0
+        MpcV2ProductionAdapter, PROFILE_MEASURED_P50, setback_sine(2), days=2, seed=0
     )
     learning = result.learning
     assert learning is not None
@@ -138,7 +139,7 @@ def test_two_days_on_standard_learn_and_repeat() -> None:
     assert learning.heat_loss_rate_per_day[-1] != pytest.approx(0.01, abs=1e-6)
     assert len(result.day_metrics) == len(result.day_views) == 2
     again = run_service(
-        MpcV2ProductionAdapter, PROFILE_STANDARD, setback_sine(2), days=2, seed=0
+        MpcV2ProductionAdapter, PROFILE_MEASURED_P50, setback_sine(2), days=2, seed=0
     )
     assert again == result
 
@@ -147,7 +148,12 @@ def test_a_restart_keeps_the_learning_trace() -> None:
     """The trace observes the service, so it runs on through a restart."""
     adapter = MpcV2ProductionAdapter()
     series = simulate_service(
-        adapter, PROFILE_STANDARD, setback_sine(1), days=1, seed=0, restart_at_day=0.5
+        adapter,
+        PROFILE_MEASURED_P50,
+        setback_sine(1),
+        days=1,
+        seed=0,
+        restart_at_day=0.5,
     )
     trace = adapter.learning_trace()
     assert trace[0].t < 0.5 * SECONDS_PER_DAY < trace[-1].t
@@ -185,24 +191,27 @@ def test_headline_threshold_is_configurable() -> None:
     assert not strict.flagged
 
 
-def test_rc3_rooms_are_assumed() -> None:
-    """A room with a wall layer is reported apart, as an assumption."""
-    assert service_runner.is_assumed("standard_rc3")
-    assert service_runner.is_assumed("realistic")
-    assert not service_runner.is_assumed("fast_small")
+def test_measured_rooms_are_measured_and_the_rest_assumed() -> None:
+    """The measured rooms rank; underfloor heating is reported apart."""
+    assert service_runner.ROOM_SET == MEASURED_ROOMS
+    for room in MEASURED_ROOMS:
+        assert not service_runner.is_assumed(room)
+    assert service_runner.is_assumed("underfloor")
 
 
-def test_cli_runs_references_and_splits_rc3(capsys: pytest.CaptureFixture[str]) -> None:
-    """TPI and PID run for the regret, and RC3 rooms sit in their own block."""
+def test_cli_runs_references_and_splits_assumed_rooms(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """TPI and PID run for the regret, and assumed rooms sit in their own block."""
     assert (
         service_runner.main(
             [
                 "--days",
                 "1",
                 "--plant",
-                "standard",
+                "measured_p10",
                 "--plant",
-                "standard_rc3",
+                "underfloor",
                 "--jobs",
                 "1",
             ]
@@ -213,9 +222,10 @@ def test_cli_runs_references_and_splits_rc3(capsys: pytest.CaptureFixture[str]) 
     assert "(tpi, pid run for the regret, not requested)" in out
     assert out.count("(tpi, pid run for the regret, not requested)") == 1
     assert "Headline, day 1:" in out
-    assert "RC2 rooms, ranked by the mean" in out
-    assert "RC3 rooms (assumed), in the RC2 order" in out
-    assert "standard_rc3 (assumed)" in out
+    assert "Measured rooms, ranked by the mean" in out
+    assert "Assumed rooms, in the measured order" in out
+    assert "underfloor (assumed)" in out
+    assert "measured_p10 (assumed)" not in out
 
 
 def _headline_controllers(out: str, title: str) -> list[str]:
@@ -227,14 +237,14 @@ def _headline_controllers(out: str, title: str) -> list[str]:
 def test_assumed_rooms_alone_keep_the_requested_order(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Without an RC2 room the assumed rooms rank nothing either."""
-    argv = ["--days", "1", "--plant", "standard_rc3", "--jobs", "1"]
+    """Without a measured room the assumed rooms rank nothing either."""
+    argv = ["--days", "1", "--plant", "underfloor", "--jobs", "1"]
     assert (
         service_runner.main([*argv, "--controller", "tpi", "--controller", "pid"]) == 0
     )
     out = capsys.readouterr().out
-    assert "RC2 rooms" not in out
-    title = "RC3 rooms (assumed), in the requested order"
+    assert "Measured rooms" not in out
+    title = "Assumed rooms, in the requested order"
     assert _headline_controllers(out, title) == ["tpi", "pid"]
     assert (
         service_runner.main([*argv, "--controller", "pid", "--controller", "tpi"]) == 0
@@ -251,7 +261,7 @@ def test_cli_ladder_with_seeds_and_restart_matches_across_workers(
         "--days",
         "1",
         "--plant",
-        "standard",
+        "measured_p10",
         "--ladder",
         "--per-day",
         "--restart-at-day",
@@ -268,7 +278,7 @@ def test_cli_ladder_with_seeds_and_restart_matches_across_workers(
     assert "2 seed(s); restart at day 0.5" in serial
     assert "'!' above 0.50" in serial
     assert "rate per day:" in serial
-    ladder_rows = _headline_controllers(serial, "RC2 rooms, ranked by the mean")
+    ladder_rows = _headline_controllers(serial, "Measured rooms, ranked by the mean")
     assert set(ladder_rows) == {*service_runner.LADDER, "tpi", "pid"}
     assert serial.count("seed 0  first") == serial.count("seed 1  first") > 0
 

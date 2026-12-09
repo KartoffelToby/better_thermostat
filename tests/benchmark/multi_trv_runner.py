@@ -40,6 +40,8 @@ def _equivalent_single_plant(params: MultiTrvPlantParams) -> PlantParams:
         gain_heater=sum(params.gain_heaters),
         coupling_rad_room=sum(params.coupling_rad_room),
         T_water=params.T_water,
+        tau_wall_min=params.tau_wall_min,
+        r_room_wall=params.r_room_wall,
     )
 
 

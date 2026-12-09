@@ -15,11 +15,11 @@ Usage::
         --controller mpc_v2 --controller mpc_v2+prior480 --seeds 3 \\
         [--per-day] [--ladder] [--restart-at-day N] [--jobs N]
 
-The headline is the mean of the last period's score over the RC2 rooms,
-with each room's regret against the better of TPI and PID in that room;
-the RC3 rooms are reported beside it as "(assumed)", since their wall
-layers are assumptions. TPI and PID run in every service run, requested
-or not, because the regret needs them.
+The headline is the mean of the last period's score over the measured
+rooms, with each room's regret against the better of TPI and PID in that
+room; any other room requested with ``--plant`` (underfloor heating) is
+reported beside it as "(assumed)" and ranks nothing. TPI and PID run in
+every service run, requested or not, because the regret needs them.
 """
 
 from __future__ import annotations
@@ -50,13 +50,15 @@ from .adapters.mpc_v2_production_adapter import (
     MpcV2ProductionAdapter,
 )
 from .metrics import MetricValues, TimeSeries, compute_metrics
-from .plant import PlantParams, PlantState, TwoStatePlant
+from .plant import PlantParams, PlantState, TwoStatePlant, wall_temperature_at_rest
 from .runner import (
     ADAPTER_FACTORIES,
+    MEASURED_ROOMS,
     PLANT_PROFILES,
     _drive_adapter,
     _SingleTrvFacade,
     _stabilise_plant,
+    is_measured,
 )
 from .scenarios import ScenarioConfig
 from .scoring import PROFILES, DimensionScores, UserProfile, compute_scores
@@ -72,16 +74,8 @@ STABILISATION_MINUTES = 60.0
 VIEW_START_HOUR = 10.0
 VIEW_END_HOUR = 22.0
 
-#: The rooms of ``--plant-set rooms``: the RC2 rooms and the RC3 profiles.
-ROOM_SET = (
-    "standard",
-    "fast_small",
-    "real_living_room",
-    "real_kitchen",
-    "standard_rc3",
-    "real_living_room_rc3",
-    "realistic",
-)
+#: The rooms of ``--plant-set rooms``: the measured rooms.
+ROOM_SET = MEASURED_ROOMS
 
 #: The controllers each room's regret is measured against.
 REFERENCE_CONTROLLERS = ("tpi", "pid")
@@ -207,7 +201,16 @@ def simulate_service(
         ),
     )
     simulated = TwoStatePlant(
-        plant, PlantState(T_room=scenario.initial.T_room, T_rad=scenario.initial.T_rad)
+        plant,
+        PlantState(
+            T_room=scenario.initial.T_room,
+            T_rad=scenario.initial.T_rad,
+            T_wall=wall_temperature_at_rest(
+                plant.r_room_wall,
+                scenario.initial.T_room,
+                scenario.outdoor_schedule(0.0),
+            ),
+        ),
     )
     _stabilise_plant(simulated, run_scenario, STABILISATION_MINUTES, STEP_SECONDS)
     facade = _SingleTrvFacade(
@@ -436,8 +439,8 @@ def _run_unit(unit: _Unit) -> ServiceResult:
 
 
 def is_assumed(plant_name: str) -> bool:
-    """Return whether a room carries an assumed wall layer (an RC3 profile)."""
-    return PLANT_PROFILES[plant_name].tau_wall_min > 0.0
+    """Return whether a room is assumed rather than fitted to measured data."""
+    return not is_measured(plant_name)
 
 
 @dataclass(frozen=True)
@@ -644,10 +647,10 @@ def render_report(
                         )
 
     scores = {key: period_mean(v, last) for key, v in mean_daily.items()}
-    rc2 = [room for room in rooms if not is_assumed(room)]
-    rc3 = [room for room in rooms if is_assumed(room)]
-    # The assumed rooms rank nothing: they keep the RC2 order, or the
-    # requested order when no RC2 room ran.
+    measured = [room for room in rooms if not is_assumed(room)]
+    assumed = [room for room in rooms if is_assumed(room)]
+    # The assumed rooms rank nothing: they keep the measured order, or the
+    # requested order when no measured room ran.
     ranking: list[str] = list(shown)
     lines.append("")
     lines.append(
@@ -657,11 +660,11 @@ def render_report(
     if implicit:
         lines.append(f"({', '.join(implicit)} run for the regret, not requested)")
     for title, block in (
-        ("RC2 rooms, ranked by the mean", rc2),
+        ("Measured rooms, ranked by the mean", measured),
         (
-            "RC3 rooms (assumed), "
-            + ("in the RC2 order" if rc2 else "in the requested order"),
-            rc3,
+            "Assumed rooms, "
+            + ("in the measured order" if measured else "in the requested order"),
+            assumed,
         ),
     ):
         if not block:
@@ -672,7 +675,7 @@ def render_report(
             f"{'controller':<{width}}{'mean':>8}{'regret':>9}  {'room':<{room_width}}"
         )
         rows = headline(scores, shown, block, regret_threshold)
-        if block is rc2:
+        if block is measured:
             ranking = [row.controller for row in rows]
         else:
             rows.sort(key=lambda row: ranking.index(row.controller))

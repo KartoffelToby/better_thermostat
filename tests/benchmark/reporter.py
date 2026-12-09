@@ -224,12 +224,15 @@ def render_score_matrix(scored: list[ScoredResult], profile: UserProfile) -> str
 
 
 def render_plant_sweep(
-    scored_per_plant: Mapping[str, list[ScoredResult]], profile: UserProfile
+    scored_per_plant: Mapping[str, list[ScoredResult]],
+    profile: UserProfile,
+    title: str = "Cross-plant overall",
 ) -> str:
     """Cross-plant overall-score matrix — one column per plant.
 
     Each cell is the controller's mean overall score on that plant.
-    Rows are sorted by the mean across all plants.
+    Rows are sorted by the mean across all plants; ``title`` heads the
+    table.
     """
     plant_names = list(scored_per_plant.keys())
     controllers: list[str] = []
@@ -269,7 +272,7 @@ def render_plant_sweep(
     )
     header_cells = "".join(f"{p[:13]:>14}" for p in plant_names)
     lines.append(
-        f"Cross-plant overall — profile: {profile.name}  "
+        f"{title} — profile: {profile.name}  "
         f"({len(plant_names)} plants × {scenario_count} scenarios)"
     )
     lines.append(

@@ -4,17 +4,21 @@ from __future__ import annotations
 
 import pytest
 
-from tests.benchmark.plant import (
-    PROFILE_STANDARD,
-    PlantParams,
-    PlantState,
-    TwoStatePlant,
+from tests.benchmark.plant import PlantParams, PlantState, TwoStatePlant
+
+# An RC2 room with a time constant of 480 min.
+_RC2_ROOM = PlantParams(
+    tau_room_min=480.0,
+    tau_rad_min=15.0,
+    gain_heater=2.0,
+    coupling_rad_room=1.0,
+    T_water=65.0,
 )
 
 
 def test_plant_warms_with_full_valve():
     """A fully open valve heats both radiator and room over 30 min."""
-    plant = TwoStatePlant(PROFILE_STANDARD, PlantState(T_room=18.0, T_rad=18.0))
+    plant = TwoStatePlant(_RC2_ROOM, PlantState(T_room=18.0, T_rad=18.0))
     # Run 30 minutes at fully open valve, mild outdoor.
     for _ in range(60):
         plant.step(dt_s=30.0, u=1.0, T_outdoor=5.0)
@@ -28,7 +32,7 @@ def test_plant_warms_with_full_valve():
 
 def test_plant_cools_without_heat():
     """Without heat input the room cools toward the outdoor temperature."""
-    plant = TwoStatePlant(PROFILE_STANDARD, PlantState(T_room=22.0, T_rad=22.0))
+    plant = TwoStatePlant(_RC2_ROOM, PlantState(T_room=22.0, T_rad=22.0))
     for _ in range(120):  # 1 h
         plant.step(dt_s=30.0, u=0.0, T_outdoor=0.0)
     assert plant.state.T_room < 22.0, (
@@ -38,9 +42,9 @@ def test_plant_cools_without_heat():
 
 def test_plant_settles_at_outdoor_without_heat():
     """After many time constants, the room equilibrates to outdoor."""
-    plant = TwoStatePlant(PROFILE_STANDARD, PlantState(T_room=22.0, T_rad=22.0))
+    plant = TwoStatePlant(_RC2_ROOM, PlantState(T_room=22.0, T_rad=22.0))
     # Run many time constants without heat — should approach outdoor.
-    # PROFILE_STANDARD has tau_room=480min, so ~5 e-folds in 40h to be safe.
+    # tau_room is 480 min, so ~5 e-folds in 40 h to be safe.
     for _ in range(5000):  # ~42 h with 30s steps
         plant.step(dt_s=30.0, u=0.0, T_outdoor=5.0)
     assert abs(plant.state.T_room - 5.0) < 1.0, (
@@ -50,7 +54,7 @@ def test_plant_settles_at_outdoor_without_heat():
 
 def test_plant_zero_dt_is_noop():
     """A step with ``dt_s == 0`` must leave state unchanged."""
-    plant = TwoStatePlant(PROFILE_STANDARD, PlantState(T_room=20.0, T_rad=20.0))
+    plant = TwoStatePlant(_RC2_ROOM, PlantState(T_room=20.0, T_rad=20.0))
     before = (plant.state.T_room, plant.state.T_rad)
     plant.step(dt_s=0.0, u=1.0, T_outdoor=0.0)
     assert (plant.state.T_room, plant.state.T_rad) == before

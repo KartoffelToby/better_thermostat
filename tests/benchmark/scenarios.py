@@ -21,7 +21,8 @@ from .plant import (
     PROFILE_BOILER_LIMITED,
     PROFILE_COLD_CLIMATE,
     PROFILE_HEAT_PUMP_CURVE,
-    PROFILE_STANDARD,
+    PROFILE_MEASURED_P50,
+    PROFILE_PIPE_DELAY,
     PROFILE_UNDERFLOOR,
     PlantParams,
 )
@@ -113,7 +114,20 @@ class ScenarioConfig:
     noise_seed: int = 0
 
 
-# --- Schedule helpers ---
+#: The room a scenario runs in unless it pins a heat source or emitter of
+#: its own. The default matrix runs every such scenario in each measured
+#: room; a single run without a plant override uses the median one.
+DEFAULT_ROOM = PROFILE_MEASURED_P50
+
+
+def runs_in_every_room(scenario: ScenarioConfig) -> bool:
+    """Return whether ``scenario`` runs in each measured room.
+
+    A scenario that pins a plant of its own (underfloor heating, a
+    low-temperature supply, a pipe delay, a heat pump) carries that plant's
+    intent and runs on it alone.
+    """
+    return scenario.plant is DEFAULT_ROOM
 
 
 # --- Scenarios ---
@@ -124,7 +138,7 @@ S01_SETPOINT_STEP_SMALL = ScenarioConfig(
     description="Setpoint step 20.0 → 21.0 °C after 30 min stabilization",
     duration_minutes=180,
     initial=InitialConditions(T_room=20.0, T_rad=20.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.step(30 * 60.0, 20.0, 21.0),
     outdoor_schedule=schedules.constant(5.0),
     transient_start_s=30 * 60.0,
@@ -136,7 +150,7 @@ S02_SETPOINT_STEP_LARGE = ScenarioConfig(
     description="Setpoint step 19.0 → 23.0 °C after 30 min stabilization",
     duration_minutes=300,
     initial=InitialConditions(T_room=19.0, T_rad=19.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.step(30 * 60.0, 19.0, 23.0),
     outdoor_schedule=schedules.constant(5.0),
     transient_start_s=30 * 60.0,
@@ -148,7 +162,7 @@ S03_FROST_TO_COMFORT = ScenarioConfig(
     description="Cold home: 12 → 21 °C with cold outdoor (-2 °C)",
     duration_minutes=720,  # 12 h: large jump on cold start
     initial=InitialConditions(T_room=12.0, T_rad=12.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.step(30 * 60.0, 12.0, 21.0),
     outdoor_schedule=schedules.constant(-2.0),
     transient_start_s=30 * 60.0,
@@ -162,7 +176,7 @@ S04_SETPOINT_DROP = ScenarioConfig(
     description="Downward setpoint step 22 → 19 °C — heat-off recovery",
     duration_minutes=300,
     initial=InitialConditions(T_room=22.0, T_rad=35.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.step(30 * 60.0, 22.0, 19.0),
     outdoor_schedule=schedules.constant(5.0),
     transient_start_s=30 * 60.0,
@@ -174,7 +188,7 @@ S06_SETPOINT_DURING_HEATING = ScenarioConfig(
     description="Multi-step setpoint: 20 → 22 → 21 °C while controller is active",
     duration_minutes=360,
     initial=InitialConditions(T_room=20.0, T_rad=20.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.piecewise_step(
         [(60 * 60.0, 22.0), (180 * 60.0, 21.0)], initial=20.0
     ),
@@ -188,7 +202,7 @@ S07_OUTDOOR_STEP_COLD = ScenarioConfig(
     description="Outdoor temperature step 5 → -5 °C while holding setpoint 21",
     duration_minutes=300,
     initial=InitialConditions(T_room=21.0, T_rad=37.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.constant(21.0),
     outdoor_schedule=schedules.step(60 * 60.0, 5.0, -5.0),
     transient_start_s=60 * 60.0,
@@ -200,7 +214,7 @@ S08_OUTDOOR_RAMP_WARM = ScenarioConfig(
     description="Outdoor warms slowly from 5 to 12 °C over 6 h, setpoint constant 21",
     duration_minutes=420,
     initial=InitialConditions(T_room=21.0, T_rad=37.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.constant(21.0),
     outdoor_schedule=schedules.ramp(60 * 60.0, 60 * 60.0 + 6 * 3600.0, 5.0, 12.0),
     transient_start_s=60 * 60.0,
@@ -212,7 +226,7 @@ S09_WINDOW_OPEN_SHORT = ScenarioConfig(
     description="5-minute window-open event at t=60 min, setpoint 21",
     duration_minutes=240,
     initial=InitialConditions(T_room=21.0, T_rad=37.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.constant(21.0),
     outdoor_schedule=schedules.constant(5.0),
     window_open_schedule=schedules.pulse_bool(60 * 60.0, 65 * 60.0),
@@ -225,7 +239,7 @@ S10_WINDOW_OPEN_LONG = ScenarioConfig(
     description="20-minute window-open event at t=60 min, setpoint 21",
     duration_minutes=360,
     initial=InitialConditions(T_room=21.0, T_rad=37.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.constant(21.0),
     outdoor_schedule=schedules.constant(5.0),
     window_open_schedule=schedules.pulse_bool(60 * 60.0, 80 * 60.0),
@@ -238,7 +252,7 @@ S11_SOLAR_GAIN_MORNING = ScenarioConfig(
     description="Solar trapezoid (rise 60 min, plateau 60 min, fall 60 min) at full intensity",
     duration_minutes=300,
     initial=InitialConditions(T_room=21.0, T_rad=37.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.constant(21.0),
     outdoor_schedule=schedules.constant(8.0),
     solar_intensity_schedule=schedules.solar_trapezoid(
@@ -253,7 +267,7 @@ S12_SENSOR_DROPOUT = ScenarioConfig(
     description="10-minute sensor dropout at t=60-70 min, setpoint 21",
     duration_minutes=240,
     initial=InitialConditions(T_room=21.0, T_rad=37.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.constant(21.0),
     outdoor_schedule=schedules.constant(5.0),
     transient_start_s=60 * 60.0,
@@ -268,7 +282,7 @@ S13_COLD_START = ScenarioConfig(
     description="Cold start: T_room=15, no prior controller state, setpoint 20",
     duration_minutes=360,
     initial=InitialConditions(T_room=15.0, T_rad=15.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.constant(20.0),
     outdoor_schedule=schedules.constant(5.0),
     transient_start_s=0.0,
@@ -294,7 +308,7 @@ S14_NIGHTLY_SETBACK = ScenarioConfig(
     description="Setback 18 °C → wake-up 21 °C after 30 min → setback 18 °C at 10 h",
     duration_minutes=12 * 60,
     initial=InitialConditions(T_room=18.0, T_rad=18.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.piecewise_step(
         [(30 * 60.0, 21.0), (10 * 3600.0, 18.0)], initial=18.0
     ),
@@ -308,7 +322,7 @@ S15_DAILY_CYCLE = ScenarioConfig(
     description="24 h day: morning warmup, daytime away, evening, night setback",
     duration_minutes=24 * 60,
     initial=InitialConditions(T_room=19.0, T_rad=22.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.piecewise_step(
         [
             (2 * 3600.0, 19.0),  # 08:00 daytime away
@@ -329,7 +343,7 @@ S17_SENSOR_BIAS = ScenarioConfig(
     description="Steady-state with constant sensor bias +0.5 K (room ends 0.5 K below SP)",
     duration_minutes=8 * 60,
     initial=InitialConditions(T_room=21.0, T_rad=33.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.constant(21.0),
     outdoor_schedule=schedules.constant(5.0),
     sensor_params=replace(REALISTIC_SENSOR_PARAMS, bias_K=0.5),
@@ -342,7 +356,7 @@ S18_SENSOR_DRIFT = ScenarioConfig(
     description="Slow sensor drift +0.05 K/h over 12 h (alters perceived ss_err)",
     duration_minutes=12 * 60,
     initial=InitialConditions(T_room=21.0, T_rad=33.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.constant(21.0),
     outdoor_schedule=schedules.constant(5.0),
     sensor_params=replace(REALISTIC_SENSOR_PARAMS, drift_K_per_h=0.05),
@@ -355,7 +369,7 @@ S19_VALVE_STICTION = ScenarioConfig(
     description="Steady-state under 5 % valve stiction (stick-slip hysteresis)",
     duration_minutes=6 * 60,
     initial=InitialConditions(T_room=21.0, T_rad=33.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.constant(21.0),
     outdoor_schedule=schedules.constant(5.0),
     actuator_params=ActuatorParams(
@@ -372,7 +386,7 @@ S20_VALVE_DEADBAND = ScenarioConfig(
     description="Small setpoint step (20 → 21) on a valve with 3 % deadband",
     duration_minutes=180,
     initial=InitialConditions(T_room=20.0, T_rad=20.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.step(30 * 60.0, 20.0, 21.0),
     outdoor_schedule=schedules.constant(5.0),
     actuator_params=ActuatorParams(
@@ -402,7 +416,7 @@ S21_STOCHASTIC_WINDOWS = ScenarioConfig(
     description="12 h with 3 randomised window-open events (Annex-79-style)",
     duration_minutes=12 * 60,
     initial=InitialConditions(T_room=21.0, T_rad=33.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.constant(21.0),
     outdoor_schedule=schedules.constant(0.0),
     window_open_schedule=schedules.stochastic_windows(
@@ -422,7 +436,7 @@ S24_CONTROLLER_RESTART = ScenarioConfig(
     description="Steady-state, then controller reset() at t=2h (HA restart sim)",
     duration_minutes=4 * 60,
     initial=InitialConditions(T_room=21.0, T_rad=35.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.constant(21.0),
     outdoor_schedule=schedules.constant(0.0),
     transient_start_s=120 * 60.0,
@@ -435,7 +449,7 @@ S25_DEMAND_RESPONSE = ScenarioConfig(
     description="Grid demand-response: pre-heat +2 K, then setback -1 K, back to normal",
     duration_minutes=8 * 60,
     initial=InitialConditions(T_room=20.0, T_rad=30.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.piecewise_step(
         [
             (2 * 3600.0, 22.0),  # DR pre-heat
@@ -454,7 +468,7 @@ S16_VACATION = ScenarioConfig(
     description="6 d vacation: 20 °C → 8 °C frost-protect (5 d) → 20 °C return",
     duration_minutes=6 * 24 * 60,  # 144 h
     initial=InitialConditions(T_room=20.0, T_rad=25.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.piecewise_step(
         [
             (2 * 3600.0, 8.0),  # vacation setback after 2 h
@@ -585,7 +599,7 @@ S28_INDIRECT_TRV_TADO = ScenarioConfig(
     ),
     duration_minutes=4 * 60,
     initial=InitialConditions(T_room=19.0, T_rad=19.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.step(30 * 60.0, 19.0, 21.0),
     outdoor_schedule=schedules.constant(5.0),
     transient_start_s=30 * 60.0,
@@ -597,7 +611,7 @@ S30_FROST_DRIFT_RECOVERY = ScenarioConfig(
     description="7 d frost-protection at 12 °C, then 8 h recovery to 21 °C — only recovery is scored",
     duration_minutes=7 * 24 * 60 + 8 * 60,
     initial=InitialConditions(T_room=12.0, T_rad=15.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.piecewise_step([(7 * 24 * 3600.0, 21.0)], initial=12.0),
     outdoor_schedule=schedules.constant(-5.0),
     transient_start_s=7 * 24 * 3600.0,
@@ -610,7 +624,7 @@ S32_FORECAST_MISMATCH_SOLAR = ScenarioConfig(
     description="Controller sees solar=1.0 (wrong forecast) while plant gets solar=0.0",
     duration_minutes=8 * 60,
     initial=InitialConditions(T_room=21.0, T_rad=33.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.constant(21.0),
     outdoor_schedule=schedules.constant(-5.0),
     solar_intensity_schedule=schedules.constant(0.0),  # plant truth: no sun
@@ -621,7 +635,7 @@ S32_FORECAST_MISMATCH_SOLAR = ScenarioConfig(
 
 S29_HEATPUMP_STEADY_STATE = ScenarioConfig(
     name="S29_heatpump_steady_state",
-    description="24 h on PROFILE_BOILER_LIMITED with diurnal outdoor; evaluate valve sweet-spot residency",
+    description="24 h on a 42 °C supply with diurnal outdoor; evaluate valve sweet-spot residency",
     duration_minutes=24 * 60,
     initial=InitialConditions(T_room=21.0, T_rad=33.0),
     plant=PROFILE_BOILER_LIMITED,
@@ -650,7 +664,7 @@ S31_BOILER_CYCLE_STRESS = ScenarioConfig(
     description="Multi-step SP wobble on a 20 % deadband valve — boiler cycle stress",
     duration_minutes=6 * 60,
     initial=InitialConditions(T_room=20.5, T_rad=30.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.piecewise_step(
         [(60 * 60.0, 21.0), (120 * 60.0, 20.8), (180 * 60.0, 21.2), (240 * 60.0, 21.0)],
         initial=21.0,
@@ -671,7 +685,7 @@ S35_SAMPLE_JITTER = ScenarioConfig(
     description="SP step 20 → 21 with sensor sample interval jittering ±45 s around 120 s",
     duration_minutes=4 * 60,
     initial=InitialConditions(T_room=20.0, T_rad=20.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.step(30 * 60.0, 20.0, 21.0),
     outdoor_schedule=schedules.constant(5.0),
     sensor_params=replace(
@@ -686,7 +700,7 @@ S36_USER_OVERRIDE = ScenarioConfig(
     description="SP whipped via API every 8 minutes — controller must not drop updates",
     duration_minutes=2 * 60,
     initial=InitialConditions(T_room=20.0, T_rad=30.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.piecewise_step(
         [
             (8 * 60.0, 22.0),
@@ -709,14 +723,7 @@ S27_PIPE_FILL_AFTER_IDLE = ScenarioConfig(
     description="Long idle then SP step 20 → 22 with 120 s pipe-transport delay",
     duration_minutes=4 * 60,
     initial=InitialConditions(T_room=20.0, T_rad=20.0),
-    plant=PlantParams(
-        tau_room_min=480.0,
-        tau_rad_min=15.0,
-        gain_heater=2.0,
-        coupling_rad_room=1.0,
-        T_water=65.0,
-        valve_command_delay_s=120.0,
-    ),
+    plant=PROFILE_PIPE_DELAY,
     setpoint_schedule=schedules.step(120 * 60.0, 20.0, 22.0),
     outdoor_schedule=schedules.constant(2.0),
     transient_start_s=120 * 60.0,
@@ -729,7 +736,7 @@ S22_DIURNAL_OUTDOOR = ScenarioConfig(
     description="Constant 21 °C setpoint under a 24 h diurnal outdoor cycle (-5..+3 °C)",
     duration_minutes=24 * 60,
     initial=InitialConditions(T_room=21.0, T_rad=31.0),
-    plant=PROFILE_STANDARD,
+    plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.constant(21.0),
     outdoor_schedule=schedules.sinus_diurnal(
         min_value=-5.0, max_value=3.0, phase_min_h=0.0

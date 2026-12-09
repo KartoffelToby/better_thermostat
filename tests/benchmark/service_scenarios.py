@@ -12,8 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable
 import math
 
-from .plant import PROFILE_STANDARD
-from .scenarios import InitialConditions, ScenarioConfig
+from .scenarios import DEFAULT_ROOM, InitialConditions, ScenarioConfig
 from .weather.synthetic import CHICAGO_LIKE, make_schedules
 
 SECONDS_PER_DAY = 86400.0
@@ -73,7 +72,7 @@ def setback_sine(days: int) -> ScenarioConfig:
         initial=InitialConditions(
             T_room=SETBACK_TEMPERATURE, T_rad=SETBACK_TEMPERATURE
         ),
-        plant=PROFILE_STANDARD,
+        plant=DEFAULT_ROOM,
         setpoint_schedule=daily_setback,
         outdoor_schedule=sine_outdoor,
     )
@@ -101,7 +100,7 @@ def winter_weather(days: int) -> ScenarioConfig:
         initial=InitialConditions(
             T_room=SETBACK_TEMPERATURE, T_rad=SETBACK_TEMPERATURE
         ),
-        plant=PROFILE_STANDARD,
+        plant=DEFAULT_ROOM,
         setpoint_schedule=daily_setback,
         outdoor_schedule=outdoor,
         solar_intensity_schedule=solar,

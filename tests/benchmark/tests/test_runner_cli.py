@@ -27,7 +27,7 @@ def _run(argv: list[str]) -> tuple[int, str]:
     buf_out = io.StringIO()
     buf_err = io.StringIO()
     with contextlib.redirect_stdout(buf_out), contextlib.redirect_stderr(buf_err):
-        rc = main(argv)
+        rc = main([*argv, "--jobs", "1"])
     return rc, buf_out.getvalue() + buf_err.getvalue()
 
 
@@ -112,15 +112,15 @@ def test_main_plant_override_runs_against_named_plant():
             "--scenario",
             "S01_setpoint_step_small",
             "--plant",
-            "realistic",
+            "underfloor",
             "--stabilisation-min",
             "0",
             "--step-s",
             "60",
         ]
     )
-    # We assert rc=0 — the plant label only surfaces under --plant-sweep.
     assert rc == 0
+    assert "[plant=underfloor]" in _out
 
 
 @pytest.mark.parametrize(
@@ -183,17 +183,9 @@ def test_main_plant_sweep_prints_cross_plant_summary():
     )
     assert rc == 0
     assert "Cross-plant" in out
-    # Per-plant labels appear.
-    assert "plant=realistic" in out
-    # All five DOE / realistic plants are represented.
-    for p in (
-        "realistic",
-        "doe_sfd_pre1980",
-        "doe_sfd_2004",
-        "doe_sfd_2010",
-        "doe_midrise_apt",
-    ):
-        assert p in out
+    # Every measured room gets its own labelled matrix.
+    for room in runner.MEASURED_ROOMS:
+        assert f"[{room}]" in out
 
 
 def test_main_plant_all_keyword_runs_full_sweep():
@@ -303,7 +295,7 @@ def test_main_seeds_prints_the_mean_and_the_spread():
     "extra",
     [
         ["--seeds", "0"],
-        ["--seeds", "2", "--plant", "standard"],
+        ["--seeds", "2", "--plant", "measured_p50"],
         ["--seeds", "2", "--multi-trv"],
     ],
 )
@@ -384,8 +376,10 @@ def test_main_hands_the_sensor_flags_to_every_run(
         report_threshold_K=0.5,
         heartbeat_s=1800.0,
     )
-    # One oracle and one controller run per seed.
-    assert seen == [(expected, False), (expected, True)] * int(seeds)
+    # One oracle and one controller run per measured room and seed.
+    assert seen == [(expected, False), (expected, True)] * (
+        len(runner.MEASURED_ROOMS) * int(seeds)
+    )
 
 
 @pytest.mark.parametrize(
@@ -405,3 +399,37 @@ def test_main_rejects_unusable_sensor_flags(extra: list[str]) -> None:
     rc, out = _run(["--controller", "linear_p", *extra])
     assert rc == 2
     assert "--sensor-noise, --report-threshold" in out
+
+
+def test_main_rejects_no_workers() -> None:
+    """--jobs below one exits with code 2."""
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+        rc = main(["--controller", "linear_p", "--jobs", "0"])
+    assert rc == 2
+    assert "--jobs" in buf.getvalue()
+
+
+def test_workers_change_nothing() -> None:
+    """The default matrix in worker processes prints what one process prints."""
+    argv = [
+        "--controller",
+        "linear_p",
+        "--scenario",
+        "S01_setpoint_step_small",
+        "--scenario",
+        "S05_slow_radiator",
+        "--stabilisation-min",
+        "0",
+        "--step-s",
+        "120",
+    ]
+    outputs = []
+    for jobs in ("1", "2"):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            assert main([*argv, "--jobs", jobs]) == 0
+        outputs.append(buf.getvalue())
+    assert outputs[0] == outputs[1]
+    assert "mean over the 5 measured rooms" in outputs[0]
+    assert "Per room" in outputs[0]

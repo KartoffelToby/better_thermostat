@@ -4,20 +4,17 @@ from __future__ import annotations
 
 from tests.benchmark.adapters.baselines import IdealOracleAdapter
 from tests.benchmark.plant import (
-    PROFILE_FAST_SMALL,
-    PROFILE_LARGE_SLOW,
-    PROFILE_STANDARD,
+    PROFILE_MEASURED_P10,
+    PROFILE_MEASURED_P50,
+    PROFILE_MEASURED_P70,
 )
-from tests.benchmark.runner import PLANT_PROFILES, run_scenario
+from tests.benchmark.runner import MEASURED_ROOMS, PLANT_PROFILES, run_scenario
 from tests.benchmark.scenarios import S01_SETPOINT_STEP_SMALL
 
 
-def test_plant_profiles_registry_complete():
-    """The CLI plant registry exposes every built-in profile."""
-    assert "fast_small" in PLANT_PROFILES
-    assert "standard" in PLANT_PROFILES
-    assert "large_slow" in PLANT_PROFILES
-    assert "underfloor" in PLANT_PROFILES
+def test_plant_profiles_registry_holds_the_rooms():
+    """The CLI plant registry holds the measured rooms and underfloor heating."""
+    assert set(PLANT_PROFILES) == {*MEASURED_ROOMS, "underfloor"}
 
 
 def test_plant_override_changes_dynamics():
@@ -25,23 +22,24 @@ def test_plant_override_changes_dynamics():
 
     Uses ``integral_valve_percent_minutes`` as a proxy.
     """
-    standard = run_scenario(
-        IdealOracleAdapter(),
+    median = run_scenario(
+        IdealOracleAdapter(PROFILE_MEASURED_P50),
         S01_SETPOINT_STEP_SMALL,
-        plant_params=PROFILE_STANDARD,
+        plant_params=PROFILE_MEASURED_P50,
         stabilisation_min=30.0,
     )
-    large_slow = run_scenario(
-        IdealOracleAdapter(),
+    weak_radiator = run_scenario(
+        IdealOracleAdapter(PROFILE_MEASURED_P70),
         S01_SETPOINT_STEP_SMALL,
-        plant_params=PROFILE_LARGE_SLOW,
+        plant_params=PROFILE_MEASURED_P70,
         stabilisation_min=30.0,
     )
-    # Large-slow has bigger heat losses → higher valve usage to maintain SP.
+    # The p70 room's radiator is coupled more weakly to a room that loses
+    # about as much, so it needs the valve open wider for longer.
     assert (
-        large_slow.metrics.integral_valve_percent_minutes
-        > standard.metrics.integral_valve_percent_minutes
-    ), "Large-slow plant should require more valve time than standard"
+        weak_radiator.metrics.integral_valve_percent_minutes
+        > median.metrics.integral_valve_percent_minutes
+    ), "The p70 room should require more valve time than the median room"
 
 
 def test_stabilisation_reduces_initial_undershoot():
@@ -62,9 +60,9 @@ def test_stabilisation_reduces_initial_undershoot():
 def test_run_scenario_with_explicit_plant_override():
     """Passing an explicit ``plant_params`` runs without error and produces metrics."""
     result = run_scenario(
-        IdealOracleAdapter(),
+        IdealOracleAdapter(PROFILE_MEASURED_P10),
         S01_SETPOINT_STEP_SMALL,
-        plant_params=PROFILE_FAST_SMALL,
+        plant_params=PROFILE_MEASURED_P10,
         stabilisation_min=30.0,
     )
     assert result.scenario == S01_SETPOINT_STEP_SMALL.name

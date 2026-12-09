@@ -24,6 +24,7 @@ from tests.benchmark.multi_trv_runner import (
     make_multi_trv_adapter,
     run_multi_trv_scenario,
 )
+from tests.benchmark.plant import PROFILE_MEASURED_P50, PlantState, TwoStatePlant
 from tests.benchmark.scenarios import S01_SETPOINT_STEP_SMALL
 
 
@@ -244,3 +245,53 @@ def test_heat_to_room_sums_every_radiator():
     )
     expected = (0.5 * 10.0 + 1.0 * 20.0) / params.tau_room_min
     assert plant.heat_to_room_K_per_min == pytest.approx(expected)
+
+
+def test_one_radiator_with_a_wall_matches_the_single_trv_plant() -> None:
+    """A wall layer gives the multi-TRV plant the single plant's RC3 dynamics."""
+    room = PROFILE_MEASURED_P50
+    multi = MultiTrvPlant(
+        MultiTrvPlantParams(
+            n_trvs=1,
+            tau_room_min=room.tau_room_min,
+            tau_rad_min=room.tau_rad_min,
+            gain_heaters=[room.gain_heater],
+            coupling_rad_room=[room.coupling_rad_room],
+            T_water=room.T_water,
+            tau_wall_min=room.tau_wall_min,
+            r_room_wall=room.r_room_wall,
+        ),
+        MultiTrvPlantState(T_room=19.0, T_rads=[25.0], T_wall=15.0),
+    )
+    single = TwoStatePlant(room, PlantState(T_room=19.0, T_rad=25.0, T_wall=15.0))
+    for i in range(400):
+        u = (i % 7) / 7.0
+        multi.step(30.0, [u], 2.0)
+        single.step(30.0, u, 2.0)
+    assert multi.state.T_room == pytest.approx(single.state.T_room, abs=1e-9)
+    assert multi.state.T_rads[0] == pytest.approx(single.state.T_rad, abs=1e-9)
+    assert multi.state.T_wall == pytest.approx(single.state.T_wall, abs=1e-9)
+
+
+def test_the_multi_trv_rooms_are_the_median_measured_room() -> None:
+    """Every multi-TRV profile keeps the median room's room and wall."""
+    room = PROFILE_MEASURED_P50
+    for params in (
+        PROFILE_MULTI_SYMMETRIC,
+        PROFILE_MULTI_ASYMMETRIC,
+        PROFILE_MULTI_HETEROGENEOUS,
+    ):
+        assert (params.tau_room_min, params.tau_wall_min, params.r_room_wall) == (
+            room.tau_room_min,
+            room.tau_wall_min,
+            room.r_room_wall,
+        )
+    assert PROFILE_MULTI_SYMMETRIC.coupling_rad_room == [room.coupling_rad_room] * 3
+
+
+def test_multi_trv_params_reject_a_wall_without_coupling() -> None:
+    """A wall layer needs a positive room-wall coupling."""
+    with pytest.raises(ValueError):
+        MultiTrvPlantParams(tau_wall_min=900.0, r_room_wall=0.0)
+    with pytest.raises(ValueError):
+        MultiTrvPlantParams(tau_wall_min=-1.0)

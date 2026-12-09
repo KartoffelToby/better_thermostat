@@ -52,7 +52,7 @@ that already includes the room thermal capacity.
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 
 
@@ -139,203 +139,138 @@ class PlantState:
     T_wall: float | None = None
 
 
-# --- RC2 profiles ---
+def wall_temperature_at_rest(
+    r_room_wall: float, T_room: float, T_outdoor: float
+) -> float:
+    """Return the wall temperature that holds still while the room sits at ``T_room``.
 
-PROFILE_FAST_SMALL = PlantParams(
-    tau_room_min=120.0,
-    tau_rad_min=8.0,
-    gain_heater=1.5,
-    coupling_rad_room=1.0,
-    T_water=65.0,
-)
+    The wall passes on to outdoor what it takes from the room:
+    ``r_room_wall * (T_room - T_wall) = T_wall - T_outdoor``. A scenario
+    that starts a room at a temperature starts its wall here, as after a
+    long time at that temperature; an RC2 plant has no wall and ignores it.
+    """
+    return (r_room_wall * T_room + T_outdoor) / (1.0 + r_room_wall)
 
-PROFILE_STANDARD = PlantParams(
-    tau_room_min=480.0,
+
+# --- Room profiles ---
+
+# Measured RC3 rooms. Room and wall parameters come from RC3 fits to 56
+# radiator-heated rooms in 23 homes of the IDEAL Household Energy Dataset
+# (Pullinger et al. 2021, Scientific Data 8:146; Edinburgh DataShare,
+# doi:10.7488/ds/2836, CC BY 4.0): 12-second room temperature, the mean of
+# the radiator's flow and return pipe temperatures as input, and the local
+# outdoor temperature, fitted on seven days of the heating season and
+# checked on the following three. The rooms are split into fifths by the
+# time a step in radiator temperature needs to move the room halfway; each
+# profile reproduces its fifth's median fast and slow time constant, the
+# share of the response the fast one carries, and the steady-state gain.
+# The radiator side (tau_rad_min, gain_heater, T_water) is not
+# identifiable from the data; it is an assumed boiler-fed panel radiator.
+# DESIGN.md §8 describes the fit and its limits.
+PROFILE_MEASURED_P10 = PlantParams(
+    tau_room_min=263.5,
     tau_rad_min=15.0,
     gain_heater=2.0,
-    coupling_rad_room=1.0,
+    coupling_rad_room=0.549,
     T_water=65.0,
+    tau_wall_min=3166.0,
+    r_room_wall=1.089,
 )
 
-# STANDARD with a radiator sized for a -15 °C design outdoor temperature:
-# 1.4x the radiator-to-room coupling holds 21 °C at -15 °C with the valve
-# about 70 % open; STANDARD needs more than 90 % below about -7 °C.
-PROFILE_COLD_CLIMATE = PlantParams(
-    tau_room_min=480.0,
+PROFILE_MEASURED_P30 = PlantParams(
+    tau_room_min=753.8,
     tau_rad_min=15.0,
     gain_heater=2.0,
-    coupling_rad_room=1.4,
+    coupling_rad_room=1.256,
     T_water=65.0,
+    tau_wall_min=3439.0,
+    r_room_wall=7.667,
 )
 
-PROFILE_LARGE_SLOW = PlantParams(
-    tau_room_min=720.0,
-    tau_rad_min=25.0,
-    gain_heater=2.5,
-    coupling_rad_room=1.0,
-    T_water=65.0,
-)
-
-PROFILE_UNDERFLOOR = PlantParams(
-    tau_room_min=480.0,
-    tau_rad_min=60.0,
-    gain_heater=2.5,
-    coupling_rad_room=0.8,
-    T_water=45.0,
-)
-
-# Representative-residential profiles derived from cooling-window fits to
-# Home Assistant recorder data; see ``plant_fit/fit_plant.py`` for the
-# methodology and ``plant_fit/generate_synthetic_data.py`` for an
-# end-to-end synthetic equivalent.
-PROFILE_REAL_LIVING_ROOM = PlantParams(
-    tau_room_min=570.0,
+PROFILE_MEASURED_P50 = PlantParams(
+    tau_room_min=703.6,
     tau_rad_min=15.0,
     gain_heater=2.0,
-    coupling_rad_room=1.0,
+    coupling_rad_room=1.129,
     T_water=65.0,
+    tau_wall_min=4378.0,
+    r_room_wall=6.956,
 )
 
-PROFILE_REAL_KITCHEN = PlantParams(
-    tau_room_min=1011.0,
+PROFILE_MEASURED_P70 = PlantParams(
+    tau_room_min=1060.2,
     tau_rad_min=15.0,
     gain_heater=2.0,
-    coupling_rad_room=1.0,
+    coupling_rad_room=0.911,
     T_water=65.0,
+    tau_wall_min=4528.0,
+    r_room_wall=9.176,
 )
 
-
-# RC3 profiles split the lumped room time constant across the room-air
-# component (τ_room) and a wall mass (τ_wall). Air takes ≈ 1/8 of the
-# lumped τ, wall ≈ 7/8 — consistent with Bacher & Madsen 2011 and the
-# Modelica Buildings library ReducedOrder.RC reference.
-
-
-PROFILE_STANDARD_RC3 = PlantParams(
-    tau_room_min=60.0,
+PROFILE_MEASURED_P90 = PlantParams(
+    tau_room_min=1312.4,
     tau_rad_min=15.0,
     gain_heater=2.0,
-    coupling_rad_room=1.0,
+    coupling_rad_room=1.012,
     T_water=65.0,
-    tau_wall_min=900.0,
-    r_room_wall=1.0,
-)
-
-PROFILE_REAL_LIVING_ROOM_RC3 = PlantParams(
-    tau_room_min=70.0,
-    tau_rad_min=15.0,
-    gain_heater=2.0,
-    coupling_rad_room=1.0,
-    T_water=65.0,
-    tau_wall_min=1100.0,
-    r_room_wall=1.0,
+    tau_wall_min=8760.0,
+    r_room_wall=8.831,
 )
 
 
-# Heat-pump / low-temperature setup: supply ~42 °C instead of 65 °C.
-# Same loss and coupling parameters as STANDARD; only the driving water
-# temperature is reduced, which halves the effective heating-power gain
-# at full valve opening.
-PROFILE_BOILER_LIMITED = PlantParams(
-    tau_room_min=480.0,
-    tau_rad_min=15.0,
-    gain_heater=2.0,
-    coupling_rad_room=1.0,
-    T_water=42.0,
+# --- Heat-source and emitter variants ---
+#
+# Each keeps the median measured room and wall (PROFILE_MEASURED_P50) and
+# assumes its emitter or heat source. Where the emitter differs, its
+# radiator-to-room coupling is the median room's coupling times the ratio
+# that emitter has to a boiler-sized panel radiator.
+
+
+def _on_the_median_room(
+    *,
+    tau_rad_min: float = PROFILE_MEASURED_P50.tau_rad_min,
+    gain_heater: float = PROFILE_MEASURED_P50.gain_heater,
+    coupling_ratio: float = 1.0,
+    T_water: float = PROFILE_MEASURED_P50.T_water,
+    valve_command_delay_s: float = 0.0,
+) -> PlantParams:
+    """Return the median measured room with an assumed emitter or heat source."""
+    return replace(
+        PROFILE_MEASURED_P50,
+        tau_rad_min=tau_rad_min,
+        gain_heater=gain_heater,
+        coupling_rad_room=PROFILE_MEASURED_P50.coupling_rad_room * coupling_ratio,
+        T_water=T_water,
+        valve_command_delay_s=valve_command_delay_s,
+    )
+
+
+# Underfloor heating: a slow, low-temperature emitter (no measured data:
+# the dataset's rooms are all radiator-heated). Its coupling is 0.8 of a
+# panel radiator's.
+PROFILE_UNDERFLOOR = _on_the_median_room(
+    tau_rad_min=60.0, gain_heater=2.5, coupling_ratio=0.8, T_water=45.0
 )
 
+# A panel radiator sized for a -15 °C design outdoor temperature: 1.4x the
+# coupling holds 21 °C at -15 °C with the valve about 41 % open, where the
+# median room's own radiator needs 86 %.
+PROFILE_COLD_CLIMATE = _on_the_median_room(coupling_ratio=1.4)
+
+# Heat-pump / low-temperature supply at about 42 °C instead of 65 °C on
+# the same radiator, which halves the heating power at a full valve.
+PROFILE_BOILER_LIMITED = _on_the_median_room(T_water=42.0)
 
 # Heat pump on a heating curve: radiators sized for low flow temperatures,
-# three times STANDARD's radiator-to-room coupling, so that about 40 °C
-# flow holds 21 °C at -10 °C outdoor with the valve about 60 % open.
-# ``T_water`` is the nominal flow temperature the radiator is sized for; a
-# scenario's flow temperature schedule moves the real one.
-PROFILE_HEAT_PUMP_CURVE = PlantParams(
-    tau_room_min=480.0,
-    tau_rad_min=15.0,
-    gain_heater=2.0,
-    coupling_rad_room=3.0,
-    T_water=35.0,
-)
+# three times the panel radiator's coupling, so that 40 °C flow holds
+# 21 °C at -10 °C outdoor with the valve about 36 % open. ``T_water`` is
+# the nominal flow temperature the radiator is sized for; a scenario's
+# flow temperature schedule moves the real one.
+PROFILE_HEAT_PUMP_CURVE = _on_the_median_room(coupling_ratio=3.0, T_water=35.0)
 
-
-# DOE Reference Building–derived envelope classes.
-#
-# Lumped-parameter approximations of the three residential envelope
-# generations used by the US DOE Building Energy Codes Program prototype
-# buildings (energycodes.gov/prototype-building-models, IECC editions
-# 1980 / 2004-2009 / 2012-2021). Per-room values, not whole-building:
-# ~20 m² living room, ~50 m³ air volume, single external wall.
-#
-# Method (per generation):
-# * Wall + window + infiltration UA -> overall heat-loss coefficient.
-# * Effective room thermal capacity ~3× the dry-air mass, lumping
-#   furniture and partition walls into the air node (RC2) or splitting
-#   the slow mass into a wall node (RC3, tau_wall ≈ 5-10× tau_room).
-# * gain_heater scaled so a typical radiator delivers steady-state heat
-#   at u ≈ 0.3-0.5 with the envelope's design heat load at -5 °C outdoor.
-#
-# These profiles complement the existing PROFILE_STANDARD / _REAL_*
-# fits (which were tuned against measured BT installations) with
-# explicit DOE-codified envelope classes for cross-validation.
-
-PROFILE_DOE_SFD_PRE1980 = PlantParams(
-    # Single-family detached, uninsulated brick/wood-frame (pre-1980
-    # building stock, dominant in older European housing). High UA,
-    # low effective capacity -> short tau.
-    tau_room_min=240.0,
-    tau_rad_min=20.0,
-    gain_heater=2.5,
-    coupling_rad_room=1.0,
-    T_water=70.0,
-)
-
-PROFILE_DOE_SFD_2004 = PlantParams(
-    # Single-family detached at 2004-era IECC / EnEV 2002 envelope.
-    # Wall U ≈ 0.35 W/m²K, window U ≈ 1.6 W/m²K, ACH ≈ 0.5.
-    tau_room_min=480.0,
-    tau_rad_min=15.0,
-    gain_heater=2.0,
-    coupling_rad_room=1.0,
-    T_water=65.0,
-)
-
-PROFILE_DOE_SFD_2010 = PlantParams(
-    # Energy-efficient single-family at 2012+ IECC / EnEV 2009 envelope.
-    # Wall U ≈ 0.20 W/m²K, triple-pane windows, ACH ≈ 0.3, low-temperature heating.
-    tau_room_min=720.0,
-    tau_rad_min=15.0,
-    gain_heater=1.8,
-    coupling_rad_room=1.0,
-    T_water=55.0,
-)
-
-PROFILE_DOE_MIDRISE_APT = PlantParams(
-    # Mid-rise apartment unit, 2010+ envelope. Adjacent units act as
-    # thermal buffers -> moderate tau but mild outdoor-coupling.
-    tau_room_min=600.0,
-    tau_rad_min=15.0,
-    gain_heater=2.0,
-    coupling_rad_room=1.0,
-    T_water=60.0,
-)
-
-
-# Realistic profile: RC3 wall mass, equal-percentage-friendly gains, and
-# a moderate pipe transport delay. To use the equal-percentage actuator
-# with this plant, pass
-# ``actuator_params=ActuatorParams(profile=EQUAL_PERCENTAGE)`` on the
-# scenario.
-PROFILE_REALISTIC = PlantParams(
-    tau_room_min=70.0,
-    tau_rad_min=15.0,
-    gain_heater=2.0,
-    coupling_rad_room=1.0,
-    T_water=65.0,
-    tau_wall_min=1100.0,
-    r_room_wall=1.0,
-    valve_command_delay_s=60.0,  # 1 min boiler→radiator transport
-)
+# A 120 s transport delay between the valve and the radiator, as after a
+# long idle the pipe first has to fill with hot water.
+PROFILE_PIPE_DELAY = _on_the_median_room(valve_command_delay_s=120.0)
 
 
 class TwoStatePlant:

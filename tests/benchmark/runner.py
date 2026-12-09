@@ -12,8 +12,11 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable
-from dataclasses import replace
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass, replace
+import logging
 import math
+import os
 import sys
 from typing import Any, Protocol
 import zlib
@@ -45,22 +48,16 @@ from .adapters.tpi_adapter import TpiAdapter
 from .input_stage import RoomTemperatureInput
 from .metrics import MetricValues, TimeSeries, compute_metrics
 from .plant import (
-    PROFILE_DOE_MIDRISE_APT,
-    PROFILE_DOE_SFD_2004,
-    PROFILE_DOE_SFD_2010,
-    PROFILE_DOE_SFD_PRE1980,
-    PROFILE_FAST_SMALL,
-    PROFILE_LARGE_SLOW,
-    PROFILE_REAL_KITCHEN,
-    PROFILE_REAL_LIVING_ROOM,
-    PROFILE_REAL_LIVING_ROOM_RC3,
-    PROFILE_REALISTIC,
-    PROFILE_STANDARD,
-    PROFILE_STANDARD_RC3,
+    PROFILE_MEASURED_P10,
+    PROFILE_MEASURED_P30,
+    PROFILE_MEASURED_P50,
+    PROFILE_MEASURED_P70,
+    PROFILE_MEASURED_P90,
     PROFILE_UNDERFLOOR,
     PlantParams,
     PlantState,
     TwoStatePlant,
+    wall_temperature_at_rest,
 )
 from .reporter import (
     ScenarioResult,
@@ -71,7 +68,7 @@ from .reporter import (
     render_score_matrix,
     score_results,
 )
-from .scenarios import ALL_SCENARIOS, ScenarioConfig
+from .scenarios import ALL_SCENARIOS, ScenarioConfig, runs_in_every_room
 from .scoring import PROFILES, UserProfile
 from .sensor import REALISTIC_SENSOR_PARAMS, Sensor, trv_sensor_reading
 
@@ -159,31 +156,53 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
 }
 
 PLANT_PROFILES: dict[str, PlantParams] = {
-    "fast_small": PROFILE_FAST_SMALL,
-    "standard": PROFILE_STANDARD,
-    "large_slow": PROFILE_LARGE_SLOW,
+    "measured_p10": PROFILE_MEASURED_P10,
+    "measured_p30": PROFILE_MEASURED_P30,
+    "measured_p50": PROFILE_MEASURED_P50,
+    "measured_p70": PROFILE_MEASURED_P70,
+    "measured_p90": PROFILE_MEASURED_P90,
     "underfloor": PROFILE_UNDERFLOOR,
-    "real_living_room": PROFILE_REAL_LIVING_ROOM,
-    "real_kitchen": PROFILE_REAL_KITCHEN,
-    "standard_rc3": PROFILE_STANDARD_RC3,
-    "real_living_room_rc3": PROFILE_REAL_LIVING_ROOM_RC3,
-    "realistic": PROFILE_REALISTIC,
-    "doe_sfd_pre1980": PROFILE_DOE_SFD_PRE1980,
-    "doe_sfd_2004": PROFILE_DOE_SFD_2004,
-    "doe_sfd_2010": PROFILE_DOE_SFD_2010,
-    "doe_midrise_apt": PROFILE_DOE_MIDRISE_APT,
 }
+
+#: The rooms fitted to measured data, from the fastest fifth to the
+#: slowest. They rank the controllers; every other plant assumes part of
+#: its physics and ranks nothing on its own.
+MEASURED_ROOMS: tuple[str, ...] = (
+    "measured_p10",
+    "measured_p30",
+    "measured_p50",
+    "measured_p70",
+    "measured_p90",
+)
+
+
+def is_measured(plant_name: str) -> bool:
+    """Return whether ``plant_name`` is a room fitted to measured data."""
+    return plant_name in MEASURED_ROOMS
+
+
+# The plant the scenario timings (step times, durations, settling
+# thresholds) were designed for: an RC2 room of 480 min with a panel
+# radiator. It only sets the time scale a slower plant stretches by; no
+# controller runs on it.
+_SCENARIO_TIMING_REFERENCE = PlantParams(
+    tau_room_min=480.0,
+    tau_rad_min=15.0,
+    gain_heater=2.0,
+    coupling_rad_room=1.0,
+    T_water=65.0,
+)
 
 
 def _plant_time_scale(
-    plant: PlantParams, reference: PlantParams = PROFILE_STANDARD
+    plant: PlantParams, reference: PlantParams = _SCENARIO_TIMING_REFERENCE
 ) -> float:
-    """Adaptive time-scale factor for one plant relative to STANDARD.
+    """Time-scale factor for one plant relative to the scenario timing reference.
 
     Combines the room, radiator and (in RC3 mode) wall time constants —
     radiator dominates the initial response, room+wall dominates the bulk
     of the settling — to produce a single dimensionless multiplier applied
-    to time-based thresholds and to the scenario duration.
+    to the scenario duration.
     """
 
     def _scale(p: PlantParams) -> float:
@@ -565,7 +584,15 @@ def run_scenario(
     actual_plant = plant_params if plant_params is not None else scenario.plant
     plant = TwoStatePlant(
         actual_plant,
-        PlantState(T_room=scenario.initial.T_room, T_rad=scenario.initial.T_rad),
+        PlantState(
+            T_room=scenario.initial.T_room,
+            T_rad=scenario.initial.T_rad,
+            T_wall=wall_temperature_at_rest(
+                actual_plant.r_room_wall,
+                scenario.initial.T_room,
+                scenario.outdoor_schedule(0.0),
+            ),
+        ),
     )
     # Run stabilisation with a scenario whose plant matches the override so
     # the IdealOracle inside the warm-up loop is parametrised correctly.
@@ -607,8 +634,6 @@ def run_scenario(
 
 def _replace_plant(scenario: ScenarioConfig, plant: PlantParams) -> ScenarioConfig:
     """Return a copy of *scenario* with the plant attribute replaced."""
-    from dataclasses import replace
-
     return replace(scenario, plant=plant)
 
 
@@ -627,6 +652,172 @@ def _make_adapter(name: str, plant_override: PlantParams | None) -> ControllerAd
     if plant_override is not None and plant_aware_factory is not None:
         return plant_aware_factory(plant_override)
     return ADAPTER_FACTORIES[name]()
+
+
+#: The label of the oracle's runs.
+ORACLE = "ideal_oracle"
+
+
+@dataclass(frozen=True)
+class _Cell:
+    """One controller × scenario run, named so a worker process can rebuild it.
+
+    ``plant`` is a ``PLANT_PROFILES`` key that replaces the scenario's own
+    plant, or ``None`` to keep it. ``overlay`` gives the scenario the
+    realistic sensor and the equal-percentage actuator of ``--plant-sweep``.
+    """
+
+    controller: str
+    scenario: str
+    plant: str | None
+    seed: int
+    overlay: bool
+    sensor_overrides: tuple[tuple[str, float], ...]
+    step_s: float
+    stabilisation_min: float
+    learned_sensor: bool
+
+
+def _cell_scenario(cell: _Cell) -> ScenarioConfig:
+    """Return the scenario a cell runs, with its sensor, actuator and seed."""
+    scenario = ALL_SCENARIOS[cell.scenario]
+    if cell.overlay:
+        scenario = replace(
+            scenario,
+            sensor_params=REALISTIC_SENSOR_PARAMS,
+            actuator_params=ActuatorParams(
+                profile=ActuatorProfile.EQUAL_PERCENTAGE, equal_percentage_exponent=3.0
+            ),
+        )
+    else:
+        scenario = _with_sensor_overrides(scenario, dict(cell.sensor_overrides))
+    if cell.seed:
+        scenario = replace(scenario, noise_seed=cell.seed)
+    return scenario
+
+
+def _run_cell(cell: _Cell) -> ScenarioResult:
+    """Run one cell; module level so a worker process can run it."""
+    scenario = _cell_scenario(cell)
+    plant_override = None if cell.plant is None else PLANT_PROFILES[cell.plant]
+    plant = plant_override if plant_override is not None else scenario.plant
+    is_oracle = cell.controller == ORACLE
+    adapter = (
+        IdealOracleAdapter(plant_params=plant)
+        if is_oracle
+        else _make_adapter(cell.controller, plant)
+    )
+    return run_scenario(
+        adapter,
+        scenario,
+        step_s=cell.step_s,
+        plant_params=plant_override,
+        stabilisation_min=cell.stabilisation_min,
+        learned_sensor=cell.learned_sensor and not is_oracle,
+    )
+
+
+def _quiet_worker() -> None:
+    """Silence the controllers' logging in a worker process."""
+    logging.disable(logging.CRITICAL)
+
+
+def _run_cells(cells: list[_Cell], jobs: int) -> dict[_Cell, ScenarioResult]:
+    """Run every distinct cell once, in ``jobs`` worker processes."""
+    unique = list(dict.fromkeys(cells))
+    if jobs == 1 or len(unique) == 1:
+        return {cell: _run_cell(cell) for cell in unique}
+    with ProcessPoolExecutor(max_workers=jobs, initializer=_quiet_worker) as pool:
+        return dict(zip(unique, pool.map(_run_cell, unique), strict=True))
+
+
+@dataclass(frozen=True)
+class _Block:
+    """A labelled set of runs scored against its own oracle runs.
+
+    ``plant`` replaces the plant of every scenario in the block, or with
+    ``rooms_only`` only of the scenarios that run in every room.
+    """
+
+    label: str
+    plant: str | None
+    rooms_only: bool
+
+
+def _blocks(args: argparse.Namespace) -> list[_Block] | str:
+    """Return the blocks the arguments ask for, or the unknown plant's name."""
+    plant_args: list[str] = args.plant or []
+    if args.plant_sweep:
+        return [_Block(room, room, True) for room in MEASURED_ROOMS]
+    if "all" in plant_args:
+        names = list(PLANT_PROFILES)
+    elif plant_args:
+        names = list(dict.fromkeys(plant_args))
+    else:
+        return [_Block(room, room, True) for room in MEASURED_ROOMS]
+    for name in names:
+        if name not in PLANT_PROFILES:
+            return name
+    return [_Block(f"plant={name}", name, False) for name in names]
+
+
+def _block_cell(
+    block: _Block, controller: str, scenario: str, seed: int, args: argparse.Namespace
+) -> _Cell:
+    plant = (
+        block.plant
+        if not block.rooms_only or runs_in_every_room(ALL_SCENARIOS[scenario])
+        else None
+    )
+    return _Cell(
+        controller=controller,
+        scenario=scenario,
+        plant=plant,
+        seed=seed,
+        overlay=args.plant_sweep,
+        sensor_overrides=tuple(sorted(args.sensor_overrides.items())),
+        step_s=args.step_s,
+        stabilisation_min=args.stabilisation_min,
+        learned_sensor=args.learned_sensor,
+    )
+
+
+def _score_blocks(
+    blocks: list[_Block],
+    controllers: list[str],
+    scenarios: list[str],
+    args: argparse.Namespace,
+    profile: UserProfile,
+) -> list[list[ScoredResult]]:
+    """Run and score every block once per noise seed.
+
+    A scenario that pins its own plant runs once per seed, however many
+    room blocks list it.
+    """
+    cells = [
+        _block_cell(block, controller, scenario, seed, args)
+        for seed in range(args.seeds)
+        for block in blocks
+        for controller in [ORACLE, *controllers]
+        for scenario in scenarios
+    ]
+    results = _run_cells(cells, args.jobs)
+    per_seed: list[list[ScoredResult]] = []
+    for seed in range(args.seeds):
+        oracles: dict[tuple[str, str], MetricValues] = {}
+        grouped: dict[str, list[ScenarioResult]] = {}
+        for block in blocks:
+            for scenario in scenarios:
+                oracles[(block.label, scenario)] = results[
+                    _block_cell(block, ORACLE, scenario, seed, args)
+                ].metrics
+            grouped[block.label] = [
+                results[_block_cell(block, controller, scenario, seed, args)]
+                for controller in controllers
+                for scenario in scenarios
+            ]
+        per_seed.append(score_results(grouped, oracles, profile))
+    return per_seed
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -659,8 +850,9 @@ def main(argv: list[str] | None = None) -> int:
         action="append",
         default=[],
         help=(
-            "Plant profile(s) to override scenario default. Choices: "
-            f"{sorted(PLANT_PROFILES.keys())}. Use 'all' for the full sweep."
+            "Run every selected scenario on this plant instead of the "
+            "measured rooms, one matrix per plant. Choices: "
+            f"{sorted(PLANT_PROFILES.keys())}. Use 'all' for every one."
         ),
     )
     parser.add_argument(
@@ -690,13 +882,11 @@ def main(argv: list[str] | None = None) -> int:
         "--plant-sweep",
         action="store_true",
         help=(
-            "Cross-plant comparison preset: run on the realistic anchor plant "
-            "plus the four DOE Reference Building envelope classes, with the "
-            "realistic sensor and equal-percentage actuator overrides applied. "
-            "Scenarios that pin a non-standard plant (UFH, boiler-limited, "
-            "cooling, pipe-fill) are excluded — they carry plant-specific "
-            "intent. Output is the per-plant score matrix plus a cross-plant "
-            "overall summary."
+            "Run the scenarios that run in every room on each measured room "
+            "with the realistic sensor and the equal-percentage actuator, and "
+            "print one matrix per room plus a cross-room summary. Scenarios "
+            "that pin their own plant (underfloor, low-temperature supply, "
+            "pipe delay, heat pump) are left out."
         ),
     )
     parser.add_argument(
@@ -753,8 +943,14 @@ def main(argv: list[str] | None = None) -> int:
             "through the three multi-TRV plant profiles (symmetric, "
             "asymmetric, heterogeneous) — three parallel radiators sharing "
             "one room state, each given the controller's valve %%. "
-            "Scenarios that pin a non-standard plant are excluded."
+            "Scenarios that pin their own plant are excluded."
         ),
+    )
+    parser.add_argument(
+        "--jobs",
+        type=int,
+        default=os.cpu_count() or 1,
+        help="Worker processes for the single-TRV runs (default: one per CPU).",
     )
     args = parser.parse_args(argv)
     profile = PROFILES[args.profile]
@@ -763,6 +959,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.seeds < 1:
         print("--seeds must be >= 1", file=sys.stderr)
+        return 2
+    if args.jobs < 1:
+        print("--jobs must be >= 1", file=sys.stderr)
         return 2
     sensor_overrides = {
         field: value
@@ -812,160 +1011,56 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Unknown scenario: {s}", file=sys.stderr)
             return 2
 
-    # Resolve plant selection.
-    plant_args: list[str] = args.plant or []
+    blocks = _blocks(args)
+    if isinstance(blocks, str):
+        print(f"Unknown plant profile: {blocks}", file=sys.stderr)
+        return 2
     if args.plant_sweep:
-        # Realistic anchor + four DOE envelope classes. Restrict to scenarios
-        # that don't pin their own plant — those carry plant-specific intent.
-        plant_names = [
-            "realistic",
-            "doe_sfd_pre1980",
-            "doe_sfd_2004",
-            "doe_sfd_2010",
-            "doe_midrise_apt",
-        ]
-        scenarios = [s for s in scenarios if ALL_SCENARIOS[s].plant is PROFILE_STANDARD]
+        # Scenarios that pin their own plant carry that plant's intent.
+        scenarios = [s for s in scenarios if runs_in_every_room(ALL_SCENARIOS[s])]
         if not scenarios:
             print(
                 "--plant-sweep: all selected scenarios pin their own plant; "
                 "nothing to sweep",
                 file=sys.stderr,
             )
-    elif "all" in plant_args:
-        plant_names = list(PLANT_PROFILES.keys())
-    elif plant_args:
-        plant_names = plant_args
-    else:
-        plant_names = ["__default__"]  # use each scenario's own plant
 
-    for p in plant_names:
-        if p != "__default__" and p not in PLANT_PROFILES:
-            print(f"Unknown plant profile: {p}", file=sys.stderr)
-            return 2
-
-    # Under --plant-sweep, every scenario gets the noisy realistic sensor
-    # and the equal-percentage actuator overlay so the comparison is at the
-    # "realistic dwelling" operating point rather than the simulator's clean
-    # defaults.
-    def _scenario_for(name: str) -> ScenarioConfig:
-        sc = ALL_SCENARIOS[name]
-        if not args.plant_sweep:
-            return _with_sensor_overrides(sc, sensor_overrides)
-        from dataclasses import replace as _dc_replace
-
-        return _dc_replace(
-            sc,
-            sensor_params=REALISTIC_SENSOR_PARAMS,
-            actuator_params=ActuatorParams(
-                profile=ActuatorProfile.EQUAL_PERCENTAGE, equal_percentage_exponent=3.0
-            ),
-        )
-
-    # Pre-compute Oracle metrics per (scenario, plant) — the scorer
-    # normalises everything against them.
-    oracle_cache: dict[tuple[str, str], MetricValues] = {}
-    for plant_name in plant_names:
-        plant_override = (
-            None if plant_name == "__default__" else PLANT_PROFILES[plant_name]
-        )
-        for s in scenarios:
-            scen = _scenario_for(s)
-            oracle_run = run_scenario(
-                IdealOracleAdapter(plant_params=plant_override or scen.plant),
-                scen,
-                step_s=args.step_s,
-                plant_params=plant_override,
-                stabilisation_min=args.stabilisation_min,
-            )
-            oracle_cache[(plant_name, s)] = oracle_run.metrics
-
-    grouped: dict[str, list[ScenarioResult]] = {}
-    for plant_name in plant_names:
-        plant_override = (
-            None if plant_name == "__default__" else PLANT_PROFILES[plant_name]
-        )
-        label = (
-            "scenario default" if plant_name == "__default__" else f"plant={plant_name}"
-        )
-        section: list[ScenarioResult] = []
-        for c in controllers:
-            for s in scenarios:
-                scen = _scenario_for(s)
-                # Plant-aware adapters (the oracle) must be built with the
-                # scenario's own plant in default mode, not the standard
-                # default — otherwise the reference row is suboptimal on
-                # non-standard-plant scenarios. A fresh instance per
-                # scenario is equivalent to the reset run_scenario performs.
-                adapter_plant = (
-                    plant_override if plant_override is not None else scen.plant
-                )
-                adapter = _make_adapter(c, adapter_plant)
-                section.append(
-                    run_scenario(
-                        adapter,
-                        scen,
-                        step_s=args.step_s,
-                        plant_params=plant_override,
-                        stabilisation_min=args.stabilisation_min,
-                        learned_sensor=args.learned_sensor,
-                    )
-                )
-        grouped[label] = section
-
-    # Key the oracle cache by (block_label, scenario) for the scorer.
-    oracle_by_label: dict[tuple[str, str], MetricValues] = {}
-    for plant_name in plant_names:
-        label = (
-            "scenario default" if plant_name == "__default__" else f"plant={plant_name}"
-        )
-        for s in scenarios:
-            m = oracle_cache.get((plant_name, s))
-            if m is not None:
-                oracle_by_label[(label, s)] = m
+    per_seed = _score_blocks(blocks, controllers, scenarios, args, profile)
+    scored, spread = average_over_seeds(per_seed)
+    by_block: dict[str, list[ScoredResult]] = {block.label: [] for block in blocks}
+    for sr in scored:
+        by_block[sr.block_label].append(sr)
 
     if args.plant_sweep:
-        # Per-plant matrices plus a cross-plant summary table.
-        scored_per_plant: dict[str, list[ScoredResult]] = {}
-        for label, block in grouped.items():
-            scored_per_plant[label] = score_results(
-                {label: block}, oracle_by_label, profile
-            )
-        for label, items in scored_per_plant.items():
+        for label, items in by_block.items():
             print(f"\n[{label}]")
             print(render_score_matrix(items, profile))
-        print(render_plant_sweep(scored_per_plant, profile))
-    elif len(grouped) > 1:
-        # Several plant blocks (e.g. --plant all or multiple --plant names):
-        # render one labelled matrix per plant. Collapsing them into a single
-        # matrix would average scores across unrelated plants into one
-        # meaningless row, hiding which plant a result came from.
-        for label, block in grouped.items():
-            scored = score_results({label: block}, oracle_by_label, profile)
+        print(render_plant_sweep(by_block, profile))
+    elif args.plant:
+        # One labelled matrix per plant: averaging unrelated plants into one
+        # row would hide which plant a result came from.
+        for label, items in by_block.items():
             print(f"\n[{label}]")
-            print(render_score_matrix(scored, profile))
+            print(render_score_matrix(items, profile))
             if args.per_scenario:
-                print(render_per_scenario(scored, profile))
-    elif args.seeds > 1:
-        scored, spread = _score_over_seeds(
-            controllers, scenarios, args, profile, oracle_by_label, grouped
-        )
-        print(f"\n[single-TRV, mean of {args.seeds} noise seeds]")
-        print(render_score_matrix(scored, profile))
-        if args.per_scenario:
-            print(render_per_scenario(scored, profile))
-            print(
-                render_per_scenario(
-                    spread,
-                    profile,
-                    title=f"Per-scenario spread (max − min) over {args.seeds} seeds",
-                )
-            )
+                print(render_per_scenario(items, profile))
     else:
-        scored = score_results(grouped, oracle_by_label, profile)
-        print("\n[single-TRV]")
+        # Every room holds the same scenarios, so the mean over all its
+        # cells is the mean over the rooms of each room's mean.
+        seeds_note = "" if args.seeds == 1 else f", mean of {args.seeds} noise seeds"
+        print(f"\n[single-TRV, mean over the {len(blocks)} measured rooms{seeds_note}]")
         print(render_score_matrix(scored, profile))
+        print(render_plant_sweep(by_block, profile, title="Per room"))
         if args.per_scenario:
             print(render_per_scenario(scored, profile))
+            if args.seeds > 1:
+                print(
+                    render_per_scenario(
+                        spread,
+                        profile,
+                        title=f"Per-scenario spread (max − min) over {args.seeds} seeds",
+                    )
+                )
 
     if args.multi_trv:
         _run_multi_trv_block(controllers, scenarios, args, profile)
@@ -983,54 +1078,6 @@ def _with_sensor_overrides(
     return replace(scenario, sensor_params=replace(sensor, **overrides))
 
 
-def _score_over_seeds(
-    controllers: list[str],
-    scenarios: list[str],
-    args: argparse.Namespace,
-    profile: UserProfile,
-    oracle_by_label: dict[tuple[str, str], MetricValues],
-    grouped: dict[str, list[ScenarioResult]],
-) -> tuple[list[ScoredResult], list[ScoredResult]]:
-    """Score every cell over ``args.seeds`` noise seeds.
-
-    Seed 0 is the run already in ``grouped``; each further seed reruns the
-    oracle and every controller on an independent noise realisation.
-
-    Returns
-    -------
-    tuple of list of ScoredResult
-        The per-cell mean scores, and per-cell spreads (max − min) carried
-        in the same shape.
-    """
-    per_seed = [score_results(grouped, oracle_by_label, profile)]
-    for seed in range(1, args.seeds):
-        oracles: dict[tuple[str, str], MetricValues] = {}
-        block: list[ScenarioResult] = []
-        for s in scenarios:
-            scen = replace(
-                _with_sensor_overrides(ALL_SCENARIOS[s], args.sensor_overrides),
-                noise_seed=seed,
-            )
-            oracles[("scenario default", s)] = run_scenario(
-                IdealOracleAdapter(plant_params=scen.plant),
-                scen,
-                step_s=args.step_s,
-                stabilisation_min=args.stabilisation_min,
-            ).metrics
-            block.extend(
-                run_scenario(
-                    _make_adapter(c, scen.plant),
-                    scen,
-                    step_s=args.step_s,
-                    stabilisation_min=args.stabilisation_min,
-                    learned_sensor=args.learned_sensor,
-                )
-                for c in controllers
-            )
-        per_seed.append(score_results({"scenario default": block}, oracles, profile))
-    return average_over_seeds(per_seed)
-
-
 def _run_multi_trv_block(
     controllers: list[str],
     scenario_names: list[str],
@@ -1039,7 +1086,7 @@ def _run_multi_trv_block(
 ) -> None:
     """Score each controller against the three multi-TRV plant profiles.
 
-    Scenarios that pin a non-standard plant are skipped — they carry
+    Scenarios that pin their own plant are skipped — they carry
     plant-specific intent that the multi-TRV aggregation can't preserve.
     Each multi-TRV profile gets its own score matrix.
     """
@@ -1057,20 +1104,20 @@ def _run_multi_trv_block(
         "asymmetric": PROFILE_MULTI_ASYMMETRIC,
         "heterogeneous": PROFILE_MULTI_HETEROGENEOUS,
     }
-    # Standard-plant scenarios only (others carry plant-specific intent),
+    # Scenarios that run in every room only (others carry plant-specific intent),
     # and no restart scenarios: the multi-TRV driver does not fire the
     # restart protocol, so they would silently run without their defining
     # event.
     eligible = [
         s
         for s in scenario_names
-        if ALL_SCENARIOS[s].plant is PROFILE_STANDARD
+        if runs_in_every_room(ALL_SCENARIOS[s])
         and ALL_SCENARIOS[s].controller_restart_t_s is None
     ]
     if not eligible:
         print(
             "--multi-trv: no eligible scenarios in the selection "
-            "(standard-plant, non-restart scenarios only)",
+            "(scenarios that run in every room, non-restart only)",
             file=sys.stderr,
         )
         return
@@ -1079,7 +1126,11 @@ def _run_multi_trv_block(
         plant: MultiTrvPlantParams, scen: ScenarioConfig
     ) -> MultiTrvPlantState:
         return MultiTrvPlantState(
-            T_room=scen.initial.T_room, T_rads=[scen.initial.T_rad] * plant.n_trvs
+            T_room=scen.initial.T_room,
+            T_rads=[scen.initial.T_rad] * plant.n_trvs,
+            T_wall=wall_temperature_at_rest(
+                plant.r_room_wall, scen.initial.T_room, scen.outdoor_schedule(0.0)
+            ),
         )
 
     for profile_name, plant_params in multi_profiles.items():

@@ -4,12 +4,15 @@ N parallel radiators feed one room. Each radiator has its own valve
 position, gain and room-coupling.
 
 The room equation is identical to :class:`TwoStatePlant` — heat in from
-all radiators, heat out to outdoor, plus an optional disturbance term.
+all radiators, heat out to outdoor (RC2) or to a wall mass that loses it
+to outdoor (RC3, ``tau_wall_min > 0``), plus an optional disturbance term.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+
+from .plant import PROFILE_MEASURED_P50
 
 
 @dataclass
@@ -27,6 +30,9 @@ class MultiTrvPlantParams:
     # hardware sharing one room (e.g. one Sonoff TRVZB pre-FW 1.3 with a
     # 22 % deadband mixed with two normal TRVs).
     deadband_pcts_per_trv: list[float] = field(default_factory=list)
+    # RC3 wall layer (opt-in via ``tau_wall_min > 0``), as in ``PlantParams``.
+    tau_wall_min: float = 0.0
+    r_room_wall: float = 1.0
 
     def __post_init__(self) -> None:
         """Reject non-physical parameters that would crash the integrator.
@@ -47,6 +53,14 @@ class MultiTrvPlantParams:
                 "MultiTrvPlantParams tau_room_min and tau_rad_min must be > 0, got "
                 f"tau_room_min={self.tau_room_min}, tau_rad_min={self.tau_rad_min}"
             )
+        if self.tau_wall_min < 0.0 or (
+            self.tau_wall_min > 0.0 and self.r_room_wall <= 0.0
+        ):
+            raise ValueError(
+                "MultiTrvPlantParams needs tau_wall_min >= 0 and, with a wall, "
+                f"r_room_wall > 0, got tau_wall_min={self.tau_wall_min}, "
+                f"r_room_wall={self.r_room_wall}"
+            )
         if any(not 0.0 <= d <= 100.0 for d in self.deadband_pcts_per_trv):
             raise ValueError(
                 "MultiTrvPlantParams deadband_pcts_per_trv must be within [0, 100], "
@@ -56,10 +70,15 @@ class MultiTrvPlantParams:
 
 @dataclass
 class MultiTrvPlantState:
-    """Mutable simulator state for a multi-TRV plant."""
+    """Mutable simulator state for a multi-TRV plant.
+
+    ``T_wall`` only matters with a wall layer; the plant starts it at the
+    room temperature when it is ``None``.
+    """
 
     T_room: float
     T_rads: list[float]
+    T_wall: float | None = None
 
 
 class MultiTrvPlant:
@@ -85,7 +104,9 @@ class MultiTrvPlant:
             )
         self.params = params
         self.state = MultiTrvPlantState(
-            T_room=initial.T_room, T_rads=list(initial.T_rads)
+            T_room=initial.T_room,
+            T_rads=list(initial.T_rads),
+            T_wall=initial.T_room if initial.T_wall is None else initial.T_wall,
         )
 
     @property
@@ -142,7 +163,15 @@ class MultiTrvPlant:
             dT_rads.append(dT_rad)
             Q_to_room += p.coupling_rad_room[i] * (s.T_rads[i] - s.T_room)
 
-        dT_room = (Q_to_room - (s.T_room - T_outdoor)) / p.tau_room_min
+        wall = s.T_room if s.T_wall is None else s.T_wall
+        if p.tau_wall_min > 0.0:
+            dT_room = (Q_to_room - p.r_room_wall * (s.T_room - wall)) / p.tau_room_min
+            dT_wall = (
+                p.r_room_wall * (s.T_room - wall) - (wall - T_outdoor)
+            ) / p.tau_wall_min
+            s.T_wall = wall + dT_wall * dt_min
+        else:
+            dT_room = (Q_to_room - (s.T_room - T_outdoor)) / p.tau_room_min
 
         for i in range(p.n_trvs):
             s.T_rads[i] += dT_rads[i] * dt_min
@@ -151,38 +180,51 @@ class MultiTrvPlant:
 
 
 # --- Pre-tuned multi-TRV profiles ---
+#
+# Three panel radiators in the median measured room (PROFILE_MEASURED_P50):
+# its room and wall, and each radiator coupled to the room as strongly as
+# the single radiator there. The radiators themselves are assumed.
+
+_ROOM = PROFILE_MEASURED_P50
+_COUPLING = _ROOM.coupling_rad_room
 
 
 PROFILE_MULTI_SYMMETRIC = MultiTrvPlantParams(
     n_trvs=3,
-    tau_room_min=480.0,
+    tau_room_min=_ROOM.tau_room_min,
     tau_rad_min=15.0,
     gain_heaters=[2.0, 2.0, 2.0],
-    coupling_rad_room=[1.0, 1.0, 1.0],
+    coupling_rad_room=[_COUPLING, _COUPLING, _COUPLING],
     T_water=65.0,
+    tau_wall_min=_ROOM.tau_wall_min,
+    r_room_wall=_ROOM.r_room_wall,
 )
 
 PROFILE_MULTI_ASYMMETRIC = MultiTrvPlantParams(
     n_trvs=3,
-    tau_room_min=480.0,
+    tau_room_min=_ROOM.tau_room_min,
     tau_rad_min=15.0,
     # One smaller radiator in a cold corner, one normal, one bigger near the
     # warmest area.
     gain_heaters=[1.5, 2.0, 2.5],
-    coupling_rad_room=[0.8, 1.0, 1.2],
+    coupling_rad_room=[0.8 * _COUPLING, _COUPLING, 1.2 * _COUPLING],
     T_water=65.0,
+    tau_wall_min=_ROOM.tau_wall_min,
+    r_room_wall=_ROOM.r_room_wall,
 )
 
 
-# Heterogeneous hardware: same RC parameters as SYMMETRIC, but the
-# middle TRV is a Sonoff TRVZB pre-FW 1.3 with a 22 % internal deadband
-# — small valve commands are completely ignored by that one TRV.
+# Heterogeneous hardware: same parameters as SYMMETRIC, but the middle
+# TRV is a Sonoff TRVZB pre-FW 1.3 with a 22 % internal deadband — small
+# valve commands are completely ignored by that one TRV.
 PROFILE_MULTI_HETEROGENEOUS = MultiTrvPlantParams(
     n_trvs=3,
-    tau_room_min=480.0,
+    tau_room_min=_ROOM.tau_room_min,
     tau_rad_min=15.0,
     gain_heaters=[2.0, 2.0, 2.0],
-    coupling_rad_room=[1.0, 1.0, 1.0],
+    coupling_rad_room=[_COUPLING, _COUPLING, _COUPLING],
     T_water=65.0,
     deadband_pcts_per_trv=[2.0, 22.0, 2.0],
+    tau_wall_min=_ROOM.tau_wall_min,
+    r_room_wall=_ROOM.r_room_wall,
 )

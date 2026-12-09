@@ -21,7 +21,7 @@ from tests.benchmark.multi_trv_plant import (
 )
 from tests.benchmark.plant import (
     PROFILE_HEAT_PUMP_CURVE,
-    PROFILE_STANDARD,
+    PROFILE_MEASURED_P50,
     PlantState,
     TwoStatePlant,
 )
@@ -42,12 +42,13 @@ def _run_open_valve(plant: TwoStatePlant, **step_kwargs: Any) -> PlantState:
 def test_flow_temperature_replaces_the_plant_water_temperature() -> None:
     """A step at 35 °C flow matches a plant whose own ``T_water`` is 35 °C."""
     moved = _run_open_valve(
-        TwoStatePlant(PROFILE_STANDARD, PlantState(T_room=20.0, T_rad=20.0)),
+        TwoStatePlant(PROFILE_MEASURED_P50, PlantState(T_room=20.0, T_rad=20.0)),
         flow_temperature=35.0,
     )
     built = _run_open_valve(
         TwoStatePlant(
-            replace(PROFILE_STANDARD, T_water=35.0), PlantState(T_room=20.0, T_rad=20.0)
+            replace(PROFILE_MEASURED_P50, T_water=35.0),
+            PlantState(T_room=20.0, T_rad=20.0),
         )
     )
     assert moved == built
@@ -55,8 +56,10 @@ def test_flow_temperature_replaces_the_plant_water_temperature() -> None:
 
 def test_no_heat_delivered_cools_the_radiator_like_a_closed_valve() -> None:
     """With the heat source off an open valve heats nothing."""
-    interrupted = TwoStatePlant(PROFILE_STANDARD, PlantState(T_room=20.0, T_rad=40.0))
-    closed = TwoStatePlant(PROFILE_STANDARD, PlantState(T_room=20.0, T_rad=40.0))
+    interrupted = TwoStatePlant(
+        PROFILE_MEASURED_P50, PlantState(T_room=20.0, T_rad=40.0)
+    )
+    closed = TwoStatePlant(PROFILE_MEASURED_P50, PlantState(T_room=20.0, T_rad=40.0))
     for _ in range(60):
         interrupted.step(30.0, 1.0, 5.0, heat_delivered=False)
         closed.step(30.0, 0.0, 5.0)
@@ -127,7 +130,9 @@ def test_the_context_reports_the_scheduled_heat_source() -> None:
     for t, flow, nominal, delivered in recorder.seen:
         assert flow == pytest.approx(schedule(t))
         assert nominal == PROFILE_HEAT_PUMP_CURVE.T_water
-        assert delivered == (not 6 * 3600.0 <= t < 6.75 * 3600.0)
+        if t < 12 * 3600.0:
+            # Up to the second interruption, at 18:00, only the 06:00 one.
+            assert delivered == (not 6 * 3600.0 <= t < 6.75 * 3600.0)
 
 
 def test_an_interruption_cools_the_radiator_behind_an_open_valve() -> None:
@@ -151,7 +156,7 @@ def test_without_a_schedule_the_context_reports_the_plant_water_temperature() ->
     )
     assert {
         (flow, nominal, delivered) for _, flow, nominal, delivered in recorder.seen
-    } == {(PROFILE_STANDARD.T_water, PROFILE_STANDARD.T_water, True)}
+    } == {(PROFILE_MEASURED_P50.T_water, PROFILE_MEASURED_P50.T_water, True)}
 
 
 def test_the_heating_curve_moves_the_flow_within_its_range() -> None:

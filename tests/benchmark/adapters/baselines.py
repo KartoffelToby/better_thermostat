@@ -138,9 +138,9 @@ class IdealOracleAdapter:
     ) -> None:
         # Defer the plant import to runtime to keep adapters/ free of cycles.
         if plant_params is None:
-            from tests.benchmark.plant import PROFILE_STANDARD
+            from tests.benchmark.scenarios import DEFAULT_ROOM
 
-            plant_params = PROFILE_STANDARD
+            plant_params = DEFAULT_ROOM
         self._plant = plant_params
         self._feedback_gain = feedback_gain_per_K
         self._feedback_clamp = feedback_clamp_percent
