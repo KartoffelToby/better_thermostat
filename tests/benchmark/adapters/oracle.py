@@ -685,8 +685,11 @@ class IdealOracleAdapter:
                 band - error_free,
                 np.full(n, _INF),
                 -error_free[scored],
-                gain * (outlook.flow_end - rad_free),
-                gain * (outlook.flow_start[1:] - rad_free[:-1]),
+                # A radiator left hotter than the flow, as under a sun held
+                # for the whole horizon, takes no heat: zero, not a bound
+                # nothing could meet.
+                gain * np.maximum(outlook.flow_end - rad_free, 0.0),
+                gain * np.maximum(outlook.flow_start[1:] - rad_free[:-1], 0.0),
             ]
         )
         lower = np.concatenate(
