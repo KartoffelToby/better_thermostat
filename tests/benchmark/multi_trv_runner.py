@@ -21,9 +21,9 @@ from .plant import PlantParams
 from .reporter import ScenarioResult
 from .runner import (
     _drive_adapter,
-    _plant_time_scale,
     flow_temperature_at,
     heat_delivered_at,
+    run_duration_s,
 )
 from .scenarios import ScenarioConfig
 
@@ -175,10 +175,7 @@ def run_multi_trv_scenario(
     _stabilise_multi_trv(plant, scenario, effective_stabilisation_min, step_s)
 
     equiv = _equivalent_single_plant(plant_params)
-    time_scale = _plant_time_scale(equiv)
-    duration_s = max(
-        scenario.duration_minutes * 60.0, scenario.duration_minutes * 60.0 * time_scale
-    )
+    duration_s = run_duration_s(scenario, equiv)
     facade = _MultiTrvFacade(plant)
     # The multi-TRV driver never fires the restart protocol
     # (handle_controller_restart=False); restart scenarios are excluded

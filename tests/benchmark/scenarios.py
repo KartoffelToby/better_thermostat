@@ -112,6 +112,10 @@ class ScenarioConfig:
     # Realisation of the sensor's noise and jitter. ``0`` is the
     # scenario's own; other values draw an independent one.
     noise_seed: int = 0
+    # Whether a slower plant stretches the run. A scenario whose length
+    # is that of a schedule record (a weather week) keeps it: past the
+    # record's end the schedule only extrapolates.
+    stretches_with_plant: bool = True
 
 
 #: The room a scenario runs in unless it pins a heat source or emitter of
@@ -535,6 +539,7 @@ def _build_synthetic_weather_scenario(
         transient_start_s=0.0,
         # Permanent outdoor variability — settling is not a meaningful
         # metric and overshoot tolerates the diurnal swing.
+        stretches_with_plant=False,
     )
 
 

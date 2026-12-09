@@ -216,6 +216,19 @@ def _plant_time_scale(
     return _scale(plant) / ref_scale
 
 
+def run_duration_s(scenario: ScenarioConfig, plant: PlantParams) -> float:
+    """Return how long ``scenario`` runs on ``plant``, in seconds.
+
+    A plant slower than the scenario timing reference stretches the run by
+    :func:`_plant_time_scale`, unless the scenario keeps its own length; a
+    faster one never shrinks it.
+    """
+    nominal_s = scenario.duration_minutes * 60.0
+    if not scenario.stretches_with_plant:
+        return nominal_s
+    return nominal_s * max(1.0, _plant_time_scale(plant))
+
+
 def flow_temperature_at(scenario: ScenarioConfig, t: float) -> float | None:
     """Return the flow temperature reaching the radiators at ``t``, in °C.
 
@@ -609,12 +622,7 @@ def run_scenario(
     actuator = Actuator(scenario.actuator_params or ActuatorParams())
     facade = _SingleTrvFacade(plant, actuator)
 
-    # Scale the scenario duration so a slower plant gets proportionally
-    # more time to settle. Never shrink below the scenario default.
-    time_scale = _plant_time_scale(actual_plant)
-    duration_s = max(
-        scenario.duration_minutes * 60.0, scenario.duration_minutes * 60.0 * time_scale
-    )
+    duration_s = run_duration_s(scenario, actual_plant)
     series = _drive_adapter(
         adapter,
         facade,
