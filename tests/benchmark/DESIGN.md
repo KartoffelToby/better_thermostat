@@ -596,7 +596,7 @@ Method:
 
 `tests/test_measured_rooms.py` recomputes the modes, share and gain from
 the parameters. The profiles' own `t50` (227, 970, 1186, 1668 and
-2718 min) follows the same order; p10 answers faster than its fifth's
+2718 min) follows the same order; p10 responds faster than its fifth's
 median because most of its response comes through the fast mode. For
 scale: the RC2 room the scenarios were designed for needs 166 min, and
 the synthetic rooms the benchmark used before ranged from 33 to 350 min,

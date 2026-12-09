@@ -221,10 +221,10 @@ each of the five measured rooms):
 
 Bold is the default; the 0.5 K rows add an hourly report. TPI depends on
 the sensor most: on a noise-free 0.1 K sensor it scores 0.852, ahead of
-MPC v2 as it ships, at the default 0.02 K it falls to 0.720, level with
+MPC v2 as it ships; at the default 0.02 K it falls to 0.720, level with
 PID, and at 0.05 K to 0.643, behind PID and MPC v1. On a 0.5 K sensor
-it scores 0.82–0.87
-at every noise level, ahead of MPC v2 as it ships in every 0.5 K row.
+it scores 0.82–0.87 at every noise level, ahead of MPC v2 as it ships
+in every 0.5 K row.
 Read the ranking of TPI, PID, `heating_power` and MPC v2 as dependent on
 the sensor. MPC v2 learns the sensor's reporting threshold from the steps
 between readings, treats a repeated value as "still within that
@@ -471,7 +471,7 @@ re-identification lifts it by 0.056. The fits:
 Every fit MPC v2 adopts in a measured room sits on a bound of its fit
 range: the heater gain at its upper bound of 5.0, or τ at its upper bound
 of 2000 min. MPC v2 fits a single time constant; the measured rooms
-answer with two, about 1 to 2.5 h and 32 to 86 h apart.
+show two, about 1 to 2.5 h and 32 to 86 h apart.
 
 In the 10–22 h view MPC v2 in `measured_p50` goes from a swing of 0.79 K
 and 439 points of travel on day 1 to 0.17 K and 552 on days 8–14;
