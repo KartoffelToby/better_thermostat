@@ -23,6 +23,7 @@ import zlib
 
 from custom_components.better_thermostat.core.watchdog import CONTROL_TICK_S
 
+from . import schedules
 from .actuator import Actuator, ActuatorParams, ActuatorProfile
 from .adapters.base import BenchmarkContext, ControlCycleGate, ControllerAdapter
 from .adapters.baselines import BangBangAdapter, IdealOracleAdapter, LinearPAdapter
@@ -57,7 +58,7 @@ from .plant import (
     PlantParams,
     PlantState,
     TwoStatePlant,
-    wall_temperature_at_rest,
+    holding_state,
 )
 from .reporter import (
     ScenarioResult,
@@ -181,54 +182,6 @@ def is_measured(plant_name: str) -> bool:
     return plant_name in MEASURED_ROOMS
 
 
-# The plant the scenario timings (step times, durations, settling
-# thresholds) were designed for: an RC2 room of 480 min with a panel
-# radiator. It only sets the time scale a slower plant stretches by; no
-# controller runs on it.
-_SCENARIO_TIMING_REFERENCE = PlantParams(
-    tau_room_min=480.0,
-    tau_rad_min=15.0,
-    gain_heater=2.0,
-    coupling_rad_room=1.0,
-    T_water=65.0,
-)
-
-
-def _plant_time_scale(
-    plant: PlantParams, reference: PlantParams = _SCENARIO_TIMING_REFERENCE
-) -> float:
-    """Time-scale factor for one plant relative to the scenario timing reference.
-
-    Combines the room, radiator and (in RC3 mode) wall time constants —
-    radiator dominates the initial response, room+wall dominates the bulk
-    of the settling — to produce a single dimensionless multiplier applied
-    to the scenario duration.
-    """
-
-    def _scale(p: PlantParams) -> float:
-        # RC3: room and wall add up (heat must traverse both); RC2: just room.
-        room_plus_wall = p.tau_room_min + max(p.tau_wall_min, 0.0)
-        return room_plus_wall + 3.0 * p.tau_rad_min
-
-    ref_scale = _scale(reference)
-    if ref_scale <= 0.0:
-        return 1.0
-    return _scale(plant) / ref_scale
-
-
-def run_duration_s(scenario: ScenarioConfig, plant: PlantParams) -> float:
-    """Return how long ``scenario`` runs on ``plant``, in seconds.
-
-    A plant slower than the scenario timing reference stretches the run by
-    :func:`_plant_time_scale`, unless the scenario keeps its own length; a
-    faster one never shrinks it.
-    """
-    nominal_s = scenario.duration_minutes * 60.0
-    if not scenario.stretches_with_plant:
-        return nominal_s
-    return nominal_s * max(1.0, _plant_time_scale(plant))
-
-
 def flow_temperature_at(scenario: ScenarioConfig, t: float) -> float | None:
     """Return the flow temperature reaching the radiators at ``t``, in °C.
 
@@ -249,46 +202,45 @@ def heat_delivered_at(scenario: ScenarioConfig, t: float) -> bool:
     return scenario.heat_delivery_schedule(t)
 
 
-def _stabilise_plant(
-    plant: TwoStatePlant,
-    scenario: ScenarioConfig,
-    stabilisation_min: float,
-    step_s: float,
-) -> None:
-    """Pre-warm the plant to steady-state for the pre-step setpoint.
+def held_room_temperature(scenario: ScenarioConfig) -> float:
+    """Return the temperature the room has been held at when ``scenario`` starts."""
+    if scenario.initial_room_temperature is not None:
+        return scenario.initial_room_temperature
+    return scenario.setpoint_schedule(0.0)
 
-    Runs :class:`IdealOracleAdapter` for ``stabilisation_min`` minutes before
-    the test controller takes over.
+
+def starts_holding(scenario: ScenarioConfig) -> bool:
+    """Return whether the controller starts as one that has held the room.
+
+    It has when the room starts at the initial setpoint; a room held at
+    another temperature (a cold start) starts the controller cold.
     """
-    if stabilisation_min <= 0.0:
-        return
-    pre_setpoint = scenario.setpoint_schedule(0.0)
-    pre_outdoor = scenario.outdoor_schedule(0.0)
-    pre_flow = flow_temperature_at(scenario, 0.0)
-    pre_heat_delivered = heat_delivered_at(scenario, 0.0)
-    oracle = IdealOracleAdapter(plant_params=scenario.plant)
-    steps = round(stabilisation_min * 60.0 / step_s)
-    for _ in range(steps):
-        ctx = BenchmarkContext(
-            t=0.0,  # logical time; not exposed to test controller
-            dt=step_s,
-            target_temperature=pre_setpoint,
-            room_temperature=plant.state.T_room,
-            raw_room_temperature=plant.state.T_room,
-            trv_temperature=plant.state.T_rad,
-            outdoor_temperature=pre_outdoor,
-            flow_temperature=pre_flow,
-            heat_delivered=pre_heat_delivered,
-        )
-        out = oracle.step(ctx)
-        u = (out.valve_percent or 0.0) / 100.0
-        plant.step(
-            step_s,
-            u,
-            pre_outdoor,
-            flow_temperature=pre_flow,
-            heat_delivered=pre_heat_delivered,
-        )
+    return scenario.initial_room_temperature is None
+
+
+def holding_start(
+    scenario: ScenarioConfig, plant: PlantParams
+) -> tuple[PlantState, float]:
+    """Return the steady state ``scenario`` starts from in ``plant``, and its valve.
+
+    The room sits at :func:`held_room_temperature` under the scenario's
+    initial outdoor temperature, flow temperature and sun, the wall at
+    rest and the radiator where the returned valve fraction keeps it. A
+    plant that cannot hold that temperature starts where its fully open
+    valve leaves the room.
+    """
+    Q_solar = (
+        scenario.solar_intensity_schedule(0.0) * scenario.solar_max_K_per_min
+        if scenario.solar_intensity_schedule is not None
+        else 0.0
+    )
+    return holding_state(
+        plant,
+        held_room_temperature(scenario),
+        scenario.outdoor_schedule(0.0),
+        flow_temperature=flow_temperature_at(scenario, 0.0),
+        Q_K_per_min=Q_solar,
+    )
 
 
 class PlantFacade(Protocol):
@@ -368,6 +320,88 @@ class _SingleTrvFacade:
         )
 
 
+def start_holding(
+    scenario: ScenarioConfig, plant: PlantParams
+) -> tuple[_SingleTrvFacade, float]:
+    """Return the plant and actuator at :func:`holding_start`, and the holding command.
+
+    The actuator has been sitting at the command that holds the room, which
+    its hysteresis remembers, and the pipe has carried its flow.
+    """
+    initial_state, holding_u = holding_start(scenario, plant)
+    simulated = TwoStatePlant(plant, initial_state, initial_u=holding_u)
+    actuator = Actuator(scenario.actuator_params or ActuatorParams())
+    holding_valve_percent = actuator.command_for_flow(holding_u)
+    actuator.apply(holding_valve_percent)
+    return _SingleTrvFacade(simulated, actuator), holding_valve_percent
+
+
+#: How long every controller holds the room before a scenario starts, in
+#: seconds. A whole day keeps the controller's time of day on the
+#: scenario's.
+HOLDING_DAY_S = 24 * 3600.0
+
+
+def _held_inputs(scenario: ScenarioConfig) -> ScenarioConfig:
+    """Return ``scenario`` with every input held at its value at the start.
+
+    The sensor keeps its noise, resolution and bias, without the dropout
+    and drift the scenario schedules; no window opens and the heat source
+    never stops.
+    """
+
+    def _held(
+        schedule: Callable[[float], float] | None,
+    ) -> Callable[[float], float] | None:
+        return None if schedule is None else schedules.constant(schedule(0.0))
+
+    sensor = scenario.sensor_params or REALISTIC_SENSOR_PARAMS
+    return replace(
+        scenario,
+        setpoint_schedule=schedules.constant(scenario.setpoint_schedule(0.0)),
+        outdoor_schedule=schedules.constant(scenario.outdoor_schedule(0.0)),
+        solar_intensity_schedule=_held(scenario.solar_intensity_schedule),
+        controller_solar_schedule=_held(scenario.controller_solar_schedule),
+        flow_temperature_schedule=_held(scenario.flow_temperature_schedule),
+        window_open_schedule=None,
+        heat_delivery_schedule=None,
+        sensor_params=replace(
+            sensor, dropout_from_t_s=0.0, dropout_until_t_s=-1.0, drift_K_per_h=0.0
+        ),
+        controller_restart_t_s=None,
+    )
+
+
+def _hold_the_day_before(
+    adapter: ControllerAdapter,
+    scenario: ScenarioConfig,
+    plant: PlantParams,
+    step_s: float,
+    learned_sensor: bool,
+) -> None:
+    """Let ``adapter`` hold the room for :data:`HOLDING_DAY_S` before ``scenario``.
+
+    The controller starts from :func:`holding_start` with the holding valve
+    handed over and holds the room under the scenario's first inputs, so
+    whatever it estimates, integrates or learns while holding has settled
+    when the scenario starts. Nothing of this day is scored, and the
+    scenario starts its plant afresh from the same steady state.
+    """
+    held = _held_inputs(scenario)
+    facade, holding_valve_percent = start_holding(held, plant)
+    _drive_adapter(
+        adapter,
+        facade,
+        held,
+        step_s,
+        HOLDING_DAY_S - step_s,
+        handle_controller_restart=False,
+        learned_sensor=learned_sensor,
+        nominal_flow_temperature=plant.T_water,
+        holding_valve_percent=holding_valve_percent,
+    )
+
+
 def _drive_adapter(
     adapter: ControllerAdapter,
     facade: PlantFacade,
@@ -377,6 +411,9 @@ def _drive_adapter(
     handle_controller_restart: bool,
     learned_sensor: bool = False,
     nominal_flow_temperature: float | None = None,
+    holding_valve_percent: float = 0.0,
+    start_adapter: bool = True,
+    clock_offset_s: float = 0.0,
 ) -> TimeSeries:
     """Drive an adapter through one scenario, returning the recorded series.
 
@@ -387,6 +424,18 @@ def _drive_adapter(
     parameters before the first step. ``nominal_flow_temperature`` is the
     simulated plant's ``T_water``, which the context reports as the nominal
     flow temperature.
+
+    ``holding_valve_percent`` is the command that has held the room before
+    the run. The first step reports it as the previous valve, and where
+    the scenario :func:`starts_holding`, an adapter that offers
+    ``adopt_holding_valve`` is handed it before the first step, so it
+    starts as one that has been holding the room.
+
+    ``start_adapter=False`` continues an adapter a previous call started,
+    without resetting it or handing it anything. ``clock_offset_s`` is
+    added to the time the adapter is told, so it continues its own clock
+    where that call left it; the schedules, the sensor and the recorded
+    series keep the scenario's time.
     """
     sensor_params = scenario.sensor_params or REALISTIC_SENSOR_PARAMS
     # Derive a stable per-scenario seed so sensor noise/jitter is
@@ -400,13 +449,18 @@ def _drive_adapter(
     )
     sensor = Sensor(sensor_params, seed=zlib.crc32(seed_key.encode()))
     room_input = RoomTemperatureInput()
-    adapter.reset()
-    if learned_sensor:
-        # A controller that learns the sensor then starts as one that has
-        # watched it for days; the others have nothing to adopt.
-        adopt = getattr(adapter, "adopt_sensor", None)
-        if callable(adopt):
-            adopt(sensor_params)
+    if start_adapter:
+        adapter.reset()
+        if learned_sensor:
+            # A controller that learns the sensor then starts as one that
+            # has watched it for days; the others have nothing to adopt.
+            adopt = getattr(adapter, "adopt_sensor", None)
+            if callable(adopt):
+                adopt(sensor_params)
+        if starts_holding(scenario):
+            adopt_holding = getattr(adapter, "adopt_holding_valve", None)
+            if callable(adopt_holding):
+                adopt_holding(holding_valve_percent)
 
     t_s_list: list[float] = []
     T_room_list: list[float] = []
@@ -415,7 +469,7 @@ def _drive_adapter(
     heat_to_room_list: list[float] = []
 
     t = 0.0
-    last_valve_percent = 0.0
+    last_valve_percent = holding_valve_percent
     restart_fired = False
     # What the previous step showed; a change in any of them is an event
     # that requests a control cycle.
@@ -484,7 +538,7 @@ def _drive_adapter(
             next_tick_t += CONTROL_TICK_S
 
         ctx = BenchmarkContext(
-            t=t,
+            t=t + clock_offset_s,
             dt=step_s,
             target_temperature=target,
             room_temperature=T_measured,
@@ -560,10 +614,15 @@ def run_scenario(
     scenario: ScenarioConfig,
     step_s: float = 30.0,
     plant_params: PlantParams | None = None,
-    stabilisation_min: float = 60.0,
     learned_sensor: bool = False,
 ) -> ScenarioResult:
     """Drive a controller through one scenario and return measured metrics.
+
+    The plant starts from :func:`holding_start` and the actuator at the
+    command that holds it there; the run lasts the scenario's duration in
+    every plant. Where the scenario :func:`starts_holding`, the controller
+    has held the room for :func:`_hold_the_day_before`; a cold start
+    starts it fresh.
 
     Parameters
     ----------
@@ -577,10 +636,6 @@ def run_scenario(
         Optional override for the scenario's plant — reuses one scenario
         across multiple plant profiles. When ``None`` the scenario's
         default plant is used.
-    stabilisation_min:
-        Minutes to pre-warm the plant via :class:`IdealOracleAdapter` before
-        the test adapter takes over. ``0`` disables stabilisation and gives
-        the cold-start behaviour of earlier versions.
     learned_sensor:
         Start a controller that learns the room sensor's reporting
         threshold with that threshold already learned, as it stands after
@@ -595,43 +650,23 @@ def run_scenario(
     if step_s <= 0.0:
         raise ValueError("step_s must be > 0")
     actual_plant = plant_params if plant_params is not None else scenario.plant
-    plant = TwoStatePlant(
-        actual_plant,
-        PlantState(
-            T_room=scenario.initial.T_room,
-            T_rad=scenario.initial.T_rad,
-            T_wall=wall_temperature_at_rest(
-                actual_plant.r_room_wall,
-                scenario.initial.T_room,
-                scenario.outdoor_schedule(0.0),
-            ),
-        ),
-    )
-    # Run stabilisation with a scenario whose plant matches the override so
-    # the IdealOracle inside the warm-up loop is parametrised correctly.
-    effective_scenario = (
-        scenario if plant_params is None else _replace_plant(scenario, actual_plant)
-    )
-    effective_stabilisation = (
-        scenario.stabilisation_min
-        if scenario.stabilisation_min is not None
-        else stabilisation_min
-    )
-    _stabilise_plant(plant, effective_scenario, effective_stabilisation, step_s)
-
-    actuator = Actuator(scenario.actuator_params or ActuatorParams())
-    facade = _SingleTrvFacade(plant, actuator)
-
-    duration_s = run_duration_s(scenario, actual_plant)
+    clock_offset_s = 0.0
+    if starts_holding(scenario):
+        _hold_the_day_before(adapter, scenario, actual_plant, step_s, learned_sensor)
+        clock_offset_s = HOLDING_DAY_S
+    facade, holding_valve_percent = start_holding(scenario, actual_plant)
     series = _drive_adapter(
         adapter,
         facade,
         scenario,
         step_s,
-        duration_s,
+        scenario.duration_minutes * 60.0,
         handle_controller_restart=True,
         learned_sensor=learned_sensor,
         nominal_flow_temperature=actual_plant.T_water,
+        holding_valve_percent=holding_valve_percent,
+        start_adapter=not starts_holding(scenario),
+        clock_offset_s=clock_offset_s,
     )
     return ScenarioResult(
         controller=adapter.name,
@@ -682,7 +717,6 @@ class _Cell:
     overlay: bool
     sensor_overrides: tuple[tuple[str, float], ...]
     step_s: float
-    stabilisation_min: float
     learned_sensor: bool
 
 
@@ -720,7 +754,6 @@ def _run_cell(cell: _Cell) -> ScenarioResult:
         scenario,
         step_s=cell.step_s,
         plant_params=plant_override,
-        stabilisation_min=cell.stabilisation_min,
         learned_sensor=cell.learned_sensor and not is_oracle,
     )
 
@@ -791,7 +824,6 @@ def _block_cell(
         overlay=args.plant_sweep,
         sensor_overrides=tuple(sorted(args.sensor_overrides.items())),
         step_s=args.step_s,
-        stabilisation_min=args.stabilisation_min,
         learned_sensor=args.learned_sensor,
     )
 
@@ -870,15 +902,6 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
-        "--stabilisation-min",
-        type=float,
-        default=60.0,
-        help=(
-            "Minutes to pre-warm the plant via IdealOracle before the test "
-            "controller takes over (default 60). Set to 0 to disable."
-        ),
-    )
-    parser.add_argument(
         "--profile",
         choices=list(PROFILES.keys()),
         default="balanced",
@@ -946,7 +969,7 @@ def main(argv: list[str] | None = None) -> int:
         help=(
             "Start controllers that learn the room sensor's reporting threshold "
             "(mpc_v2) with it already learned, as after days in service. "
-            "Without it every scenario is their first day."
+            "Without it they have only the day of holding before each scenario."
         ),
     )
     parser.add_argument(
@@ -1111,7 +1134,6 @@ def _run_multi_trv_block(
         PROFILE_MULTI_HETEROGENEOUS,
         PROFILE_MULTI_SYMMETRIC,
         MultiTrvPlantParams,
-        MultiTrvPlantState,
     )
     from .multi_trv_runner import make_multi_trv_adapter, run_multi_trv_scenario
 
@@ -1138,17 +1160,6 @@ def _run_multi_trv_block(
         )
         return
 
-    def _initial_for(
-        plant: MultiTrvPlantParams, scen: ScenarioConfig
-    ) -> MultiTrvPlantState:
-        return MultiTrvPlantState(
-            T_room=scen.initial.T_room,
-            T_rads=[scen.initial.T_rad] * plant.n_trvs,
-            T_wall=wall_temperature_at_rest(
-                plant.r_room_wall, scen.initial.T_room, scen.outdoor_schedule(0.0)
-            ),
-        )
-
     for profile_name, plant_params in multi_profiles.items():
         label = f"multi-{profile_name}"
         oracle_cache: dict[tuple[str, str], MetricValues] = {}
@@ -1158,9 +1169,7 @@ def _run_multi_trv_block(
                 make_multi_trv_adapter("ideal_oracle", plant_params),
                 scen,
                 plant_params=plant_params,
-                initial_state=_initial_for(plant_params, scen),
                 step_s=args.step_s,
-                stabilisation_min=args.stabilisation_min,
             )
             oracle_cache[(label, oracle_run.scenario)] = oracle_run.metrics
 
@@ -1171,12 +1180,7 @@ def _run_multi_trv_block(
                 adapter = make_multi_trv_adapter(c, plant_params)
                 section.append(
                     run_multi_trv_scenario(
-                        adapter,
-                        scen,
-                        plant_params=plant_params,
-                        initial_state=_initial_for(plant_params, scen),
-                        step_s=args.step_s,
-                        stabilisation_min=args.stabilisation_min,
+                        adapter, scen, plant_params=plant_params, step_s=args.step_s
                     )
                 )
 

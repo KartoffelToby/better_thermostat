@@ -228,3 +228,67 @@ PROFILE_MULTI_HETEROGENEOUS = MultiTrvPlantParams(
     tau_wall_min=_ROOM.tau_wall_min,
     r_room_wall=_ROOM.r_room_wall,
 )
+
+
+def multi_trv_holding_state(
+    params: MultiTrvPlantParams,
+    T_room: float,
+    T_outdoor: float,
+    flow_temperature: float | None = None,
+    Q_K_per_min: float = 0.0,
+) -> tuple[MultiTrvPlantState, float]:
+    """Return the steady state that holds the room at ``T_room``, and its valve.
+
+    Every radiator gets the same valve fraction, as BT sends a group's
+    command to each of its TRVs. The fraction is found by bisection; a
+    radiator whose deadband cuts in makes the heat jump, so where the
+    needed heat falls inside that jump the state holds the room only
+    nearly.
+
+    Raises
+    ------
+    ValueError
+        If the room needs no heat to sit above ``T_room``, or more than
+        fully open valves give.
+    """
+    p = params
+    if p.tau_wall_min > 0.0:
+        T_wall = (p.r_room_wall * T_room + T_outdoor) / (1.0 + p.r_room_wall)
+        loss = p.r_room_wall * (T_room - T_wall)
+    else:
+        T_wall = T_room
+        loss = T_room - T_outdoor
+    needed = loss - Q_K_per_min * p.tau_room_min
+    T_water = p.T_water if flow_temperature is None else flow_temperature
+
+    def _radiators(u: float) -> list[float]:
+        T_rads = []
+        for i in range(p.n_trvs):
+            u_i = u
+            if p.deadband_pcts_per_trv and u_i * 100.0 < p.deadband_pcts_per_trv[i]:
+                u_i = 0.0
+            g = p.gain_heaters[i] * u_i
+            T_rads.append((T_room + g * T_water) / (1.0 + g))
+        return T_rads
+
+    def _heat(u: float) -> float:
+        return sum(
+            c * (T_rad - T_room)
+            for c, T_rad in zip(p.coupling_rad_room, _radiators(u), strict=True)
+        )
+
+    if needed < 0.0 or _heat(1.0) < needed:
+        raise ValueError(
+            f"no valve holds {T_room} °C at {T_outdoor} °C outdoor in this group"
+        )
+    low, high = 0.0, 1.0
+    for _ in range(60):
+        mid = (low + high) / 2.0
+        if _heat(mid) < needed:
+            low = mid
+        else:
+            high = mid
+    return (
+        MultiTrvPlantState(T_room=T_room, T_rads=_radiators(high), T_wall=T_wall),
+        high,
+    )

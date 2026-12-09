@@ -18,7 +18,7 @@ from tests.benchmark.adapters.base import (
 from tests.benchmark.adapters.heating_power_adapter import HeatingPowerAdapter
 from tests.benchmark.plant import PlantParams
 from tests.benchmark.runner import run_scenario
-from tests.benchmark.scenarios import InitialConditions, ScenarioConfig
+from tests.benchmark.scenarios import ScenarioConfig
 from tests.benchmark.sensor import SensorParams
 
 
@@ -122,9 +122,7 @@ _QUIET_ROOM = ScenarioConfig(
     name="quiet_room",
     description="Room at its 21 °C target, radiator at room temperature",
     duration_minutes=30,
-    initial=InitialConditions(T_room=21.0, T_rad=21.0),
-    # An RC2 room of 480 min, the plant the scenario timings were designed
-    # for, so the run lasts exactly its 30 minutes.
+    # An RC2 room at outdoor temperature: it holds with the valve closed.
     plant=PlantParams(
         tau_room_min=480.0,
         tau_rad_min=15.0,
@@ -134,7 +132,9 @@ _QUIET_ROOM = ScenarioConfig(
     ),
     setpoint_schedule=schedules.constant(21.0),
     outdoor_schedule=schedules.constant(21.0),
-    stabilisation_min=0.0,
+    # Starts the controller cold, without a day of holding, so the
+    # recorder sees the scenario alone.
+    initial_room_temperature=21.0,
     # A noise-free sensor, so the still room reports one value throughout.
     sensor_params=SensorParams(),
 )

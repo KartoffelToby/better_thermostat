@@ -42,7 +42,6 @@ from custom_components.better_thermostat.utils.calibration.mpc_v2_internals.plan
     TAU_ROOM_BOUNDS_MIN,
 )
 
-from .actuator import Actuator, ActuatorParams
 from .adapters.base import ControllerAdapter
 from .adapters.baselines import IdealOracleAdapter
 from .adapters.mpc_v2_production_adapter import (
@@ -50,15 +49,14 @@ from .adapters.mpc_v2_production_adapter import (
     MpcV2ProductionAdapter,
 )
 from .metrics import MetricValues, TimeSeries, compute_metrics
-from .plant import PlantParams, PlantState, TwoStatePlant, wall_temperature_at_rest
+from .plant import PlantParams
 from .runner import (
     ADAPTER_FACTORIES,
     MEASURED_ROOMS,
     PLANT_PROFILES,
     _drive_adapter,
-    _SingleTrvFacade,
-    _stabilise_plant,
     is_measured,
+    start_holding,
 )
 from .scenarios import ScenarioConfig
 from .scoring import PROFILES, DimensionScores, UserProfile, compute_scores
@@ -66,9 +64,6 @@ from .service_scenarios import SECONDS_PER_DAY, SERVICE_SCENARIOS
 
 #: The simulator step, in seconds, as in the single-scenario runs.
 STEP_SECONDS = 30.0
-
-#: Minutes the oracle pre-warms the plant before the controller takes over.
-STABILISATION_MINUTES = 60.0
 
 #: The hours of each day the room is in use and the 10–22 h view covers.
 VIEW_START_HOUR = 10.0
@@ -175,10 +170,10 @@ def simulate_service(
 ) -> TimeSeries:
     """Run one adapter through ``days`` of ``scenario`` and return the series.
 
-    The adapter is reset once and kept for the whole horizon. A day is
-    86400 s on every plant: unlike a single-scenario run, the duration is
-    never stretched for a slow room. ``restart_at_day`` restarts the
-    controller from what it persists at that day.
+    The adapter is reset once and kept for the whole horizon, starting from
+    the steady state that holds the scenario's first setpoint. A day is
+    86400 s on every plant. ``restart_at_day`` restarts the controller from
+    what it persists at that day.
 
     Raises
     ------
@@ -200,22 +195,7 @@ def simulate_service(
             None if restart_at_day is None else restart_at_day * SECONDS_PER_DAY
         ),
     )
-    simulated = TwoStatePlant(
-        plant,
-        PlantState(
-            T_room=scenario.initial.T_room,
-            T_rad=scenario.initial.T_rad,
-            T_wall=wall_temperature_at_rest(
-                plant.r_room_wall,
-                scenario.initial.T_room,
-                scenario.outdoor_schedule(0.0),
-            ),
-        ),
-    )
-    _stabilise_plant(simulated, run_scenario, STABILISATION_MINUTES, STEP_SECONDS)
-    facade = _SingleTrvFacade(
-        simulated, Actuator(run_scenario.actuator_params or ActuatorParams())
-    )
+    facade, holding_valve_percent = start_holding(run_scenario, plant)
     # The last sample sits just before the end, so every day holds the same
     # number of samples.
     return _drive_adapter(
@@ -226,6 +206,7 @@ def simulate_service(
         days * SECONDS_PER_DAY - STEP_SECONDS,
         handle_controller_restart=restart_at_day is not None,
         nominal_flow_temperature=plant.T_water,
+        holding_valve_percent=holding_valve_percent,
     )
 
 

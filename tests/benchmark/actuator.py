@@ -91,6 +91,24 @@ class Actuator:
         self.params = params
         self._last_applied_percent: float = 0.0
 
+    def command_for_flow(self, flow: float) -> float:
+        """Return the command percent whose profile gives ``flow`` in [0, 1].
+
+        The inverse of the flow profile alone: quantisation, deadband and
+        hysteresis act on the command afterwards, as in :meth:`apply`.
+        """
+        p = self.params
+        flow = max(0.0, min(1.0, flow))
+        if p.profile == ActuatorProfile.THRESHOLD:
+            if flow == 0.0:
+                return 0.0
+            return p.dead_zone_percent + flow * (100.0 - p.dead_zone_percent)
+        if p.profile == ActuatorProfile.QUADRATIC:
+            return 100.0 * flow**0.5
+        if p.profile == ActuatorProfile.EQUAL_PERCENTAGE:
+            return 100.0 * flow ** (1.0 / p.equal_percentage_exponent)
+        return 100.0 * flow
+
     def apply(self, command_percent: float) -> float:
         """Translate a commanded percent into an effective flow in [0, 1]."""
         p = self.params

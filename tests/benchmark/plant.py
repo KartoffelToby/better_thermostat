@@ -152,6 +152,53 @@ def wall_temperature_at_rest(
     return (r_room_wall * T_room + T_outdoor) / (1.0 + r_room_wall)
 
 
+def holding_state(
+    params: PlantParams,
+    T_room: float,
+    T_outdoor: float,
+    flow_temperature: float | None = None,
+    Q_K_per_min: float = 0.0,
+) -> tuple[PlantState, float]:
+    """Return the steady state that holds the room at ``T_room``, and its valve.
+
+    The wall sits at rest, the radiator gives the room exactly what it
+    loses (less the disturbance ``Q_K_per_min``), and the valve fraction
+    keeps the radiator there: nothing moves while the inputs stay put.
+    ``flow_temperature`` replaces ``params.T_water``. Where no valve holds
+    ``T_room``, the state is where the fully open or the closed valve
+    leaves the room, and the room sits below or above ``T_room``.
+    """
+    p = params
+    T_water = p.T_water if flow_temperature is None else flow_temperature
+    # Share of the room-to-outdoor difference the room loses in steady
+    # state: through the wall at rest in RC3, directly in RC2.
+    loss_share = p.r_room_wall / (1.0 + p.r_room_wall) if p.tau_wall_min > 0.0 else 1.0
+    T_rad = (
+        T_room
+        + (loss_share * (T_room - T_outdoor) - Q_K_per_min * p.tau_room_min)
+        / p.coupling_rad_room
+    )
+    if T_rad < T_water:
+        u = (T_rad - T_room) / (p.gain_heater * (T_water - T_rad))
+    else:
+        u = 1.0
+    if not 0.0 <= u <= 1.0:
+        u = max(0.0, min(1.0, u))
+        # The radiator passes on k of the water's excess over the room.
+        k = p.gain_heater * u / (1.0 + p.gain_heater * u)
+        transfer = p.coupling_rad_room * k
+        T_room = (
+            transfer * T_water + loss_share * T_outdoor + Q_K_per_min * p.tau_room_min
+        ) / (transfer + loss_share)
+        T_rad = T_room + k * (T_water - T_room)
+    T_wall = (
+        wall_temperature_at_rest(p.r_room_wall, T_room, T_outdoor)
+        if p.tau_wall_min > 0.0
+        else T_room
+    )
+    return PlantState(T_room=T_room, T_rad=T_rad, T_wall=T_wall), u
+
+
 # --- Room profiles ---
 
 # Measured RC3 rooms: RC3 fits to radiator-heated rooms of the IDEAL
@@ -273,8 +320,14 @@ class TwoStatePlant:
     state. The caller drives it forward in time via :meth:`step`.
     """
 
-    def __init__(self, params: PlantParams, initial: PlantState) -> None:
+    def __init__(
+        self, params: PlantParams, initial: PlantState, initial_u: float | None = None
+    ) -> None:
         self.params = params
+        # The valve fraction the pipe has carried before the first step; the
+        # delay line starts full of it. ``None`` fills it with the first
+        # command instead.
+        self._initial_u = initial_u
         # Default T_wall to T_room when not provided. Important for RC3.
         wall = initial.T_wall if initial.T_wall is not None else initial.T_room
         self.state = PlantState(T_room=initial.T_room, T_rad=initial.T_rad, T_wall=wall)
@@ -330,9 +383,10 @@ class TwoStatePlant:
                 self._u_buffer_target_len = max(
                     1, round(p.valve_command_delay_s / dt_s)
                 )
-                # Prime the buffer with the current u so the first
-                # ``delay`` steps are not artificially zero.
-                self._u_delay_buffer.extend([u_clamped] * self._u_buffer_target_len)
+                # Prime the buffer with what the pipe carried before the
+                # run, so the first ``delay`` steps are not artificially zero.
+                primed = u_clamped if self._initial_u is None else self._initial_u
+                self._u_delay_buffer.extend([primed] * self._u_buffer_target_len)
             elif self._delay_dt_s is not None and abs(dt_s - self._delay_dt_s) > 1e-9:
                 raise ValueError(
                     "TwoStatePlant with valve_command_delay_s requires a constant "

@@ -115,16 +115,12 @@ class IdealOracleAdapter:
 
     The oracle is *not* a real controller — it has direct access to the
     plant parameters and would not exist outside simulation. It serves
-    two purposes in the benchmark:
-
-    * **Reference** for tracking quality — a feedback controller with
-      perfect plant knowledge. The feedforward inversion is exact for the
-      RC2/RC3 plants driving a linear actuator; sun, open windows and
-      nonlinear valve profiles are covered only by the proportional
-      feedback term, so there the reference keeps a steady-state error
-      a candidate can beat.
-    * **Stabilisation driver** in the benchmark runner — warms the
-      plant to equilibrium before the test controller takes over.
+    as the benchmark's reference for tracking quality: a feedback
+    controller with perfect plant knowledge. The feedforward inversion is
+    exact for the RC2/RC3 plants driving a linear actuator; sun, open
+    windows and nonlinear valve profiles are covered only by the
+    proportional feedback term, so there the reference keeps a
+    steady-state error a candidate can beat.
     """
 
     name: str = "ideal_oracle"

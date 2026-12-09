@@ -57,19 +57,19 @@ _DIMENSIONS = ("overall", "comfort", "actuator", "energy")
 _FLOORS: dict[str, dict[str, float]] = {
     # MPC v1 moves the valve more than four floors a day in every run, so
     # its actuator floor sits at 0 and cannot fall further.
-    "mpc": {"overall": 0.63, "comfort": 0.89, "actuator": 0.0, "energy": 0.97},
-    "mpc_v2": {"overall": 0.74, "comfort": 0.95, "actuator": 0.25, "energy": 0.97},
+    "mpc": {"overall": 0.65, "comfort": 0.93, "actuator": 0.0, "energy": 0.97},
+    "mpc_v2": {"overall": 0.72, "comfort": 0.95, "actuator": 0.17, "energy": 0.96},
     # The same controller on the fixed 480 min prior without the learning
     # around it, so a change to the controller cannot hide behind the prior.
     "mpc_v2+prior480": {
-        "overall": 0.85,
+        "overall": 0.83,
         "comfort": 0.96,
-        "actuator": 0.59,
-        "energy": 0.97,
+        "actuator": 0.50,
+        "energy": 0.96,
     },
-    "pid": {"overall": 0.69, "comfort": 0.83, "actuator": 0.28, "energy": 0.96},
-    "tpi": {"overall": 0.70, "comfort": 0.85, "actuator": 0.28, "energy": 0.97},
-    "default": {"overall": 0.54, "comfort": 0.29, "actuator": 0.66, "energy": 0.98},
+    "pid": {"overall": 0.82, "comfort": 0.94, "actuator": 0.54, "energy": 0.96},
+    "tpi": {"overall": 0.76, "comfort": 0.90, "actuator": 0.38, "energy": 0.97},
+    "default": {"overall": 0.58, "comfort": 0.35, "actuator": 0.69, "energy": 0.98},
 }
 
 # A floor further than this below the measured mean is stale and has to

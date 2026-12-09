@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable
 import math
 
-from .scenarios import DEFAULT_ROOM, InitialConditions, ScenarioConfig
+from .scenarios import DEFAULT_ROOM, ScenarioConfig
 from .weather.synthetic import CHICAGO_LIKE, make_schedules
 
 SECONDS_PER_DAY = 86400.0
@@ -60,7 +60,7 @@ def daily_airing(t: float) -> bool:
 def setback_sine(days: int) -> ScenarioConfig:
     """Return ``days`` of a nightly setback under a mild daily outdoor swing.
 
-    The room starts at the setback with a cold radiator.
+    The room starts held at the setback.
     """
     return ScenarioConfig(
         name="setback_sine",
@@ -69,9 +69,6 @@ def setback_sine(days: int) -> ScenarioConfig:
             f"{SETBACK_TEMPERATURE:g} °C otherwise, outdoor 0 ± 4 °C daily"
         ),
         duration_minutes=days * 24 * 60,
-        initial=InitialConditions(
-            T_room=SETBACK_TEMPERATURE, T_rad=SETBACK_TEMPERATURE
-        ),
         plant=DEFAULT_ROOM,
         setpoint_schedule=daily_setback,
         outdoor_schedule=sine_outdoor,
@@ -97,9 +94,6 @@ def winter_weather(days: int) -> ScenarioConfig:
             f"and a {AIRING_MINUTES:g}-min airing at 08:00"
         ),
         duration_minutes=days * 24 * 60,
-        initial=InitialConditions(
-            T_room=SETBACK_TEMPERATURE, T_rad=SETBACK_TEMPERATURE
-        ),
         plant=DEFAULT_ROOM,
         setpoint_schedule=daily_setback,
         outdoor_schedule=outdoor,

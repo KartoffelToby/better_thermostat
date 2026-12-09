@@ -12,24 +12,18 @@ production behaviour, not an idealised perfect-allocation scenario.
 
 from __future__ import annotations
 
-from .adapters.base import BenchmarkContext, ControllerAdapter
-from .adapters.baselines import IdealOracleAdapter
+from .adapters.base import ControllerAdapter
 from .adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
 from .metrics import compute_metrics
-from .multi_trv_plant import MultiTrvPlant, MultiTrvPlantParams, MultiTrvPlantState
+from .multi_trv_plant import MultiTrvPlant, MultiTrvPlantParams, multi_trv_holding_state
 from .plant import PlantParams
 from .reporter import ScenarioResult
-from .runner import (
-    _drive_adapter,
-    flow_temperature_at,
-    heat_delivered_at,
-    run_duration_s,
-)
+from .runner import _drive_adapter, flow_temperature_at, held_room_temperature
 from .scenarios import ScenarioConfig
 
 
 def _equivalent_single_plant(params: MultiTrvPlantParams) -> PlantParams:
-    """Build an equivalent single-TRV plant for time-scale + oracle parametrisation.
+    """Build an equivalent single-TRV plant for the oracle's parametrisation.
 
     Aggregates gains as a sum (parallel radiators contribute additively)
     and uses the per-TRV time constants directly.
@@ -61,53 +55,6 @@ def make_multi_trv_adapter(
     if name == "mpc_v2":
         return MpcV2ProductionAdapter.for_a_group()
     return _make_adapter(name, _equivalent_single_plant(plant_params))
-
-
-def _stabilise_multi_trv(
-    plant: MultiTrvPlant,
-    scenario: ScenarioConfig,
-    stabilisation_min: float,
-    step_s: float,
-) -> None:
-    """Pre-warm the multi-TRV plant via the IdealOracle.
-
-    The oracle is parametrised with the *equivalent* single-TRV plant
-    (sum of gains, coupling) so its steady-state inversion is reasonable.
-    Every radiator gets the oracle's command, as in the scenario itself.
-    """
-    if stabilisation_min <= 0.0:
-        return
-    pre_setpoint = scenario.setpoint_schedule(0.0)
-    pre_outdoor = scenario.outdoor_schedule(0.0)
-    pre_flow = flow_temperature_at(scenario, 0.0)
-    pre_heat_delivered = heat_delivered_at(scenario, 0.0)
-    equiv = _equivalent_single_plant(plant.params)
-    oracle = IdealOracleAdapter(plant_params=equiv)
-    steps = round(stabilisation_min * 60.0 / step_s)
-    for _ in range(steps):
-        ctx = BenchmarkContext(
-            t=0.0,
-            dt=step_s,
-            target_temperature=pre_setpoint,
-            room_temperature=plant.state.T_room,
-            raw_room_temperature=plant.state.T_room,
-            trv_temperature=sum(plant.state.T_rads) / plant.params.n_trvs,
-            outdoor_temperature=pre_outdoor,
-            flow_temperature=pre_flow,
-            heat_delivered=pre_heat_delivered,
-        )
-        out = oracle.step(ctx)
-        u_total = (out.valve_percent or 0.0) / 100.0
-        # Even pre-warm splits the way the scenario does, so the radiator
-        # state diverges naturally with the radiators' gains and couplings.
-        u_per_trv = _distribute(u_total * 100.0, plant)
-        plant.step(
-            step_s,
-            u_per_trv,
-            pre_outdoor,
-            flow_temperature=pre_flow,
-            heat_delivered=pre_heat_delivered,
-        )
 
 
 def _distribute(u_total_percent: float, plant: MultiTrvPlant) -> list[float]:
@@ -159,23 +106,29 @@ def run_multi_trv_scenario(
     adapter: ControllerAdapter,
     scenario: ScenarioConfig,
     plant_params: MultiTrvPlantParams,
-    initial_state: MultiTrvPlantState,
     step_s: float = 30.0,
-    stabilisation_min: float = 60.0,
 ) -> ScenarioResult:
-    """Run a scenario against a multi-TRV plant that gives every radiator u_total."""
+    """Run a scenario against a multi-TRV plant that gives every radiator u_total.
+
+    The plant starts from the steady state that holds the scenario's
+    starting room temperature, as in :func:`runner.run_scenario`.
+    """
     if step_s <= 0.0:
         raise ValueError("step_s must be > 0")
-    plant = MultiTrvPlant(plant_params, initial_state)
-    effective_stabilisation_min = (
-        scenario.stabilisation_min
-        if scenario.stabilisation_min is not None
-        else stabilisation_min
+    Q_solar = (
+        scenario.solar_intensity_schedule(0.0) * scenario.solar_max_K_per_min
+        if scenario.solar_intensity_schedule is not None
+        else 0.0
     )
-    _stabilise_multi_trv(plant, scenario, effective_stabilisation_min, step_s)
-
-    equiv = _equivalent_single_plant(plant_params)
-    duration_s = run_duration_s(scenario, equiv)
+    initial_state, holding_u = multi_trv_holding_state(
+        plant_params,
+        held_room_temperature(scenario),
+        scenario.outdoor_schedule(0.0),
+        flow_temperature=flow_temperature_at(scenario, 0.0),
+        Q_K_per_min=Q_solar,
+    )
+    plant = MultiTrvPlant(plant_params, initial_state)
+    duration_s = scenario.duration_minutes * 60.0
     facade = _MultiTrvFacade(plant)
     # The multi-TRV driver never fires the restart protocol
     # (handle_controller_restart=False); restart scenarios are excluded
@@ -188,6 +141,7 @@ def run_multi_trv_scenario(
         duration_s,
         handle_controller_restart=False,
         nominal_flow_temperature=plant.params.T_water,
+        holding_valve_percent=100.0 * holding_u,
     )
     return ScenarioResult(
         controller=adapter.name,

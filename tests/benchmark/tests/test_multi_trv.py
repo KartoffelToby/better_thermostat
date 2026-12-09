@@ -7,7 +7,6 @@ import math
 
 import pytest
 
-from tests.benchmark import multi_trv_runner
 from tests.benchmark.adapters.baselines import IdealOracleAdapter
 from tests.benchmark.adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
 from tests.benchmark.adapters.pid_adapter import PidAdapter
@@ -18,6 +17,7 @@ from tests.benchmark.multi_trv_plant import (
     MultiTrvPlant,
     MultiTrvPlantParams,
     MultiTrvPlantState,
+    multi_trv_holding_state,
 )
 from tests.benchmark.multi_trv_runner import (
     _equivalent_single_plant,
@@ -26,6 +26,8 @@ from tests.benchmark.multi_trv_runner import (
 )
 from tests.benchmark.plant import PROFILE_MEASURED_P50, PlantState, TwoStatePlant
 from tests.benchmark.scenarios import S01_SETPOINT_STEP_SMALL
+
+_S01_SHORT = replace(S01_SETPOINT_STEP_SMALL, duration_minutes=180)
 
 
 def _initial(n: int = 3, T0: float = 20.0) -> MultiTrvPlantState:
@@ -150,12 +152,7 @@ def test_run_multi_trv_scenario_completes_and_marks_label():
     """Run multi trv scenario completes and marks label."""
     adapter = make_multi_trv_adapter("pid", PROFILE_MULTI_SYMMETRIC)
     result = run_multi_trv_scenario(
-        adapter,
-        S01_SETPOINT_STEP_SMALL,
-        PROFILE_MULTI_SYMMETRIC,
-        _initial(),
-        step_s=30.0,
-        stabilisation_min=0.0,  # skip pre-warm for test speed
+        adapter, _S01_SHORT, PROFILE_MULTI_SYMMETRIC, step_s=30.0
     )
     assert result.scenario.endswith("[multi-TRV]")
     assert result.controller == "pid"
@@ -164,32 +161,23 @@ def test_run_multi_trv_scenario_completes_and_marks_label():
     assert m.rmse_tracking_K >= 0.0
 
 
-def test_run_multi_trv_scenario_with_stabilisation():
-    """Run multi trv scenario with stabilisation."""
-    adapter = make_multi_trv_adapter("ideal_oracle", PROFILE_MULTI_SYMMETRIC)
-    # Exercise the stabilisation path.
-    result = run_multi_trv_scenario(
-        adapter,
-        S01_SETPOINT_STEP_SMALL,
-        PROFILE_MULTI_SYMMETRIC,
-        _initial(),
-        step_s=60.0,
-        stabilisation_min=5.0,
-    )
-    assert result.controller == "ideal_oracle"
-    assert math.isfinite(result.metrics.rmse_tracking_K)
+@pytest.mark.parametrize(
+    "params", [PROFILE_MULTI_SYMMETRIC, PROFILE_MULTI_HETEROGENEOUS]
+)
+def test_the_holding_state_keeps_the_room_still(params):
+    """Every radiator at the holding valve keeps room, wall and radiators put."""
+    state, u = multi_trv_holding_state(params, 21.0, 5.0)
+    plant = MultiTrvPlant(params, state)
+    for _ in range(120):
+        plant.step(30.0, [u] * params.n_trvs, 5.0)
+    assert plant.state.T_room == pytest.approx(21.0, abs=0.01)
 
 
 def test_heterogeneous_multi_trv_run_keeps_room_bounded():
     """Heterogeneous multi trv run keeps room bounded."""
     adapter = make_multi_trv_adapter("pid", PROFILE_MULTI_HETEROGENEOUS)
     result = run_multi_trv_scenario(
-        adapter,
-        S01_SETPOINT_STEP_SMALL,
-        PROFILE_MULTI_HETEROGENEOUS,
-        _initial(),
-        step_s=60.0,
-        stabilisation_min=0.0,
+        adapter, _S01_SHORT, PROFILE_MULTI_HETEROGENEOUS, step_s=60.0
     )
     # Even with a deadbanded TRV the run completes and produces finite metrics.
     assert math.isfinite(result.metrics.rmse_tracking_K)
@@ -208,33 +196,8 @@ def test_run_multi_trv_scenario_rejects_non_positive_step_s():
     """run_multi_trv_scenario rejects non positive step_s."""
     with pytest.raises(ValueError):
         run_multi_trv_scenario(
-            PidAdapter(),
-            S01_SETPOINT_STEP_SMALL,
-            PROFILE_MULTI_SYMMETRIC,
-            MultiTrvPlantState(T_room=20.0, T_rads=[20.0, 20.0, 20.0]),
-            step_s=0.0,
+            PidAdapter(), S01_SETPOINT_STEP_SMALL, PROFILE_MULTI_SYMMETRIC, step_s=0.0
         )
-
-
-def test_run_multi_trv_scenario_honors_scenario_stabilisation_override(monkeypatch):
-    """A per-scenario stabilisation override beats the caller default."""
-    seen: dict[str, float] = {}
-
-    def _spy(plant, scenario, stabilisation_min, step_s):
-        seen["min"] = stabilisation_min
-
-    monkeypatch.setattr(multi_trv_runner, "_stabilise_multi_trv", _spy)
-    scenario = replace(
-        S01_SETPOINT_STEP_SMALL, stabilisation_min=7.0, duration_minutes=1
-    )
-    run_multi_trv_scenario(
-        PidAdapter(),
-        scenario,
-        PROFILE_MULTI_SYMMETRIC,
-        MultiTrvPlantState(T_room=20.0, T_rads=[20.0, 20.0, 20.0]),
-        stabilisation_min=60.0,
-    )
-    assert seen["min"] == 7.0
 
 
 def test_heat_to_room_sums_every_radiator():

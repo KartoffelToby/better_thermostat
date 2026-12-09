@@ -120,11 +120,18 @@ class _Recorder:
         return {}
 
 
+# S40's first seven hours with the controller started cold, without a day
+# of holding, so the recorder sees the scenario alone.
+_COLD_HOT_WATER_MORNING = replace(
+    S40_HEAT_PUMP_HOT_WATER, duration_minutes=7 * 60, initial_room_temperature=21.0
+)
+
+
 def test_the_context_reports_the_scheduled_heat_source() -> None:
     """The runner hands the flow temperature and the interruptions on."""
-    scenario = replace(S40_HEAT_PUMP_HOT_WATER, duration_minutes=7 * 60)
+    scenario = _COLD_HOT_WATER_MORNING
     recorder = _Recorder()
-    run_scenario(recorder, scenario, stabilisation_min=0.0)
+    run_scenario(recorder, scenario)
     schedule = scenario.flow_temperature_schedule
     assert schedule is not None
     for t, flow, nominal, delivered in recorder.seen:
@@ -137,9 +144,9 @@ def test_the_context_reports_the_scheduled_heat_source() -> None:
 
 def test_an_interruption_cools_the_radiator_behind_an_open_valve() -> None:
     """The plant, not only the context, loses the heat while hot water is made."""
-    scenario = replace(S40_HEAT_PUMP_HOT_WATER, duration_minutes=7 * 60)
+    scenario = _COLD_HOT_WATER_MORNING
     recorder = _Recorder()
-    run_scenario(recorder, scenario, stabilisation_min=0.0)
+    run_scenario(recorder, scenario)
     before, start, end = (recorder.trv[h * 3600.0] for h in (5.5, 6.0, 6.75))
     assert before is not None and start is not None and end is not None
     assert start >= before
@@ -149,11 +156,7 @@ def test_an_interruption_cools_the_radiator_behind_an_open_valve() -> None:
 def test_without_a_schedule_the_context_reports_the_plant_water_temperature() -> None:
     """A scenario without a heat source schedule keeps a steady, delivering source."""
     recorder = _Recorder()
-    run_scenario(
-        recorder,
-        replace(S01_SETPOINT_STEP_SMALL, duration_minutes=10),
-        stabilisation_min=0.0,
-    )
+    run_scenario(recorder, replace(S01_SETPOINT_STEP_SMALL, duration_minutes=10))
     assert {
         (flow, nominal, delivered) for _, flow, nominal, delivered in recorder.seen
     } == {(PROFILE_MEASURED_P50.T_water, PROFILE_MEASURED_P50.T_water, True)}

@@ -345,14 +345,9 @@ def test_a_restart_clamps_the_rates_as_the_state_manager_does():
 # MPC v2 on the fixed 480 min prior, per scenario: the balanced overall
 # score, discomfort (K·h), total valve travel (%) and delivered heat (K).
 _PRIOR480_RECORDED = {
-    S01_SETPOINT_STEP_SMALL.name: (
-        0.819,
-        0.24706180016721843,
-        653.0,
-        40.58448058822762,
-    ),
-    S07_OUTDOOR_STEP_COLD.name: (0.859, 0.016827038033750293, 821.0, 87.07576768672509),
-    S14_NIGHTLY_SETBACK.name: (0.864, 8.25969010558658, 1159.0, 176.6507310717877),
+    S01_SETPOINT_STEP_SMALL.name: (0.826, 0.2971525153554339, 535.0, 34.01197632216572),
+    S07_OUTDOOR_STEP_COLD.name: (0.7, 0.016333041355795434, 259.0, 6.503907511661398),
+    S14_NIGHTLY_SETBACK.name: (0.865, 8.443599193834844, 292.0, 27.753763460945265),
 }
 
 

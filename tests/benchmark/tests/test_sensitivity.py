@@ -1,4 +1,4 @@
-"""Tests for plant-profile override and stabilisation phase in the runner."""
+"""Tests for the plant-profile override in the runner."""
 
 from __future__ import annotations
 
@@ -26,13 +26,11 @@ def test_plant_override_changes_dynamics():
         IdealOracleAdapter(PROFILE_MEASURED_P50),
         S01_SETPOINT_STEP_SMALL,
         plant_params=PROFILE_MEASURED_P50,
-        stabilisation_min=30.0,
     )
     weak_radiator = run_scenario(
         IdealOracleAdapter(PROFILE_MEASURED_P70),
         S01_SETPOINT_STEP_SMALL,
         plant_params=PROFILE_MEASURED_P70,
-        stabilisation_min=30.0,
     )
     # The p70 room's radiator is coupled more weakly to a room that loses
     # about as much, so it needs the valve open wider for longer.
@@ -42,28 +40,12 @@ def test_plant_override_changes_dynamics():
     ), "The p70 room should require more valve time than the median room"
 
 
-def test_stabilisation_reduces_initial_undershoot():
-    """Stabilisation > 0 reduces the post-step undershoot vs cold-start.
-
-    Cold-start uses ``stabilisation_min == 0``.
-    """
-    cold = run_scenario(
-        IdealOracleAdapter(), S01_SETPOINT_STEP_SMALL, stabilisation_min=0.0
-    )
-    warm = run_scenario(
-        IdealOracleAdapter(), S01_SETPOINT_STEP_SMALL, stabilisation_min=60.0
-    )
-    assert warm.metrics.max_undershoot_K < cold.metrics.max_undershoot_K + 1e-9
-    # And ideally strictly less; allow ties due to discretisation.
-
-
 def test_run_scenario_with_explicit_plant_override():
     """Passing an explicit ``plant_params`` runs without error and produces metrics."""
     result = run_scenario(
         IdealOracleAdapter(PROFILE_MEASURED_P10),
         S01_SETPOINT_STEP_SMALL,
         plant_params=PROFILE_MEASURED_P10,
-        stabilisation_min=30.0,
     )
     assert result.scenario == S01_SETPOINT_STEP_SMALL.name
     # IdealOracle on a well-matched plant should not exhibit overshoot in S01.

@@ -16,7 +16,7 @@ from tests.benchmark.adapters.base import (
     ControllerFamily,
 )
 from tests.benchmark.adapters.mpc_adapter import MpcAdapter
-from tests.benchmark.multi_trv_plant import PROFILE_MULTI_SYMMETRIC, MultiTrvPlantState
+from tests.benchmark.multi_trv_plant import PROFILE_MULTI_SYMMETRIC
 from tests.benchmark.multi_trv_runner import (
     make_multi_trv_adapter,
     run_multi_trv_scenario,
@@ -29,11 +29,7 @@ from tests.benchmark.runner import (
     _SingleTrvFacade,
     run_scenario,
 )
-from tests.benchmark.scenarios import (
-    S01_SETPOINT_STEP_SMALL,
-    InitialConditions,
-    ScenarioConfig,
-)
+from tests.benchmark.scenarios import S01_SETPOINT_STEP_SMALL, ScenarioConfig
 from tests.benchmark.sensor import SensorParams
 
 
@@ -75,12 +71,11 @@ _COLD_ROOM_WINDOW_OPEN = ScenarioConfig(
     name="window_open_cold_room",
     description="Window open throughout, room 4 K below a 21 °C target",
     duration_minutes=20,
-    initial=InitialConditions(T_room=17.0, T_rad=17.0),
     plant=S01_SETPOINT_STEP_SMALL.plant,
     setpoint_schedule=schedules.constant(21.0),
     outdoor_schedule=schedules.constant(5.0),
     window_open_schedule=lambda _t: True,
-    stabilisation_min=0.0,
+    initial_room_temperature=17.0,
 )
 
 
@@ -101,10 +96,7 @@ def test_open_window_closes_the_valve_on_a_multi_trv_plant():
     """The multi-TRV block drives the same loop and closes every radiator."""
     plant = PROFILE_MULTI_SYMMETRIC
     result = run_multi_trv_scenario(
-        make_multi_trv_adapter("pid", plant),
-        _COLD_ROOM_WINDOW_OPEN,
-        plant_params=plant,
-        initial_state=MultiTrvPlantState(T_room=17.0, T_rads=[17.0] * plant.n_trvs),
+        make_multi_trv_adapter("pid", plant), _COLD_ROOM_WINDOW_OPEN, plant_params=plant
     )
     assert result.metrics.integral_valve_percent_minutes == 0.0
 
@@ -306,15 +298,15 @@ def test_without_a_committed_reading_the_controller_sees_the_trv():
     scenario = replace(
         _COLD_ROOM_WINDOW_OPEN,
         window_open_schedule=None,
-        # A warm radiator, so the TRV reads well above the room.
-        initial=InitialConditions(T_room=17.0, T_rad=40.0),
         sensor_params=SensorParams(dropout_from_t_s=0.0, dropout_until_t_s=300.0),
     )
     adapter = _ConstantValveAdapter(100.0)
     run_scenario(adapter, scenario, step_s=60.0)
     first = adapter.seen[0]
     assert first.trv_temperature is not None
-    assert first.trv_temperature > first.raw_room_temperature + 1.0
+    # The room is held at 17 °C, so the radiator is warm and the TRV on it
+    # reads above the room.
+    assert first.trv_temperature > first.raw_room_temperature + 0.5
     assert first.room_temperature == first.trv_temperature
 
 

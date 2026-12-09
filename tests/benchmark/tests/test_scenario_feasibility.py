@@ -10,12 +10,7 @@ from __future__ import annotations
 import pytest
 
 from tests.benchmark.adapters.baselines import IdealOracleAdapter
-from tests.benchmark.runner import (
-    MEASURED_ROOMS,
-    PLANT_PROFILES,
-    flow_temperature_at,
-    run_duration_s,
-)
+from tests.benchmark.runner import MEASURED_ROOMS, PLANT_PROFILES, flow_temperature_at
 from tests.benchmark.scenarios import ALL_SCENARIOS, runs_in_every_room
 
 # Steady-state valve opening above which the oracle has too little authority
@@ -36,13 +31,12 @@ def test_oracle_can_hold_every_setpoint_of_the_scenario(
 ) -> None:
     """The steady-state valve stays below the headroom limit at every sample.
 
-    A scenario that runs in every room is checked in each measured room, over
-    the duration the runner stretches it to there.
+    A scenario that runs in every room is checked in each measured room.
     """
     scenario = ALL_SCENARIOS[name]
     plant = scenario.plant if room is None else PLANT_PROFILES[room]
     oracle = IdealOracleAdapter(plant_params=plant)
-    duration_s = run_duration_s(scenario, plant)
+    duration_s = scenario.duration_minutes * 60
     worst = max(
         (
             oracle.steady_state_valve_percent(
@@ -52,7 +46,7 @@ def test_oracle_can_hold_every_setpoint_of_the_scenario(
             ),
             t,
         )
-        for t in range(0, int(duration_s) + 1, _SAMPLE_INTERVAL_S)
+        for t in range(0, duration_s + 1, _SAMPLE_INTERVAL_S)
     )
     assert worst[0] <= _MAX_STEADY_STATE_VALVE_PCT, (
         f"{name} needs {worst[0]:.0f} % valve at t={worst[1] / 60:.0f} min"
