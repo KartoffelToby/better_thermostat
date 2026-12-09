@@ -49,9 +49,13 @@ All randomness (sensor noise, sample jitter, stochastic windows,
 synthetic weather) flows from explicit seeds. The sensor RNG is seeded
 per scenario (derived from the scenario name via a stable CRC, not
 Python's salted `hash`) so noise realisations are decorrelated across
-scenarios yet reproducible run to run. `ScenarioConfig.noise_seed` draws
-an independent realisation, and `--seeds N` averages every cell over N
-of them.
+scenarios yet reproducible run to run. A realisation
+(`scenarios.realised`) draws the sensor's noise and the scenario's
+random events anew: S21's window openings and the weather of S37–S40
+come from seeds of their own. `--seeds N` averages every cell over N
+realisations. The training rooms run realisations 0 to N − 1, the
+holdout rooms 1000 onwards (`runner.REALISATION_BASE`), so a holdout run
+never replays the noise, windows or weather a training run has seen.
 
 ### Functional decomposition: plant / sensor / actuator / controller
 
@@ -136,8 +140,14 @@ the sensor), the actuator's curve and the pipe delay. It decides the
 radiator's heat input, in which the plant is linear, so the plan is a
 quadratic programme on the exact discrete plant, solved with `daqp`. The
 plan reaches three days ahead in blocks of 2 min for the first half hour,
-then 10 min to 4 h, 30 min to 12 h and 3 h to 72 h; it samples the room
-at the end of each block and is solved again every 30 min. The valve
+then 10 min to 4 h, 30 min to 12 h and 3 h to 72 h, and is solved again
+every 30 min. It holds the band and the overshoot at the end of every
+block and at every simulator step of its first 90 min, the half hour it
+runs and the hour after it in which the heat it leaves in the radiator
+still reaches the room: a plan that saw the room only at block ends
+could heat into a window it would not see open between two of them. It
+keeps 0.005 K inside the band, so a state it plans on the band's edge
+does not fall outside it by a rounding error. The valve
 fraction that delivers the planned heat follows from the radiator's
 temperature at each step, and the actuator's curve turns it into a
 command, so non-linear valves, deadbands and hysteresis cost the
@@ -159,7 +169,7 @@ five times the discomfort (1.11 against 0.22 K·h).
 |---|---|
 | `ideal_oracle:discomfort` | the deviation beyond the comfort band over the scored phase |
 | `ideal_oracle:overshoot` | the largest excess over the setpoint in the scored phase |
-| `ideal_oracle:settling` | the time until the room enters the band to stay: until it has settled, being outside the band weighs the more the sooner it is |
+| `ideal_oracle:settling` | the time until the room enters the band to stay before the setpoint next moves: inside that window being outside the band weighs a thousand times discomfort, doubling by the window's end; after it, comfort only breaks ties |
 
 Before the scored phase these runs weigh discomfort at a thousandth, so
 they do whatever helps the scored phase: they heat before a setpoint step
@@ -168,7 +178,8 @@ best value any of the four runs reaches in it (`runner.reference_metrics`).
 
 The clairvoyant runs control the true room temperature, so a sensor's
 calibration error (S17's bias, S18's drift) is not theirs: they hold the
-room at the setpoint. A reference that shared the fault, holding the room
+room at the setpoint. Both faults start with the scenario, on a room held
+at the true setpoint (§7). A reference that shared the fault, holding the room
 where the sensor reads the setpoint, could be beaten by a controller that
 errs the other way, so in S17 and S18 discomfort is scored against the
 room the sensor misleads every candidate about: the fault costs comfort.
@@ -176,9 +187,9 @@ room the sensor misleads every candidate about: the fault costs comfort.
 **The yardsticks of valve travel and energy.** The clairvoyant runs
 spend whatever the scored phase gains from, and nothing before it counts
 against them: through S16's vacation the discomfort run keeps the room
-warm for the return and delivers 571 K of heat on average over the
+warm for the return and delivers 642 K of heat on average over the
 training rooms, where the run without foresight, which keeps the
-vacation setpoint, delivers 546 K. Their valve travel and heat measure
+vacation setpoint, delivers 613 K. Their valve travel and heat measure
 that strategy, not what following the scenario takes. The fourth run, `ideal_oracle`
 (`tracking`), knows the plant as the others do but not the future: it
 plans as if every input stayed at its present value, plans again as soon
@@ -187,7 +198,8 @@ and holds the room where the sensor reads the setpoint, as a controller
 must that cannot see the sensor's calibration error. Its valve travel
 and its heat are the actuator and energy yardsticks: what a controller
 that knows the room needs to move and spend to follow the scenario as it
-comes. It scores 1.0 on both by construction. Its comfort is that of
+comes. It scores 1.0 on both by construction, except where it moves the
+valve more than the actuator ceiling of §6. Its comfort is that of
 the best controller without foresight, and it is no bound: over the
 training matrix of the acceptance check below, candidates beat its
 discomfort beyond the tolerance in 494 runs, its overshoot in 1028 and
@@ -195,55 +207,63 @@ its settling in 470.
 
 ### The acceptance check
 
-The plan's blocks and its sampling at their ends leave the reference a
-little short of the true optimum, so a candidate counts as beating it
-only beyond a tolerance (`scoring.beaten_components`): 0.005 K of
-discomfort averaged over the scored phase, 0.1 K of overshoot, 2 min of
-settling. The reference is accepted when no candidate beats it in any
-component beyond those tolerances. `test_reference_bound.py` checks that
-on ten short runs with four controllers, the ceiling check of
-`test_regression_gate.py` on every gate run.
+The plan's blocks leave the reference a little short of the true
+optimum, so a candidate counts as beating it only beyond a tolerance
+(`scoring.beaten_components`): 0.005 K of discomfort averaged over the
+scored phase, 0.05 K of overshoot, 2 min of settling. The reference is
+accepted when no candidate beats it in any component beyond those
+tolerances. `test_reference_bound.py` checks that on six short
+scenarios, S21 among them, with seven controllers in the fastest and the
+slowest named room, the ceiling check of `test_regression_gate.py` on
+every gate run.
 
-Over the default matrix, the 20 training rooms, all 38 scenarios and
-`mpc_v2`, `mpc_v2+prior480`, `tpi`, `pid`, `mpc`, `heating_power`,
-BangBang, linear P, `default`, `aggressive` and `no_calibration` (8360
-runs), and over the same matrix in the holdout rooms:
+Over the default matrix, the 18 training rooms, the 29 scenarios that
+run in every room and all 34 controllers besides the reference (17 748
+runs), and over the
+same matrix in the holdout rooms, no candidate beats the reference in
+any component beyond its tolerance. Within it, candidates come out
+ahead on overshoot in 535 training and 566 holdout runs, by at most
+0.030 and 0.044 K: `default`, linear P and `no_calibration` in S21,
+which leave the room below the setpoint and do not overshoot at all,
+and the TPI wrappers in S31's 0.2 K setpoint moves. On discomfort three
+training runs are ahead, by less than 0.001 K; on settling none.
 
-* **Discomfort:** no candidate beats the reference.
-* **Settling:** no candidate beats it beyond 2 min in the training
-  rooms. In the holdout rooms one run does: `default` in S36 in
-  `ideal_168_hall1531`, by 2.5 min, where the schedule censors settling
-  at the run's end.
-* **Overshoot:** 12 runs in each set beat it beyond 0.1 K, by up to
-  0.19 K (training) and 0.20 K (holdout), all in S21 (three randomised
-  window openings) in four rooms each. They are `default`, linear P and
-  `no_calibration`, which leave the room below the setpoint and do not
-  overshoot at all, while the reference's run that minimises overshoot
-  reaches 0.10–0.20 K there. Neither test runs S21.
+The constraints at every step of the first 90 min are what makes S21
+pass. A plan that saw the room only at block ends drives the valve open
+in S21 into a window that opens between two block ends, and its
+overshoot run peaks 0.12 K above the setpoint, unseen; candidates that
+stay cold would beat it there by up to 0.2 K.
 
-The reference is therefore not yet a bound on overshoot in S21. A
-feedback oracle that inverts the plant's steady state and feeds back
-proportionally on the true room (`SteadyStateOracleAdapter`, the
-reference of the multi-TRV matrices) is beaten in the training matrix
-2890 times on discomfort, by up to 0.61 K on average over the scored
-phase, 1178 times on overshoot, by up to 2.9 K, and 2268 times on
-settling, by up to 34 h.
+The run without foresight is no bound: candidates beat its discomfort
+beyond the tolerance in 1952 runs of the training matrix, its overshoot
+in 2936 and its settling in 400. A feedback oracle that inverts the
+plant's steady state and feeds back proportionally on the true room
+(`SteadyStateOracleAdapter`, the reference of the multi-TRV matrices) is
+beaten in the training matrix by `mpc_v2`, `mpc_v2+prior480`, `tpi`,
+`pid`, `mpc`, `heating_power`, `bangbang`, linear P, `default`,
+`aggressive` and `no_calibration` (5742 runs) 2037 times on discomfort, by up to 0.60 K on average over the
+scored phase, 766 times on overshoot, by up to 2.9 K, and 554 times on
+settling, by up to 36 h.
 
 ### What a bound costs
 
 A 1.0 in comfort means "as good as the best a controller of this plant
 can do in that component", which no controller reaches in a scenario
-whose components trade off — the reference's own runs included. Where foresight helps, the gap between the bound and any
-controller without it is large and much the same for all of them. The
-reference settles the small steps of S01, S35 and S27 within minutes by
-heating ahead of them, so candidates reach the settling component's
-failure, five times the reference's settling, in two of three runs of
-S01 and S35 and in every run of S27. In S16 and S30 it has the room warm
-when the occupants return: every candidate run of S16 and all but six of
-S30 reach the settling failure, and discomfort saturates too, for every
-candidate in ten of the 20 training rooms in S16 and in five of the
-seven slowest in S30. That lowers every candidate's comfort score in
-those scenarios and leaves less of the scale to tell them apart there.
+whose components trade off — the reference's own runs included. Where
+foresight helps, the gap between the bound and any controller without
+it is large and much the same for all of them. The reference settles
+the small steps of S01 and S35 within minutes by heating ahead of them,
+so candidates reach the settling component's failure in 60 and 63 % of
+their runs there. In S16 and S30 it has the room warm when the occupants
+return: every candidate run of S16 and 92 % of S30 reach the settling
+failure, and discomfort saturates too, for every candidate in six of
+the 18 training rooms in S16 and in four in S30. That lowers every
+candidate's comfort score in those scenarios and leaves less of the
+scale to tell them apart there. Over all settling scenarios, 53 % of
+the candidate runs saturate settling, mostly because the room is
+outside the band when the setpoint next moves or the run ends: 96 % of
+`default`'s runs and all of `no_calibration`'s never settle, 44 % of
+TPI's, 25 % of PID's, 18 % of MPC v2's and 11 % on its fixed prior.
 
 The multi-TRV matrices keep the steady-state oracle on an equivalent
 single radiator: the reference reads a single-TRV plant only. Service
@@ -306,12 +326,26 @@ All metrics are computed from a `TimeSeries` (`metrics.py`) of
 * **max_overshoot_K / max_undershoot_K** — peak excursion past the
   setpoint, measured only after `transient_start_s` (so the initial rise
   isn't counted as overshoot). Captures the worst-case the user feels.
-* **settling_time_min** — minutes until `|T − setpoint| < 0.2 K` and
-  *stays* there for ≥ 10 continuous minutes. The dwell requirement
-  prevents a controller from "settling" on a single drive-by sample.
-  Returns ∞ if it never settles — a deliberate resilience signal, not a
+* **settling_time_min** — minutes from the start of the scored phase
+  until the room enters the band `|T − setpoint| < 0.2 K` for the last
+  time before the setpoint next moves or the run ends: from then on it
+  stays in the band to the end of that settling window
+  (`settling_window_min`). A room that holds the band for a while and
+  leaves it again has not settled, so the band cannot be held briefly
+  for the score and left afterwards. Returns ∞ if the room is outside
+  the band when the window ends — a deliberate resilience signal, not a
   number to average away. Scoring takes such a run as settling at the
-  end of its scored phase (§6).
+  end of its window (§6). Only a scenario whose scored phase opens with
+  the setpoint moving away from the temperature the room has been held
+  at, by more than the band, scores settling (`scenarios.scores_settling`):
+  a step at the start of the scored phase, or the cold start of S13. In
+  the others the room starts in the band, and the time until it enters
+  the band for good would measure only when the last disturbance has
+  passed, which discomfort already counts.
+* **held_offset_K** — how far the controller's day of holding (§7) left
+  the room from the setpoint, the offset of its own equilibrium after a
+  day. The run itself starts every controller on the held room, so this
+  is reported, not scored.
 * **steady_state_error_K** — mean absolute error over the final 30 min;
   the offset a user would read on the thermostat once things calm down.
   Reported as a diagnostic: discomfort already contains it.
@@ -367,75 +401,91 @@ so the scale is interpretable rather than arbitrary. Where the text below
 says "oracle", it means that reference:
 
 * **Comfort** = 1 − (0.5·discomfort-excess + 0.25·overshoot-excess +
-  0.25·settling-ratio). Discomfort fails at a mean of 0.5 K beyond the
+  0.25·settling-excess). Discomfort fails at a mean of 0.5 K beyond the
   oracle's, averaged over the scored phase but over at least 4 h, so a
   brief event in a short scenario still weighs; overshoot fails at +1 K
-  extra, settling at 5× the oracle's time. A run that never settles
-  counts as settling at the end of its scored phase, the least the run
-  shows: its settling penalty is never below that of a run that settles
-  just in time, and it does not depend on how far the run reaches
-  beyond the oracle's settling. Without an oracle settling, settling
-  scores nothing. Discomfort carries half the
-  weight because it is the only component that sees the whole run.
+  extra. Settling fails at four times the larger of the oracle's
+  settling and 30 min (`SETTLING_FLOOR_MIN`) beyond the oracle's: against
+  an oracle that settles slower than half an hour that is five times its
+  time, as a ratio; against one that settles at once, because it heated
+  ahead of the step, every minute a candidate needs still costs, up to
+  two hours, so the component keeps a slope there instead of a step at
+  the first few minutes. A run that never settles counts as settling at
+  the end of its settling window, the least the run shows: its settling
+  penalty is never below that of a run that settles just in time.
+  Without an oracle settling, settling scores nothing. In a scenario
+  that scores no settling (§5) discomfort and overshoot share the comfort
+  score 2 : 1. Discomfort carries half the weight because it is the only
+  component that sees the whole run.
   Between 0.25 and 1 K the threshold keeps the order of `mpc_v2+prior480`,
-  `pid`, `mpc_v2`, `tpi` and `mpc` (balanced, mean over the training
-  rooms; the 0.5 K scores are the training column of the
+  `pid` and of `mpc_v2` and `tpi` behind them (balanced, mean over the
+  training rooms; the 0.5 K scores are the training column of the
   [README results](README.md#results)):
 
-  | threshold | `mpc_v2+prior480` | `pid` | `mpc_v2` | `tpi` | `no_calibration` | `default` | `mpc` | `heating_power` | BangBang |
+  | threshold | `mpc_v2+prior480` | `pid` | `mpc_v2` | `tpi` | `no_calibration` | `default` | `mpc` | `heating_power` | `bangbang` |
   |---|---|---|---|---|---|---|---|---|---|
-  | 0.25 K | 0.794 | 0.765 | 0.694 | 0.645 | 0.670 | 0.618 | 0.604 | 0.563 | 0.512 |
-  | 1 K | 0.835 | 0.812 | 0.741 | 0.724 | 0.706 | 0.707 | 0.659 | 0.659 | 0.590 |
+  | 0.25 K | 0.766 | 0.725 | 0.635 | 0.630 | 0.649 | 0.605 | 0.546 | 0.564 | 0.442 |
+  | 1 K | 0.826 | 0.792 | 0.703 | 0.718 | 0.708 | 0.714 | 0.625 | 0.668 | 0.551 |
 
-  Below TPI it moves the controllers that leave the room cold: at
-  0.25 K `no_calibration` ranks above TPI, at 1 K `default` above
-  `no_calibration`.
-* **Actuator** = 1 − excess travel per day / (4 × max(oracle travel per
-  day, 200 %)). Travel is Σ|Δu| over the run divided by the run's length
-  in days, for the candidate and the oracle alike, so a run's length does
-  not change the score of the same daily behaviour. Failure at 5× the
-  oracle's travel per day. When the oracle barely moves, the floor of
-  200 % a day takes its place, so 800 % a day scores 0 against an idle
-  oracle and the score does not jump as the oracle's travel nears zero.
+  It moves the controllers that leave the room cold: at 0.25 K
+  `no_calibration` ranks above TPI and MPC v2, at 1 K `default` above
+  `no_calibration`; MPC v2 and TPI, level at 0.5 K, swap places.
+* **Actuator** = 1 − excess travel per day / (4 × max(yardstick,
+  200 %)), the yardstick being the oracle's travel per day, at most
+  1000 % (`ACTUATOR_CEILING_PCT_PER_DAY`). Travel is Σ|Δu| over the run
+  divided by the run's length in days, for the candidate and the oracle
+  alike, so a run's length does not change the score of the same daily
+  behaviour. Failure at 5× the oracle's travel per day. When the oracle
+  barely moves, the floor of 200 % a day takes its place, so 800 % a day
+  scores 0 against an idle oracle and the score does not jump as the
+  oracle's travel nears zero. The ceiling keeps a busy oracle from making
+  travel free: the run without foresight plans again at every window and
+  setpoint change, and in S21 and S36 it moves the valve several
+  thousand percent a day, against which a candidate could move it as
+  much again without losing a point.
 
   The floor is about what the oracle moves the valve on an ordinary day
   of use: on a `setback_sine` service day (two setpoint changes and a
-  daily outdoor swing) its median travel is 200–246 % a day across the
-  training rooms, on a `winter_weather` day 398–759 %. Within the
+  daily outdoor swing) its median travel is 200–221 % a day across the
+  training rooms, on a `winter_weather` day 400–598 %. Within the
   scenario library the oracle moves much less per day in most runs,
   because a scenario is one event followed by a long settled tail: a
-  median of 55 % a day, 773 % at the 90th percentile, so the floor binds
-  in 72 % of the scenario runs.
+  median of 48 % a day, about 1000 % at the 90th percentile and 9200 %
+  at the 99th. The ceiling sits at that 90th percentile; it binds in 57
+  of the 522 training cells, all in S21, S36, S31, S25 and S20.
   A fixed floor per run would make the score depend on the run's length:
   a run ten times as long would keep the same floor over ten times the
-  valve travel. The ranking depends on the floor (balanced, mean over
-  the training rooms; the 200 % scores are the training column of the
+  valve travel. The ranking depends on the floor and, less, on the
+  ceiling (balanced, mean over the training rooms; the 200 % and
+  1000 % scores are the training column of the
   [README results](README.md#results)):
 
-  | floor % a day | `mpc_v2+prior480` | `pid` | `mpc_v2` | `tpi` | `no_calibration` | `mpc` | `heating_power` | BangBang |
+  | floor / ceiling % a day | `mpc_v2+prior480` | `pid` | `mpc_v2` | `tpi` | `no_calibration` | `mpc` | `heating_power` | `bangbang` |
   |---|---|---|---|---|---|---|---|---|
-  | 100 | 0.773 | 0.771 | 0.693 | 0.642 | 0.677 | 0.632 | 0.599 | 0.556 |
-  | 300 | 0.844 | 0.803 | 0.739 | 0.739 | 0.682 | 0.643 | 0.660 | 0.567 |
-  | 500 | 0.869 | 0.815 | 0.763 | 0.781 | 0.683 | 0.669 | 0.721 | 0.592 |
+  | floor 100 | 0.762 | 0.748 | 0.651 | 0.636 | 0.663 | 0.587 | 0.602 | 0.507 |
+  | floor 300 | 0.823 | 0.774 | 0.692 | 0.722 | 0.670 | 0.604 | 0.655 | 0.513 |
+  | floor 500 | 0.844 | 0.787 | 0.718 | 0.763 | 0.671 | 0.637 | 0.714 | 0.535 |
+  | ceiling 500 | 0.790 | 0.756 | 0.661 | 0.669 | 0.662 | 0.577 | 0.608 | 0.492 |
+  | no ceiling | 0.813 | 0.776 | 0.688 | 0.688 | 0.673 | 0.605 | 0.631 | 0.521 |
 
-  TPI moves the valve 517–764 % a day in half its runs (interquartile
-  range), just below where a 200 % floor reaches 0, so it moves most
-  with the floor: below `no_calibration` at 100 %, level with `mpc_v2`
-  at 300 % and ahead of it at 500 %. `pid` and `mpc_v2+prior480` lie
-  0.002 apart at 100 %. MPC v1 and BangBang exceed 800 % a day in 89 and
-  93 % of their runs.
+  TPI moves the valve 509–864 % a day in half its runs (interquartile
+  range), around where a 200 % floor reaches 0, so it moves most with
+  the floor: below `no_calibration` at 100 %, ahead of MPC v2 at 300 %
+  and 500 %. MPC v1 and `bangbang` exceed 800 % a day in 89 and 95 % of
+  their runs. The ceiling lowers every candidate
+  by about 0.01, the same for all; without it valve travel would be free
+  in S21 and S36.
 
   **Run length elsewhere.** The other dimensions were checked for the same
   effect. Discomfort is already a mean over the scored phase (K beyond the
-  band per hour, over at least 4 h), overshoot is a peak, settling a
-  ratio to the oracle's settling in the same run, and energy a ratio to
+  band per hour, over at least 4 h), overshoot is a peak, settling an
+  excess over the oracle's settling in the same run, and energy a ratio to
   the oracle's heat over the same run; none carries a fixed amount per
   run. The energy floor (0.1 K of heat) is absolute, but it only applies
-  when the oracle delivered less, which in the training rooms happens
-  once: in S11 in `ideal_73_bathroom787` the sun holds the room and the
-  oracle delivers 0.02 K; the next lowest run delivers 0.17 K. Settling
-  counts a run that never settles as settling at its end, so a longer
-  run does not raise its penalty beyond what the run shows. A long scenario does dilute its event, in
+  when the oracle delivered less, which in the training rooms never
+  happens: its lowest heat in a run is 0.19 K. Settling counts a run that never settles as
+  settling at the end of its window, so a longer run does not raise its
+  penalty beyond what the run shows. A long scenario does dilute its event, in
   comfort, actuator and energy alike: the scored phase grows, the event
   does not. Every room runs a scenario for the same time, so the
   dilution weighs a scenario against the others, never one room
@@ -638,12 +688,33 @@ Every controller starts as one that has held the room. It is handed the
 holding command as its previous valve, and an adapter that offers
 `adopt_holding_valve` is handed it into its state, as below. It then
 holds the room for a day under the scenario's first inputs, with the
-sensor's noise but without its scheduled dropout or drift
-(`runner._hold_the_day_before`), so whatever it estimates, integrates or
-learns while holding has settled. Nothing of that day is scored; the
-scenario starts the plant afresh from the same steady state and the
-controller's clock a day on, at the same time of day. In S13 the
-controller starts cold, without that day.
+sensor's noise but without its scheduled dropout, drift or calibration
+error (`runner._hold_the_day_before`), so whatever it estimates,
+integrates or learns while holding has settled. A sensor fault (S17's
+bias, S18's drift) therefore starts with the scenario, on a room held at
+the true setpoint. Nothing of that day is scored; the scenario starts the
+plant afresh from the same steady state and the controller's clock a day
+on, at the same time of day (`HOLDING_DAY_S` is a whole day, and
+`test_wall_clock_scenarios.py` holds both). In S13 the controller starts
+cold, without that day.
+
+**One start for all.** A controller without integral action holds the
+room off the setpoint: after the day of holding, `default` has left it a
+median 0.55 K below, `no_calibration` 1.4 K, `heating_power` 0.24 K, and
+BangBang 0.14 K above, while PID and MPC v2 on the fixed prior end within
+0.13 K (training rooms, all scenarios that start held; each run records
+its `held_offset_K`). The scenario still starts every controller on the
+held room, where the reference starts too, and a controller with an
+offset drifts back to it during the run. Continuing the plant from where
+the day left it would make the start each controller's own, but a
+candidate held below the setpoint then has less to fall in S04 and less
+to overshoot when the setpoint drops or the sun comes out, and the
+reference no longer bounds it: measured against one version of the
+reference, continuing the plant let candidates beat it in 181 training
+runs on settling, most of them in S04, and in 12 on discomfort, against
+100 and none with the common start. The cost of the common start is that a slow room shows a
+controller's own offset only as fast as it drifts there; the
+`held_offset_K` column says how far that is.
 
 | adapter | what it is handed at the start |
 |---|---|
@@ -657,49 +728,46 @@ controller starts cold, without that day.
 The PID's integral decides most: started without it, a PID closes the
 valve on a room at its setpoint, lets it cool and winds the integral up
 again, a day of holding does not undo that in the slower rooms, and its
-mean overall score in the training rooms falls by 0.124 to 0.669
-(actuator by 0.375 to 0.279). Over the first hour of holding 21 °C against
+mean overall score in the training rooms falls by 0.162 to 0.603
+(actuator by 0.45 to 0.21). Over the first hour of holding 21 °C against
 5 °C outdoor with the default sensor, started fresh with the holding
-valve, the PID keeps the room within 0.02 K in every training room, TPI
-within 0.02–0.32 K, `heating_power` within 0.06–0.43 K and MPC v2
-within 0.05–0.53 K. On the fixed prior MPC v2 moves its valve 1.7 to
-over 100 times as fast in its first six hours as on its second day in
-the same room, which the day of holding keeps out of the score. The
+valve, the PID keeps the room within 0.03 K in every training room, TPI
+within 0.02–0.24 K, `heating_power` within 0.08–0.43 K and MPC v2
+within 0.04–0.52 K. On the fixed prior MPC v2 moves its valve at least
+1.4 times as fast in its first six hours as on its second day in the
+same room, which the day of holding keeps out of the score. The
 reference's run without foresight keeps the held room within 0.05 K for
 the first hour of every scenario that starts held, non-linear valves
 included (`test_wall_clock_scenarios.py`).
 
-**Long enough to settle.** A scenario about settling after a step lasts
-until the reference's run without foresight has settled in every named
-measured room and every room of the split (on its own plant where it
-pins one), with a scored phase at least twice its longest settling
-time. The length is the same in every room; scores are per hour or per
-day of the run, so the length weighs a scenario's event against the
-other scenarios, not one room against another.
-`test_wall_clock_scenarios.py` holds every scenario outside the kept
-groups below to the rule, in the named rooms and in the split room where
-that run settles slowest (found by a sweep of all 40).
+**Long enough to settle.** A scenario that scores settling (§5) and
+whose settling window runs to its end lasts until the reference's run
+without foresight has settled in every named measured room and every
+room of the split (on its own plant where it pins one), with a settling
+window at least twice its longest settling time. The length is the same
+in every room; scores are per hour or per day of the run, so the length
+weighs a scenario's event against the other scenarios, not one room
+against another. `test_wall_clock_scenarios.py` holds every such
+scenario to the rule, in the named rooms and in the split room where
+that run settles slowest (found by a sweep of all 36).
 
 The lengths were set against a slower oracle, a steady-state inversion
 with proportional feedback, so most of them hold the rule several times
 over. The settling column is the run without foresight's longest
-settling over the 45 rooms (and the room it is in), on the run's own
+settling over the 41 rooms (and the room it is in), on the run's own
 plant where it pins one:
 
-| scenario | designed | runs | longest settling | scored phase ÷ settling |
+| scenario | designed | runs | longest settling | settling window ÷ settling |
 |---|---|---|---|---|
 | S01 setpoint step 20 → 21 | 3 h | 24 h | 2.1 h (`ideal_208_bedroom1937`) | 11.3 |
 | S35 sample jitter | 4 h | 24 h | 2.1 h (`ideal_208_bedroom1937`) | 11.3 |
 | S02 setpoint step 19 → 23 | 5 h | 5 d | 31.5 h (`ideal_227_bedroom2100`) | 3.8 |
 | S03 frost to comfort 12 → 21 | 12 h | 9 d | 106.7 h (`ideal_227_bedroom2100`) | 2.0 |
 | S04 setpoint drop 22 → 19 | 5 h | 6 d | 62.4 h (`ideal_208_utility1939`) | 2.3 |
-| S06 setpoint 20 → 22 → 21 | 5 h | 8 h | 3.1 h (`ideal_105_bedroom1114`) | 2.3 |
-| S09 window open 5 min | 4 h | 12 h | 4.9 h (`ideal_145_bedroom1350`) | 2.2 |
-| S10 window open 20 min | 6 h | 2 d | 17.3 h (`ideal_145_bedroom1350`) | 2.7 |
 | S13 cold start 15 → 20 | 6 h | 5 d | 24.9 h (`ideal_227_bedroom2100`) | 4.8 |
 | S16 vacation, return to 20 | 6 d | 18 d | 146.3 h after the return (`ideal_227_bedroom2100`) | 2.1 |
 | S20 valve deadband, 20 → 21 | 3 h | 5 h | 2.1 h (`ideal_208_bedroom1937`) | 2.2 |
-| S28 indirect-TRV step 19 → 21 | 4 h | 3 d | 7.1 h (`ideal_105_bedroom1115`) | 10.1 |
+| S28 indirect-TRV step 19 → 21 | 4 h | 3 d | 7.1 h (`ideal_105_bedroom1115`) | 10.0 |
 | S30 frost recovery 12 → 21 | 7 d 8 h | 21 d | 158.0 h after the return (`ideal_227_bedroom2100`) | 2.1 |
 | S05 underfloor step | 8 h | 2 d | 4.7 h | 10.1 |
 | S23 42 °C supply, 15 → 21 | 12 h | 6 d | 45.2 h | 3.2 |
@@ -711,21 +779,17 @@ scored phase starts at the return.
 
 Kept at their designed length:
 
-* **The rule holds already.** S07, S08, S11, S12, S18, S19, S21, S22,
-  S24, S29, S31 and S32, whose run without foresight starts in the band
-  and never leaves it.
-* **A schedule sets the length.** S14 (setback, wake-up, setback), S15
-  (a day), S25 (a demand-response event) and S36 (a user whipping the
-  setpoint for an hour) follow a schedule on the clock; more hours would
-  add time the schedule says nothing about. Settling there is censored
-  at the run's end: the run without foresight settles 1.0–11.3 h into
-  S14's 11.5 h and not at all in 7 of the 45 rooms, 0.7–5.0 h into S25's
-  6 h, and 0.9–1.7 h into S36's 2 h and not at all in 12 rooms.
-* **No settling reference.** In S17 the run without foresight holds the
-  room where the biased sensor reads the setpoint, 0.5 K below it, out
-  of the band, so its settling says nothing about the scenario's length.
-* **A weather record sets the length.** S37–S40 run their seven days;
-  past the record's end the schedule only extrapolates.
+* **No settling to score.** S07–S12, S15, S17–S19, S21, S22, S24, S29,
+  S31, S32, S36 and S37–S40 open their scored phase with the room in the
+  band; they score discomfort and overshoot only.
+* **A schedule closes the settling window.** S06 (a second setpoint
+  change 2 h after the first), S14 (setback, wake-up, setback) and S25
+  (a demand-response event) follow a schedule on the clock; more hours
+  would add time the schedule says nothing about. Settling there is
+  censored when the setpoint next moves: the run without foresight
+  settles from 0.6 h into S06's 2 h window and not at all in 20 of the
+  41 rooms, from 1.0 h into S14's 9.5 h and not at all in 14, and from
+  0.7 h into S25's 2 h and not at all in 24.
 
 ### Deliberate omissions
 
@@ -760,7 +824,7 @@ A lumped-RC thermal network, integrated with explicit Euler (stable for
 The rooms are measured (see *Measured rooms* below): RC3 fits to real
 radiator-heated rooms. Every scenario that does not pin a plant of its
 own runs in each room of the set, and a controller's headline is its
-mean over the 20 training rooms (*The rooms a matrix runs in* below).
+mean over the 18 training rooms (*The rooms a matrix runs in* below).
 Five named profiles stand for the fifths of the 56 rooms, from the
 fastest to the slowest. The plants that pin one keep the median profile
 (`PROFILE_MEASURED_P50`)
@@ -874,26 +938,42 @@ with their parameters, `t50` and side of the split (the parameters, not
 the data; attribution as above). Each keeps the assumed radiator side of
 the profiles.
 
-**Excluded rooms.** Sixteen of the 56 cannot hold some scenario's
-setpoint with the valve at most 90 % open: their fitted coupling is weak
-(`G` 0.35–0.48), and with the assumed radiator the cold scenarios
-saturate them, so a run there measures the radiator rather than the
-controller (the headroom rule of `test_scenario_feasibility.py`). The
-fit's constant gain holds people, cooking and sun, which the simulator
-leaves out, so these are most likely rooms whose own gains made their
-radiator look weaker than it is. They stay in the table, marked
-`EXCLUDED`; `test_rooms.py` holds each of them to the reason. The other
-40 rooms are in 20 homes.
+**Excluded rooms.** Twenty of the 56 are left out, for one of two
+reasons; they stay in the table, marked `EXCLUDED`, and `test_rooms.py`
+holds each of them to its reason.
 
-**Training and holdout rooms.** The 40 are split into 20 training and
-20 holdout rooms by home, so no home has rooms on both sides: rooms of
+* Sixteen cannot hold some scenario's setpoint with the valve at most
+  90 % open: their fitted coupling is weak (`G` 0.35–0.48), and with the
+  assumed radiator the cold scenarios saturate them, so a run there
+  measures the radiator rather than the controller (the headroom rule of
+  `test_scenario_feasibility.py`). The fit's constant gain holds people,
+  cooking and sun, which the simulator leaves out, so these are most
+  likely rooms whose own gains made their radiator look weaker than it
+  is.
+* Four fits end on a lower bound of the fit (`rooms.FIT_BOUNDS`, step 3
+  above): the wall coupling `r` at 0.02 in all four, the radiator
+  coupling `c` too in `ideal_168_bedroom1538`. The window filter of step
+  5 tests only the upper bounds, so these passed it. A parameter on its
+  bound is not the room's value but the edge of the search, and the
+  room it describes loses 2 % of its indoor-outdoor difference through
+  the wall; in `ideal_73_bathroom787` the valve that holds the room is
+  1 %, so whole-percent valve steps, not control, would decide the
+  result there.
+
+The other 36 rooms are in 19 homes.
+
+**Training and holdout rooms.** The 36 are split into 18 training and
+18 holdout rooms by home, so no home has rooms on both sides: rooms of
 one home share a building, a boiler and a household, and a split that
 put them on both sides would let the holdout rooms repeat what the
 training rooms already showed. The split is stratified by `t50`: each
-fifth of the 40, from the fastest to the slowest, has four rooms on each
-side. Of the assignments of the 20 homes that balance every fifth, the
-split is the one whose sides have the closest median `t50` (the medians
-differ by 19 min). It is committed, never drawn again.
+fifth of the 36, from the fastest to the slowest, has as many rooms on
+each side as its size allows (the fastest fifth holds eight rooms, four
+on each side; each other fifth seven, four on one side and three on the
+other). Of the assignments of the 19 homes that do this, the split is
+the one whose sides have the closest median `t50`, then the closest
+mean (they differ by 5.5 and 1.6 min). The training rooms come from 10
+homes, the holdout rooms from 9. It is committed, never drawn again.
 
 The training rooms rank the controllers by default (`--rooms train`,
 also for the service runs), and a change to a controller may be tuned
@@ -905,6 +985,19 @@ generalises. The regression gate runs five training rooms
 (`--rooms gate`), in each fifth the training room nearest that fifth's
 median training `t50`, so its floors never hold a change to a holdout
 room.
+
+**Only rooms rank.** A matrix over a room set runs the 29 scenarios that
+run in every room in each of its rooms; the headline, its intervals and
+its verdicts come from them alone. The nine scenarios that pin a plant
+of their own (S05, S23, S27, S29, S33, S37–S40: underfloor heating, a
+low-temperature supply, a pipe delay, a heat pump, a cold-climate
+radiator) run once per realisation, on that plant, in a table of their
+own that ranks nothing (`OWN_PLANTS`). Their plants are assumed, and
+they would be the same cells in the training and the holdout matrix:
+counted in the headline, a quarter of its weight would never differ
+between the two, and a gain tuned on them would pass the holdout
+unchanged. Their own table runs each room set's realisations, so its
+holdout version still draws other noise and other weather.
 
 ### Sensor (`sensor.py`)
 
@@ -974,8 +1067,12 @@ library other events, and another seed other noise. Under the score
 matrix the runner prints each controller's overall mean with a 95 %
 interval and compares each controller with the one ranked next below it
 (`bootstrap.py`). The interval comes from a bootstrap that resamples the
-rooms and the scenarios with replacement, independently, 4000 times;
-each cell is the mean over its noise seeds, so the seeds sit inside the
+homes and the scenarios with replacement, independently, 4000 times;
+a drawn home brings all its rooms, because rooms of one home share a
+building, a heating system and a household and are no independent
+draws: the 18 training rooms come from 10 homes, up to three from one,
+the 18 holdout rooms from 9, five of them from one.
+Each cell is the mean over its noise seeds, so the seeds sit inside the
 cells. Resampling both axes of a crossed grid errs wide (Owen 2007), so
 an interval is, if anything, too long.
 
@@ -984,7 +1081,8 @@ means is taken draw by draw, so what both share, a hard room or a hard
 scenario, cancels out of it. The verdict is `better` when the whole
 interval of the difference lies above zero, `worse` when it lies below,
 and `not distinguishable` otherwise. `--compare A B` prints it for any
-pair. The draws come from a fixed seed, so a report repeats to the digit.
+pair, in the overall score and in each dimension, on the same draws. The
+draws come from a fixed seed, so a report repeats to the digit.
 
 A verdict says whether a difference survives other rooms and other
 scenarios like these ones. It does not say the difference matters: a
@@ -997,11 +1095,12 @@ gain of 0.002 can be `better` when every room shows it.
 * **It is a simulation.** The room is a 2–3 state RC model; real buildings
   have distributed mass, infiltration, and multi-zone coupling. Trust the
   *relative ranking* far more than the absolute scores.
-* **The reference cheats.** It is a definition of "achievable with
-  perfect knowledge and foresight", not a deployable controller. In
-  comfort it is a bound, within the tolerances of §3 and except overshoot
-  in S21; the distance to it includes what foresight buys, which no
-  controller without a forecast can close.
+* **The reference cheats.** It knows the simulator's plant, its full
+  state and, in comfort, the scenario's whole future: a definition of
+  "achievable with perfect knowledge and foresight", not a deployable
+  controller. In comfort it is a bound, within the tolerances of §3; the
+  distance to it includes what foresight buys, which no controller
+  without a forecast can close.
 * **Scoring is opinionated.** A controller can win `balanced` and lose
   `longevity_first`. There is no profile-free "best".
 * **Energy scores over-heating only.** Heat below the reference's earns no
@@ -1011,6 +1110,9 @@ gain of 0.002 can be `better` when every room shows it.
 * **A tuned controller has seen the training rooms.** Its lead there
   includes what it learned of those rooms. Only the holdout rooms, run
   once the change is decided, say whether the lead carries over (§8).
+* **The scenarios on their own plants rank nothing.** Their plants are
+  assumed (§8); their table says how a controller copes with underfloor
+  heating, a heat pump or a pipe delay, not where it ranks.
 * **Not a deployment validation.** The benchmark spots regressions,
   compares controllers on equal footing, and localises a weakness to a
   dimension. Confirming real-world quality still needs hardware field
