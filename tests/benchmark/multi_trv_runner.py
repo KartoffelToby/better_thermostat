@@ -13,12 +13,13 @@ production behaviour, not an idealised perfect-allocation scenario.
 from __future__ import annotations
 
 from .adapters.base import ControllerAdapter
+from .adapters.baselines import SteadyStateOracleAdapter
 from .adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
 from .metrics import compute_metrics
 from .multi_trv_plant import MultiTrvPlant, MultiTrvPlantParams, multi_trv_holding_state
 from .plant import PlantParams
 from .reporter import ScenarioResult
-from .runner import _drive_adapter, flow_temperature_at, held_room_temperature
+from .runner import ORACLE, _drive_adapter, flow_temperature_at, held_room_temperature
 from .scenarios import ScenarioConfig
 
 
@@ -44,14 +45,18 @@ def make_multi_trv_adapter(
 ) -> ControllerAdapter:
     """Build a benchmark adapter pre-configured for a multi-TRV plant.
 
-    Plant-aware adapters (currently only ``ideal_oracle``) receive an
-    aggregated equivalent plant — sum of gain_heater, sum of
-    coupling_rad_room — so their steady-state math is well-posed.
-    ``mpc_v2`` runs as it ships for a group; other controllers get their
-    default constructor.
+    ``ideal_oracle`` is the steady-state oracle on an aggregated
+    equivalent plant — sum of gain_heater, sum of coupling_rad_room — so
+    its steady-state math is well-posed: the clairvoyant reference reads a
+    single-TRV plant only. ``mpc_v2`` runs as it ships for a group; other
+    controllers get their default constructor.
     """
     from .runner import _make_adapter
 
+    if name == ORACLE:
+        return SteadyStateOracleAdapter(
+            plant_params=_equivalent_single_plant(plant_params)
+        )
     if name == "mpc_v2":
         return MpcV2ProductionAdapter.for_a_group()
     return _make_adapter(name, _equivalent_single_plant(plant_params))

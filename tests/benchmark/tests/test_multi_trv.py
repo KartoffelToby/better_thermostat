@@ -7,7 +7,7 @@ import math
 
 import pytest
 
-from tests.benchmark.adapters.baselines import IdealOracleAdapter
+from tests.benchmark.adapters.baselines import SteadyStateOracleAdapter
 from tests.benchmark.adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
 from tests.benchmark.adapters.pid_adapter import PidAdapter
 from tests.benchmark.multi_trv_plant import (
@@ -127,7 +127,7 @@ def test_make_multi_trv_adapter_threads_plant_for_oracle():
     """Make multi trv adapter threads plant for oracle."""
     adapter = make_multi_trv_adapter("ideal_oracle", PROFILE_MULTI_SYMMETRIC)
     # The oracle now sees the aggregated equivalent plant — sum of gains, etc.
-    assert isinstance(adapter, IdealOracleAdapter)
+    assert isinstance(adapter, SteadyStateOracleAdapter)
     assert math.isclose(
         adapter._plant.gain_heater, sum(PROFILE_MULTI_SYMMETRIC.gain_heaters)
     )

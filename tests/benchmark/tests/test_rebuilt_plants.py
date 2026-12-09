@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.benchmark.adapters.baselines import IdealOracleAdapter
+from tests.benchmark.adapters.baselines import SteadyStateOracleAdapter
 from tests.benchmark.plant import (
     PROFILE_BOILER_LIMITED,
     PROFILE_COLD_CLIMATE,
@@ -37,7 +37,7 @@ def _valve_to_hold(
     outdoor: float,
     flow_temperature: float | None = None,
 ) -> float:
-    return IdealOracleAdapter(plant_params=plant).steady_state_valve_percent(
+    return SteadyStateOracleAdapter(plant_params=plant).steady_state_valve_percent(
         setpoint, outdoor, flow_temperature
     )
 

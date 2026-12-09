@@ -54,14 +54,13 @@ from custom_components.better_thermostat.utils.thermal_learning import (
 from tests.benchmark import runner as runner_module
 from tests.benchmark.adapters import mpc_v2_production_adapter as adapter_module
 from tests.benchmark.adapters.base import BenchmarkContext
-from tests.benchmark.adapters.baselines import IdealOracleAdapter
 from tests.benchmark.adapters.indirect_trv import TADO_PARAMS, IndirectTrvAdapter
 from tests.benchmark.adapters.mpc_v2_production_adapter import (
     LONG_RUNNING_HOST_SECONDS,
     SCENARIO_EPOCH,
     MpcV2ProductionAdapter,
 )
-from tests.benchmark.runner import ADAPTER_FACTORIES, run_scenario
+from tests.benchmark.runner import ADAPTER_FACTORIES, run_reference, run_scenario
 from tests.benchmark.scenarios import (
     S01_SETPOINT_STEP_SMALL,
     S07_OUTDOOR_STEP_COLD,
@@ -345,9 +344,9 @@ def test_a_restart_clamps_the_rates_as_the_state_manager_does():
 # MPC v2 on the fixed 480 min prior, per scenario: the balanced overall
 # score, discomfort (K·h), total valve travel (%) and delivered heat (K).
 _PRIOR480_RECORDED = {
-    S01_SETPOINT_STEP_SMALL.name: (0.826, 0.2971525153554339, 535.0, 34.01197632216572),
-    S07_OUTDOOR_STEP_COLD.name: (0.7, 0.016333041355795434, 259.0, 6.503907511661398),
-    S14_NIGHTLY_SETBACK.name: (0.865, 8.443599193834844, 292.0, 27.753763460945265),
+    S01_SETPOINT_STEP_SMALL.name: (0.728, 0.2971525153554339, 535.0, 34.01197632216572),
+    S07_OUTDOOR_STEP_COLD.name: (0.666, 0.016333041355795434, 259.0, 6.503907511661398),
+    S14_NIGHTLY_SETBACK.name: (0.688, 8.443599193834844, 292.0, 27.753763460945265),
 }
 
 
@@ -359,13 +358,13 @@ _PRIOR480_RECORDED = {
 def test_prior480_row_holds_its_recorded_metrics(scenario):
     """The fixed-prior row keeps the metrics recorded for it."""
     row = run_scenario(ADAPTER_FACTORIES["mpc_v2+prior480"](), scenario)
-    oracle = run_scenario(IdealOracleAdapter(plant_params=scenario.plant), scenario)
+    reference = run_reference(scenario)
 
     overall, discomfort, travel, heat = _PRIOR480_RECORDED[scenario.name]
     assert row.metrics.discomfort_K_h == pytest.approx(discomfort, rel=1e-9, abs=1e-12)
     assert row.metrics.total_valve_travel_percent == pytest.approx(travel, rel=1e-9)
     assert row.metrics.delivered_heat_K == pytest.approx(heat, rel=1e-9)
-    score = compute_scores(row.metrics, oracle.metrics, PROFILES["balanced"])
+    score = compute_scores(row.metrics, reference, PROFILES["balanced"])
     assert score.overall == pytest.approx(overall, abs=5e-4)
 
 

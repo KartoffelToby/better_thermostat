@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from tests.benchmark.adapters.baselines import IdealOracleAdapter
+from tests.benchmark.adapters.oracle import IdealOracleAdapter
 from tests.benchmark.plant import (
     PROFILE_MEASURED_P10,
     PROFILE_MEASURED_P50,
@@ -48,5 +48,5 @@ def test_run_scenario_with_explicit_plant_override():
         plant_params=PROFILE_MEASURED_P10,
     )
     assert result.scenario == S01_SETPOINT_STEP_SMALL.name
-    # IdealOracle on a well-matched plant should not exhibit overshoot in S01.
+    # The oracle, which knows the plant, should not overshoot in S01.
     assert result.metrics.max_overshoot_K < 0.5

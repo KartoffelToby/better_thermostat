@@ -71,11 +71,11 @@ def score_results(
     oracle_per_scenario: Mapping[tuple[str, str], MetricValues],
     profile: UserProfile,
 ) -> list[ScoredResult]:
-    """Compute per-(controller, scenario) scores against the Oracle baseline.
+    """Compute per-(controller, scenario) scores against the reference.
 
     ``oracle_per_scenario`` is keyed by ``(block_label, scenario_name)`` so
     the same physical scenario evaluated under multiple plant overrides
-    gets its own Oracle reference.
+    gets its own reference.
     """
     out: list[ScoredResult] = []
     for label, block in results.items():
@@ -209,7 +209,10 @@ def render_score_matrix(
         f"Score matrix — user profile: {profile.name} "
         f"(w_c={profile.w_comfort}, w_a={profile.w_actuator}, w_e={profile.w_energy})"
     )
-    lines.append("Scores are 0..1, oracle-normalised; 1.0 = oracle-equivalent.")
+    lines.append(
+        "Scores are 0..1 against the reference: comfort 1.0 = the clairvoyant "
+        "bound, actuator and energy 1.0 = the oracle without foresight."
+    )
     lines.append(
         "σ = population stdev across scenarios (lower = steadier per dimension)."
     )

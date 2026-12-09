@@ -14,7 +14,8 @@ import math
 import pytest
 
 from tests.benchmark import runner, schedules
-from tests.benchmark.adapters.baselines import IdealOracleAdapter
+from tests.benchmark.adapters.baselines import LinearPAdapter
+from tests.benchmark.adapters.oracle import IdealOracleAdapter
 from tests.benchmark.adapters.pid_adapter import PidAdapter
 from tests.benchmark.metrics import TimeSeries
 from tests.benchmark.runner import (
@@ -50,10 +51,9 @@ _SCHEDULED = {
     "S40_heat_pump_hot_water",
 }
 
-#: Scenarios in which the oracle never settles by design, so settling has
-#: no reference: a sensor bias it is told about, and valves whose curve its
-#: feedforward does not invert.
-_NO_SETTLING_REFERENCE = {"S17_sensor_bias", "S19_valve_stiction", "S20_valve_deadband"}
+#: The scenario in which the oracle never settles by design: it holds the
+#: room where the biased sensor reads the setpoint.
+_NO_SETTLING_REFERENCE = {"S17_sensor_bias"}
 
 
 def _plant(scenario: ScenarioConfig, room: str | None):
@@ -117,23 +117,36 @@ def test_no_scenario_duration_depends_on_the_room(
     scenario = ALL_SCENARIOS[name]
     plant = _plant(scenario, room)
     run_scenario(
-        IdealOracleAdapter(plant_params=plant),
-        scenario,
-        plant_params=None if room is None else plant,
+        LinearPAdapter(), scenario, plant_params=None if room is None else plant
     )
     # A held start first holds the room for a day, the same in every room.
     assert seen[-1] == scenario.duration_minutes * 60.0
     assert seen[:-1] == ([HOLDING_DAY_S - 30.0] if starts_holding(scenario) else [])
 
 
+def test_the_oracle_needs_no_day_of_holding(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The oracle reads the plant itself, so it starts on the scenario's clock."""
+    seen: list[float] = []
+
+    def _record(adapter, facade, scenario, step_s, duration_s, **kwargs):
+        seen.append(duration_s)
+        return TimeSeries(
+            t_s=[0.0, duration_s],
+            T_room=[20.0, 20.0],
+            T_setpoint=[20.0, 20.0],
+            valve_percent=[0.0, 0.0],
+            heat_to_room_K_per_min=[0.0, 0.0],
+        )
+
+    monkeypatch.setattr(runner, "_drive_adapter", _record)
+    scenario = ALL_SCENARIOS["S07_outdoor_step_cold"]
+    run_scenario(IdealOracleAdapter(plant_params=scenario.plant), scenario)
+    assert seen == [scenario.duration_minutes * 60.0]
+
+
 @pytest.mark.parametrize(
     ("name", "room"),
-    [
-        (name, room)
-        for name, room in _RUNS
-        if starts_holding(ALL_SCENARIOS[name])
-        and ALL_SCENARIOS[name].actuator_params is None
-    ],
+    [(name, room) for name, room in _RUNS if starts_holding(ALL_SCENARIOS[name])],
 )
 def test_the_oracle_holds_the_start_of_every_scenario(
     name: str, room: str | None

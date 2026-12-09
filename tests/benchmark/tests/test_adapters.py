@@ -16,8 +16,8 @@ import pytest
 from tests.benchmark.adapters.base import BenchmarkContext, BenchmarkOutput
 from tests.benchmark.adapters.baselines import (
     BangBangAdapter,
-    IdealOracleAdapter,
     LinearPAdapter,
+    SteadyStateOracleAdapter,
 )
 from tests.benchmark.adapters.heating_power_adapter import HeatingPowerAdapter
 from tests.benchmark.adapters.mpc_adapter import MpcAdapter
@@ -45,7 +45,7 @@ _ADAPTERS = [
     pytest.param(NoCalibrationAdapter, id="no_calibration"),
     pytest.param(BangBangAdapter, id="bangbang"),
     pytest.param(LinearPAdapter, id="linear_p"),
-    pytest.param(IdealOracleAdapter, id="ideal_oracle"),
+    pytest.param(SteadyStateOracleAdapter, id="steady_state_oracle"),
 ]
 
 
@@ -129,9 +129,9 @@ def test_state_backed_adapters_use_unique_default_keys():
     assert PidAdapter(key="shared")._key == "shared"
 
 
-def test_oracle_feedback_uses_plant_truth():
+def test_steady_state_oracle_feedback_uses_plant_truth():
     """The oracle's P-term reads the plant truth, not the lagged sensor."""
-    adapter = IdealOracleAdapter()
+    adapter = SteadyStateOracleAdapter()
     ctx = BenchmarkContext(
         t=0.0,
         dt=30.0,
@@ -145,9 +145,9 @@ def test_oracle_feedback_uses_plant_truth():
     assert out.diagnostics["error_K"] == pytest.approx(0.0)
 
 
-def test_oracle_feedback_includes_the_sensor_calibration_error():
+def test_steady_state_oracle_feedback_includes_the_sensor_calibration_error():
     """The oracle sees a sensor bias as every other controller does."""
-    adapter = IdealOracleAdapter()
+    adapter = SteadyStateOracleAdapter()
     ctx = BenchmarkContext(
         t=0.0,
         dt=30.0,

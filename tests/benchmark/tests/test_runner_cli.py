@@ -325,10 +325,10 @@ def test_a_noise_seed_draws_another_realisation():
 def test_main_hands_the_sensor_flags_to_every_run(
     monkeypatch: pytest.MonkeyPatch, seeds: str
 ) -> None:
-    """Every controller and oracle run gets the overridden sensor.
+    """Every controller run gets the overridden sensor and ``learned_sensor``.
 
-    Controller runs also get ``learned_sensor``; the second seed takes the
-    same path.
+    The reference runs read the true room, so they run once, with the
+    scenario's own sensor, and serve every seed.
     """
     seen: list[tuple[SensorParams | None, bool]] = []
     real_run = runner.run_scenario
@@ -377,9 +377,11 @@ def test_main_hands_the_sensor_flags_to_every_run(
         report_threshold_K=0.5,
         heartbeat_s=1800.0,
     )
-    # One oracle and one controller run per measured room and seed.
-    assert seen == [(expected, False), (expected, True)] * (
-        len(runner.MEASURED_ROOMS) * int(seeds)
+    # The reference runs per measured room, then one controller run per
+    # room and seed.
+    first_seed = [(None, False)] * len(runner.ORACLE_RUNS) + [(expected, True)]
+    assert seen == first_seed * len(runner.MEASURED_ROOMS) + [(expected, True)] * (
+        len(runner.MEASURED_ROOMS) * (int(seeds) - 1)
     )
 
 

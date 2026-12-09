@@ -6,10 +6,12 @@ controllers can be compared against trivial reference behaviour:
 * :class:`BangBangAdapter` — fixed hysteresis band, 0 % or 100 % output.
 * :class:`LinearPAdapter` — simple proportional controller, no integral
   action.
-* :class:`IdealOracleAdapter` — knows the plant's true steady-state
+* :class:`SteadyStateOracleAdapter` — knows the plant's true steady-state
   inverse and commands the valve setting needed to hold the setpoint
-  asymptotically. Used as the reference every score is normalised
-  against; candidates beat it where its feedforward misses a disturbance.
+  asymptotically, plus proportional feedback on the true room. The
+  multi-TRV matrices are normalised against it, where the clairvoyant
+  reference of ``oracle.py`` cannot read the plant; candidates beat it
+  where its feedforward misses a disturbance.
 
 Comparing real controllers to these establishes a sanity floor and a
 reference for each scenario's metrics.
@@ -105,7 +107,7 @@ class LinearPAdapter:
         return {}
 
 
-class IdealOracleAdapter:
+class SteadyStateOracleAdapter:
     """Oracle controller with steady-state plant inversion and aggressive feedback.
 
     Knows the plant's parameters (``gain_heater``, ``T_water`` etc.) and
@@ -113,17 +115,16 @@ class IdealOracleAdapter:
     setpoint asymptotically. Adds a strong proportional feedback term
     that compensates for transients and small modelling errors.
 
-    The oracle is *not* a real controller — it has direct access to the
-    plant parameters and would not exist outside simulation. It serves
-    as the benchmark's reference for tracking quality: a feedback
-    controller with perfect plant knowledge. The feedforward inversion is
-    exact for the RC2/RC3 plants driving a linear actuator; sun, open
-    windows and nonlinear valve profiles are covered only by the
-    proportional feedback term, so there the reference keeps a
-    steady-state error a candidate can beat.
+    It is *not* a real controller — it has direct access to the plant
+    parameters and would not exist outside simulation. It normalises the
+    multi-TRV matrices, whose plant the clairvoyant reference of
+    ``oracle.py`` cannot read. The feedforward inversion is exact for the
+    RC2/RC3 plants driving a linear actuator; sun, open windows and
+    nonlinear valve profiles are covered only by the proportional feedback
+    term, so there it keeps a steady-state error a candidate can beat.
     """
 
-    name: str = "ideal_oracle"
+    name: str = "steady_state_oracle"
     family: ControllerFamily = "valve"
 
     def __init__(

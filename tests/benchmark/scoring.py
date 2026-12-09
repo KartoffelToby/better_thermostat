@@ -4,10 +4,13 @@ Each (controller, scenario) pair produces a continuous 0..1 score per
 dimension (comfort, actuator longevity, energy) and a weighted aggregate
 under a chosen ``UserProfile``.
 
-Each dimension is normalised against the IdealOracle:
+Each dimension is normalised against the reference (``runner.reference_metrics``,
+DESIGN.md §3): every comfort component against the best value a
+clairvoyant run of ``adapters/oracle.py`` reaches in it, valve travel and
+energy against the run without foresight:
 
-* Oracle's value → ``1.0`` (the reference; a candidate that beats it
-  also scores ``1.0``)
+* The reference's value → ``1.0`` (a candidate that beats it, within the
+  tolerances of :func:`beaten_components`, also scores ``1.0``)
 * Controller value ≥ "failure" threshold → ``0.0``
 * Linear interpolation in between
 
@@ -15,16 +18,16 @@ Failure thresholds are chosen so the score scale is interpretable:
 
 * Comfort: weighted penalty of discomfort (0.5), overshoot (0.25) and
   settling (0.25). Discomfort is the deviation beyond the ±0.2 K band in
-  K·h; it saturates at 0.5 K beyond the oracle's, averaged over the
+  K·h; it saturates at 0.5 K beyond the reference's, averaged over the
   scored phase (at least 4 h). Overshoot saturates at 1 K extra,
-  settling at 5× the oracle's; a run that never settles counts as
+  settling at 5× the reference's; a run that never settles counts as
   settling at the end of the scored phase. A single saturated component
   costs its weight; comfort reaches 0 only when all three saturate
 * Actuator: valve travel per day of the run; a controller with ≥ 5× the
-  oracle's travel per day scores 0; below a small floor per day the excess
+  reference's travel per day scores 0; below a small floor per day the excess
   is scored against the floor
-* Energy: heat delivered to the room beyond the oracle's — ≥ 2× the
-  oracle's heat scores 0. Heating less earns no extra credit: where it
+* Energy: heat delivered to the room beyond the reference's — ≥ 2× the
+  reference's heat scores 0. Heating less earns no extra credit: where it
   misses the setpoint, comfort counts that
 
 Resilience is not a continuous per-run dimension — it shows up as
@@ -187,7 +190,7 @@ def comfort_score(metrics: MetricValues, oracle: MetricValues) -> float:
     Returns
     -------
     float
-        Comfort score; 1.0 is oracle-equivalent, 0.0 is at/beyond the
+        Comfort score; 1.0 matches the reference, 0.0 is at/beyond the
         failure thresholds.
     """
     discomfort_excess = max(0.0, metrics.discomfort_K_h - oracle.discomfort_K_h)
@@ -320,3 +323,51 @@ def compute_scores(
     e = energy_score(metrics, oracle)
     overall = profile.w_comfort * c + profile.w_actuator * a + profile.w_energy * e
     return DimensionScores(comfort=c, actuator=a, energy=e, overall=overall)
+
+
+# --- The reference as a bound ---
+
+#: How far a candidate may come out ahead of the reference in a comfort
+#: component before the reference counts as beaten. The reference plans on
+#: two-minute blocks and samples the room at their ends, so it can miss the
+#: optimum by a little: discomfort in K averaged over the scored phase (at
+#: least :data:`_DISCOMFORT_MIN_DURATION_H`, as the score averages it),
+#: overshoot in K and settling in minutes. DESIGN.md §3 gives the counts.
+REFERENCE_TOLERANCE_DISCOMFORT_K = 0.005
+REFERENCE_TOLERANCE_OVERSHOOT_K = 0.1
+REFERENCE_TOLERANCE_SETTLING_MIN = 2.0
+
+
+def beaten_components(metrics: MetricValues, reference: MetricValues) -> list[str]:
+    """Return the comfort components in which a run beats the reference.
+
+    Parameters
+    ----------
+    metrics : MetricValues
+        A candidate's metrics.
+    reference : MetricValues
+        The reference metrics of the same scenario in the same room.
+
+    Returns
+    -------
+    list[str]
+        ``discomfort``, ``overshoot`` or ``settling`` for each component in
+        which the candidate is ahead by more than its tolerance.
+    """
+    beaten: list[str] = []
+    duration_h = max(metrics.transient_duration_h, _DISCOMFORT_MIN_DURATION_H)
+    ahead_K = (reference.discomfort_K_h - metrics.discomfort_K_h) / duration_h
+    if ahead_K > REFERENCE_TOLERANCE_DISCOMFORT_K:
+        beaten.append("discomfort")
+    if (
+        reference.max_overshoot_K - metrics.max_overshoot_K
+        > REFERENCE_TOLERANCE_OVERSHOOT_K
+    ):
+        beaten.append("overshoot")
+    if not math.isinf(reference.settling_time_min):
+        settling = metrics.settling_time_min
+        if math.isinf(settling):
+            settling = metrics.transient_duration_h * 60.0
+        if reference.settling_time_min - settling > REFERENCE_TOLERANCE_SETTLING_MIN:
+            beaten.append("settling")
+    return beaten

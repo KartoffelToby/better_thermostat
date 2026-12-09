@@ -11,7 +11,7 @@ Usage::
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, replace
 import logging
@@ -26,7 +26,7 @@ from custom_components.better_thermostat.core.watchdog import CONTROL_TICK_S
 from . import schedules
 from .actuator import Actuator, ActuatorParams, ActuatorProfile
 from .adapters.base import BenchmarkContext, ControlCycleGate, ControllerAdapter
-from .adapters.baselines import BangBangAdapter, IdealOracleAdapter, LinearPAdapter
+from .adapters.baselines import BangBangAdapter, LinearPAdapter
 from .adapters.heating_power_adapter import HeatingPowerAdapter
 from .adapters.indirect_trv import (
     BOSCH_PARAMS,
@@ -39,6 +39,7 @@ from .adapters.indirect_trv import (
 from .adapters.mpc_adapter import MpcAdapter
 from .adapters.mpc_v2_adapter import MpcV2Adapter
 from .adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
+from .adapters.oracle import OBJECTIVES, IdealOracleAdapter, Objective
 from .adapters.passive_modes import (
     AggressiveCalibrationAdapter,
     DefaultCalibrationAdapter,
@@ -289,6 +290,16 @@ class _SingleTrvFacade:
         self._actuator = actuator
 
     @property
+    def plant(self) -> TwoStatePlant:
+        """The simulated room and radiator, for a reference that reads them."""
+        return self._plant
+
+    @property
+    def actuator(self) -> Actuator:
+        """The simulated valve, for a reference that reads it."""
+        return self._actuator
+
+    @property
     def T_room(self) -> float:
         return self._plant.state.T_room
 
@@ -370,6 +381,14 @@ def _held_inputs(scenario: ScenarioConfig) -> ScenarioConfig:
         ),
         controller_restart_t_s=None,
     )
+
+
+def observes_the_run(adapter: ControllerAdapter) -> bool:
+    """Return whether ``adapter`` reads the simulation itself, as the oracle does.
+
+    Such a reference keeps no history, so it needs no day of holding.
+    """
+    return callable(getattr(adapter, "observe_run", None))
 
 
 def _hold_the_day_before(
@@ -461,6 +480,9 @@ def _drive_adapter(
             adopt_holding = getattr(adapter, "adopt_holding_valve", None)
             if callable(adopt_holding):
                 adopt_holding(holding_valve_percent)
+        observe = getattr(adapter, "observe_run", None)
+        if callable(observe):
+            observe(facade, scenario, step_s)
 
     t_s_list: list[float] = []
     T_room_list: list[float] = []
@@ -651,7 +673,8 @@ def run_scenario(
         raise ValueError("step_s must be > 0")
     actual_plant = plant_params if plant_params is not None else scenario.plant
     clock_offset_s = 0.0
-    if starts_holding(scenario):
+    holds = starts_holding(scenario) and not observes_the_run(adapter)
+    if holds:
         _hold_the_day_before(adapter, scenario, actual_plant, step_s, learned_sensor)
         clock_offset_s = HOLDING_DAY_S
     facade, holding_valve_percent = start_holding(scenario, actual_plant)
@@ -665,7 +688,7 @@ def run_scenario(
         learned_sensor=learned_sensor,
         nominal_flow_temperature=actual_plant.T_water,
         holding_valve_percent=holding_valve_percent,
-        start_adapter=not starts_holding(scenario),
+        start_adapter=not holds,
         clock_offset_s=clock_offset_s,
     )
     return ScenarioResult(
@@ -699,6 +722,57 @@ def _make_adapter(name: str, plant_override: PlantParams | None) -> ControllerAd
 
 #: The label of the oracle's runs.
 ORACLE = "ideal_oracle"
+
+#: The label of each reference run, by its objective; the ``tracking`` run,
+#: the one without foresight, carries the oracle's own label.
+ORACLE_RUNS: dict[Objective, str] = {
+    objective: ORACLE if objective == "tracking" else f"{ORACLE}:{objective}"
+    for objective in OBJECTIVES
+}
+
+
+def oracle_objective(label: str) -> Objective | None:
+    """Return the objective of a reference run's label, or ``None`` for a candidate."""
+    for objective, run_label in ORACLE_RUNS.items():
+        if label == run_label:
+            return objective
+    return None
+
+
+def reference_metrics(runs: Iterable[MetricValues]) -> MetricValues:
+    """Return the reference a candidate is scored against, from the reference runs.
+
+    Each comfort component takes the best value any reference run reached,
+    which is the clairvoyant run that minimises it first; valve travel,
+    energy and the diagnostics come from the first run, the one without
+    foresight (see ``adapters/oracle.py``).
+    """
+    runs = list(runs)
+    first = runs[0]
+    return replace(
+        first,
+        discomfort_K_h=min(m.discomfort_K_h for m in runs),
+        max_overshoot_K=min(m.max_overshoot_K for m in runs),
+        settling_time_min=min(m.settling_time_min for m in runs),
+    )
+
+
+def run_reference(
+    scenario: ScenarioConfig,
+    step_s: float = 30.0,
+    plant_params: PlantParams | None = None,
+) -> MetricValues:
+    """Run the reference runs of ``scenario``; return what candidates are scored against."""
+    plant = plant_params if plant_params is not None else scenario.plant
+    return reference_metrics(
+        run_scenario(
+            IdealOracleAdapter(plant_params=plant, objective=objective),
+            scenario,
+            step_s=step_s,
+            plant_params=plant_params,
+        ).metrics
+        for objective in OBJECTIVES
+    )
 
 
 @dataclass(frozen=True)
@@ -743,18 +817,18 @@ def _run_cell(cell: _Cell) -> ScenarioResult:
     scenario = _cell_scenario(cell)
     plant_override = None if cell.plant is None else PLANT_PROFILES[cell.plant]
     plant = plant_override if plant_override is not None else scenario.plant
-    is_oracle = cell.controller == ORACLE
+    objective = oracle_objective(cell.controller)
     adapter = (
-        IdealOracleAdapter(plant_params=plant)
-        if is_oracle
-        else _make_adapter(cell.controller, plant)
+        _make_adapter(cell.controller, plant)
+        if objective is None
+        else IdealOracleAdapter(plant_params=plant, objective=objective)
     )
     return run_scenario(
         adapter,
         scenario,
         step_s=cell.step_s,
         plant_params=plant_override,
-        learned_sensor=cell.learned_sensor and not is_oracle,
+        learned_sensor=cell.learned_sensor and objective is None,
     )
 
 
@@ -811,20 +885,28 @@ def _plant_label(name: str) -> str:
 def _block_cell(
     block: _Block, controller: str, scenario: str, seed: int, args: argparse.Namespace
 ) -> _Cell:
+    """Return the cell ``controller`` runs ``scenario`` in within ``block``.
+
+    A reference run reads the true room and never the sensor, so its cell
+    is the same for every seed and sensor setting and runs once.
+    """
     plant = (
         block.plant
         if not block.rooms_only or runs_in_every_room(ALL_SCENARIOS[scenario])
         else None
     )
+    reference = oracle_objective(controller) is not None
     return _Cell(
         controller=controller,
         scenario=scenario,
         plant=plant,
-        seed=seed,
+        seed=0 if reference else seed,
         overlay=args.plant_sweep,
-        sensor_overrides=tuple(sorted(args.sensor_overrides.items())),
+        sensor_overrides=(
+            () if reference else tuple(sorted(args.sensor_overrides.items()))
+        ),
         step_s=args.step_s,
-        learned_sensor=args.learned_sensor,
+        learned_sensor=args.learned_sensor and not reference,
     )
 
 
@@ -844,7 +926,7 @@ def _score_blocks(
         _block_cell(block, controller, scenario, seed, args)
         for seed in range(args.seeds)
         for block in blocks
-        for controller in [ORACLE, *controllers]
+        for controller in [*ORACLE_RUNS.values(), *controllers]
         for scenario in scenarios
     ]
     results = _run_cells(cells, args.jobs)
@@ -854,9 +936,10 @@ def _score_blocks(
         grouped: dict[str, list[ScenarioResult]] = {}
         for block in blocks:
             for scenario in scenarios:
-                oracles[(block.label, scenario)] = results[
-                    _block_cell(block, ORACLE, scenario, seed, args)
-                ].metrics
+                oracles[(block.label, scenario)] = reference_metrics(
+                    results[_block_cell(block, run, scenario, seed, args)].metrics
+                    for run in ORACLE_RUNS.values()
+                )
             grouped[block.label] = [
                 results[_block_cell(block, controller, scenario, seed, args)]
                 for controller in controllers

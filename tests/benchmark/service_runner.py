@@ -43,19 +43,23 @@ from custom_components.better_thermostat.utils.calibration.mpc_v2_internals.plan
 )
 
 from .adapters.base import ControllerAdapter
-from .adapters.baselines import IdealOracleAdapter
 from .adapters.mpc_v2_production_adapter import (
     LearningTracePoint,
     MpcV2ProductionAdapter,
 )
+from .adapters.oracle import IdealOracleAdapter
 from .metrics import MetricValues, TimeSeries, compute_metrics
 from .plant import PlantParams
 from .runner import (
     ADAPTER_FACTORIES,
     MEASURED_ROOMS,
+    ORACLE,
+    ORACLE_RUNS,
     PLANT_PROFILES,
     _drive_adapter,
     is_measured,
+    oracle_objective,
+    reference_metrics,
     start_holding,
 )
 from .scenarios import ScenarioConfig
@@ -94,9 +98,6 @@ SERVICE_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     **ADAPTER_FACTORIES,
     **LADDER,
 }
-
-#: The name the oracle's runs are kept under.
-ORACLE = "ideal_oracle"
 
 
 @dataclass(frozen=True)
@@ -364,6 +365,34 @@ def score_days(
     ]
 
 
+def reference_days(results: Sequence[ServiceResult]) -> dict[str, ServiceResult]:
+    """Return each room's reference service, day by day, from its reference runs.
+
+    Each day takes every comfort component from the reference run best at
+    it that day, as :func:`runner.reference_metrics` does for a run, and
+    valve travel and energy from the run without foresight. The
+    clairvoyant runs bound the service as a whole; a single day of it they
+    bound only as far as it is that day the plan works for.
+    """
+    runs: dict[str, dict[str, ServiceResult]] = {}
+    for r in results:
+        if oracle_objective(r.controller) is not None:
+            runs.setdefault(r.plant, {})[r.controller] = r
+    out: dict[str, ServiceResult] = {}
+    for plant, by_run in runs.items():
+        ordered = [by_run[label] for label in ORACLE_RUNS.values()]
+        first = ordered[0]
+        out[plant] = replace(
+            first,
+            controller=ORACLE,
+            day_metrics=tuple(
+                reference_metrics(day)
+                for day in zip(*(r.day_metrics for r in ordered), strict=True)
+            ),
+        )
+    return out
+
+
 def periods(days: int) -> list[tuple[int, int]]:
     """Return the reporting periods as 1-based inclusive day ranges.
 
@@ -402,10 +431,11 @@ def _run_unit(unit: _Unit) -> ServiceResult:
     """Run one unit of a sweep; module level so worker processes can run it."""
     logging.disable(logging.CRITICAL)
     plant = PLANT_PROFILES[unit.plant]
+    objective = oracle_objective(unit.controller)
     factory: Callable[[], ControllerAdapter] = (
-        (lambda: IdealOracleAdapter(plant_params=plant))
-        if unit.controller == ORACLE
-        else SERVICE_FACTORIES[unit.controller]
+        SERVICE_FACTORIES[unit.controller]
+        if objective is None
+        else (lambda: IdealOracleAdapter(plant_params=plant, objective=objective))
     )
     return run_service(
         factory,
@@ -413,7 +443,7 @@ def _run_unit(unit: _Unit) -> ServiceResult:
         SERVICE_SCENARIOS[unit.scenario](unit.days),
         days=unit.days,
         seed=unit.seed,
-        restart_at_day=None if unit.controller == ORACLE else unit.restart_at_day,
+        restart_at_day=None if objective is not None else unit.restart_at_day,
         controller=unit.controller,
         plant_name=unit.plant,
     )
@@ -515,15 +545,15 @@ def render_report(
     regret_threshold: float = DEFAULT_REGRET_THRESHOLD,
 ) -> str:
     """Render the tables of a service sweep."""
-    oracle = {(r.plant, r.seed): r for r in results if r.controller == ORACLE}
+    oracle = reference_days(results)
     daily: dict[tuple[str, str], list[list[float]]] = {}
     views: dict[tuple[str, str], list[tuple[DayView, ...]]] = {}
     learned: dict[tuple[str, str], list[tuple[int, LearningSummary]]] = {}
     for r in results:
-        if r.controller == ORACLE:
+        if oracle_objective(r.controller) is not None:
             continue
         key = (r.controller, r.plant)
-        day_scores = score_days(r, oracle[(r.plant, r.seed)], profile)
+        day_scores = score_days(r, oracle[r.plant], profile)
         daily.setdefault(key, []).append([s.overall for s in day_scores])
         views.setdefault(key, []).append(r.day_views)
         if r.learning is not None:
@@ -745,9 +775,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.plant_set == "rooms":
         rooms += [room for room in ROOM_SET if room not in rooms]
 
+    # The reference reads the true room and never the sensor, so one seed
+    # serves every seed.
     units = [
+        _Unit(controller, room, args.scenario, args.days, 0, None)
+        for controller in ORACLE_RUNS.values()
+        for room in rooms
+    ] + [
         _Unit(controller, room, args.scenario, args.days, seed, args.restart_at_day)
-        for controller in [ORACLE, *requested, *implicit]
+        for controller in [*requested, *implicit]
         for room in rooms
         for seed in range(args.seeds)
     ]

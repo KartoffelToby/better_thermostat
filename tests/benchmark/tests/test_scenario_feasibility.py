@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.benchmark.adapters.baselines import IdealOracleAdapter
+from tests.benchmark.adapters.baselines import SteadyStateOracleAdapter
 from tests.benchmark.runner import MEASURED_ROOMS, PLANT_PROFILES, flow_temperature_at
 from tests.benchmark.scenarios import ALL_SCENARIOS, runs_in_every_room
 
@@ -35,7 +35,7 @@ def test_oracle_can_hold_every_setpoint_of_the_scenario(
     """
     scenario = ALL_SCENARIOS[name]
     plant = scenario.plant if room is None else PLANT_PROFILES[room]
-    oracle = IdealOracleAdapter(plant_params=plant)
+    oracle = SteadyStateOracleAdapter(plant_params=plant)
     duration_s = scenario.duration_minutes * 60
     worst = max(
         (
