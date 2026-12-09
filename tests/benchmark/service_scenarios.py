@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable
 import math
 
-from .scenarios import DEFAULT_ROOM, ScenarioConfig
+from .scenarios import DEFAULT_ROOM, ScenarioConfig, event_seed
 from .weather.synthetic import CHICAGO_LIKE, make_schedules
 
 SECONDS_PER_DAY = 86400.0
@@ -57,11 +57,13 @@ def daily_airing(t: float) -> bool:
     return AIRING_HOUR <= hour < AIRING_HOUR + AIRING_MINUTES / 60.0
 
 
-def setback_sine(days: int) -> ScenarioConfig:
+def setback_sine(days: int, realisation: int = 0) -> ScenarioConfig:
     """Return ``days`` of a nightly setback under a mild daily outdoor swing.
 
-    The room starts held at the setback.
+    The room starts held at the setback. Nothing in it is random, so every
+    ``realisation`` is the same.
     """
+    _ = realisation
     return ScenarioConfig(
         name="setback_sine",
         description=(
@@ -75,17 +77,18 @@ def setback_sine(days: int) -> ScenarioConfig:
     )
 
 
-def winter_weather(days: int) -> ScenarioConfig:
+def winter_weather(days: int, realisation: int = 0) -> ScenarioConfig:
     """Return ``days`` of S37's winter weather with the setback and a daily airing.
 
     The weather is the synthetic humid-continental slice S37 runs on, with
-    its solar gain; the window opens every morning at 08:00.
+    its solar gain; the window opens every morning at 08:00. A
+    ``realisation`` other than 0 draws other weather of the same climate.
     """
     outdoor, solar = make_schedules(
         CHICAGO_LIKE,
         start_day_of_year=WINTER_WEATHER_START_DAY_OF_YEAR,
         duration_h=days * 24,
-        seed=WINTER_WEATHER_SEED,
+        seed=event_seed("winter_weather", realisation, WINTER_WEATHER_SEED),
     )
     return ScenarioConfig(
         name="winter_weather",
@@ -102,7 +105,9 @@ def winter_weather(days: int) -> ScenarioConfig:
     )
 
 
-SERVICE_SCENARIOS: dict[str, Callable[[int], ScenarioConfig]] = {
+#: Each service scenario by name, built for a number of days and a
+#: realisation of its random events.
+SERVICE_SCENARIOS: dict[str, Callable[[int, int], ScenarioConfig]] = {
     "setback_sine": setback_sine,
     "winter_weather": winter_weather,
 }

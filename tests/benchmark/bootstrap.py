@@ -3,10 +3,12 @@
 A headline score is the mean over a grid of rooms × scenarios, each cell
 already averaged over its noise seeds. Rooms and scenarios are both
 samples: other homes would bring other rooms, and another scenario library
-other events. The bootstrap resamples both, rooms with replacement and
+other events. Rooms of one home share a building, a heating system and an
+occupant, so they are not independent draws: the bootstrap resamples the
+homes with replacement, each drawn home with all its rooms, and the
 scenarios with replacement, independently, and takes the mean of the grid
 each draw picks; the spread of those means is the uncertainty of the
-headline. Resampling rows and columns of a crossed grid this way
+headline. A room without a home is a home of its own. Resampling rows and columns of a crossed grid this way
 overstates its variance slightly (Owen 2007, "The pigeonhole bootstrap",
 Annals of Applied Statistics 1:386), so the intervals err wide.
 
@@ -18,7 +20,7 @@ generator's seed is fixed, so a report is reproducible to the digit.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Hashable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -69,12 +71,15 @@ class Comparison:
 
 
 class ClusteredBootstrap:
-    """Draws of rooms and scenarios, the same for every grid scored with them.
+    """Draws of homes and scenarios, the same for every grid scored with them.
 
     Parameters
     ----------
     rooms, scenarios : Sequence[str]
         The grid's rows and columns; their order fixes the draws.
+    homes : Mapping[str, Hashable] | None
+        The home of each room; a room it does not list, or every room
+        without it, is a home of its own.
     resamples : int
         Number of draws.
     seed : int
@@ -91,6 +96,7 @@ class ClusteredBootstrap:
         rooms: Sequence[str],
         scenarios: Sequence[str],
         *,
+        homes: Mapping[str, Hashable] | None = None,
         resamples: int = RESAMPLES,
         seed: int = SEED,
     ) -> None:
@@ -101,8 +107,23 @@ class ClusteredBootstrap:
         self.rooms = tuple(rooms)
         self.scenarios = tuple(scenarios)
         self.resamples = resamples
+        cluster_of = {
+            room: ("home", homes[room]) if homes and room in homes else ("room", room)
+            for room in self.rooms
+        }
+        clusters = list(dict.fromkeys(cluster_of.values()))
+        #: The number of homes the rooms come from.
+        self.homes = len(clusters)
+        member = np.array(
+            [
+                [cluster_of[room] == cluster for room in self.rooms]
+                for cluster in clusters
+            ],
+            dtype=np.float64,
+        )
         rng = np.random.default_rng(seed)
-        self._room_counts = _draws(rng, len(self.rooms), resamples)
+        # Each room is drawn as often as its home.
+        self._room_counts = _draws(rng, len(clusters), resamples) @ member
         self._scenario_counts = _draws(rng, len(self.scenarios), resamples)
 
     def _matrix(self, grid: Grid) -> np.ndarray:
@@ -123,7 +144,8 @@ class ClusteredBootstrap:
         )
 
     def _interval(self, matrix: np.ndarray) -> Interval:
-        cells = len(self.rooms) * len(self.scenarios)
+        # A draw of large homes holds more rooms than one of small homes.
+        cells = self._room_counts.sum(axis=1) * len(self.scenarios)
         means = (
             np.einsum("bi,ij,bj->b", self._room_counts, matrix, self._scenario_counts)
             / cells

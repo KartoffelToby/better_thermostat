@@ -377,11 +377,15 @@ def _percent() -> str:
     return f"{CONFIDENCE * 100:.0f} %"
 
 
-def render_comparison(comparison: Comparison) -> str:
-    """Render one comparison as ``A − B  +d [low, high]  verdict``."""
+def render_comparison(comparison: Comparison, dimension: str = "") -> str:
+    """Render one comparison as ``A − B  +d [low, high]  verdict``.
+
+    A ``dimension`` other than the overall score is named after the pair.
+    """
     d = comparison.difference
+    label = f" ({dimension})" if dimension else ""
     return (
-        f"  {comparison.first} − {comparison.second}  "
+        f"  {comparison.first} − {comparison.second}{label}  "
         f"{d.estimate:+.3f} [{d.low:+.3f}, {d.high:+.3f}]  {comparison.verdict}"
     )
 
@@ -391,11 +395,14 @@ def render_headline(
     bootstrap: ClusteredBootstrap,
     *,
     compare: Sequence[tuple[str, str]] = (),
+    dimensions: Mapping[str, Mapping[str, Grid]] | None = None,
 ) -> str:
     """Render each controller's mean with its interval and the comparisons.
 
     The rows rank by the mean; under them each controller is compared with
-    the one ranked next below it, and then every pair in ``compare``.
+    the one ranked next below it, and then every pair in ``compare``, in
+    the overall score and in each dimension of ``dimensions`` (each
+    controller's grid per dimension name), on the same draws.
     """
     intervals = {name: bootstrap.interval(grid) for name, grid in grids.items()}
     ranked = sorted(intervals, key=lambda name: -intervals[name].estimate)
@@ -404,8 +411,8 @@ def render_headline(
         "",
         f"Headline: overall mean over {len(bootstrap.rooms)} rooms × "
         f"{len(bootstrap.scenarios)} scenarios, {_percent()} interval from a "
-        f"paired bootstrap over rooms and scenarios ({bootstrap.resamples} draws, "
-        "seeds averaged in each cell)",
+        f"paired bootstrap over the rooms' {bootstrap.homes} homes and the "
+        f"scenarios ({bootstrap.resamples} draws, seeds averaged in each cell)",
         f"  {'controller':<{width}}{'overall':>8}  {_percent()} interval",
     ]
     for name in ranked:
@@ -426,8 +433,12 @@ def render_headline(
     if compare:
         lines.append("")
         lines.append("Requested comparisons")
-        lines.extend(
-            render_comparison(bootstrap.compare(first, second, grids))
-            for first, second in compare
-        )
+        for first, second in compare:
+            lines.append(render_comparison(bootstrap.compare(first, second, grids)))
+            for dimension, by_controller in (dimensions or {}).items():
+                lines.append(
+                    render_comparison(
+                        bootstrap.compare(first, second, by_controller), dimension
+                    )
+                )
     return "\n".join(lines)

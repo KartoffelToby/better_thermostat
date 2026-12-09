@@ -91,8 +91,8 @@ class MetricValues:
     benchmark-suite-level metric, not a per-run one):
 
     * **Comfort**: discomfort_K_h, max_overshoot_K, settling_time_min
-      (scored); max_undershoot_K, rmse_tracking_K, steady_state_error_K
-      (diagnostics)
+      (scored, settling only where ``settling_scored``); max_undershoot_K,
+      rmse_tracking_K, steady_state_error_K, held_offset_K (diagnostics)
     * **Actuator longevity**: valve_cycle_count, total_valve_travel_percent
     * **Energy**: delivered_heat_K (integral_valve_percent_minutes is
       the commanded-valve diagnostic)
@@ -101,7 +101,10 @@ class MetricValues:
 
     max_overshoot_K: float
     max_undershoot_K: float
-    settling_time_min: float  # math.inf if not settled within run
+    # Minutes from the start of the scored phase until the room enters the
+    # band for the last time before the setpoint next changes or the run
+    # ends; math.inf if it is outside the band then.
+    settling_time_min: float
     steady_state_error_K: float
     rmse_tracking_K: float
     valve_cycle_count: int
@@ -127,6 +130,16 @@ class MetricValues:
     # Fraction of run time spent with the valve at 40–60 %. Heat-pump
     # COP suffers at the extremes; the sweet spot is mid-range modulation.
     valve_sweet_spot_residency_percent: float
+    # Whether the run scores settling: its scored phase opens with the
+    # setpoint moving away from where the room has been held.
+    settling_scored: bool
+    # The span settling is measured over, from the start of the scored
+    # phase to the next setpoint change or the end of the run, in minutes.
+    settling_window_min: float
+    # How far the controller's day of holding left the room from the
+    # setpoint, in K: the offset of its own equilibrium after a day, which
+    # the run starts without. 0 where no day was held.
+    held_offset_K: float
 
 
 def _compute_overshoot(
@@ -148,30 +161,52 @@ def _compute_overshoot(
 COMFORT_BAND_K = 0.2
 
 
-def _compute_settling(
-    series: TimeSeries,
-    transient_start_s: float,
-    band_K: float = COMFORT_BAND_K,
-    min_dwell_s: float = 600.0,
-) -> float:
-    """Return settling time in minutes.
+def _settling_window(series: TimeSeries, transient_start_s: float) -> tuple[int, int]:
+    """Return the sample range settling is measured over, ``[first, end)``.
 
-    Minutes from the transient start until ``|T - setpoint| < band_K`` stays
-    true for at least ``min_dwell_s`` continuous seconds. Returns inf if the
-    settling never occurs within the run.
+    It opens at the start of the scored phase and closes at the next change
+    of the setpoint or at the end of the run.
     """
+    first = bisect_left(series.t_s, transient_start_s)
+    end = first
+    while end < len(series.t_s) and (
+        series.T_setpoint[end] == series.T_setpoint[first]
+    ):
+        end += 1
+    return first, end
+
+
+def _compute_settling(
+    series: TimeSeries, transient_start_s: float, band_K: float = COMFORT_BAND_K
+) -> float:
+    """Return the settling time in minutes.
+
+    Minutes from the start of the scored phase until the room enters the
+    band ``|T - setpoint| < band_K`` for the last time in the settling window
+    (:func:`_settling_window`), so that it stays in the band to the window's
+    end. ``0`` when it never leaves the band; ``inf`` when it is outside the
+    band at the window's end.
+    """
+    first, end = _settling_window(series, transient_start_s)
     in_band_since: float | None = None
-    for t, T, sp in zip(series.t_s, series.T_room, series.T_setpoint):
-        if t < transient_start_s:
-            continue
-        if abs(T - sp) < band_K:
+    for i in range(first, end):
+        if abs(series.T_room[i] - series.T_setpoint[i]) < band_K:
             if in_band_since is None:
-                in_band_since = t
-            elif (t - in_band_since) >= min_dwell_s:
-                return (in_band_since - transient_start_s) / 60.0
+                in_band_since = series.t_s[i]
         else:
             in_band_since = None
-    return math.inf
+    if in_band_since is None:
+        return math.inf
+    return max(0.0, in_band_since - transient_start_s) / 60.0
+
+
+def _settling_window_min(series: TimeSeries, transient_start_s: float) -> float:
+    """Return the length of the settling window in minutes."""
+    first, end = _settling_window(series, transient_start_s)
+    if first >= len(series.t_s):
+        return 0.0
+    close = series.t_s[end] if end < len(series.t_s) else series.t_s[-1]
+    return max(0.0, close - transient_start_s) / 60.0
 
 
 def _compute_steady_state(
@@ -328,8 +363,14 @@ def _compute_total_valve_travel(series: TimeSeries) -> float:
     )
 
 
-def compute_metrics(series: TimeSeries, transient_start_s: float) -> MetricValues:
-    """Compute all defined metrics for a single time-series."""
+def compute_metrics(
+    series: TimeSeries, transient_start_s: float, scores_settling: bool = True
+) -> MetricValues:
+    """Compute all defined metrics for a single time-series.
+
+    ``scores_settling`` says whether the run's scored phase opens with a
+    move of the setpoint, so that its settling is scored.
+    """
     over, under = _compute_overshoot(series, transient_start_s)
     above_K_h, below_K_h = _compute_setpoint_imbalance_K_h(series, transient_start_s)
     return MetricValues(
@@ -352,4 +393,7 @@ def compute_metrics(series: TimeSeries, transient_start_s: float) -> MetricValue
             max(0.0, series.t_s[-1] - transient_start_s) / 3600.0 if series.t_s else 0.0
         ),
         valve_sweet_spot_residency_percent=_compute_valve_sweet_spot_residency(series),
+        settling_scored=scores_settling,
+        settling_window_min=_settling_window_min(series, transient_start_s),
+        held_offset_K=0.0,
     )

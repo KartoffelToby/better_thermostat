@@ -28,20 +28,20 @@ run to run.
 from __future__ import annotations
 
 import math
+import os
 import statistics
 
 import pytest
 
-from tests.benchmark.adapters.oracle import IdealOracleAdapter
+from tests.benchmark import runner
 from tests.benchmark.metrics import MetricValues
-from tests.benchmark.runner import ROOM_SETS, plant_named, run_reference, run_scenario
+from tests.benchmark.runner import ORACLE_RUNS, ROOM_SETS, reference_metrics
 from tests.benchmark.scenarios import (
     S01_SETPOINT_STEP_SMALL,
     S02_SETPOINT_STEP_LARGE,
     S03_FROST_TO_COMFORT,
     S07_OUTDOOR_STEP_COLD,
     S08_OUTDOOR_RAMP_WARM,
-    ScenarioConfig,
 )
 from tests.benchmark.scoring import (
     PROFILES,
@@ -66,19 +66,19 @@ _ROOMS = ROOM_SETS["gate"]
 # recorded about 0.02 below the measured value and rounded down to the
 # hundredth.
 _FLOORS: dict[str, dict[str, float]] = {
-    "mpc": {"overall": 0.66, "comfort": 0.84, "actuator": 0.14, "energy": 0.98},
-    "mpc_v2": {"overall": 0.72, "comfort": 0.85, "actuator": 0.36, "energy": 0.95},
+    "mpc": {"overall": 0.57, "comfort": 0.76, "actuator": 0.00, "energy": 0.97},
+    "mpc_v2": {"overall": 0.66, "comfort": 0.80, "actuator": 0.22, "energy": 0.96},
     # The same controller on the fixed 480 min prior without the learning
     # around it, so a change to the controller cannot hide behind the prior.
     "mpc_v2+prior480": {
-        "overall": 0.79,
-        "comfort": 0.90,
+        "overall": 0.80,
+        "comfort": 0.91,
         "actuator": 0.49,
         "energy": 0.97,
     },
-    "pid": {"overall": 0.83, "comfort": 0.87, "actuator": 0.69, "energy": 0.97},
-    "tpi": {"overall": 0.65, "comfort": 0.74, "actuator": 0.31, "energy": 0.93},
-    "default": {"overall": 0.62, "comfort": 0.46, "actuator": 0.64, "energy": 0.98},
+    "pid": {"overall": 0.73, "comfort": 0.78, "actuator": 0.48, "energy": 0.97},
+    "tpi": {"overall": 0.69, "comfort": 0.80, "actuator": 0.33, "energy": 0.93},
+    "default": {"overall": 0.64, "comfort": 0.50, "actuator": 0.64, "energy": 0.98},
 }
 
 # A floor further than this below the measured mean is stale and has to
@@ -86,54 +86,47 @@ _FLOORS: dict[str, dict[str, float]] = {
 _MAX_FLOOR_SLACK = 0.04
 
 
-def _make_adapter(name: str):
-    """Build a fresh adapter by registry name (deferred imports keep it cheap)."""
-    from tests.benchmark.adapters.mpc_adapter import MpcAdapter
-    from tests.benchmark.adapters.mpc_v2_adapter import MpcV2Adapter
-    from tests.benchmark.adapters.mpc_v2_production_adapter import (
-        MpcV2ProductionAdapter,
-    )
-    from tests.benchmark.adapters.passive_modes import DefaultCalibrationAdapter
-    from tests.benchmark.adapters.pid_adapter import PidAdapter
-    from tests.benchmark.adapters.tpi_adapter import TpiAdapter
-
-    factories = {
-        "mpc": MpcAdapter,
-        "mpc_v2": MpcV2ProductionAdapter,
-        "mpc_v2+prior480": MpcV2Adapter,
-        "pid": PidAdapter,
-        "tpi": TpiAdapter,
-        "default": DefaultCalibrationAdapter,
-    }
-    return factories[name]()
-
-
 _Run = tuple[str, str]
+
+
+def _cell(controller: str, room: str, scenario: str) -> runner._Cell:
+    """Return the runner's cell of one gate run: default sensor, seed 0."""
+    return runner._Cell(
+        controller=controller,
+        scenario=scenario,
+        plant=room,
+        realisation=0,
+        overlay=False,
+        sensor_overrides=(),
+        step_s=30.0,
+        learned_sensor=False,
+    )
 
 
 @pytest.fixture(scope="module")
 def run_metrics() -> dict[str, dict[_Run, MetricValues]]:
-    """Per-(controller, room, scenario) metrics, the reference's under ``reference``."""
-    controllers = ["ideal_oracle", *_FLOORS]
-    runs = [(room, s) for room in _ROOMS for s in _SCENARIOS]
+    """Per-(controller, room, scenario) metrics, the reference's under ``reference``.
 
-    def _run(name: str, room: str, scenario: ScenarioConfig) -> MetricValues:
-        plant = plant_named(room)
-        adapter = (
-            IdealOracleAdapter(plant_params=plant)
-            if name == "ideal_oracle"
-            else _make_adapter(name)
-        )
-        return run_scenario(adapter, scenario, plant_params=plant).metrics
-
+    The runs go through the runner's cells, spread over one worker process
+    per CPU as the default matrix is.
+    """
+    runs = [(room, s.name) for room in _ROOMS for s in _SCENARIOS]
+    labels = [*ORACLE_RUNS.values(), *_FLOORS]
+    cells = {
+        (label, room, s): _cell(label, room, s) for label in labels for room, s in runs
+    }
+    results = runner._run_cells(list(cells.values()), os.cpu_count() or 1)
+    metrics = {key: results[cell].metrics for key, cell in cells.items()}
     out: dict[str, dict[_Run, MetricValues]] = {
         "reference": {
-            (room, s.name): run_reference(s, plant_params=plant_named(room))
-            for room, s in runs
+            run: reference_metrics(
+                metrics[(label, *run)] for label in ORACLE_RUNS.values()
+            )
+            for run in runs
         }
     }
-    for name in controllers:
-        out[name] = {(room, s.name): _run(name, room, s) for room, s in runs}
+    for name in ["ideal_oracle", *_FLOORS]:
+        out[name] = {run: metrics[(name, *run)] for run in runs}
     return out
 
 
@@ -179,7 +172,11 @@ def test_the_reference_is_the_ceiling(
 def test_the_tracking_run_sets_the_actuator_and_energy_yardsticks(
     scenario_scores: dict[str, dict[_Run, DimensionScores]],
 ) -> None:
-    """The run without foresight scores 1.0 on the dimensions it is the yardstick of."""
+    """The run without foresight scores 1.0 on the dimensions it is the yardstick of.
+
+    The gate's scenarios keep its valve travel below the actuator ceiling,
+    above which the ceiling is the yardstick instead.
+    """
     for scores in scenario_scores["ideal_oracle"].values():
         assert scores.actuator == pytest.approx(1.0)
         assert scores.energy == pytest.approx(1.0)

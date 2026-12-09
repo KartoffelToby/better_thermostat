@@ -20,7 +20,7 @@ from .multi_trv_plant import MultiTrvPlant, MultiTrvPlantParams, multi_trv_holdi
 from .plant import PlantParams
 from .reporter import ScenarioResult
 from .runner import ORACLE, _drive_adapter, flow_temperature_at, held_room_temperature
-from .scenarios import ScenarioConfig
+from .scenarios import ScenarioConfig, scores_settling
 
 
 def _equivalent_single_plant(params: MultiTrvPlantParams) -> PlantParams:
@@ -151,5 +151,7 @@ def run_multi_trv_scenario(
     return ScenarioResult(
         controller=adapter.name,
         scenario=scenario.name + " [multi-TRV]",
-        metrics=compute_metrics(series, scenario.transient_start_s),
+        metrics=compute_metrics(
+            series, scenario.transient_start_s, scores_settling(scenario)
+        ),
     )

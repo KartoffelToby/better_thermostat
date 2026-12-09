@@ -81,7 +81,7 @@ def test_daily_airing_lasts_a_quarter_hour_from_eight() -> None:
 def test_service_scenarios_stay_out_of_the_single_scenario_registry() -> None:
     """The scenario library holds no service scenario."""
     for build in SERVICE_SCENARIOS.values():
-        assert build(1).name not in ALL_SCENARIOS
+        assert build(1, 0).name not in ALL_SCENARIOS
 
 
 def test_scenarios_last_the_requested_days() -> None:

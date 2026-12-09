@@ -76,7 +76,14 @@ from .reporter import (
     score_results,
 )
 from .rooms import EXCLUDED, FITTED_ROOMS, GATE_ROOMS, HOLDOUT, TRAIN, rooms_of
-from .scenarios import ALL_SCENARIOS, ScenarioConfig, runs_in_every_room
+from .scenarios import (
+    ALL_SCENARIOS,
+    ScenarioConfig,
+    draws_events,
+    realised,
+    runs_in_every_room,
+    scores_settling,
+)
 from .scoring import PROFILES, UserProfile
 from .sensor import REALISTIC_SENSOR_PARAMS, Sensor, trv_sensor_reading
 
@@ -203,6 +210,29 @@ ROOM_SETS: dict[str, tuple[str, ...]] = {
 
 #: The room set of a run that names none.
 DEFAULT_ROOM_SET = "train"
+
+#: The first realisation of sensor noise and random events each room set
+#: runs; seed ``k`` of a run is realisation ``base + k``. The holdout rooms
+#: start far above any seed count, so a holdout run never replays a
+#: realisation a training run has seen.
+REALISATION_BASE: dict[str, int] = {
+    "train": 0,
+    "holdout": 1000,
+    "gate": 0,
+    "quintiles": 0,
+}
+
+#: The home of each fitted room, the cluster the bootstrap draws.
+ROOM_HOMES: dict[str, int] = {room.name: room.home for room in FITTED_ROOMS}
+
+#: The label of the block that runs the scenarios on their own plants.
+OWN_PLANTS = "own plants (assumed)"
+
+#: What a report on the scenarios on their own plants reminds its reader of.
+OWN_PLANTS_NOTE = (
+    "Each of these scenarios runs once, on a plant of its own with assumed "
+    "physics; they rank nothing and stay out of the headline."
+)
 
 #: How a report names each room set.
 ROOM_SET_TITLES: dict[str, str] = {
@@ -402,9 +432,10 @@ HOLDING_DAY_S = 24 * 3600.0
 def _held_inputs(scenario: ScenarioConfig) -> ScenarioConfig:
     """Return ``scenario`` with every input held at its value at the start.
 
-    The sensor keeps its noise, resolution and bias, without the dropout
-    and drift the scenario schedules; no window opens and the heat source
-    never stops.
+    The sensor keeps its noise and resolution, without the dropout, drift
+    and calibration error the scenario gives it: a scenario's sensor fault
+    starts with the scenario, on a room held at the true setpoint. No
+    window opens and the heat source never stops.
     """
 
     def _held(
@@ -423,7 +454,11 @@ def _held_inputs(scenario: ScenarioConfig) -> ScenarioConfig:
         window_open_schedule=None,
         heat_delivery_schedule=None,
         sensor_params=replace(
-            sensor, dropout_from_t_s=0.0, dropout_until_t_s=-1.0, drift_K_per_h=0.0
+            sensor,
+            dropout_from_t_s=0.0,
+            dropout_until_t_s=-1.0,
+            drift_K_per_h=0.0,
+            bias_K=0.0,
         ),
         controller_restart_t_s=None,
     )
@@ -443,14 +478,20 @@ def _hold_the_day_before(
     plant: PlantParams,
     step_s: float,
     learned_sensor: bool,
-) -> None:
+) -> float:
     """Let ``adapter`` hold the room for :data:`HOLDING_DAY_S` before ``scenario``.
 
     The controller starts from :func:`holding_start` with the holding valve
     handed over and holds the room under the scenario's first inputs, so
     whatever it estimates, integrates or learns while holding has settled
     when the scenario starts. Nothing of this day is scored, and the
-    scenario starts its plant afresh from the same steady state.
+    scenario starts its plant afresh from the same steady state: every
+    controller and the reference start from one room, so the reference
+    bounds every candidate. A controller whose own equilibrium lies off the
+    setpoint drifts there during the run.
+
+    Returns how far the room is from the setpoint when the day ends, in K:
+    the offset the controller's own equilibrium has after a day.
     """
     held = _held_inputs(scenario)
     facade, holding_valve_percent = start_holding(held, plant)
@@ -465,6 +506,7 @@ def _hold_the_day_before(
         nominal_flow_temperature=plant.T_water,
         holding_valve_percent=holding_valve_percent,
     )
+    return facade.T_room - held.setpoint_schedule(0.0)
 
 
 def _drive_adapter(
@@ -689,7 +731,8 @@ def run_scenario(
     The plant starts from :func:`holding_start` and the actuator at the
     command that holds it there; the run lasts the scenario's duration in
     every plant. Where the scenario :func:`starts_holding`, the controller
-    has held the room for :func:`_hold_the_day_before`; a cold start
+    has held the room for :func:`_hold_the_day_before`, and the metrics
+    record where that day left the room (``held_offset_K``); a cold start
     starts it fresh.
 
     Parameters
@@ -720,8 +763,11 @@ def run_scenario(
     actual_plant = plant_params if plant_params is not None else scenario.plant
     clock_offset_s = 0.0
     holds = starts_holding(scenario) and not observes_the_run(adapter)
+    held_offset_K = 0.0
     if holds:
-        _hold_the_day_before(adapter, scenario, actual_plant, step_s, learned_sensor)
+        held_offset_K = _hold_the_day_before(
+            adapter, scenario, actual_plant, step_s, learned_sensor
+        )
         clock_offset_s = HOLDING_DAY_S
     facade, holding_valve_percent = start_holding(scenario, actual_plant)
     series = _drive_adapter(
@@ -740,7 +786,12 @@ def run_scenario(
     return ScenarioResult(
         controller=adapter.name,
         scenario=scenario.name,
-        metrics=compute_metrics(series, scenario.transient_start_s),
+        metrics=replace(
+            compute_metrics(
+                series, scenario.transient_start_s, scores_settling(scenario)
+            ),
+            held_offset_K=held_offset_K,
+        ),
     )
 
 
@@ -831,14 +882,16 @@ class _Cell:
     """One controller × scenario run, named so a worker process can rebuild it.
 
     ``plant`` is a ``PLANT_PROFILES`` or ``FITTED_PLANTS`` key that replaces
-    the scenario's own plant, or ``None`` to keep it. ``overlay`` gives the scenario the
-    realistic sensor and the equal-percentage actuator of ``--plant-sweep``.
+    the scenario's own plant, or ``None`` to keep it. ``realisation`` picks
+    the sensor noise and random events (:func:`scenarios.realised`).
+    ``overlay`` gives the scenario the realistic sensor and the
+    equal-percentage actuator of ``--plant-sweep``.
     """
 
     controller: str
     scenario: str
     plant: str | None
-    seed: int
+    realisation: int
     overlay: bool
     sensor_overrides: tuple[tuple[str, float], ...]
     step_s: float
@@ -858,9 +911,7 @@ def _cell_scenario(cell: _Cell) -> ScenarioConfig:
         )
     else:
         scenario = _with_sensor_overrides(scenario, dict(cell.sensor_overrides))
-    if cell.seed:
-        scenario = replace(scenario, noise_seed=cell.seed)
-    return scenario
+    return realised(scenario, cell.realisation)
 
 
 def _run_cell(cell: _Cell) -> ScenarioResult:
@@ -899,22 +950,36 @@ def _run_cells(cells: list[_Cell], jobs: int) -> dict[_Cell, ScenarioResult]:
 
 @dataclass(frozen=True)
 class _Block:
-    """A labelled set of runs scored against its own oracle runs.
+    """A labelled set of runs scored against its own reference runs.
 
-    ``plant`` replaces the plant of every scenario in the block, or with
-    ``rooms_only`` only of the scenarios that run in every room.
+    ``plant`` replaces the plant of every scenario in the block, or is
+    ``None`` to run each on its own.
     """
 
     label: str
     plant: str | None
-    rooms_only: bool
+    scenarios: tuple[str, ...]
 
 
-def _blocks(args: argparse.Namespace) -> list[_Block] | str:
-    """Return the blocks the arguments ask for, or the unknown plant's name."""
+def _blocks(args: argparse.Namespace, scenarios: list[str]) -> list[_Block] | str:
+    """Return the blocks the arguments ask for, or the unknown plant's name.
+
+    A room set runs the scenarios that run in every room in each of its
+    rooms, and the scenarios that pin a plant of their own once, on it, in
+    a block of their own that ranks nothing (``OWN_PLANTS``).
+    """
     plant_args: list[str] = args.plant or []
     if args.plant_sweep or not plant_args:
-        return [_Block(room, room, True) for room in ROOM_SETS[args.rooms]]
+        in_rooms = tuple(s for s in scenarios if runs_in_every_room(ALL_SCENARIOS[s]))
+        own = tuple(s for s in scenarios if s not in in_rooms)
+        blocks = (
+            [_Block(room, room, in_rooms) for room in ROOM_SETS[args.rooms]]
+            if in_rooms
+            else []
+        )
+        if own and not args.plant_sweep:
+            blocks.append(_Block(OWN_PLANTS, None, own))
+        return blocks
     if "all" in plant_args:
         names = list(PLANT_PROFILES)
     else:
@@ -922,7 +987,7 @@ def _blocks(args: argparse.Namespace) -> list[_Block] | str:
     for name in names:
         if name not in PLANT_PROFILES and name not in FITTED_PLANTS:
             return name
-    return [_Block(_plant_label(name), name, False) for name in names]
+    return [_Block(_plant_label(name), name, tuple(scenarios)) for name in names]
 
 
 def _plant_label(name: str) -> str:
@@ -936,20 +1001,20 @@ def _block_cell(
 ) -> _Cell:
     """Return the cell ``controller`` runs ``scenario`` in within ``block``.
 
+    Seed ``seed`` runs realisation ``REALISATION_BASE[args.rooms] + seed``.
     A reference run reads the true room and never the sensor, so its cell
-    is the same for every seed and sensor setting and runs once.
+    is the same for every seed and sensor setting and runs once, unless the
+    realisation draws the scenario's events.
     """
-    plant = (
-        block.plant
-        if not block.rooms_only or runs_in_every_room(ALL_SCENARIOS[scenario])
-        else None
-    )
+    realisation = REALISATION_BASE[args.rooms] + seed
     reference = oracle_objective(controller) is not None
+    if reference and not draws_events(ALL_SCENARIOS[scenario]):
+        realisation = 0
     return _Cell(
         controller=controller,
         scenario=scenario,
-        plant=plant,
-        seed=0 if reference else seed,
+        plant=block.plant,
+        realisation=realisation,
         overlay=args.plant_sweep,
         sensor_overrides=(
             () if reference else tuple(sorted(args.sensor_overrides.items()))
@@ -962,21 +1027,16 @@ def _block_cell(
 def _score_blocks(
     blocks: list[_Block],
     controllers: list[str],
-    scenarios: list[str],
     args: argparse.Namespace,
     profile: UserProfile,
 ) -> list[list[ScoredResult]]:
-    """Run and score every block once per noise seed.
-
-    A scenario that pins its own plant runs once per seed, however many
-    room blocks list it.
-    """
+    """Run and score every block once per noise seed."""
     cells = [
         _block_cell(block, controller, scenario, seed, args)
         for seed in range(args.seeds)
         for block in blocks
         for controller in [*ORACLE_RUNS.values(), *controllers]
-        for scenario in scenarios
+        for scenario in block.scenarios
     ]
     results = _run_cells(cells, args.jobs)
     per_seed: list[list[ScoredResult]] = []
@@ -984,7 +1044,7 @@ def _score_blocks(
         oracles: dict[tuple[str, str], MetricValues] = {}
         grouped: dict[str, list[ScenarioResult]] = {}
         for block in blocks:
-            for scenario in scenarios:
+            for scenario in block.scenarios:
                 oracles[(block.label, scenario)] = reference_metrics(
                     results[_block_cell(block, run, scenario, seed, args)].metrics
                     for run in ORACLE_RUNS.values()
@@ -992,7 +1052,7 @@ def _score_blocks(
             grouped[block.label] = [
                 results[_block_cell(block, controller, scenario, seed, args)]
                 for controller in controllers
-                for scenario in scenarios
+                for scenario in block.scenarios
             ]
         per_seed.append(score_results(grouped, oracles, profile))
     return per_seed
@@ -1239,10 +1299,6 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Unknown scenario: {s}", file=sys.stderr)
             return 2
 
-    blocks = _blocks(args)
-    if isinstance(blocks, str):
-        print(f"Unknown plant profile: {blocks}", file=sys.stderr)
-        return 2
     if args.plant_sweep:
         # Scenarios that pin their own plant carry that plant's intent.
         scenarios = [s for s in scenarios if runs_in_every_room(ALL_SCENARIOS[s])]
@@ -1252,8 +1308,12 @@ def main(argv: list[str] | None = None) -> int:
                 "nothing to sweep",
                 file=sys.stderr,
             )
+    blocks = _blocks(args, scenarios)
+    if isinstance(blocks, str):
+        print(f"Unknown plant profile: {blocks}", file=sys.stderr)
+        return 2
 
-    per_seed = _score_blocks(blocks, controllers, scenarios, args, profile)
+    per_seed = _score_blocks(blocks, controllers, args, profile)
     scored, spread = average_over_seeds(per_seed)
     by_block: dict[str, list[ScoredResult]] = {block.label: [] for block in blocks}
     for sr in scored:
@@ -1275,40 +1335,80 @@ def main(argv: list[str] | None = None) -> int:
             if args.per_scenario:
                 print(render_per_scenario(items, profile))
     else:
-        # Every room holds the same scenarios, so the mean over all its
-        # cells is the mean over the rooms of each room's mean.
-        seeds_note = "" if args.seeds == 1 else f", mean of {args.seeds} noise seeds"
-        print(
-            f"\n[single-TRV, mean over the {len(blocks)} "
-            f"{ROOM_SET_TITLES[args.rooms]}{seeds_note}]"
+        _render_room_set(
+            blocks, scored, spread, by_block, labelled_pairs, args, profile
         )
-        if args.rooms == "holdout":
-            print(HOLDOUT_RULE)
-        print(render_score_matrix(scored, profile))
-        print(
-            render_headline(
-                score_grids(scored),
-                ClusteredBootstrap([block.label for block in blocks], scenarios),
-                compare=labelled_pairs,
-            )
-        )
-        if args.per_room:
-            print(render_plant_sweep(by_block, profile, title="Per room"))
-        if args.per_scenario:
-            print(render_per_scenario(scored, profile))
-            if args.seeds > 1:
-                print(
-                    render_per_scenario(
-                        spread,
-                        profile,
-                        title=f"Per-scenario spread (max − min) over {args.seeds} seeds",
-                    )
-                )
 
     if args.multi_trv:
         _run_multi_trv_block(controllers, scenarios, args, profile)
 
     return 0
+
+
+def _render_room_set(
+    blocks: list[_Block],
+    scored: list[ScoredResult],
+    spread: list[ScoredResult],
+    by_block: dict[str, list[ScoredResult]],
+    labelled_pairs: list[tuple[str, str]],
+    args: argparse.Namespace,
+    profile: UserProfile,
+) -> None:
+    """Print a room set's matrix and headline, then the scenarios on their own plants.
+
+    Only the room blocks rank: every room holds the same scenarios, so the
+    mean over all their cells is the mean over the rooms of each room's
+    mean. The scenarios that pin a plant of their own run on assumed
+    physics, so their matrix stands apart.
+    """
+    rooms = [block for block in blocks if block.label != OWN_PLANTS]
+    in_rooms = [sr for sr in scored if sr.block_label != OWN_PLANTS]
+    seeds_note = "" if args.seeds == 1 else f", mean of {args.seeds} noise seeds"
+    if rooms:
+        print(
+            f"\n[single-TRV, mean over the {len(rooms)} "
+            f"{ROOM_SET_TITLES[args.rooms]}{seeds_note}]"
+        )
+        if args.rooms == "holdout":
+            print(HOLDOUT_RULE)
+        print(render_score_matrix(in_rooms, profile))
+        print(
+            render_headline(
+                score_grids(in_rooms),
+                ClusteredBootstrap(
+                    [block.label for block in rooms],
+                    rooms[0].scenarios,
+                    homes=ROOM_HOMES,
+                ),
+                compare=labelled_pairs,
+                dimensions={
+                    dimension: score_grids(in_rooms, dimension)
+                    for dimension in ("comfort", "actuator", "energy")
+                },
+            )
+        )
+        if args.per_room:
+            print(
+                render_plant_sweep(
+                    {block.label: by_block[block.label] for block in rooms},
+                    profile,
+                    title="Per room",
+                )
+            )
+    if OWN_PLANTS in by_block:
+        print(f"\n[{OWN_PLANTS}: scenarios that pin their plant{seeds_note}]")
+        print(OWN_PLANTS_NOTE)
+        print(render_score_matrix(by_block[OWN_PLANTS], profile, ranks=False))
+    if args.per_scenario:
+        print(render_per_scenario(scored, profile))
+        if args.seeds > 1:
+            print(
+                render_per_scenario(
+                    spread,
+                    profile,
+                    title=f"Per-scenario spread (max − min) over {args.seeds} seeds",
+                )
+            )
 
 
 def _with_sensor_overrides(

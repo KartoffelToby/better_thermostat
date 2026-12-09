@@ -48,7 +48,7 @@ def test_overshoot_detected():
 
 
 def test_settling_time_detected():
-    """Settling is reported once the band is held continuously for the dwell."""
+    """Settling is the minute the room enters the band to stay."""
     n = 50
     dt_s = 60.0
     t = [i * dt_s for i in range(n)]
@@ -62,9 +62,38 @@ def test_settling_time_detected():
         heat_to_room_K_per_min=[0.0] * n,
     )
     m = compute_metrics(series, transient_start_s=0.0)
-    # Enters band at t=5min, dwell requirement is 10min, so settling
-    # reported as "entered band at minute 5".
+    # Enters the band at minute 5 and stays there.
     assert m.settling_time_min == 5.0
+    assert m.settling_window_min == 49.0
+
+
+def _settling(T_room: list[float], T_setpoint: list[float]) -> float:
+    n = len(T_room)
+    return compute_metrics(
+        TimeSeries(
+            t_s=[i * 60.0 for i in range(n)],
+            T_room=T_room,
+            T_setpoint=T_setpoint,
+            valve_percent=[0.0] * n,
+            heat_to_room_K_per_min=[0.0] * n,
+        ),
+        transient_start_s=0.0,
+    ).settling_time_min
+
+
+def test_settling_counts_the_last_entry_into_the_band():
+    """A room that enters the band and leaves it again has not settled yet."""
+    held_then_left = [21.0] * 10 + [20.0] * 20 + [21.0] * 30
+    assert _settling(held_then_left, [21.0] * 60) == 30.0
+    assert math.isinf(_settling([21.0] * 59 + [20.0], [21.0] * 60))
+    assert _settling([21.1] * 60, [21.0] * 60) == 0.0
+
+
+def test_settling_ends_at_the_next_setpoint_change():
+    """The room has settled when it holds the band until the setpoint moves again."""
+    setpoint = [21.0] * 30 + [18.0] * 30
+    assert _settling([20.0] * 10 + [21.0] * 20 + [21.0] * 30, setpoint) == 10.0
+    assert math.isinf(_settling([20.0] * 30 + [18.0] * 30, setpoint))
 
 
 def test_settling_inf_when_never_in_band():

@@ -134,3 +134,23 @@ def test_the_headline_compares_adjacent_ranks() -> None:
     assert lines[adjacent + 2].endswith("better")
     assert lines[-1].startswith("  low − high")
     assert lines[-1].endswith("worse")
+
+
+def test_a_lead_carried_by_one_home_is_not_distinguishable() -> None:
+    """Four rooms of one home lead; drawn as rooms they look like a sample, as a home they do not."""
+    homes = {room: i // 4 for i, room in enumerate(_ROOMS)}
+    base = 0.6 + _noise(8, 0.01)
+    lead = np.zeros((len(_ROOMS), len(_SCENARIOS)))
+    lead[:4] = 0.05
+    grids = {"a": _grid(base + lead), "b": _grid(base)}
+    assert _bootstrap().compare("a", "b", grids).verdict is Verdict.BETTER
+    by_home = _bootstrap(homes=homes).compare("a", "b", grids)
+    assert by_home.verdict is Verdict.INDISTINGUISHABLE
+
+
+def test_rooms_of_their_own_homes_draw_as_rooms() -> None:
+    grid = _grid(0.7 + _noise(9, 0.1))
+    own = {room: room for room in _ROOMS}
+    assert _bootstrap(homes=own).interval(grid) == _bootstrap().interval(grid)
+    assert _bootstrap(homes=own).homes == len(_ROOMS)
+    assert _bootstrap(homes=dict.fromkeys(_ROOMS, 0)).homes == 1

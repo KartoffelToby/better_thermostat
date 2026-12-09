@@ -29,8 +29,10 @@ above the setpoint first, which is an overshoot.
     The largest excess over the setpoint in the scored phase, then
     discomfort.
 ``settling``
-    The time until the room enters the band to stay: until the room has
-    settled, being outside the band weighs the more the sooner it is.
+    The time until the room enters the band to stay before the setpoint
+    next moves: inside that window, being outside the band weighs the more
+    the later it is, so the run enters the band early and keeps it there
+    to the window's end; after the window comfort only breaks ties.
 
 Before the scored phase these runs weigh discomfort only lightly, enough
 to break ties: whatever helps the scored phase, they do.
@@ -47,6 +49,11 @@ the scenario as it comes.
 Below their first terms, every run prefers the setpoint to an edge of the
 band, less heat to more and a still valve to a moving one, with weights
 small enough that it gives up no comfort for any of them.
+
+The band and the overshoot hold at the end of every block, and at every
+simulator step the plan runs before its next solve or reaches soon after
+(:data:`STEP_ROWS_S`): the room keeps warming for a while after the valve
+closes, and a peak between two block ends would otherwise go unseen.
 """
 
 from __future__ import annotations
@@ -98,6 +105,12 @@ PLAN_BLOCKS_S: tuple[tuple[float, int], ...] = (
 #: the plan runs open-loop in between, on a plant it predicts exactly.
 REPLAN_S = 1800.0
 
+#: Seconds from the solve over which the band and the overshoot hold at
+#: every simulator step, not only at block ends: the span the plan runs,
+#: and an hour beyond it in which the heat it leaves in the radiator still
+#: reaches the room.
+STEP_ROWS_S = REPLAN_S + 3600.0
+
 #: Weight of a K·h of discomfort.
 W_DISCOMFORT = 1.0
 #: Share of that weight before the scored phase in a clairvoyant run:
@@ -108,11 +121,10 @@ W_BEFORE_SCORED = 0.001
 #: ``overshoot`` run, a tie-break in the others.
 W_OVERSHOOT_FIRST = 1000.0
 W_OVERSHOOT_TIE = 0.01
-#: Extra weight of a K·h outside the band in the ``settling`` run before
-#: the room settles, decaying with :data:`SETTLING_DECAY_H` from the solve
-#: or the start of the scored phase, whichever is later.
+#: Weight of a K·h outside the band in the ``settling`` run's settling
+#: window, relative to discomfort, at the window's start; it doubles by the
+#: window's end, so a late exit from the band costs more than an early one.
 W_SETTLING = 1000.0
-SETTLING_DECAY_H = 1.0 / 6.0
 #: Weight of a K²·h of deviation from the setpoint.
 W_TRACKING = 0.001
 #: Weight of a K·h of heat input, so that of two equally comfortable plans
@@ -120,12 +132,13 @@ W_TRACKING = 0.001
 W_HEAT = 1e-5
 #: Weight of a squared change of the heat input (K²) between blocks.
 W_MOVE = 1e-6
+#: How far inside the comfort band the plan holds the room, in K: a state
+#: planned on the band's edge falls outside it by a rounding error, and the
+#: metrics count the band's edge as outside.
+_BAND_MARGIN_K = 0.005
 #: Curvature on the slack variables, relative to their linear weight, that
 #: keeps the programme strictly convex.
 _SLACK_CURVATURE = 1e-4
-#: How long the room has to stay in the band to count as settled, as the
-#: settling metric counts it.
-_SETTLING_DWELL_S = 600.0
 #: Changes of a held input at which the ``tracking`` run plans again
 #: before :data:`REPLAN_S`: the temperature it holds the room at, outdoor
 #: and flow temperature in K, sun as a share of full sun. A window or
@@ -136,6 +149,22 @@ _REPLAN_FLOW_K = 1.0
 _REPLAN_SUN = 0.05
 
 _INF = 1e30
+
+
+def _settling_end(scenario: ScenarioConfig, step_s: float) -> float:
+    """Return when the setpoint first moves after the scored phase starts, in s.
+
+    The end of the run when it never does; settling is measured up to then.
+    """
+    start = scenario.transient_start_s
+    end = scenario.duration_minutes * 60.0
+    setpoint = scenario.setpoint_schedule(start)
+    t = start + step_s
+    while t <= end:
+        if scenario.setpoint_schedule(t) != setpoint:
+            return t
+        t += step_s
+    return end
 
 
 class ObservedRun(Protocol):
@@ -188,6 +217,15 @@ class _Outlook:
     idle: BoolArray
     scored: BoolArray
     t_end: FloatArray
+    # The same at every simulator step of the first :data:`STEP_ROWS_S`
+    # that ends no block: the state without heat input, its change per
+    # unit of heat in each block, the setpoint, whether the step is scored,
+    # and when it ends.
+    step_free: FloatArray
+    step_gain: FloatArray
+    step_setpoint: FloatArray
+    step_scored: BoolArray
+    step_t: FloatArray
 
 
 @dataclass(frozen=True)
@@ -229,8 +267,7 @@ class IdealOracleAdapter:
         self._plan_step = 0
         self._planned_inputs: tuple[float, ...] = ()
         self._heat_applied = 0.0
-        self._in_band_since: float | None = None
-        self._settled = False
+        self._settling_end_s = 0.0
         self._daqp = _load_daqp()
 
     def reset(self, prior: dict[str, Any] | None = None) -> None:
@@ -259,8 +296,7 @@ class IdealOracleAdapter:
         self._build_model(params, step_s)
         self._timeline = None
         self._plan = None
-        self._in_band_since = None
-        self._settled = False
+        self._settling_end_s = _settling_end(scenario, step_s)
         state = run.plant.state
         flow_temperature = (
             params.T_water
@@ -306,6 +342,19 @@ class IdealOracleAdapter:
         self._block_hours = self._block_len * step_s / 3600.0
         self._horizon = int(self._block_end[-1])
         self._replan_steps = max(1, round(REPLAN_S / step_s))
+        step_rows = min(self._horizon, max(1, round(STEP_ROWS_S / step_s)))
+        # The steps that end no block; a step that ends one is held there.
+        ends = np.arange(1, step_rows + 1)
+        self._step_ends = ends[~np.isin(ends, self._block_end)]
+        # Where the steps are held one by one, each state at a block's end
+        # stands for one step of the discomfort integral, not the block.
+        self._slack_hours = np.where(
+            self._block_end <= step_rows, step_s / 3600.0, self._block_hours
+        )
+        # The block each step's heat belongs to, for every step a row reaches.
+        self._heat_block = np.searchsorted(
+            self._block_end, np.arange(step_rows), side="right"
+        )
 
         power = {length: np.linalg.matrix_power(a, length) for length in set(lengths)}
         # Sum of A^j over a block of each length.
@@ -455,10 +504,6 @@ class IdealOracleAdapter:
         d = self._delay_steps
         timeline = self._timeline_through(k + d + self._horizon + 1)
         state = run.plant.state
-        self._watch(k, state.T_room, timeline)
-        if self.objective == "settling" and self._settled:
-            # Settled: nothing the run does from here changes its settling.
-            return BenchmarkOutput(valve_percent=run.actuator.applied_percent)
         wall = state.T_wall if state.T_wall is not None else state.T_room
         x = np.array([state.T_rad, state.T_room, wall])
         if d:
@@ -527,18 +572,26 @@ class IdealOracleAdapter:
             or abs(now[3] - flow) > _REPLAN_FLOW_K
         )
 
-    def _watch(self, k: int, room: float, timeline: _Timeline) -> None:
-        """Follow whether the room has settled, as the settling metric counts it."""
-        if not timeline.scored[k] or self._settled:
-            return
-        t = float(timeline.t_s[k])
-        if abs(room - timeline.setpoint[k]) < COMFORT_BAND_K:
-            if self._in_band_since is None:
-                self._in_band_since = t
-            elif t - self._in_band_since >= _SETTLING_DWELL_S:
-                self._settled = True
-        else:
-            self._in_band_since = None
+    def _step_rows(
+        self, free: FloatArray, available: FloatArray
+    ) -> tuple[FloatArray, FloatArray]:
+        """Return the state and its gains at the end of each inner step.
+
+        ``free`` holds the state without heat input after each step of the
+        first rows, ``available`` whether each step's heat reaches the
+        radiator; the gains are the state change per unit of heat in each
+        block.
+        """
+        n = len(self._block_len)
+        steps = len(self._heat_block)
+        gains = np.zeros((steps, 3, n))
+        g = np.zeros((3, n))
+        for j in range(steps):
+            g = self._a @ g
+            g[:, self._heat_block[j]] += self._b * available[j]
+            gains[j] = g
+        rows = self._step_ends - 1
+        return free[rows], np.transpose(gains[rows], (0, 2, 1))
 
     def _advance_through_pipe(
         self, x: FloatArray, k: int, timeline: _Timeline
@@ -578,6 +631,15 @@ class IdealOracleAdapter:
         idle = np.array(
             [not mask[s:e].any() for s, e in zip(starts, ends, strict=True)]
         )
+        steps = len(self._heat_block)
+        zero_state = timeline.free_response[origin]
+        step_free = np.empty((steps, 3))
+        departure = x0 - zero_state
+        for j in range(steps):
+            departure = self._a @ departure
+            step_free[j] = departure + timeline.free_response[origin + j + 1]
+        step_free, step_gain = self._step_rows(step_free, mask[origin : origin + steps])
+        at = origin + self._step_ends
         return _Outlook(
             free=free,
             gain=np.einsum("ibkl,bl->ibk", self._between, g),
@@ -587,6 +649,11 @@ class IdealOracleAdapter:
             idle=idle,
             scored=timeline.scored[ends],
             t_end=timeline.t_s[ends],
+            step_free=step_free,
+            step_gain=step_gain,
+            step_setpoint=timeline.setpoint[at],
+            step_scored=timeline.scored[at],
+            step_t=timeline.t_s[at],
         )
 
     def _held_outlook(
@@ -600,33 +667,60 @@ class IdealOracleAdapter:
         )
         available = bool(timeline.delivered[k] and not timeline.window_open[k])
         flow = np.full(n, float(timeline.flow_temperature[k]))
+        steps = len(self._heat_block)
+        step_free = np.empty((steps, 3))
+        x = x0
+        for j in range(steps):
+            x = self._a @ x + w
+            step_free[j] = x
+        step_free, step_gain = self._step_rows(
+            step_free, np.full(steps, float(available))
+        )
+        setpoint = float(timeline.setpoint[k] - timeline.calibration[k])
         return _Outlook(
             free=free,
             gain=self._steady_gain if available else np.zeros_like(self._steady_gain),
             # It holds the room where the sensor reads the setpoint, as a
             # controller must that cannot see the sensor's calibration error.
-            setpoint=np.full(n, float(timeline.setpoint[k] - timeline.calibration[k])),
+            setpoint=np.full(n, setpoint),
             flow_end=flow,
             flow_start=flow,
             idle=np.full(n, not available),
             # Without foresight there is no scored phase to aim at.
             scored=np.zeros(n, dtype=bool),
             t_end=timeline.t_s[origin] + self._block_end * self._step_s,
+            step_free=step_free,
+            step_gain=step_gain,
+            step_setpoint=np.full(len(self._step_ends), setpoint),
+            step_scored=np.zeros(len(self._step_ends), dtype=bool),
+            step_t=timeline.t_s[origin] + self._step_ends * self._step_s,
         )
 
-    def _band_weights(self, outlook: _Outlook, now: float) -> FloatArray:
-        """Return each block's weight of a K outside the band."""
-        weights = W_DISCOMFORT * self._block_hours
+    def _band_weights(
+        self, t: FloatArray, hours: FloatArray, scored: BoolArray
+    ) -> FloatArray:
+        """Return the weight of a K outside the band in states at times ``t``.
+
+        Each state stands for ``hours`` of the discomfort integral.
+        """
+        weights = W_DISCOMFORT * hours
         if self.objective == "tracking":
             return weights
-        weights = weights * np.where(outlook.scored, 1.0, W_BEFORE_SCORED)
+        weights = weights * np.where(scored, 1.0, W_BEFORE_SCORED)
         if self.objective != "settling":
             return weights
         assert self._scenario is not None
-        since = max(now, self._scenario.transient_start_s)
-        decay = SETTLING_DECAY_H * 3600.0
-        urgency = np.exp(-np.maximum(outlook.t_end - since, 0.0) / decay)
-        return weights * (1.0 + np.where(outlook.scored, W_SETTLING * urgency, 0.0))
+        start = self._scenario.transient_start_s
+        # The share of the window gone by, so the weight at most doubles.
+        elapsed = (t - start) / max(self._settling_end_s - start, self._step_s)
+        # A state reached as the setpoint moves is held to the new one.
+        in_window = scored & (t < self._settling_end_s)
+        after = t >= self._settling_end_s
+        return weights * np.where(
+            in_window,
+            W_SETTLING * (1.0 + elapsed),
+            np.where(after, W_BEFORE_SCORED, 1.0),
+        )
 
     def _solve(self, x0: FloatArray, outlook: _Outlook) -> _Plan:
         """Return the plan from state ``x0`` under ``outlook``."""
@@ -640,51 +734,83 @@ class IdealOracleAdapter:
         hours = self._block_hours
         scored = outlook.scored
         n_scored = int(scored.sum())
+        any_scored = n_scored > 0 or bool(outlook.step_scored.any())
         overshoot_weight = (
             W_OVERSHOOT_FIRST if self.objective == "overshoot" else W_OVERSHOOT_TIE
         )
 
-        # Variables: heat per block, slack beyond the band per block, and
-        # the scored overshoot.
-        nv = 2 * n + 1
+        step_gain = outlook.step_gain[:, :, 1]
+        step_error = outlook.step_free[:, 1] - outlook.step_setpoint
+        step_scored = outlook.step_scored
+        m = len(step_error)
+        m_scored = int(step_scored.sum())
+
+        # Variables: heat per block, slack beyond the band at each block's
+        # end and at each inner step, and the scored overshoot.
+        nv = 2 * n + m + 1
         hessian = np.zeros((nv, nv))
         linear = np.zeros(nv)
         weighted = room_gain.T * hours
         hessian[:n, :n] = 2.0 * W_TRACKING * weighted @ room_gain + self._move_hessian
         linear[:n] = 2.0 * W_TRACKING * weighted @ error_free + W_HEAT * hours
         linear[0] -= 2.0 * W_MOVE * self._heat_applied
-        band_weights = self._band_weights(outlook, float(outlook.t_end[0]))
-        linear[n : 2 * n] = band_weights
-        hessian[n : 2 * n, n : 2 * n] = np.diag(2.0 * _SLACK_CURVATURE * band_weights)
-        linear[-1] = overshoot_weight if n_scored else 0.0
+        band_weights = np.concatenate(
+            [
+                self._band_weights(outlook.t_end, self._slack_hours, scored),
+                self._band_weights(
+                    outlook.step_t, np.full(m, self._step_s / 3600.0), step_scored
+                ),
+            ]
+        )
+        linear[n:-1] = band_weights
+        hessian[n:-1, n:-1] = np.diag(2.0 * _SLACK_CURVATURE * band_weights)
+        linear[-1] = overshoot_weight if any_scored else 0.0
         hessian[-1, -1] = 2.0 * _SLACK_CURVATURE * overshoot_weight
 
         eye = np.eye(n)
-        band = COMFORT_BAND_K
+        step_eye = np.eye(m)
+        band = COMFORT_BAND_K - _BAND_MARGIN_K
+        zeros_nm = np.zeros((n, m))
+        zeros_mn = np.zeros((m, n))
         rows = np.vstack(
             [
-                # e_i - s_i <= band and e_i + s_i >= -band.
-                np.hstack([room_gain, -eye, np.zeros((n, 1))]),
-                np.hstack([room_gain, eye, np.zeros((n, 1))]),
+                # e_i - s_i <= band and e_i + s_i >= -band, at block ends
+                # and at the inner steps.
+                np.hstack([room_gain, -eye, zeros_nm, np.zeros((n, 1))]),
+                np.hstack([room_gain, eye, zeros_nm, np.zeros((n, 1))]),
+                np.hstack([step_gain, zeros_mn, -step_eye, np.zeros((m, 1))]),
+                np.hstack([step_gain, zeros_mn, step_eye, np.zeros((m, 1))]),
                 # e_i <= z in the scored phase.
                 np.hstack(
                     [
                         room_gain[scored],
-                        np.zeros((n_scored, n)),
+                        np.zeros((n_scored, n + m)),
                         -np.ones((n_scored, 1)),
+                    ]
+                ),
+                np.hstack(
+                    [
+                        step_gain[step_scored],
+                        np.zeros((m_scored, n + m)),
+                        -np.ones((m_scored, 1)),
                     ]
                 ),
                 # heat_b <= gain * (T_water - T_rad) at each block's end and,
                 # after the first, its start.
-                np.hstack([gain * rad_gain + eye, np.zeros((n, n + 1))]),
-                np.hstack([gain * rad_gain[:-1] + eye[1:], np.zeros((n - 1, n + 1))]),
+                np.hstack([gain * rad_gain + eye, np.zeros((n, n + m + 1))]),
+                np.hstack(
+                    [gain * rad_gain[:-1] + eye[1:], np.zeros((n - 1, n + m + 1))]
+                ),
             ]
         )
         upper = np.concatenate(
             [
                 band - error_free,
                 np.full(n, _INF),
+                band - step_error,
+                np.full(m, _INF),
                 -error_free[scored],
+                -step_error[step_scored],
                 # A radiator left hotter than the flow, as under a sun held
                 # for the whole horizon, takes no heat: zero, not a bound
                 # nothing could meet.
@@ -693,7 +819,13 @@ class IdealOracleAdapter:
             ]
         )
         lower = np.concatenate(
-            [np.full(n, -_INF), -band - error_free, np.full(len(upper) - 2 * n, -_INF)]
+            [
+                np.full(n, -_INF),
+                -band - error_free,
+                np.full(m, -_INF),
+                -band - step_error,
+                np.full(len(upper) - 2 * (n + m), -_INF),
+            ]
         )
         heat_upper = np.full(n, _INF)
         heat_upper[0] = max(0.0, gain * (outlook.flow_start[0] - x0[0]))
@@ -701,7 +833,7 @@ class IdealOracleAdapter:
         # The overshoot starts at zero rather than at a peak the run has
         # already reached: a peak let rise up to an earlier one could still
         # have been kept lower.
-        upper_all = np.concatenate([heat_upper, np.full(n + 1, _INF), upper])
+        upper_all = np.concatenate([heat_upper, np.full(n + m + 1, _INF), upper])
         lower_all = np.concatenate([np.zeros(nv), lower])
         # The largest weight sets the scale, so the solver sees weights of
         # order one whatever the objective.
@@ -712,7 +844,9 @@ class IdealOracleAdapter:
             rows,
             upper_all,
             lower_all,
-            self._warm_start(outlook, room_gain, error_free, heat_upper),
+            self._warm_start(
+                outlook, room_gain, error_free, step_gain, step_error, heat_upper
+            ),
         )
         heat = np.maximum(solution[:n], 0.0)
         # A block planned at what a full valve gives opens the valve fully.
@@ -729,6 +863,8 @@ class IdealOracleAdapter:
         outlook: _Outlook,
         room_gain: FloatArray,
         error_free: FloatArray,
+        step_gain: FloatArray,
+        step_error: FloatArray,
         heat_upper: FloatArray,
     ) -> FloatArray | None:
         """Return the previous plan on the new blocks, to start the solver from.
@@ -747,8 +883,13 @@ class IdealOracleAdapter:
         )
         heat = np.minimum(previous.heat[index], heat_upper)
         error = error_free + room_gain @ heat
-        slack = np.maximum(np.abs(error) - COMFORT_BAND_K, 0.0)
-        overshoot = max(0.0, float(np.max(error[outlook.scored], initial=0.0)))
+        inner = step_error + step_gain @ heat
+        slack = np.maximum(np.abs(np.concatenate([error, inner])) - COMFORT_BAND_K, 0.0)
+        overshoot = max(
+            0.0,
+            float(np.max(error[outlook.scored], initial=0.0)),
+            float(np.max(inner[outlook.step_scored], initial=0.0)),
+        )
         return np.concatenate([heat, slack, [overshoot]])
 
     def _solve_scaled(
@@ -760,19 +901,21 @@ class IdealOracleAdapter:
         lower: FloatArray,
         start: FloatArray | None,
     ) -> FloatArray:
-        """Solve the programme; on a degenerate cycle, again with proximal steps.
+        """Solve the programme; on a degenerate cycle, again with other settings.
 
         ``start`` is a guess of the solution the solver starts from.
 
         Raises
         ------
         RuntimeError
-            If neither solve finds the optimum.
+            If no solve finds the optimum.
         """
         sense = np.zeros(len(upper), dtype=np.int32)
         exitflag = 0
         warm: dict[str, Any] = {} if start is None else {"primal_start": start}
-        for settings in (warm, {"eps_prox": 1e-6}):
+        # A degenerate programme can make the active set cycle: proximal
+        # steps, and then a longer tolerance of cycling, get it through.
+        for settings in (warm, {"eps_prox": 1e-6}, {"cycle_tol": 50}):
             solution, _cost, exitflag, _info = self._daqp.solve(
                 hessian, linear, rows, upper, lower, sense.copy(), **settings
             )

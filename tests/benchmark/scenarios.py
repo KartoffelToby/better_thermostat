@@ -14,9 +14,11 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+import zlib
 
 from . import schedules
 from .actuator import ActuatorParams, ActuatorProfile
+from .metrics import COMFORT_BAND_K
 from .plant import (
     PROFILE_BOILER_LIMITED,
     PROFILE_COLD_CLIMATE,
@@ -94,7 +96,8 @@ class ScenarioConfig:
     # in-RAM-only state is lost.
     controller_restart_t_s: float | None = None
     # Realisation of the sensor's noise and jitter. ``0`` is the
-    # scenario's own; other values draw an independent one.
+    # scenario's own; other values draw an independent one. Use
+    # :func:`realised`, which also draws the scenario's random events anew.
     noise_seed: int = 0
 
 
@@ -112,6 +115,26 @@ def runs_in_every_room(scenario: ScenarioConfig) -> bool:
     intent and runs on it alone.
     """
     return scenario.plant is DEFAULT_ROOM
+
+
+def scores_settling(scenario: ScenarioConfig) -> bool:
+    """Return whether ``scenario`` scores how fast the room settles.
+
+    It does where its scored phase opens with the setpoint moving away from
+    the temperature the room has been held at by more than the comfort
+    band: a setpoint step at the start of the scored phase, or a cold start.
+    Elsewhere the room starts in the band, and the time until it enters the
+    band for good measures only when the last disturbance has passed, which
+    discomfort already counts.
+    """
+    start = scenario.transient_start_s
+    if start > 0.0:
+        before = scenario.setpoint_schedule(start - 1.0)
+    elif scenario.initial_room_temperature is not None:
+        before = scenario.initial_room_temperature
+    else:
+        before = scenario.setpoint_schedule(0.0)
+    return abs(scenario.setpoint_schedule(start) - before) > COMFORT_BAND_K
 
 
 # --- Scenarios ---
@@ -371,6 +394,17 @@ S23_BOILER_LIMITED = ScenarioConfig(
 )
 
 
+def _random_windows(seed: int) -> Callable[[float], bool]:
+    """Return S21's three window openings of 3 to 8 min in 12 h, drawn from ``seed``."""
+    return schedules.stochastic_windows(
+        seed=seed,
+        count=3,
+        duration_s=12 * 3600.0,
+        min_duration_s=3 * 60.0,
+        max_duration_s=8 * 60.0,
+    )
+
+
 S21_STOCHASTIC_WINDOWS = ScenarioConfig(
     name="S21_stochastic_windows",
     description="12 h with 3 randomised window-open events (Annex-79-style)",
@@ -378,13 +412,7 @@ S21_STOCHASTIC_WINDOWS = ScenarioConfig(
     plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.constant(21.0),
     outdoor_schedule=schedules.constant(0.0),
-    window_open_schedule=schedules.stochastic_windows(
-        seed=42,
-        count=3,
-        duration_s=12 * 3600.0,
-        min_duration_s=3 * 60.0,
-        max_duration_s=8 * 60.0,
-    ),
+    window_open_schedule=_random_windows(42),
     window_loss_K_per_min=0.3,
     transient_start_s=30 * 60.0,
 )
@@ -504,6 +532,11 @@ S38_WINTER_WEEK_SEMI_ARID = _build_synthetic_weather_scenario(
 )
 
 
+def _heat_pump_flow(outdoor: Callable[[float], float]) -> Callable[[float], float]:
+    """Return the heat pump's heating curve over ``outdoor``."""
+    return schedules.heating_curve(outdoor, slope=0.6, minimum=25.0, maximum=45.0)
+
+
 def _build_heat_pump_week(
     name: str, description: str, hot_water: Callable[[float], bool] | None
 ) -> ScenarioConfig:
@@ -520,9 +553,7 @@ def _build_heat_pump_week(
         week,
         description=description,
         plant=PROFILE_HEAT_PUMP_CURVE,
-        flow_temperature_schedule=schedules.heating_curve(
-            week.outdoor_schedule, slope=0.6, minimum=25.0, maximum=45.0
-        ),
+        flow_temperature_schedule=_heat_pump_flow(week.outdoor_schedule),
         heat_delivery_schedule=hot_water,
     )
 
@@ -725,3 +756,72 @@ ALL_SCENARIOS: dict[str, ScenarioConfig] = {
     S39_HEAT_PUMP_HEATING_CURVE.name: S39_HEAT_PUMP_HEATING_CURVE,
     S40_HEAT_PUMP_HOT_WATER.name: S40_HEAT_PUMP_HOT_WATER,
 }
+
+
+# --- Realisations ---
+
+#: The seed each scenario with random events draws them from in its own
+#: realisation, and the climate of a weather week. The two heat-pump weeks
+#: share one weather draw, so S40 stays S39 with hot-water pauses.
+_WINDOW_SEEDS: dict[str, int] = {S21_STOCHASTIC_WINDOWS.name: 42}
+_WEATHER: dict[str, tuple[str, ClimateParams, int]] = {
+    S37_WINTER_WEEK_HUMID_CONT.name: (
+        S37_WINTER_WEEK_HUMID_CONT.name,
+        CHICAGO_LIKE,
+        37,
+    ),
+    S38_WINTER_WEEK_SEMI_ARID.name: (S38_WINTER_WEEK_SEMI_ARID.name, DENVER_LIKE, 38),
+    S39_HEAT_PUMP_HEATING_CURVE.name: ("heat_pump_week", CHICAGO_LIKE, 39),
+    S40_HEAT_PUMP_HOT_WATER.name: ("heat_pump_week", CHICAGO_LIKE, 39),
+}
+
+
+def draws_events(scenario: ScenarioConfig) -> bool:
+    """Return whether a realisation of ``scenario`` draws random events.
+
+    Such a scenario opens windows or brings weather at random, so each
+    realisation runs another sequence of events, not only other sensor
+    noise.
+    """
+    return scenario.name in _WINDOW_SEEDS or scenario.name in _WEATHER
+
+
+def event_seed(key: str, realisation: int, own: int) -> int:
+    """Return the seed of a realisation's events; realisation 0 keeps ``own``."""
+    if realisation == 0:
+        return own
+    return zlib.crc32(f"{key}#{realisation}".encode())
+
+
+def realised(scenario: ScenarioConfig, realisation: int) -> ScenarioConfig:
+    """Return ``scenario`` in one realisation of its sensor noise and random events.
+
+    Realisation ``0`` is the scenario as listed. Any other draws the
+    sensor's noise and jitter, the window openings of S21 and the weather of
+    S37 to S40 from seeds of their own, so two realisations share none of
+    them. Every other field, a sensor or actuator a caller set included,
+    stays as it is.
+    """
+    if realisation == 0:
+        return scenario
+    name = scenario.name
+    scenario = replace(scenario, noise_seed=realisation)
+    if name in _WINDOW_SEEDS:
+        seed = event_seed(name, realisation, _WINDOW_SEEDS[name])
+        return replace(scenario, window_open_schedule=_random_windows(seed))
+    if name in _WEATHER:
+        key, climate, own = _WEATHER[name]
+        outdoor, solar = make_schedules(
+            climate,
+            start_day_of_year=14,
+            duration_h=scenario.duration_minutes // 60,
+            seed=event_seed(key, realisation, own),
+        )
+        scenario = replace(
+            scenario, outdoor_schedule=outdoor, solar_intensity_schedule=solar
+        )
+        if scenario.flow_temperature_schedule is not None:
+            scenario = replace(
+                scenario, flow_temperature_schedule=_heat_pump_flow(outdoor)
+            )
+    return scenario

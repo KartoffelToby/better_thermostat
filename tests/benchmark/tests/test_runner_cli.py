@@ -20,7 +20,12 @@ from tests.benchmark.metrics import MetricValues
 from tests.benchmark.plant import PlantParams
 from tests.benchmark.reporter import ScenarioResult
 from tests.benchmark.runner import main, run_scenario
-from tests.benchmark.scenarios import S01_SETPOINT_STEP_SMALL, ScenarioConfig
+from tests.benchmark.scenarios import (
+    ALL_SCENARIOS,
+    S01_SETPOINT_STEP_SMALL,
+    ScenarioConfig,
+    realised,
+)
 from tests.benchmark.sensor import REALISTIC_SENSOR_PARAMS, SensorParams
 
 _FLAT_METRICS = MetricValues(
@@ -36,6 +41,9 @@ _FLAT_METRICS = MetricValues(
     time_above_setpoint_K_h=0.1,
     time_below_setpoint_K_h=0.1,
     valve_sweet_spot_residency_percent=50.0,
+    settling_scored=True,
+    settling_window_min=24.0 * 60.0,
+    held_offset_K=0.0,
     discomfort_K_h=0.0,
     transient_duration_h=2.0,
     run_duration_h=3.0,
@@ -342,6 +350,48 @@ def test_a_noise_seed_draws_another_realisation():
     assert other.metrics != base.metrics
 
 
+def _window_opening_minutes(scenario: ScenarioConfig) -> list[float]:
+    schedule = scenario.window_open_schedule
+    assert schedule is not None
+    return [
+        minute
+        for minute in range(scenario.duration_minutes)
+        if schedule(minute * 60.0) and not schedule((minute - 1) * 60.0)
+    ]
+
+
+def test_a_realisation_draws_its_own_windows_and_weather():
+    """Realisation 0 is the scenario as listed; another draws new events."""
+    windows = ALL_SCENARIOS["S21_stochastic_windows"]
+    assert realised(windows, 0) is windows
+    openings = {
+        realisation: _window_opening_minutes(realised(windows, realisation))
+        for realisation in (0, 1, 1000)
+    }
+    assert len({tuple(minutes) for minutes in openings.values()}) == 3
+    assert all(len(minutes) == 3 for minutes in openings.values())
+    assert realised(windows, 1000).noise_seed == 1000
+
+    hours = [h * 3600.0 for h in range(168)]
+    for name in ("S37_winter_week_humid_continental", "S38_winter_week_semi_arid"):
+        week = ALL_SCENARIOS[name]
+        own = [week.outdoor_schedule(t) for t in hours]
+        other = [realised(week, 1000).outdoor_schedule(t) for t in hours]
+        assert other != own
+    # S40 is S39 with hot-water pauses in every realisation.
+    curve, hot_water = (
+        realised(ALL_SCENARIOS[name], 1000)
+        for name in ("S39_heat_pump_heating_curve", "S40_heat_pump_hot_water")
+    )
+    assert [curve.outdoor_schedule(t) for t in hours] == [
+        hot_water.outdoor_schedule(t) for t in hours
+    ]
+    flow = curve.flow_temperature_schedule
+    own_flow = ALL_SCENARIOS["S39_heat_pump_heating_curve"].flow_temperature_schedule
+    assert flow is not None and own_flow is not None
+    assert [flow(t) for t in hours] != [own_flow(t) for t in hours]
+
+
 @pytest.mark.parametrize("seeds", ["1", "2"])
 def test_main_hands_the_sensor_flags_to_every_run(
     monkeypatch: pytest.MonkeyPatch, seeds: str
@@ -457,7 +507,9 @@ def test_workers_change_nothing() -> None:
     assert outputs[0] == outputs[1]
     assert "mean over the 5 gate rooms" in outputs[0]
     assert "Per room" in outputs[0]
-    assert "Headline: overall mean over 5 rooms × 2 scenarios" in outputs[0]
+    # S05 pins its own plant: it runs apart and stays out of the headline.
+    assert "Headline: overall mean over 5 rooms × 1 scenarios" in outputs[0]
+    assert runner.OWN_PLANTS_NOTE in outputs[0]
 
 
 def test_main_runs_the_training_rooms_by_default(
@@ -487,7 +539,7 @@ def test_main_runs_the_training_rooms_by_default(
             == 0
         )
     assert set(seen) == set(runner.ROOM_SETS["train"])
-    assert "mean over the 20 training rooms" in buf.getvalue()
+    assert "mean over the 18 training rooms" in buf.getvalue()
 
 
 def test_main_reminds_a_holdout_run_of_its_rule() -> None:
@@ -505,7 +557,7 @@ def test_main_reminds_a_holdout_run_of_its_rule() -> None:
     )
     assert rc == 0
     assert runner.HOLDOUT_RULE in out
-    assert "mean over the 20 holdout rooms" in out
+    assert "mean over the 18 holdout rooms" in out
 
 
 def test_main_compares_two_controllers() -> None:
@@ -523,8 +575,13 @@ def test_main_compares_two_controllers() -> None:
     )
     assert rc == 0
     requested = out.split("Requested comparisons")[1].strip().splitlines()
-    assert requested[0].startswith("linear_p − bangbang")
+    assert requested[0].startswith("linear_p − bangbang  ")
     assert requested[0].endswith(("better", "worse", "not distinguishable"))
+    # Then the pair in each dimension, on the same draws.
+    for line, dimension in zip(
+        requested[1:4], ("comfort", "actuator", "energy"), strict=True
+    ):
+        assert line.strip().startswith(f"linear_p − bangbang ({dimension})  ")
     assert "default" not in out.split("Headline")[1]
 
 

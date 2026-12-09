@@ -9,13 +9,16 @@ import pytest
 
 from tests.benchmark.metrics import MetricValues, TimeSeries, compute_metrics
 from tests.benchmark.scoring import (
+    ACTUATOR_CEILING_PCT_PER_DAY,
     ACTUATOR_FLOOR_PCT_PER_DAY,
     PROFILES,
+    SETTLING_FLOOR_MIN,
     UserProfile,
     actuator_score,
     comfort_score,
     compute_scores,
     energy_score,
+    settling_penalty,
     valve_travel_per_day,
 )
 
@@ -34,6 +37,9 @@ def _zero_metrics(**overrides) -> MetricValues:
         time_above_setpoint_K_h=0.0,
         time_below_setpoint_K_h=0.0,
         valve_sweet_spot_residency_percent=0.0,
+        settling_scored=True,
+        settling_window_min=8.0 * 60.0,
+        held_offset_K=0.0,
         discomfort_K_h=0.0,
         transient_duration_h=8.0,
         # A day, so travel in these tests reads as travel per day.
@@ -91,10 +97,10 @@ def test_comfort_score_inf_settling_penalised():
 
 
 def test_a_run_that_never_settles_counts_as_settling_at_its_end():
-    """The settling penalty is that of a candidate settling as the run ends."""
-    oracle = _zero_metrics(settling_time_min=120.0, transient_duration_h=4.0)
-    never = _zero_metrics(settling_time_min=math.inf, transient_duration_h=4.0)
-    at_end = _zero_metrics(settling_time_min=240.0, transient_duration_h=4.0)
+    """The settling penalty is that of a candidate settling as its window ends."""
+    oracle = _zero_metrics(settling_time_min=120.0, settling_window_min=240.0)
+    never = _zero_metrics(settling_time_min=math.inf, settling_window_min=240.0)
+    at_end = _zero_metrics(settling_time_min=240.0, settling_window_min=240.0)
     # 240 min against 120 min: ratio 2, a quarter of the settling weight.
     assert comfort_score(never, oracle) == pytest.approx(1.0 - 0.25 * 0.25)
     assert comfort_score(never, oracle) == comfort_score(at_end, oracle)
@@ -344,3 +350,44 @@ def test_zero_settling_oracle_still_penalises_slow_candidates():
     slow = _zero_metrics(settling_time_min=10.0)
     instant = _zero_metrics(settling_time_min=0.0)
     assert comfort_score(slow, oracle) < comfort_score(instant, oracle)
+
+
+@pytest.mark.parametrize("reference", [0.0, 10.0, SETTLING_FLOOR_MIN, 90.0])
+def test_settling_is_scored_on_a_continuous_scale(reference: float) -> None:
+    """Every minute later costs a little more, up to four floors or references."""
+    oracle = _zero_metrics(settling_time_min=reference)
+    scale = 4.0 * max(reference, SETTLING_FLOOR_MIN)
+    penalties = [
+        settling_penalty(_zero_metrics(settling_time_min=reference + excess), oracle)
+        for excess in (0.0, 5.0, 10.0, 0.5 * scale, scale, 2.0 * scale)
+    ]
+    assert penalties == pytest.approx([0.0, 5.0 / scale, 10.0 / scale, 0.5, 1.0, 1.0])
+
+
+def test_a_scenario_without_a_transient_scores_no_settling() -> None:
+    """Discomfort and overshoot share the comfort score 2:1 there."""
+    oracle = _zero_metrics(settling_time_min=0.0, settling_scored=False)
+    never = _zero_metrics(settling_time_min=math.inf, settling_scored=False)
+    assert comfort_score(never, oracle) == 1.0
+    overshoot = _zero_metrics(max_overshoot_K=0.6, settling_scored=False)
+    assert comfort_score(overshoot, oracle) == pytest.approx(1.0 - 0.6 / 3.0)
+    discomfort = _zero_metrics(discomfort_K_h=0.5 * 8.0 * 0.3, settling_scored=False)
+    assert comfort_score(discomfort, oracle) == pytest.approx(1.0 - 0.3 * 2.0 / 3.0)
+
+
+@pytest.mark.parametrize("reference_per_day", [1500.0, 8000.0])
+def test_a_busy_reference_does_not_make_valve_travel_free(
+    reference_per_day: float,
+) -> None:
+    """Above the ceiling the yardstick is the ceiling, whatever the reference travels."""
+    oracle = _zero_metrics(total_valve_travel_percent=reference_per_day)
+    at_ceiling = _zero_metrics(total_valve_travel_percent=ACTUATOR_CEILING_PCT_PER_DAY)
+    double = _zero_metrics(
+        total_valve_travel_percent=3.0 * ACTUATOR_CEILING_PCT_PER_DAY
+    )
+    failing = _zero_metrics(
+        total_valve_travel_percent=5.0 * ACTUATOR_CEILING_PCT_PER_DAY
+    )
+    assert actuator_score(at_ceiling, oracle) == 1.0
+    assert actuator_score(double, oracle) == pytest.approx(0.5)
+    assert actuator_score(failing, oracle) == 0.0

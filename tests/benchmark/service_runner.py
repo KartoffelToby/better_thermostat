@@ -65,6 +65,8 @@ from .runner import (
     ORACLE,
     ORACLE_RUNS,
     PLANT_PROFILES,
+    REALISATION_BASE,
+    ROOM_HOMES,
     ROOM_SETS,
     _drive_adapter,
     is_measured,
@@ -220,12 +222,20 @@ def simulate_service(
 
 
 def day_metrics(series: TimeSeries, days: int) -> list[MetricValues]:
-    """Return each day's metrics, every day scored as a run of its own."""
+    """Return each day's metrics, every day scored as a run of its own.
+
+    A day opens at midnight, between the setpoint's moves, so it scores no
+    settling.
+    """
     out: list[MetricValues] = []
     for day in range(days):
         start = day * SECONDS_PER_DAY
         out.append(
-            compute_metrics(series.window(start, start + SECONDS_PER_DAY), start)
+            compute_metrics(
+                series.window(start, start + SECONDS_PER_DAY),
+                start,
+                scores_settling=False,
+            )
         )
     return out
 
@@ -433,6 +443,8 @@ class _Unit:
     days: int
     seed: int
     restart_at_day: float | None
+    # The realisation the scenario's random events are drawn from.
+    events: int = 0
 
 
 def _run_unit(unit: _Unit) -> ServiceResult:
@@ -448,7 +460,7 @@ def _run_unit(unit: _Unit) -> ServiceResult:
     return run_service(
         factory,
         plant,
-        SERVICE_SCENARIOS[unit.scenario](unit.days),
+        SERVICE_SCENARIOS[unit.scenario](unit.days, unit.events),
         days=unit.days,
         seed=unit.seed,
         restart_at_day=None if objective is not None else unit.restart_at_day,
@@ -681,7 +693,11 @@ def render_report(
     # The assumed rooms rank nothing: they keep the measured order, or the
     # requested order when no measured room ran.
     ranking: list[str] = list(shown)
-    bootstrap = ClusteredBootstrap(measured, [_SERVICE_COLUMN]) if measured else None
+    bootstrap = (
+        ClusteredBootstrap(measured, [_SERVICE_COLUMN], homes=ROOM_HOMES)
+        if measured
+        else None
+    )
     grids = {
         controller: {
             (room, _SERVICE_COLUMN): scores[(controller, room)] for room in measured
@@ -691,7 +707,7 @@ def render_report(
     lines.append("")
     lines.append(
         f"Headline, {period_label(last)}: mean score with its {CONFIDENCE * 100:.0f} % interval from "
-        "a bootstrap over the measured rooms, worst regret against the "
+        "a bootstrap over the measured rooms' homes, worst regret against the "
         f"better of TPI and PID per room, '!' above {regret_threshold:.2f}"
     )
     if implicit:
@@ -850,13 +866,23 @@ def main(argv: list[str] | None = None) -> int:
         rooms += [room for room in room_set if room not in rooms]
 
     # The reference reads the true room and never the sensor, so one seed
-    # serves every seed.
+    # serves every seed. A room set draws its noise and events from its own
+    # realisations, so a holdout run never replays a training one.
+    base = REALISATION_BASE[args.rooms or DEFAULT_ROOM_SET]
     units = [
-        _Unit(controller, room, args.scenario, args.days, 0, None)
+        _Unit(controller, room, args.scenario, args.days, base, None, base)
         for controller in ORACLE_RUNS.values()
         for room in rooms
     ] + [
-        _Unit(controller, room, args.scenario, args.days, seed, args.restart_at_day)
+        _Unit(
+            controller,
+            room,
+            args.scenario,
+            args.days,
+            base + seed,
+            args.restart_at_day,
+            base,
+        )
         for controller in [*requested, *implicit]
         for room in rooms
         for seed in range(args.seeds)
@@ -868,7 +894,7 @@ def main(argv: list[str] | None = None) -> int:
             results = list(pool.map(_run_unit, units))
 
     print(
-        f"{args.scenario}: {SERVICE_SCENARIOS[args.scenario](args.days).description}; "
+        f"{args.scenario}: {SERVICE_SCENARIOS[args.scenario](args.days, 0).description}; "
         f"{args.seeds} seed(s)"
         + (
             ""

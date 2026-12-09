@@ -15,7 +15,8 @@ import numpy as np
 import pytest
 
 from tests.benchmark.actuator import Actuator, ActuatorParams, ActuatorProfile
-from tests.benchmark.adapters.oracle import OBJECTIVES, IdealOracleAdapter
+from tests.benchmark.adapters import oracle as oracle_module
+from tests.benchmark.adapters.oracle import OBJECTIVES, IdealOracleAdapter, Objective
 from tests.benchmark.metrics import MetricValues
 from tests.benchmark.plant import (
     PROFILE_MEASURED_P50,
@@ -23,13 +24,14 @@ from tests.benchmark.plant import (
     PlantState,
     TwoStatePlant,
 )
+from tests.benchmark.rooms import FITTED_ROOMS
 from tests.benchmark.runner import (
     ADAPTER_FACTORIES,
+    ORACLE,
     ORACLE_RUNS,
     PLANT_PROFILES,
     _Block,
     _block_cell,
-    plant_named,
     reference_metrics,
     run_reference,
     run_scenario,
@@ -62,6 +64,54 @@ def test_the_plan_steps_the_plant_as_the_simulator_does(plant: PlantParams) -> N
     assert predicted[1] == pytest.approx(state.T_room, abs=1e-12)
     if plant.tau_wall_min > 0.0:
         assert predicted[2] == pytest.approx(state.T_wall, abs=1e-12)
+
+
+@pytest.mark.parametrize("objective", ["tracking", "overshoot"])
+def test_the_plan_sees_the_room_at_every_step_it_constrains(
+    objective: Objective,
+) -> None:
+    """The inner steps' state follows the plant step by step, windows included."""
+    scenario = ALL_SCENARIOS["S21_stochastic_windows"]
+    plant = PROFILE_MEASURED_P50
+    oracle = IdealOracleAdapter(plant_params=plant, objective=objective)
+    run, _valve = start_holding(scenario, plant)
+    oracle.observe_run(run, scenario, 30.0)
+    origin = 560
+    timeline = oracle._timeline_through(origin + oracle._horizon + 1)
+    x0 = np.array([45.0, 20.8, 14.0])
+    outlook = (
+        oracle._held_outlook(x0, origin, origin, timeline)
+        if objective == "tracking"
+        else oracle._clairvoyant_outlook(x0, origin, timeline)
+    )
+    heat = np.random.default_rng(3).uniform(0.0, 2.0, len(oracle._block_len))
+    predicted = outlook.step_free + np.einsum("ibk,b->ik", outlook.step_gain, heat)
+
+    free = timeline.free_response
+    held = oracle._disturbance(
+        float(timeline.outdoor[origin]), float(timeline.gain[origin])
+    )
+    x = x0
+    states = []
+    for j in range(len(oracle._heat_block)):
+        i = origin + j
+        if objective == "tracking":
+            available = float(
+                timeline.delivered[origin] and not timeline.window_open[origin]
+            )
+            w = held
+        else:
+            available = timeline.heat_available[i]
+            w = free[i + 1] - oracle._a @ free[i]
+        x = oracle._a @ x + oracle._b * heat[oracle._heat_block[j]] * available + w
+        states.append(x)
+    expected = np.array(states)[oracle._step_ends - 1]
+
+    assert len(predicted) > 100
+    np.testing.assert_allclose(predicted, expected, atol=1e-9)
+    if objective == "overshoot":
+        # The window that opens inside a ten-minute block lies among the steps.
+        assert outlook.step_scored.all()
 
 
 def test_a_valve_preview_moves_nothing() -> None:
@@ -112,6 +162,9 @@ def _metrics(discomfort: float, overshoot: float, settling: float, heat: float):
         discomfort_K_h=discomfort,
         transient_duration_h=24.0,
         valve_sweet_spot_residency_percent=0.0,
+        settling_scored=True,
+        settling_window_min=24.0 * 60.0,
+        held_offset_K=0.0,
     )
 
 
@@ -148,10 +201,8 @@ def test_a_run_ahead_beyond_its_tolerance_beats_the_reference() -> None:
     assert beaten_components(_metrics(1.0, 0.3, math.inf, 30.0), reference) == []
 
 
-def test_every_reference_run_is_shared_across_seeds_and_sensors() -> None:
-    """The reference reads the true room, so one cell serves every seed."""
-    block = _Block("measured_p10", "measured_p10", True)
-    args = type(
+def _args(rooms: str = "train"):
+    return type(
         "Args",
         (),
         {
@@ -159,30 +210,54 @@ def test_every_reference_run_is_shared_across_seeds_and_sensors() -> None:
             "sensor_overrides": {"noise_std_K": 0.2},
             "step_s": 30.0,
             "learned_sensor": True,
+            "rooms": rooms,
         },
     )()
+
+
+def test_every_reference_run_is_shared_across_seeds_and_sensors() -> None:
+    """The reference reads the true room, so one cell serves every seed."""
+    block = _Block("measured_p10", "measured_p10", ("S01_setpoint_step_small",))
     for label in ORACLE_RUNS.values():
         cells = {
-            _block_cell(block, label, "S01_setpoint_step_small", seed, args)
+            _block_cell(block, label, "S01_setpoint_step_small", seed, _args())
             for seed in range(3)
         }
         assert len(cells) == 1
         (cell,) = cells
-        assert cell.seed == 0
+        assert cell.realisation == 0
         assert cell.sensor_overrides == ()
         assert not cell.learned_sensor
     assert len(OBJECTIVES) == len(ORACLE_RUNS)
 
 
-_CANDIDATES = ("pid", "tpi", "mpc_v2+prior480", "bangbang")
+def test_a_reference_run_follows_the_random_events_of_each_seed() -> None:
+    """Where a seed draws other windows, the reference runs that seed's windows."""
+    name = "S21_stochastic_windows"
+    block = _Block("measured_p10", "measured_p10", (name,))
+    cells = {_block_cell(block, ORACLE, name, seed, _args()) for seed in range(3)}
+    assert {cell.realisation for cell in cells} == {0, 1, 2}
+
+
+_CANDIDATES = (
+    "pid",
+    "tpi",
+    "mpc_v2+prior480",
+    "bangbang",
+    "linear_p",
+    "default",
+    "no_calibration",
+)
 
 #: Short scenarios a steady-state feedback oracle loses on: a cold snap,
-#: a window, sun, a valve deadband and a setpoint whipped every 8 min.
+#: a window, sun, a valve deadband, a setpoint whipped every 8 min, and
+#: three windows the room cools by between two block ends of the plan.
 _BOUND_SCENARIOS = (
     "S07_outdoor_step_cold",
     "S09_window_open_short",
     "S11_solar_gain_morning",
     "S20_valve_deadband",
+    "S21_stochastic_windows",
     "S36_user_override",
 )
 
@@ -201,6 +276,24 @@ def test_no_candidate_beats_the_reference(name: str, room: str) -> None:
         assert beaten_components(metrics, reference) == [], controller
 
 
+@pytest.mark.parametrize("room", ["measured_p10", "measured_p50"])
+def test_the_reference_heats_ahead_of_the_scored_phase(
+    room: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Clairvoyant, the reference warms the room before its scored phase opens.
+
+    Before the scored phase its runs weigh comfort only to break ties, so
+    they heat ahead of S25's step to the demand-response pre-heat; runs
+    that weighed that time as much as the scored phase would hold back.
+    """
+    scenario = ALL_SCENARIOS["S25_demand_response"]
+    plant = PLANT_PROFILES[room]
+    reference = run_reference(scenario, plant_params=plant)
+    monkeypatch.setattr(oracle_module, "W_BEFORE_SCORED", 1.0)
+    held_back = run_reference(scenario, plant_params=plant)
+    assert reference.discomfort_K_h < 0.8 * held_back.discomfort_K_h
+
+
 def test_the_reference_plans_a_room_the_sun_heats_past_the_flow() -> None:
     """Under a sun held for its whole horizon the radiator outruns the flow.
 
@@ -208,7 +301,8 @@ def test_the_reference_plans_a_room_the_sun_heats_past_the_flow() -> None:
     days; in a room with a radiator coupled this strongly that leaves the
     planned radiator hotter than the flow, where it can take no heat.
     """
-    plant = plant_named("ideal_73_bathroom787")
+    (room,) = (room for room in FITTED_ROOMS if room.name == "ideal_73_bathroom787")
+    plant = room.plant
     run_scenario(
         IdealOracleAdapter(plant_params=plant),
         ALL_SCENARIOS["S11_solar_gain_morning"],
