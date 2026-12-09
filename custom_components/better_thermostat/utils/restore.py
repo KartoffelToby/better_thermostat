@@ -9,7 +9,7 @@ and assigns the results to entity attributes.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 import logging
 import math
 from statistics import mean
@@ -21,7 +21,13 @@ from homeassistant.components.climate.const import (
 from homeassistant.const import ATTR_TEMPERATURE
 from homeassistant.core import State
 
-from .const import MAX_HEAT_LOSS, MAX_HEATING_POWER, MIN_HEAT_LOSS, MIN_HEATING_POWER
+from .const import (
+    ATTR_STATE_TARGET_OFFSET,
+    MAX_HEAT_LOSS,
+    MAX_HEATING_POWER,
+    MIN_HEAT_LOSS,
+    MIN_HEATING_POWER,
+)
 from .helpers import convert_to_float_celsius, state_temperature_unit
 from .stored_values import stored_float
 from .thermal_learning import clamp
@@ -35,11 +41,16 @@ def mean_trv_target(
     context: str = "restore(target)",
     *,
     system_unit: str,
+    target_offset: float = 0.0,
+    unshifted: Collection[str] = (),
 ) -> float | None:
     """Mean of the valid TRV target temperatures, each converted to Celsius.
 
     A TRV that advertises a temperature range publishes its heating setpoint
     as ``target_temp_low`` and no ``temperature``; that value is its target.
+    ``target_offset`` is the offset the setpoints were written with, taken
+    off each one so the mean comes back as the target the user selected. A TRV
+    in ``unshifted`` was sent no setpoint, so its setpoint carries no offset.
 
     Returns ``None`` when no TRV exposes a usable target temperature.
     """
@@ -53,8 +64,28 @@ def mean_trv_target(
             str(raw), device_name, context, unit_of_measurement=unit
         )
         if celsius is not None:
-            temps.append(celsius)
+            temps.append(
+                celsius if state.entity_id in unshifted else celsius - target_offset
+            )
     return mean(temps) if temps else None
+
+
+def offset_in_trv_setpoints(
+    saved_attributes: Mapping[str, object] | None, current: float
+) -> float:
+    """Return the target offset the TRV setpoints of a restart carry.
+
+    The offset the thermostat last published is the one its TRVs were written
+    with; without a saved state the offset restored so far stands in.
+    """
+    saved = (
+        None
+        if saved_attributes is None
+        else saved_attributes.get(ATTR_STATE_TARGET_OFFSET)
+    )
+    if isinstance(saved, bool) or not isinstance(saved, int | float):
+        return current
+    return float(saved) if math.isfinite(saved) else current
 
 
 def saved_heating_target(attributes: Mapping[str, object]) -> object:
@@ -134,16 +165,25 @@ def restore_target_temperature(
     max_temp: float | None,
     device_name: str,
     system_unit: str,
+    target_offset: float = 0.0,
+    unshifted: Collection[str] = (),
 ) -> float | None:
     """Resolve the restored heating target.
 
     With a usable numeric *saved* value, clamp it into ``[min_temp, max_temp]``
     (defaults 5.0 / 30.0).  When *saved* is missing or non-numeric, fall back to
-    the mean of the TRV targets.  Returns ``None`` only when neither source
-    yields a value.
+    the mean of the TRV targets less the *target_offset* they were written with,
+    leaving the TRVs in *unshifted* as they are.  Returns ``None`` only when
+    neither source yields a value.
     """
     if saved is None:
-        return mean_trv_target(states, device_name, system_unit=system_unit)
+        return mean_trv_target(
+            states,
+            device_name,
+            system_unit=system_unit,
+            target_offset=target_offset,
+            unshifted=unshifted,
+        )
 
     value = _saved_celsius(
         saved, device_name, "restore_target_temperature", system_unit
@@ -155,7 +195,13 @@ def restore_target_temperature(
             device_name,
             saved,
         )
-        return mean_trv_target(states, device_name, system_unit=system_unit)
+        return mean_trv_target(
+            states,
+            device_name,
+            system_unit=system_unit,
+            target_offset=target_offset,
+            unshifted=unshifted,
+        )
 
     low = min_temp if min_temp is not None else 5.0
     high = max_temp if max_temp is not None else 30.0
