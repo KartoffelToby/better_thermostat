@@ -164,9 +164,9 @@ cares about. Four are measured per run; the fifth is suite-level.
    indirectly in the cold-start and restart scenarios (§7-H). The
    `mpc_v2` row learns within a run what production learns: the
    heat-loss rate, the re-identified plant and one controller state per
-   target bucket. A scenario lasts 2 h to 7 days as designed and 6.6 to
-   19 times that in the measured rooms, so the score matrix scores a new
-   installation's first days to weeks; the service runs keep one
+   target bucket. A scenario lasts 2 h to 18 days, the same in every
+   room, after a day of holding the room, so the score matrix scores a
+   new installation's first days to weeks; the service runs keep one
    controller for two weeks and score each day, so a room that has
    learned is scored as well.
 
@@ -198,7 +198,8 @@ All metrics are computed from a `TimeSeries` (`metrics.py`) of
   *stays* there for ≥ 10 continuous minutes. The dwell requirement
   prevents a controller from "settling" on a single drive-by sample.
   Returns ∞ if it never settles — a deliberate resilience signal, not a
-  number to average away.
+  number to average away. Scoring takes such a run as settling at the
+  end of its scored phase (§6).
 * **steady_state_error_K** — mean absolute error over the final 30 min;
   the offset a user would read on the thermostat once things calm down.
   Reported as a diagnostic: discomfort already contains it.
@@ -255,7 +256,12 @@ arbitrary:
   0.25·settling-ratio). Discomfort fails at a mean of 0.5 K beyond the
   oracle's, averaged over the scored phase but over at least 4 h, so a
   brief event in a short scenario still weighs; overshoot fails at +1 K
-  extra, settling at 5× the oracle's time. Discomfort carries half the
+  extra, settling at 5× the oracle's time. A run that never settles
+  counts as settling at the end of its scored phase, the least the run
+  shows: its settling penalty is never below that of a run that settles
+  just in time, and it does not depend on how far the run reaches
+  beyond the oracle's settling. Without an oracle settling, settling
+  scores nothing. Discomfort carries half the
   weight because it is the only component that sees the whole run.
   The threshold decides the order of `tpi` and `pid`, which lie 0.001
   apart at 0.5 K: at 0.25 K `pid` leads by 0.020 (0.714 against 0.694),
@@ -276,11 +282,10 @@ arbitrary:
   five measured rooms, on a `winter_weather` day 364–474 %. Within the
   scenario library the oracle moves much less per day, because a scenario
   is one event followed by a long settled tail: a median of 34 % a day,
-  104 % at the 90th percentile, so the floor binds in most scenario runs,
-  as 125 % a run did before. A fixed floor per run made the score depend
-  on the run's length: a run stretched tenfold for a slow room kept the
-  same floor over ten times the valve travel, and every modulating
-  controller's actuator score fell to 0.02–0.2. The ranking depends on
+  104 % at the 90th percentile, so the floor binds in most scenario runs.
+  A fixed floor per run would make the score depend on the run's length:
+  a run ten times as long would keep the same floor over ten times the
+  valve travel. The ranking depends on
   the floor (balanced, mean over the measured rooms):
 
   | floor % a day | `mpc_v2+prior480` | `mpc_v2` | `tpi` | `pid` | `mpc` | `no_calibration` | BangBang |
@@ -302,9 +307,13 @@ arbitrary:
   the oracle's heat over the same run; none carries a fixed amount per
   run. The energy floor (0.1 K of heat) is absolute, but it only applies
   when the oracle delivered less, and no run in the measured rooms comes
-  near it (the least is 21 K). Stretching does dilute a scenario's event
-  in a slow room, in comfort and actuator alike: the scored phase grows,
-  the event does not.
+  near it (the least is 21 K). Settling counts a run that never settles
+  as settling at its end, so a longer run does not raise its penalty
+  beyond what the run shows. A long scenario does dilute its event, in
+  comfort, actuator and energy alike: the scored phase grows, the event
+  does not. Every room runs a scenario for the same time, so the
+  dilution weighs a scenario against the others, never one room
+  against another.
 * **Energy** = 1 − max(ratio − 1, 0) on delivered heat. Failure at 2× the
   oracle's heat. When the oracle's heat is below a small floor (the
   scenario barely heated), the candidate's absolute excess over the
@@ -411,7 +420,7 @@ ignores this hunts and wears the motor.
 | `S33_ufh_asymmetric` | Underfloor with asymmetric over/undershoot cost. |
 | `S23_boiler_limited` (42 °C supply HP) | Low supply temperature — limited authority. |
 | `S29_heatpump_steady_state` | Valve sweet-spot residency for heat-pump COP. |
-| `S27_pipe_fill_after_idle` (120 s delay) | Boiler→radiator transport lag from cold. |
+| `S27_pipe_fill_after_idle` (120 s delay) | A setpoint step through the boiler→radiator transport lag. |
 | `S39_heat_pump_heating_curve` (7 d, flow 28–41 °C) | A flow temperature that a heating curve moves with the weather. |
 | `S40_heat_pump_hot_water` (S39 + 2 × 45 min a day) | A heat source that stops heating the radiators while it makes hot water. |
 
@@ -433,14 +442,13 @@ measure of the plant's capacity, in which a naive controller ties the
 oracle. The two synthetic winter weeks reach about −15 °C and therefore run
 on `PROFILE_COLD_CLIMATE`, whose radiator is sized for that design
 temperature; the median room's own radiator needs 86 % at −15 °C. A
-scenario that runs in every room is checked in each measured room, over
-the duration it is stretched to there.
+scenario that runs in every room is checked in each measured room.
 
 ### H — Lifecycle & operational (real-world operation)
 
 | Scenario | Probes |
 |---|---|
-| `S13_cold_start` (no prior state) | First-run behaviour with nothing learned. |
+| `S13_cold_start` (no prior state) | First-run behaviour with nothing learned, in a room held 5 K below the setpoint. |
 | `S24_controller_restart` (reset at 2 h) | HA-restart state rehydration mid-run. |
 | `S36_user_override` (API every 8 min) | High command throughput — must not drop updates. |
 | `S25_demand_response` (pre-heat / setback) | Grid signals shifting the setpoint. |
@@ -454,8 +462,8 @@ state handling and command throughput — and indirectly adaptation (§4).
 |---|---|
 | `S14_nightly_setback` | Setback → wake-up → setback. |
 | `S15_daily_cycle` (24 h) | Morning / away / evening / night profile. |
-| `S16_vacation` (6 d frost-protect) | Long idle then return. |
-| `S30_frost_drift_recovery` (7 d frost, recovery scored) | Recovery from deep setback. |
+| `S16_vacation` (5 d frost-protect, 11 d back) | Long idle then return. |
+| `S30_frost_drift_recovery` (7 d frost, 11 d recovery scored) | Recovery from deep setback. |
 
 *Why:* real thermostats run setback schedules; behaviour across day/night
 and after long idle is part of everyday use.
@@ -476,6 +484,105 @@ single-effect scenarios.
 | Scenario | Probes |
 |---|---|
 | `S28_indirect_trv_tado` | Offset-mode TRV behaviour as a first-class scenario (others apply the indirect-TRV wrapper instead). |
+
+### Start and length of a run
+
+**On the clock.** A scenario's events and its duration are wall-clock
+times, the same in every room: S15's setback at 22:00 comes 16 h into
+the run in the fastest room and the slowest alike, as a household's
+schedule does. A slow room answers the same event more slowly, and the
+run shows more of its tail.
+
+**From a held room.** Every run starts from the steady state that holds
+the scenario's first setpoint at its first outdoor temperature, flow
+temperature and sun (`runner.holding_start`, `plant.holding_state`): the
+room at the setpoint, the wall at rest, the radiator where the holding
+valve keeps it, the pipe's delay line full of that valve and the
+actuator at the holding command, which its hysteresis remembers. No
+warm-up of a slow room is scored. The one exception is S13: its room is
+held at 15 °C and the setpoint is 20 °C from the start. A plant that
+cannot hold its first setpoint starts where the fully open valve leaves
+the room; no scenario in the library reaches that, a service run on an
+assumed plant can.
+
+Every controller starts as one that has held the room. It is handed the
+holding command as its previous valve, and an adapter that offers
+`adopt_holding_valve` is handed it into its state, as below. It then
+holds the room for a day under the scenario's first inputs, with the
+sensor's noise but without its scheduled dropout or drift
+(`runner._hold_the_day_before`), so whatever it estimates, integrates or
+learns while holding has settled. Nothing of that day is scored; the
+scenario starts the plant afresh from the same steady state and the
+controller's clock a day on, at the same time of day. In S13 the
+controller starts cold, without that day.
+
+| adapter | what it is handed at the start |
+|---|---|
+| `pid` | the holding valve as its integral and as its last output, the bumpless transfer of a PID |
+| indirect-TRV wrappers | the holding valve as the inner controller's last command; an inner PID takes it as above |
+| `mpc_v2` and its variants | the holding valve as the applied valve of the first cycle; the disturbance observer and the Kalman filter settle during the day of holding |
+| `tpi`, `heating_power`, `default`, `aggressive`, `no_calibration`, BangBang, linear P | nothing: their output follows from the readings and their configured state; `heating_power` learns during the day of holding |
+| `mpc` (v1) | nothing: its per-bucket learned state starts empty and learns during the day of holding |
+| oracle | nothing: it holds no state |
+
+The PID's integral decides most: started without it, a PID closes the
+valve on a room at its setpoint, lets it cool and winds the integral up
+again, a day of holding does not undo that in the slower rooms, and its
+mean overall score falls from 0.860 to 0.737 (actuator 0.636 to 0.243).
+Over the first hour of holding 21 °C against 5 °C outdoor with the
+default sensor, the PID keeps the room within 0.01 K in every measured
+room, MPC v2 within 0.05–0.16 K, TPI within 0.02–0.19 K and
+`heating_power` within 0.21–0.37 K. On the fixed prior MPC v2 moves its
+valve 2 to 60 times as fast in its first six hours as on its second day
+in the same room, which the day of holding keeps out of the score. The oracle's feedforward
+assumes a linear valve: on the equal-percentage valves of S19, S20 and
+S31 it drifts 0.3–0.7 K off the held start in the first hour, although
+the plant starts still.
+
+**Long enough to settle.** A scenario about settling after a step lasts
+until the oracle has settled in every measured room (on its own plant
+where it pins one), with a scored phase at least twice the oracle's
+longest settling time, rounded up to whole hours below a day and to
+whole days above. The length is the same in every room; scores are per
+hour or per day of the run, so the length weighs a scenario's event
+against the other scenarios, not one room against another.
+`test_wall_clock_scenarios.py` holds every scenario outside the kept
+groups below to the rule.
+
+| scenario | designed | runs | oracle's longest settling | reason |
+|---|---|---|---|---|
+| S01 setpoint step 20 → 21 | 3 h | 24 h | 10.0 h (p90) | settling step |
+| S35 sample jitter | 4 h | 24 h | 10.0 h (p90) | the S01 step under jittered reports |
+| S02 setpoint step 19 → 23 | 5 h | 5 d | 53.6 h (p90) | settling step |
+| S03 frost to comfort 12 → 21 | 12 h | 9 d | 106.2 h (p90) | recovery from a deep setback takes days in a slow room; the tail is where controllers differ |
+| S04 setpoint drop 22 → 19 | 5 h | 3 d | 26.9 h (p90) | settling step |
+| S09 window open 5 min | 4 h | 7 h | 2.8 h (p70, p90) | recovery after the window |
+| S10 window open 20 min | 6 h | 2 d | 17.6 h (p70) | recovery after the window |
+| S13 cold start 15 → 20 | 6 h | 5 d | 50.7 h (p90) | recovery from a room held 5 K below |
+| S16 vacation, return to 20 | 6 d | 16 d | 128.7 h (p90) after the return | recovery from 8 °C |
+| S28 indirect-TRV step 19 → 21 | 4 h | 3 d | 26.0 h (p90) | settling step |
+| S30 frost recovery 12 → 21 | 7 d 8 h | 18 d | 123.0 h (p90) after the return | recovery from 12 °C; the week at frost stays, it is the controllers' week |
+| S05 underfloor step | 8 h | 2 d | 17.9 h | settling step on its own plant |
+| S23 42 °C supply, 15 → 21 | 12 h | 6 d | 61.6 h | recovery on its own plant |
+| S27 step through a pipe delay | 4 h | 2 d | 12.5 h | settling step on its own plant |
+| S33 underfloor asymmetric | 16 h | 2 d | 13.7 h | settling step on its own plant |
+
+Kept at their designed length:
+
+* **The rule holds already.** S06 (the oracle settles within 2.4 h of a
+  5 h phase), and S07, S08, S11, S12, S18, S21, S22, S24, S29, S31 and
+  S32, whose oracle starts in the band and never leaves it.
+* **A schedule sets the length.** S14 (setback, wake-up, setback), S15
+  (a day), S25 (a demand-response event) and S36 (a user whipping the
+  setpoint for an hour) follow a schedule on the clock; more hours would
+  add time the schedule says nothing about. Settling there is censored
+  at the run's end: the oracle settles 7.5–15.8 h into S14's 11.5 h,
+  3.4–5.1 h into S25's 6 h and 1.5–10.5 h into S36's 2 h.
+* **No settling reference.** In S17 the oracle reads the sensor bias and
+  in S19 and S20 it does not invert the valve curve, so it never
+  settles; settling scores nothing there.
+* **A weather record sets the length.** S37–S40 run their seven days;
+  past the record's end the schedule only extrapolates.
 
 ### Deliberate omissions
 
@@ -521,16 +628,9 @@ delay (`PROFILE_PIPE_DELAY`). The multi-TRV plants put three such
 radiators into the median room. `runner.MEASURED_ROOMS` names the measured
 rooms; reports mark every other plant as assumed.
 
-A scenario's timings were designed for an RC2 room of 480 min with a
-panel radiator. That room survives only as the runner's time reference:
-a run in a slower room is stretched by the ratio of room + wall + 3 ×
-radiator time constants, 6.6× for p10 up to 19.3× for p90. The weather
-weeks (S37–S40) keep their seven days (`stretches_with_plant=False`):
-their length is that of the weather record, and past its end the
-schedule only extrapolates. A scenario
-starts the wall where it holds still with the room at its initial
-temperature, as after a long time there; the 60 min pre-warm could not
-settle a wall of two to six days.
+Every run starts from the steady state that holds its first setpoint,
+the wall at rest with it, and lasts the scenario's wall-clock duration
+in every room (§7, *Start and length of a run*).
 
 ### Measured rooms
 

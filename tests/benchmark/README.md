@@ -85,7 +85,7 @@ the full default run takes about five minutes on 14 cores.
 | `uv run python -m tests.benchmark.runner --plant measured_p90` | Every scenario on one plant (`measured_p10` … `measured_p90`, `underfloor`; `all` for each) |
 | `uv run python -m tests.benchmark.runner --plant-sweep` | The measured rooms with the default sensor in every scenario and an equal-percentage valve, one matrix per room |
 | `uv run python -m tests.benchmark.service_runner` | Two weeks of service in each measured room, scored day by day ([Service runs](#service-runs-service_runner)) |
-| `uv run python -m tests.benchmark.runner --report-threshold 0.5 --heartbeat-s 3600 --learned-sensor` | A sensor that reports on a 0.5 K change or hourly, with MPC v2 past its first day |
+| `uv run python -m tests.benchmark.runner --report-threshold 0.5 --heartbeat-s 3600 --learned-sensor` | A sensor that reports on a 0.5 K change or hourly, with MPC v2 past its first days |
 
 Each scenario draws its sensor noise from a fixed seed, so every run is
 reproducible. A single seed is one realisation, though: across five
@@ -200,6 +200,12 @@ runs in production, not through the plant's truth:
   runs a cycle, on a committed reading, a changed TRV report, a setpoint
   or window change, and on the 300 s tick (not for `heating_power`). In
   between the TRV keeps the last command, written as a whole percent.
+* **Start**: every run starts with the room held at its first setpoint,
+  the wall at rest and the valve at the holding command. Every
+  controller has held the room for a day under the scenario's first
+  inputs before the scenario starts, beginning with the holding valve
+  handed over (DESIGN.md §7, *Start and length of a run*). Scenario
+  times are wall clock and the same in every room.
 
 The room sensor is the least certain part of that path. No measurement
 of a real Zigbee sensor stands behind 0.02 K: it lies between the high-
@@ -234,8 +240,9 @@ uneven steps and so counts as somewhat coarser, which is why 0.05 K of
 noise costs MPC v2 no score here (it gains 0.010) while it costs TPI
 0.077. MPC v2 on the fixed 480 min prior leads in every row.
 
-The `mpc_v2` column is MPC v2's first day. Every scenario starts with
-nothing learned, and until MPC v2 has seen three steps it treats the
+The `mpc_v2` column is MPC v2 after a single day of holding the room
+before each scenario, with nothing else learned, and until MPC v2 has
+seen three steps it treats the
 sensor as a 0.1 K one. A 0.5 K sensor in a steady room takes hours to
 show three. The `mpc_v2 learned` column starts every target bucket with
 the threshold already learned (`--learned-sensor`), which is where it
@@ -360,8 +367,8 @@ score:
 | `mpc_v2+prior480` | 0.858 | 0.966 | 0.592 | 0.986 |
 
 The 1500 min prior costs actuator wear above all. The learning moves the
-mean little within a scenario, even stretched to days and weeks in the
-measured rooms: the heat-loss rate stays within a tenth of its starting
+mean little within a scenario, even in the scenarios that run for days:
+the heat-loss rate stays within a tenth of its starting
 value, and re-identification accepts a fit only in S15 (a 24 h daily
 cycle; in all five rooms, after 14 to 35 h, at τ 751 to 2000 min) and S21
 (three randomised window openings; in p10, p70 and p90, after 12 to
@@ -397,7 +404,7 @@ run keeps one controller in one room for days, so what MPC v2 learns on
 one day (the heat-loss rate, a re-identified plant, the state of each
 target bucket) carries into the next. Each day is scored against the
 oracle on the same day, as a run of its own. A day is 86400 s in every
-room: the duration is never stretched for a slow room.
+room, and the run starts held at the first setpoint, as a scenario does.
 
 Two scenarios live in `service_scenarios.py`, outside the scenario
 library. Both start at 18 °C and keep 21 °C from 06:00 to 22:00 and
@@ -588,7 +595,11 @@ class MyAdapter:
 
 An adapter that learns the room sensor can also offer
 `adopt_sensor(sensor: SensorParams)`; with `--learned-sensor` the runner
-calls it before the first step.
+calls it before the first step. An adapter whose state carries the valve
+that holds the room, as a PID's integral does, offers
+`adopt_holding_valve(valve_percent: float)`: every run starts with the
+room held at its setpoint, and the runner hands the holding valve over
+before the day of holding that precedes the scenario.
 
 Register it in `runner.ADAPTER_FACTORIES`:
 
@@ -609,8 +620,7 @@ A scenario is a `ScenarioConfig` literal in `scenarios.py`:
 SXX_MY_SCENARIO = ScenarioConfig(
     name="SXX_my_scenario",
     description="...",
-    duration_minutes=180,
-    initial=InitialConditions(T_room=20.0, T_rad=20.0),
+    duration_minutes=24 * 60,
     plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.step(30 * 60.0, 20.0, 21.0),
     outdoor_schedule=schedules.constant(5.0),
@@ -621,10 +631,14 @@ SXX_MY_SCENARIO = ScenarioConfig(
 Add the constant to the `ALL_SCENARIOS` dict at the bottom of the file.
 A scenario on `DEFAULT_ROOM` runs in each measured room; one that sets a
 plant of its own (built on `PROFILE_MEASURED_P50`, as the heat-source
-variants in `plant.py` are) runs on that plant alone. The timings are
-written for an RC2 room of 480 min: the runner stretches the duration
-for a slower room, not the events. A scenario whose length is that of a
-schedule record, as a weather week's, sets `stretches_with_plant=False`.
+variants in `plant.py` are) runs on that plant alone. Times are wall
+clock and the same in every room. The run starts from the steady state
+that holds the first setpoint, after the controller has held it for a
+day; `initial_room_temperature` holds the room at another temperature
+and starts the controller cold, without that day. A scenario about
+settling has to outlast the oracle's settling in every measured room
+twice over (DESIGN.md §7, *Start and length of a run*;
+`test_wall_clock_scenarios.py` checks it).
 Schedule shape generators (`step`, `ramp`, `pulse`, `piecewise_step`,
 `sinus_diurnal`, `stochastic_windows`, `solar_trapezoid`) live in
 `schedules.py`.
