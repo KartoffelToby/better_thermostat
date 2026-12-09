@@ -38,6 +38,7 @@ def _m(rmse: float = 0.1, integral: float = 100.0, cycles: int = 10) -> MetricVa
         valve_sweet_spot_residency_percent=50.0,
         discomfort_K_h=0.0,
         transient_duration_h=2.0,
+        run_duration_h=3.0,
     )
 
 

@@ -19,8 +19,9 @@ Failure thresholds are chosen so the score scale is interpretable:
   scored phase (at least 4 h). Overshoot saturates at 1 K extra,
   settling at 5× the oracle's. A single saturated component costs its
   weight; comfort reaches 0 only when all three saturate
-* Actuator: a controller with ≥ 5× oracle's total valve travel scores ≤ 0;
-  below a small travel floor the excess is scored against the floor
+* Actuator: valve travel per day of the run; a controller with ≥ 5× the
+  oracle's travel per day scores 0; below a small floor per day the excess
+  is scored against the floor
 * Energy: heat delivered to the room beyond the oracle's — ≥ 2× the
   oracle's heat scores 0. Heating less earns no extra credit: where it
   misses the setpoint, comfort counts that
@@ -200,22 +201,36 @@ def comfort_score(metrics: MetricValues, oracle: MetricValues) -> float:
     return 1.0 - penalty
 
 
-#: Valve travel (Σ|Δu|, percent) below which an oracle's run counts as
-#: practically idle. Excess travel is scored against this floor instead of
-#: the oracle's own travel, so the score stays continuous as the oracle's
-#: travel approaches zero: against an idle oracle a candidate reaches 0 at
-#: four floors (500 %), against a busy one at five times the oracle.
-_ACTUATOR_FLOOR_PCT = 125.0
+#: Valve travel per day (Σ|Δu|, percent per 24 h) below which an oracle
+#: counts as practically idle. Excess travel is scored against this floor
+#: instead of the oracle's own travel, so the score stays continuous as the
+#: oracle's travel approaches zero: against an idle oracle a candidate
+#: reaches 0 at four floors, against a busy one at five times the oracle.
+#: DESIGN.md §6 gives the data behind the value.
+ACTUATOR_FLOOR_PCT_PER_DAY = 200.0
+
+_HOURS_PER_DAY = 24.0
+
+
+def valve_travel_per_day(metrics: MetricValues) -> float:
+    """Return the run's valve travel per 24 h, in percent.
+
+    A run of a single sample spans no time and moved nothing; it returns 0.
+    """
+    if metrics.run_duration_h <= 0.0:
+        return 0.0
+    return metrics.total_valve_travel_percent * _HOURS_PER_DAY / metrics.run_duration_h
 
 
 def actuator_score(metrics: MetricValues, oracle: MetricValues) -> float:
-    """Score total valve travel relative to the oracle.
+    """Score valve travel per day relative to the oracle's.
 
-    Failure threshold: 4× the larger of the oracle's travel and
-    ``_ACTUATOR_FLOOR_PCT`` in excess of the oracle's travel. Cycle count
-    is *not* used directly — see DESIGN.md §5 (actuator metric):
-    tracking-precise controllers (oracle) cycle many small times; total
-    travel is the honest wear/battery proxy.
+    Travel is taken per 24 h of the run, so a run's length does not change
+    the score of the same daily behaviour. Failure threshold: 4× the larger
+    of the oracle's travel per day and ``ACTUATOR_FLOOR_PCT_PER_DAY`` in
+    excess of the oracle's. Cycle count is *not* used directly — see
+    DESIGN.md §5 (actuator metric): tracking-precise controllers (oracle)
+    cycle many small times; total travel is the honest wear/battery proxy.
 
     Parameters
     ----------
@@ -229,10 +244,10 @@ def actuator_score(metrics: MetricValues, oracle: MetricValues) -> float:
     float
         Actuator score in 0..1.
     """
-    excess = max(
-        0.0, metrics.total_valve_travel_percent - oracle.total_valve_travel_percent
-    )
-    scale = 4.0 * max(oracle.total_valve_travel_percent, _ACTUATOR_FLOOR_PCT)
+    candidate_per_day = valve_travel_per_day(metrics)
+    oracle_per_day = valve_travel_per_day(oracle)
+    excess = max(0.0, candidate_per_day - oracle_per_day)
+    scale = 4.0 * max(oracle_per_day, ACTUATOR_FLOOR_PCT_PER_DAY)
     return _clamp_01(1.0 - excess / scale)
 
 

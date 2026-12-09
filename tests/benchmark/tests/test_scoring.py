@@ -7,14 +7,16 @@ import math
 
 import pytest
 
-from tests.benchmark.metrics import MetricValues
+from tests.benchmark.metrics import MetricValues, TimeSeries, compute_metrics
 from tests.benchmark.scoring import (
+    ACTUATOR_FLOOR_PCT_PER_DAY,
     PROFILES,
     UserProfile,
     actuator_score,
     comfort_score,
     compute_scores,
     energy_score,
+    valve_travel_per_day,
 )
 
 
@@ -34,6 +36,8 @@ def _zero_metrics(**overrides) -> MetricValues:
         valve_sweet_spot_residency_percent=0.0,
         discomfort_K_h=0.0,
         transient_duration_h=8.0,
+        # A day, so travel in these tests reads as travel per day.
+        run_duration_h=24.0,
     )
     return replace(base, **overrides)
 
@@ -145,9 +149,11 @@ def test_actuator_score_less_travel_than_oracle_scores_one():
 def test_actuator_score_handles_low_oracle_travel():
     """When the oracle barely moved, the candidate is compared against a floor."""
     oracle = _zero_metrics(total_valve_travel_percent=0.5)
-    candidate = _zero_metrics(total_valve_travel_percent=250.0)
-    # Floor of 500 → 250/500 = 0.5 penalty → score 0.5
-    assert 0.4 < actuator_score(candidate, oracle) < 0.6
+    candidate = _zero_metrics(
+        total_valve_travel_percent=0.5 + 2.0 * ACTUATOR_FLOOR_PCT_PER_DAY
+    )
+    # Two floors of excess against four → score 0.5.
+    assert actuator_score(candidate, oracle) == pytest.approx(0.5)
 
 
 def test_actuator_score_is_continuous_as_oracle_travel_approaches_zero():
@@ -159,15 +165,65 @@ def test_actuator_score_is_continuous_as_oracle_travel_approaches_zero():
     assert above > 0.9
 
 
-def test_actuator_score_against_idle_oracle_fails_at_500_percent():
-    """An idle oracle still lets a candidate spend up to 500 % of travel."""
+def test_actuator_score_against_idle_oracle_fails_at_four_floors_a_day():
+    """An idle oracle still lets a candidate spend four floors of travel a day."""
     idle = _zero_metrics(total_valve_travel_percent=0.0)
     assert actuator_score(
-        _zero_metrics(total_valve_travel_percent=500.0), idle
+        _zero_metrics(total_valve_travel_percent=4.0 * ACTUATOR_FLOOR_PCT_PER_DAY), idle
     ) == pytest.approx(0.0)
     assert actuator_score(
-        _zero_metrics(total_valve_travel_percent=250.0), idle
+        _zero_metrics(total_valve_travel_percent=2.0 * ACTUATOR_FLOOR_PCT_PER_DAY), idle
     ) == pytest.approx(0.5)
+
+
+def test_actuator_score_takes_travel_per_day() -> None:
+    """Twice the travel over twice the time is the same travel per day."""
+    oracle = _zero_metrics(total_valve_travel_percent=50.0)
+    candidate = _zero_metrics(total_valve_travel_percent=300.0)
+    longer = {"run_duration_h": 48.0}
+    assert valve_travel_per_day(replace(candidate, **longer)) == pytest.approx(150.0)
+    assert actuator_score(
+        replace(candidate, total_valve_travel_percent=600.0, **longer),
+        replace(oracle, total_valve_travel_percent=100.0, **longer),
+    ) == pytest.approx(actuator_score(candidate, oracle))
+
+
+def test_a_run_without_duration_moved_nothing() -> None:
+    """A single sample spans no time and gives no travel per day."""
+    assert valve_travel_per_day(_zero_metrics(run_duration_h=0.0)) == 0.0
+
+
+def _days_of_service(days: int, valve_per_hour: list[float]) -> MetricValues:
+    """Return the metrics of ``days`` identical days of a valve pattern."""
+    step_s = 300.0
+    samples = int(days * 86400 / step_s) + 1
+    t_s = [i * step_s for i in range(samples)]
+    valve = [valve_per_hour[int(t // 3600) % len(valve_per_hour)] for t in t_s]
+    series = TimeSeries(
+        t_s=t_s,
+        T_room=[21.0] * samples,
+        T_setpoint=[21.0] * samples,
+        valve_percent=valve,
+        heat_to_room_K_per_min=[0.01] * samples,
+    )
+    return compute_metrics(series, 0.0)
+
+
+@pytest.mark.parametrize("candidate_moves", [4.0, 12.0])
+def test_actuator_score_does_not_depend_on_the_run_length(
+    candidate_moves: float,
+) -> None:
+    """The same daily valve behaviour scores the same over one day and five."""
+    oracle_day = [20.0] * 6 + [40.0] * 12 + [20.0] * 6
+    candidate_day = [20.0 + candidate_moves * (h % 2) for h in range(24)]
+    one_day = actuator_score(
+        _days_of_service(1, candidate_day), _days_of_service(1, oracle_day)
+    )
+    five_days = actuator_score(
+        _days_of_service(5, candidate_day), _days_of_service(5, oracle_day)
+    )
+    assert 0.0 < five_days < 1.0
+    assert five_days == pytest.approx(one_day, abs=0.01)
 
 
 # ---------- Energy score ----------

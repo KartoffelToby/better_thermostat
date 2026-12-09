@@ -112,6 +112,9 @@ class MetricValues:
     # Actuator-longevity proxy: Σ|Δu_pct| across the whole run, so small
     # wiggles add up even if they never reverse direction.
     total_valve_travel_percent: float
+    # Time the whole-run metrics (valve travel, delivered heat) span, from
+    # the first sample to the last, in hours.
+    run_duration_h: float
     # Asymmetric comfort accounting in K·h (BOPTEST tdis_tot split), useful
     # where overshoot and undershoot have different cost. Integrated over
     # the transient phase only.
@@ -339,6 +342,9 @@ def compute_metrics(series: TimeSeries, transient_start_s: float) -> MetricValue
         integral_valve_percent_minutes=_compute_integral_valve(series),
         delivered_heat_K=_compute_delivered_heat(series),
         total_valve_travel_percent=_compute_total_valve_travel(series),
+        run_duration_h=(
+            (series.t_s[-1] - series.t_s[0]) / 3600.0 if series.t_s else 0.0
+        ),
         time_above_setpoint_K_h=above_K_h,
         time_below_setpoint_K_h=below_K_h,
         discomfort_K_h=_compute_discomfort_K_h(series, transient_start_s),
