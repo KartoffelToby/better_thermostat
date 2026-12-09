@@ -109,35 +109,126 @@ entirely on the house and the disturbance — 0.3 K on a fast small room in
 a gentle step is poor; 0.3 K on a leaky house during a −15 K cold snap is
 excellent. Comparing raw metrics across scenarios is meaningless.
 
-So every scenario is *also* run by an **`IdealOracle`**, a controller
-that knows the plant's exact parameters, inverts them for its
-feedforward and adds proportional feedback on the true room
-temperature. Its metrics define the per-scenario reference:
+So every scenario is *also* run by a **reference**: four runs of
+`IdealOracleAdapter` (`adapters/oracle.py`) on the same plant. Its metrics
+define the per-scenario reference:
 
-* Oracle's value → score **1.0**
+* The reference's value → score **1.0**
 * A controller at the **failure threshold** (§6) → score **0.0**
 * Linear interpolation in between, clamped to `[0, 1]`
 
 This makes scores comparable *across* scenarios and houses: 0.85 always
-means "85 % of the way from the failure threshold to the oracle, in this
-specific situation". The oracle normalises against itself, so it scores
-**1.0** by construction.
+means "85 % of the way from the failure threshold to the reference, in
+this specific situation".
 
-The oracle is a strong reference, not an upper bound. Its feedforward
-does not see sun, open windows or a non-linear valve, and its feedback
-is proportional only, so those disturbances leave it a steady-state
-error. Candidates beat its discomfort in 437 of 1140 runs (38 %, for
-`mpc_v2`, `tpi`, `pid`, `mpc`, `heating_power` and BangBang in the five
-measured rooms); the clamp then scores them 1.0, so a 1.0 means "at least as
-good as the oracle", not "perfect". An integral term would sharpen the
-reference only a little: at 50 % per K·h it removes a tenth of the
-oracle's discomfort (33.8 → 30.8 K·h on average over the runs in the
-measured rooms) and adds a quarter to its valve travel (60 → 74 % a
-day), which loosens the actuator yardstick. The oracle feeds back on the true room temperature,
-so sensor lag and noise do not weaken the reference. A sensor's
-calibration error (bias, drift) is the one fault it shares with the
-candidates: nothing can observe it without a second reference, so the
-fault scenarios score what a controller adds on top of it.
+### The reference is a bound on comfort
+
+A candidate that beats the reference scores 1.0 through the clamp, so a
+reference that can be beaten says nothing about the candidates that beat
+it: "better than the reference" would not mean "better". The reference is
+therefore built to be at least as comfortable as any controller of the
+plant can be, in every run, component by component.
+
+Each run is a receding-horizon optimiser that knows what no real
+controller knows: the simulated plant itself (its parameters, its full
+state with the radiator and the wall, the true room temperature behind
+the sensor), the actuator's curve and the pipe delay. It decides the
+radiator's heat input, in which the plant is linear, so the plan is a
+quadratic programme on the exact discrete plant, solved with `daqp`. The
+plan reaches three days ahead in blocks of 2 min for the first half hour,
+then 10 min to 4 h, 30 min to 12 h and 3 h to 72 h; it samples the room
+at the end of each block and is solved again every 30 min. The valve
+fraction that delivers the planned heat follows from the radiator's
+temperature at each step, and the actuator's curve turns it into a
+command, so non-linear valves, deadbands and hysteresis cost the
+reference no more than their physics does. While a window is open or the
+heat source pauses, the radiator takes no heat from it, as from every
+candidate.
+
+Three of the runs are clairvoyant: they know the scenario's whole future
+(setpoint, outdoor temperature, sun, windows, heat-source pauses, flow
+temperature). Each minimises one comfort component of the scored phase
+first and discomfort second, because no single controller is best in
+all three. Against the 5-minute window of S09 in the fastest room, the
+run that minimises discomfort heats the room 1.4 K above the setpoint
+before the window opens, which is an overshoot; the run that minimises
+overshoot heats nothing ahead and pays five times the discomfort (1.18
+against 0.23 K·h).
+
+| run | minimises first |
+|---|---|
+| `ideal_oracle:discomfort` | the deviation beyond the comfort band over the scored phase |
+| `ideal_oracle:overshoot` | the largest excess over the setpoint in the scored phase |
+| `ideal_oracle:settling` | the time until the room enters the band to stay: until it has settled, being outside the band weighs the more the sooner it is |
+
+Before the scored phase these runs weigh discomfort at a thousandth, so
+they do whatever helps the scored phase: they heat before a setpoint step
+and before a window opens. Each comfort component of the reference is the
+best value any of the four runs reaches in it (`runner.reference_metrics`).
+
+The clairvoyant runs control the true room temperature, so a sensor's
+calibration error (S17's bias, S18's drift) is not theirs: they hold the
+room at the setpoint. A reference that shared the fault, holding the room
+where the sensor reads the setpoint, could be beaten by a controller that
+errs the other way, so in S17 and S18 discomfort is scored against the
+room the sensor misleads every candidate about: the fault costs comfort.
+
+**The yardsticks of valve travel and energy.** The clairvoyant runs
+spend whatever the scored phase gains from, and nothing before it counts
+against them: through S16's vacation the discomfort run keeps the room
+warm for the return and delivers 617 K of heat on average over the
+rooms, where a controller that keeps the vacation setpoint delivers
+583 K. Their valve travel and heat measure that strategy, not what
+following the scenario takes. The fourth run, `ideal_oracle`
+(`tracking`), knows the plant as the others do but not the future: it
+plans as if every input stayed at its present value, plans again as soon
+as one moves (the outdoor temperature by 0.5 K, the sun by a twentieth),
+and holds the room where the sensor reads the setpoint, as a controller
+must that cannot see the sensor's calibration error. Its valve travel
+and its heat are the actuator and energy yardsticks: what a controller
+that knows the room needs to move and spend to follow the scenario as it
+comes. It scores 1.0 on both by construction. Its comfort
+is that of the best controller without foresight, and it is no bound:
+over the matrix below, candidates beat its discomfort beyond the
+tolerance in 115 runs, its overshoot in 304 and its settling in 102.
+
+**How far it holds.** Over the default matrix — the five measured rooms,
+all 38 scenarios and `mpc_v2`, `mpc_v2+prior480`, `tpi`, `pid`, `mpc`,
+`heating_power`, BangBang, linear P, `default`, `aggressive` and
+`no_calibration`, 1694 runs — no candidate beats the reference's
+discomfort; 178 runs beat its overshoot, by at most 0.072 K, and one beats
+its settling, by 1 min. A feedback oracle that inverts the plant's steady
+state and feeds back proportionally on the true room
+(`SteadyStateOracleAdapter`, the reference of the multi-TRV matrices) is
+beaten in the same runs 686 times on discomfort, by up to 0.48 K on
+average over the scored phase, 332 times on overshoot, by up to 2.8 K,
+and 459 times on settling, by up to 28 h. The plan's blocks and its
+sampling at their ends leave the reference a little short of the true
+optimum, so a candidate counts as beating it only beyond a tolerance
+(`scoring.beaten_components`): 0.005 K of discomfort averaged over the
+scored phase, 0.1 K of overshoot, 2 min of settling.
+`test_reference_bound.py` and the ceiling check of
+`test_regression_gate.py` hold the tolerances.
+
+**What a bound costs.** A 1.0 in comfort means "as good as the best a
+controller of this plant can do in that component", which no controller
+reaches in a scenario whose components trade off — the reference's own
+runs included. Where foresight helps, the gap between the bound and any
+controller without it is large and much the same for all of them. The
+reference settles the small steps of S01, S35 and S27 within minutes by
+heating ahead of them, so most candidates reach the settling
+component's failure, five times the reference's settling, there. In S16
+and S30 it has the room warm when the occupants return: nearly every
+candidate reaches the settling failure, and discomfort saturates too,
+in S16 from the median room on and in S30 in the two slowest rooms.
+That lowers every candidate's comfort score in those scenarios and
+leaves less of the scale to tell them apart there.
+
+The multi-TRV matrices keep the steady-state oracle on an equivalent
+single radiator: the reference reads a single-TRV plant only. Service
+runs score each day against the same four runs over the whole service;
+the clairvoyant runs bound the service as a whole and each day only as
+far as the day is what their plan works for.
 
 ---
 
@@ -210,8 +301,8 @@ All metrics are computed from a `TimeSeries` (`metrics.py`) of
 
 * **total_valve_travel_percent** = Σ|Δu| over the run, scored per 24 h
   of the run (`run_duration_h`). This — not cycle count
-  — is the headline wear/battery proxy. A precise controller (the oracle
-  included) makes *many small* moves; counting "cycles" would punish it
+  — is the headline wear/battery proxy. A precise controller (the
+  reference included) makes *many small* moves; counting "cycles" would punish it
   for being smooth. Summed absolute travel is the honest measure: every
   millimetre of motor movement costs the same battery regardless of
   whether it reverses direction.
@@ -224,11 +315,11 @@ All metrics are computed from a `TimeSeries` (`metrics.py`) of
   the radiators delivered to the room, expressed as the room-air
   temperature rise it would cause without losses. Taken from the plant, so
   deadband, stiction and pipe delay count as they act on the room.
-  Scored one-sided against the oracle's optimum (§6): heat beyond it is
-  waste; heat below it earns no extra credit. It is usually a missed
-  setpoint, which comfort scores once, in the dimension the user feels
-  it in; where the oracle over-heats, as under sun, it is a saving the
-  score does not reward.
+  Scored one-sided against the heat of the reference's run without
+  foresight (§3, §6): heat beyond it is waste; heat below it earns no
+  extra credit. It is usually a missed setpoint, which comfort scores
+  once, in the dimension the user feels it in; where the reference heats
+  more, as under sun, it is a saving the score does not reward.
 * **integral_valve_percent_minutes** = ∫ valve% dt of the commanded valve.
   Reported as a diagnostic, *not* scored: it charges a valve the actuator
   never opened, and it overstates a wide-open valve, because a hotter
@@ -248,9 +339,11 @@ All metrics are computed from a `TimeSeries` (`metrics.py`) of
 
 ## §6 — Scoring: thresholds and profiles
 
-Each dimension maps its metrics to `[0, 1]` against the oracle, with
-**failure thresholds** chosen so the scale is interpretable rather than
-arbitrary:
+Each dimension maps its metrics to `[0, 1]` against the reference (§3):
+each comfort component against the clairvoyant bound, valve travel and
+heat against the run without foresight. **Failure thresholds** are chosen
+so the scale is interpretable rather than arbitrary. Where the text below
+says "oracle", it means that reference:
 
 * **Comfort** = 1 − (0.5·discomfort-excess + 0.25·overshoot-excess +
   0.25·settling-ratio). Discomfort fails at a mean of 0.5 K beyond the
@@ -372,7 +465,7 @@ against a moving load.
 *Why:* open windows are the classic TRV failure mode (the valve opens
 fully against the cold air). Better Thermostat turns every TRV off while
 a window is open, whatever the calibration mode, so the runner closes
-the valve for every controller, the oracle included, for as long as the
+the valve for every controller, the reference included, for as long as the
 window is open. The controller still runs and is told the window is
 open. What these scenarios score is how each controller brings the room
 back once the window closes, and what its state carries through the
@@ -431,15 +524,17 @@ S39 and S40 run on `PROFILE_HEAT_PUMP_CURVE`, whose radiator is sized for
 low flow temperatures (three times the median room's radiator-to-room
 coupling). Its `T_water` of 35 °C is the nominal flow temperature; the scenario's `flow_temperature_schedule` sets the water that
 actually reaches the radiator, and `heat_delivery_schedule` switches the
-heat off. The oracle reads the actual flow temperature from the context,
-so the two scenarios score a controller against one that knows it.
+heat off. The reference reads the actual flow temperature and the pauses
+from the scenario, so the two scenarios score a controller against one
+that knows them.
 
-Every scenario leaves the oracle headroom: its steady-state valve stays at
+Every scenario leaves headroom: the steady-state valve that holds the
+setpoint (`SteadyStateOracleAdapter.steady_state_valve_percent`) stays at
 or below 90 % at every five-minute sample of the setpoint and outdoor
 temperature the scenario visits (`test_scenario_feasibility.py`). A setpoint the plant cannot hold
 saturates every controller at a fully open valve and turns the run into a
 measure of the plant's capacity, in which a naive controller ties the
-oracle. The two synthetic winter weeks reach about −15 °C and therefore run
+reference. The two synthetic winter weeks reach about −15 °C and therefore run
 on `PROFILE_COLD_CLIMATE`, whose radiator is sized for that design
 temperature; the median room's own radiator needs 86 % at −15 °C. A
 scenario that runs in every room is checked in each measured room.
@@ -523,7 +618,7 @@ controller starts cold, without that day.
 | `mpc_v2` and its variants | the holding valve as the applied valve of the first cycle; the disturbance observer and the Kalman filter settle during the day of holding |
 | `tpi`, `heating_power`, `default`, `aggressive`, `no_calibration`, BangBang, linear P | nothing: their output follows from the readings and their configured state; `heating_power` learns during the day of holding |
 | `mpc` (v1) | nothing: its per-bucket learned state starts empty and learns during the day of holding |
-| oracle | nothing: it holds no state |
+| reference runs | nothing, and no day of holding: they read the plant itself and keep no history |
 
 The PID's integral decides most: started without it, a PID closes the
 valve on a room at its setpoint, lets it cool and winds the integral up
@@ -534,20 +629,25 @@ default sensor, the PID keeps the room within 0.01 K in every measured
 room, MPC v2 within 0.05–0.16 K, TPI within 0.02–0.19 K and
 `heating_power` within 0.21–0.37 K. On the fixed prior MPC v2 moves its
 valve 2 to 60 times as fast in its first six hours as on its second day
-in the same room, which the day of holding keeps out of the score. The oracle's feedforward
-assumes a linear valve: on the equal-percentage valves of S19, S20 and
-S31 it drifts 0.3–0.7 K off the held start in the first hour, although
-the plant starts still.
+in the same room, which the day of holding keeps out of the score. The
+reference's run without foresight keeps the held room within 0.05 K for
+the first hour of every scenario that starts held, non-linear valves
+included (`test_wall_clock_scenarios.py`).
 
 **Long enough to settle.** A scenario about settling after a step lasts
-until the oracle has settled in every measured room (on its own plant
-where it pins one), with a scored phase at least twice the oracle's
-longest settling time, rounded up to whole hours below a day and to
+until a controller without foresight that knows the plant has settled in
+every measured room (on its own plant where it pins one), with a scored
+phase at least twice its longest settling time, rounded up to whole hours below a day and to
 whole days above. The length is the same in every room; scores are per
 hour or per day of the run, so the length weighs a scenario's event
 against the other scenarios, not one room against another.
 `test_wall_clock_scenarios.py` holds every scenario outside the kept
-groups below to the rule.
+groups below to the rule, against the reference's run without foresight.
+The settling times in the table and the list below are those of the
+steady-state oracle (`SteadyStateOracleAdapter`); the run without
+foresight settles within the rule in every room. For S20 the table gives
+the run without foresight: the steady-state oracle does not invert S20's
+valve curve and never settles there.
 
 | scenario | designed | runs | oracle's longest settling | reason |
 |---|---|---|---|---|
@@ -566,21 +666,22 @@ groups below to the rule.
 | S23 42 °C supply, 15 → 21 | 12 h | 6 d | 61.6 h | recovery on its own plant |
 | S27 step through a pipe delay | 4 h | 2 d | 12.5 h | settling step on its own plant |
 | S33 underfloor asymmetric | 16 h | 2 d | 13.7 h | settling step on its own plant |
+| S20 valve deadband, 20 → 21 | 3 h | 4 h | 1.6 h (p90) | settling step on a deadband valve |
 
 Kept at their designed length:
 
 * **The rule holds already.** S06 (the oracle settles within 2.4 h of a
-  5 h phase), and S07, S08, S11, S12, S18, S21, S22, S24, S29, S31 and
-  S32, whose oracle starts in the band and never leaves it.
+  5 h phase), and S07, S08, S11, S12, S18, S19, S21, S22, S24, S29, S31
+  and S32, whose oracle starts in the band and never leaves it.
 * **A schedule sets the length.** S14 (setback, wake-up, setback), S15
   (a day), S25 (a demand-response event) and S36 (a user whipping the
   setpoint for an hour) follow a schedule on the clock; more hours would
   add time the schedule says nothing about. Settling there is censored
   at the run's end: the oracle settles 7.5–15.8 h into S14's 11.5 h,
   3.4–5.1 h into S25's 6 h and 1.5–10.5 h into S36's 2 h.
-* **No settling reference.** In S17 the oracle reads the sensor bias and
-  in S19 and S20 it does not invert the valve curve, so it never
-  settles; settling scores nothing there.
+* **No settling reference.** In S17 the run without foresight holds the
+  room where the biased sensor reads the setpoint, 0.5 K below it, so it
+  never settles and the rule has nothing to hold.
 * **A weather record sets the length.** S37–S40 run their seven days;
   past the record's end the schedule only extrapolates.
 
@@ -761,8 +862,11 @@ quantisation model real valve imperfections (the §7-F family).
 Read the matrix top-down with three anchors (full tables in
 [`README.md`](README.md#how-to-read-the-results)):
 
-* **Oracle = 1.0** — the reference. It normalises against itself, so it
-  scores 1.0 on every scenario by construction.
+* **1.0** — as good as the reference in that dimension. In comfort the
+  reference is a clairvoyant bound (§3): no controller reaches 1.0 where
+  the comfort components trade off or foresight helps, the reference's
+  own run without foresight (`ideal_oracle` in the matrix) included,
+  which scores 1.0 in actuator and energy by construction.
 * **BangBang** — the noise floor. A naive on/off controller; anything
   near it has a real problem.
 * **Production controllers** — the realistic band between the two. The
@@ -785,12 +889,14 @@ Then read *across* the dimension columns, not just `overall`:
 * **It is a simulation.** The room is a 2–3 state RC model; real buildings
   have distributed mass, infiltration, and multi-zone coupling. Trust the
   *relative ranking* far more than the absolute scores.
-* **The oracle cheats.** It is a definition of "achievable with perfect
-  knowledge", not a deployable controller, and a reference rather than
-  an upper bound: candidates beat it on some runs.
+* **The reference cheats.** It is a definition of "achievable with
+  perfect knowledge and foresight", not a deployable controller. In
+  comfort it is a bound, within the tolerances of §3; the distance to it
+  includes what foresight buys, which no controller without a forecast
+  can close.
 * **Scoring is opinionated.** A controller can win `balanced` and lose
   `longevity_first`. There is no profile-free "best".
-* **Energy scores over-heating only.** Heat below the oracle's earns no
+* **Energy scores over-heating only.** Heat below the reference's earns no
   extra credit: a missed setpoint is charged once, in comfort, and a
   saving under sun goes unrewarded. If you would trade comfort for
   savings, read the columns separately.
