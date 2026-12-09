@@ -120,7 +120,30 @@ def test_main_plant_override_runs_against_named_plant():
         ]
     )
     assert rc == 0
-    assert "[plant=underfloor]" in _out
+    assert "[plant=underfloor (assumed)]" in _out
+    assert "Assumed plant: these rows rank no controller." in _out
+    assert " *linear_p" not in _out
+
+
+def test_main_labels_a_measured_plant_measured_and_ranks_it():
+    rc, out = _run(
+        [
+            "--controller",
+            "linear_p",
+            "--scenario",
+            "S01_setpoint_step_small",
+            "--plant",
+            "measured_p10",
+            "--stabilisation-min",
+            "0",
+            "--step-s",
+            "120",
+        ]
+    )
+    assert rc == 0
+    assert "[plant=measured_p10 (measured)]" in out
+    assert "rank no controller" not in out
+    assert " *linear_p" in out
 
 
 @pytest.mark.parametrize(

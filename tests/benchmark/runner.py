@@ -766,7 +766,13 @@ def _blocks(args: argparse.Namespace) -> list[_Block] | str:
     for name in names:
         if name not in PLANT_PROFILES:
             return name
-    return [_Block(f"plant={name}", name, False) for name in names]
+    return [_Block(_plant_label(name), name, False) for name in names]
+
+
+def _plant_label(name: str) -> str:
+    """Return a ``--plant`` block's label, which says where the plant comes from."""
+    provenance = "measured" if is_measured(name) else "assumed"
+    return f"plant={name} ({provenance})"
 
 
 def _block_cell(
@@ -1047,9 +1053,11 @@ def main(argv: list[str] | None = None) -> int:
     elif args.plant:
         # One labelled matrix per plant: averaging unrelated plants into one
         # row would hide which plant a result came from.
-        for label, items in by_block.items():
-            print(f"\n[{label}]")
-            print(render_score_matrix(items, profile))
+        for block in blocks:
+            items = by_block[block.label]
+            print(f"\n[{block.label}]")
+            ranks = block.plant is not None and is_measured(block.plant)
+            print(render_score_matrix(items, profile, ranks=ranks))
             if args.per_scenario:
                 print(render_per_scenario(items, profile))
     else:

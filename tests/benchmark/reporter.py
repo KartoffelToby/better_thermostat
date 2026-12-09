@@ -99,7 +99,12 @@ def score_results(
 def average_over_seeds(
     per_seed: list[list[ScoredResult]],
 ) -> tuple[list[ScoredResult], list[ScoredResult]]:
-    """Average each (block, controller, scenario) cell over several noise seeds.
+    """Average each cell over several noise seeds.
+
+    Every seed lists the same cells in the same order, and a cell is its
+    position in that list. Two runs that share a block, controller label
+    and scenario stay two cells: the vendor presets of an indirect TRV all
+    carry the label ``<inner>+indirect_trv``.
 
     Parameters
     ----------
@@ -112,15 +117,20 @@ def average_over_seeds(
     tuple of list of ScoredResult
         The cells with their scores averaged over the seeds, and the same
         cells carrying each score's spread (max − min) instead.
+
+    Raises
+    ------
+    ValueError
+        If the seeds do not list the same cells in the same order.
     """
-    cells: dict[tuple[str, str, str], list[ScoredResult]] = {}
-    for run in per_seed:
-        for sr in run:
-            key = (sr.block_label, sr.controller, sr.scenario)
-            cells.setdefault(key, []).append(sr)
+    cells = list(zip(*per_seed, strict=True))
+    for group in cells:
+        labels = {(sr.block_label, sr.controller, sr.scenario) for sr in group}
+        if len(labels) != 1:
+            raise ValueError(f"seeds list different cells: {sorted(labels)}")
     means: list[ScoredResult] = []
     spreads: list[ScoredResult] = []
-    for group in cells.values():
+    for group in cells:
         dims = {
             d: [getattr(sr.scores, d) for sr in group]
             for d in ("comfort", "actuator", "energy", "overall")
@@ -154,13 +164,17 @@ def _stdev(values: list[float]) -> float:
     return statistics.pstdev(finite) if len(finite) >= 2 else 0.0
 
 
-def render_score_matrix(scored: list[ScoredResult], profile: UserProfile) -> str:
+def render_score_matrix(
+    scored: list[ScoredResult], profile: UserProfile, *, ranks: bool = True
+) -> str:
     """Per-controller mean (comfort, actuator, energy, overall) ranking.
 
     Each metric column is followed by a ``σ`` column — the population
     standard deviation of that metric across the controller's scenarios.
     High σ means the mean hides big per-scenario swings (one bad
-    scenario dragging the row down, or vice versa).
+    scenario dragging the row down, or vice versa). With ``ranks`` false
+    the plant is assumed: the rows carry no best marker and the header
+    says they rank nothing.
     """
     by_ctrl: dict[str, list[ScoredResult]] = {}
     for sr in scored:
@@ -199,6 +213,8 @@ def render_score_matrix(scored: list[ScoredResult], profile: UserProfile) -> str
     lines.append(
         "σ = population stdev across scenarios (lower = steadier per dimension)."
     )
+    if not ranks:
+        lines.append("Assumed plant: these rows rank no controller.")
     lines.append("=" * width)
     lines.append(
         f"  {'controller':<18}"
@@ -210,7 +226,7 @@ def render_score_matrix(scored: list[ScoredResult], profile: UserProfile) -> str
     )
     lines.append("  " + "-" * (width - 4))
     for row in rows:
-        marker = " *" if row.controller == rows[0].controller else "  "
+        marker = " *" if ranks and row.controller == rows[0].controller else "  "
         lines.append(
             f"{marker}{row.controller:<18}"
             f"{row.overall_mean:>9.3f}{row.overall_stdev:>7.3f}"
