@@ -17,8 +17,9 @@ Failure thresholds are chosen so the score scale is interpretable:
   settling (0.25). Discomfort is the deviation beyond the ±0.2 K band in
   K·h; it saturates at 0.5 K beyond the oracle's, averaged over the
   scored phase (at least 4 h). Overshoot saturates at 1 K extra,
-  settling at 5× the oracle's. A single saturated component costs its
-  weight; comfort reaches 0 only when all three saturate
+  settling at 5× the oracle's; a run that never settles counts as
+  settling at the end of the scored phase. A single saturated component
+  costs its weight; comfort reaches 0 only when all three saturate
 * Actuator: valve travel per day of the run; a controller with ≥ 5× the
   oracle's travel per day scores 0; below a small floor per day the excess
   is scored against the floor
@@ -128,8 +129,8 @@ def _clamp_01(x: float) -> float:
 _ABS_SETTLING_FAILURE_MIN = 5.0
 
 
-def _settling_ratio(metric: float, oracle: float) -> float:
-    """Settling-time ratio with sensible inf handling.
+def _settling_ratio(metric: float, oracle: float, scored_min: float) -> float:
+    """Settling-time ratio, with a run that never settles censored at its end.
 
     Parameters
     ----------
@@ -137,20 +138,24 @@ def _settling_ratio(metric: float, oracle: float) -> float:
         Candidate controller's settling time in minutes (may be inf).
     oracle : float
         Oracle's settling time in minutes (may be inf).
+    scored_min : float
+        Length of the scored phase in minutes, the same for both runs.
 
     Returns
     -------
     float
-        Ratio ``metric / oracle``; capped at 10 when only the candidate
-        never settles, and computed against an absolute scale when the
-        oracle settled instantly.
+        Ratio ``metric / oracle``. A candidate that never settles is taken
+        to settle at the end of the scored phase, the least the run shows,
+        so its ratio is never below that of one that settles in time and
+        does not depend on how far the run reaches beyond the oracle's
+        settling. Without an oracle settling there is nothing to compare
+        against; with an instant one the candidate is scored on an
+        absolute scale.
     """
-    if math.isinf(metric) and math.isinf(oracle):
-        return 1.0
-    if math.isinf(metric):
-        return 10.0
     if math.isinf(oracle):
         return 1.0
+    if math.isinf(metric):
+        metric = scored_min
     if oracle <= 0.0:
         # Zero-settling oracle: score the candidate on an absolute scale
         # instead of treating every settling time as oracle-equivalent.
@@ -193,7 +198,9 @@ def comfort_score(metrics: MetricValues, oracle: MetricValues) -> float:
     overshoot_pen = _clamp_01(overshoot_excess / 1.0)
 
     settling_ratio = _settling_ratio(
-        metrics.settling_time_min, oracle.settling_time_min
+        metrics.settling_time_min,
+        oracle.settling_time_min,
+        metrics.transient_duration_h * 60.0,
     )
     settling_pen = _clamp_01((settling_ratio - 1.0) / 4.0)  # 1× → 0, 5× → 1
 

@@ -90,6 +90,22 @@ def test_comfort_score_inf_settling_penalised():
     assert comfort_score(candidate, oracle) == pytest.approx(0.75)
 
 
+def test_a_run_that_never_settles_counts_as_settling_at_its_end():
+    """The settling penalty is that of a candidate settling as the run ends."""
+    oracle = _zero_metrics(settling_time_min=120.0, transient_duration_h=4.0)
+    never = _zero_metrics(settling_time_min=math.inf, transient_duration_h=4.0)
+    at_end = _zero_metrics(settling_time_min=240.0, transient_duration_h=4.0)
+    # 240 min against 120 min: ratio 2, a quarter of the settling weight.
+    assert comfort_score(never, oracle) == pytest.approx(1.0 - 0.25 * 0.25)
+    assert comfort_score(never, oracle) == comfort_score(at_end, oracle)
+
+
+def test_no_settling_penalty_without_an_oracle_settling():
+    oracle = _zero_metrics(settling_time_min=math.inf)
+    candidate = _zero_metrics(settling_time_min=math.inf)
+    assert comfort_score(candidate, oracle) == pytest.approx(1.0)
+
+
 def test_comfort_score_discomfort_penalty():
     """Excess discomfort costs its share of the 0.5 weight."""
     oracle = _zero_metrics(discomfort_K_h=0.5)
