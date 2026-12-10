@@ -2,5 +2,7 @@
   "name": "Better Thermostat",
   "render_readme": true,
   "homeassistant": "2026.11.0",
-  "hide_default_branch": true
+  "hide_default_branch": true,
+  "zip_release": true,
+  "filename": "better_thermostat.zip"
 }
