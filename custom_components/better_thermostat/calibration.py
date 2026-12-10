@@ -190,16 +190,23 @@ def effective_room_temperature(self: BetterThermostat) -> float:
 
 
 def _get_current_outdoor_temperature(self: BetterThermostat) -> float | None:
-    """Get current outdoor temperature from outdoor sensor or weather entity."""
+    """Get current outdoor temperature from outdoor sensor or weather entity.
+
+    The outdoor sensor wins while it reports a number. The weather entity's
+    temperature stands in when no sensor is configured, or when the sensor
+    has no state or reports none (``unavailable``, ``unknown``, unparseable).
+    """
     if self.outdoor_sensor_entity_id is not None:
         state = self.hass.states.get(self.outdoor_sensor_entity_id)
         if state:
-            return convert_to_float_celsius(
+            sensor_temperature = convert_to_float_celsius(
                 state.state,
                 self.device_name,
                 "_get_current_outdoor_temperature()",
                 unit_of_measurement=state.attributes.get("unit_of_measurement"),
             )
+            if sensor_temperature is not None:
+                return sensor_temperature
 
     if self.weather_entity_id is not None:
         state = self.hass.states.get(self.weather_entity_id)
