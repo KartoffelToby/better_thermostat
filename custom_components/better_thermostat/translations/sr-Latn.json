@@ -1,0 +1,693 @@
+{
+  "title": "Better Thermostat",
+  "config": {
+    "step": {
+      "user": {
+        "description": "Podesite svoj Better Thermostat za integraciju sa sistemom Home Assistant\n\n**Detaljne informacije:** {docs_url}",
+        "data": {
+          "name": "Naziv",
+          "thermostat": "Stvarni termostat",
+          "cooler": "Uređaj za hlađenje (opciono)",
+          "temperature_sensor": "Senzor sobne temperature",
+          "humidity_sensor": "Senzor vlažnosti vazduha",
+          "window_sensors": "Senzor prozora",
+          "door_sensors": "Senzor vrata",
+          "off_temperature": "Spoljašnja temperatura na kojoj se termostat isključuje",
+          "tolerance": "Tolerancija, za sprečavanje prečestog uključivanja i isključivanja termostata",
+          "window_off_delay": "Odlaganje isključivanja termostata nakon otvaranja prozora",
+          "window_off_delay_after": "Odlaganje uključivanja termostata nakon zatvaranja prozora",
+          "door_off_delay": "Odlaganje isključivanja termostata nakon otvaranja vrata",
+          "door_off_delay_after": "Odlaganje uključivanja termostata nakon zatvaranja vrata",
+          "outdoor_sensor": "Senzor spoljašnje temperature",
+          "weather": "Entitet vremenske prognoze za očitavanje spoljašnje temperature",
+          "availability_guard": "Zaštita dostupnosti",
+          "availability_guard_grace_seconds": "Period počeka nakon uključivanja zaštite dostupnosti",
+          "target_temp_min": "Minimalna ciljna temperatura",
+          "target_temp_max": "Maksimalna ciljna temperatura",
+          "target_temp_step": "Korak ciljne temperature",
+          "presets": "Omogućena unapred definisana podešavanja",
+          "distribute_valve_by_trv_temperature": "Raspodeli otvaranje ventila prema sopstvenoj temperaturi svake termostatske glave (TRV)"
+        },
+        "data_description": {
+          "name": "Naziv ovog termostata i njegovog uređaja u sistemu Home Assistant.",
+          "thermostat": "Termostatske radijatorske glave (TRV) u ovoj prostoriji. Better Thermostat upravlja svima zajedno.",
+          "cooler": "Opciono. Klima-uređaj ili drugi klimatizacioni entitet koji hladi ovu prostoriju zajedno sa termostatima.",
+          "temperature_sensor": "Senzor sobne temperature na osnovu kog Better Thermostat vrši regulaciju. Postavite ga dalje od radijatora.",
+          "humidity_sensor": "Opciono. Njegovo očitavanje se prikazuje na termostatu i koristi se u okidačima uređaja za vlažnost vazduha.",
+          "window_sensors": "Opciono. Senzor ili grupa koja prijavljuje otvoren prozor; dok je prozor otvoren, grejanje je pauzirano.",
+          "door_sensors": "Opciono. Radi na isti način kao senzor prozora, sa sopstvenim vremenima odlaganja.",
+          "off_temperature": "Grejanje se isključuje kada spoljašnja temperatura dostigne ovu vrednost, a ponovo uključuje kada padne za 1 °C (1,8 °F) ispod nje. Trenutna spoljašnja temperatura se računa kao prosek u periodu od oko jednog dana.",
+          "tolerance": "Koliko prostorija može da se ohladi ispod ciljne temperature pre nego što se grejanje ponovo uključi: ciljna temperatura od 20 i tolerancija od 0,3 ponovo uključuju grejanje na 19,7.",
+          "window_off_delay": "Koliko dugo prozor mora ostati otvoren pre nego što se grejanje pauzira.",
+          "window_off_delay_after": "Koliko dugo svi prozori moraju ostati zatvoreni pre nego što se grejanje nastavi.",
+          "door_off_delay": "Koliko dugo vrata moraju ostati otvorena pre nego što se grejanje pauzira.",
+          "door_off_delay_after": "Koliko dugo sva vrata moraju ostati zatvorena pre nego što se grejanje nastavi.",
+          "outdoor_sensor": "Opciono. Pruža podatak o spoljašnjoj temperaturi za spoljašnji prag i ima prednost u odnosu na entitet vremenske prognoze.",
+          "weather": "Opciono. Pruža podatak o spoljašnjoj temperaturi kada nije izabran nijedan spoljašnji senzor.",
+          "availability_guard": "Opciono. Binarni senzor, prekidač ili pomoćni prekidač (input boolean) koji je uključen dok termostati imaju napajanje. Dok je isključen, nedostupan termostat ne pokreće upozorenje niti zahtev za popravku.",
+          "availability_guard_grace_seconds": "Koliko dugo termostat može ostati nedostupan nakon uključivanja zaštite dostupnosti pre nego što se prijavi greška.",
+          "target_temp_min": "Najniža ciljna temperatura koju možete podesiti. Automatski (Auto) preuzima opseg koji prijavljuju vaši uređaji.",
+          "target_temp_max": "Najviša ciljna temperatura koju možete podesiti. Automatski (Auto) preuzima opseg koji prijavljuju vaši uređaji.",
+          "target_temp_step": "Za koliko se menja ciljna temperatura po jednom koraku. Automatski (Auto) preuzima najgrublji korak koji prijavljuju vaši termostati.",
+          "presets": "Izaberite unapred definisana podešavanja koja želite da budu dostupna za ovaj termostat.",
+          "distribute_valve_by_trv_temperature": "Samo za dve ili više termostatskih glava (TRV) u režimu kalibracije MPC ili MPC v2. Isključeno: svaka termostatska glava dobija isto otvaranje ventila. Uključeno: termostatska glava koja očitava nižu temperaturu od najtoplije glave u prostoriji otvara se više, za 8 % po °C (4,4 % po °F) razlike. Porede se sopstvena očitavanja glava, pa Sonoff TRVZB ili TRV-ZBT zahteva da bude izabran sopstveni senzor i uključena opcija „Zadrži izbor senzora termostatske glave“. Termostatska glava kalibrisana putem ofseta dobija otvaranje ventila na nivou prostorije."
+        }
+      },
+      "advanced": {
+        "description": "Napredno podešavanje {trv}\n\n**Detaljne informacije:** {docs_url}",
+        "data": {
+          "protect_overheating": "Zaštita od pregrevanja?",
+          "heat_auto_swapped": "Ako „auto“ znači „grejanje“ za vašu termostatsku glavu i želite da ih zamenite",
+          "child_lock": "Ignoriši sve unose na termostatskoj glavi kao kod dečje zaštite",
+          "homematicip": "Ako koristite HomematicIP, uključite ovu opciju da biste usporili zahteve i sprečili prekoračenje radnog ciklusa (duty cycle)",
+          "valve_maintenance": "Ako vaš termostat nema sopstveni režim održavanja, možete koristiti ovaj",
+          "calibration": "Tip kalibracije",
+          "calibration_mode": "Režim kalibracije",
+          "no_off_system_mode": "Koristi minimalnu temperaturu umesto režima „isključeno“",
+          "mpc_v2_plant_preset": "Veličina prostorije za MPC v2",
+          "keep_sensor_selection": "Zadrži izbor senzora termostatske glave"
+        },
+        "data_description": {
+          "protect_overheating": "Neke termostatske glave ne zatvaraju ventil u potpunosti kada se dostigne ciljna temperatura, ili radijator zadržava mnogo preostale toplote. To može dovesti do pregrevanja, što ova opcija može sprečiti.",
+          "heat_auto_swapped": "Za termostatske glave čiji se režim grejanja naziva „auto“: Better Thermostat tada šalje komandu „auto“ za grejanje.",
+          "child_lock": "Zaključava dugmad na termostatskoj glavi (ukoliko poseduje dečju zaštitu), pa se promene napravljene direktno na samoj glavi ignorišu.",
+          "homematicip": "Šalje komande ređe kako bi HomematicIP uređaji ostali unutar dozvoljenog radnog ciklusa (duty cycle).",
+          "valve_maintenance": "Povremeno otvara i zatvara ventil kako se ne bi zaglavio. Namenjeno termostatskim glavama koje nemaju sopstvenu rutinu održavanja.",
+          "calibration": "Način na koji se kalibracija primenjuje na termostatskoj glavi\n***Na osnovu ciljne temperature***: Primenjuje kalibraciju na ciljnu temperaturu.\n***Na osnovu ofseta***: Primenjuje kalibraciju na temperaturni ofset. Dostupno samo kada termostatska glava podržava upis temperaturnog ofseta.\n***Direktno upravljanje ventilom***: Direktno postavlja stepen otvorenosti ventila. Dostupno samo kada termostatska glava podržava upis položaja ventila ili Better Thermostat ima kontrolu ventila za taj model. Režimi kalibracije koji ne izračunavaju otvorenost ventila umesto toga šalju ciljnu temperaturu.",
+          "calibration_mode": "Način na koji se kalibracija izračunava\n***(AI) Vremenski zasnovano (podrazumevano)***: Vremenom uči snagu grejanja vaše prostorije i na osnovu toga izvodi kalibraciju.\n***Samo ofset spoljnog senzora***: Koriguje unutrašnji senzor termostatske glave pomoću vašeg spoljnog senzora temperature, bez dodatnog regulatora.\n***MPC prediktivni (Beta)***: Predviđa temperaturu prostorije i na osnovu nje izračunava otvorenost ventila. Uči toplotno ponašanje vaše prostorije.\n***(AI) MPC v2 (QP + Kalman, eksperimentalno)***: Procenjuje stanje prostorije pomoću Kalmanovog filtera i izračunava otvorenost ventila pomoću prediktivnog regulatora zasnovanog na modelu. Podešavanje veličine prostorije za MPC v2 bira model prostorije: naučen iz same prostorije (Automatski) ili fiksiran prema veličini (Mala, Srednja, Velika).\n***Agresivno***: Dodaje pojačanje kalibraciji dok se prostorija zagreva i preskače kašnjenje tolerancije, pa termostatska glava ranije počinje sa grejanjem. Korisno ako se prostorija sporo zagreva.\n***TPI regulator***: Izračunava radne cikluse grejanja na osnovu temperaturne razlike.\n***PID regulator***: Izračunava otvorenost ventila na osnovu temperaturne greške pomoću proporcionalnog, integralnog i diferencijalnog člana.\n***Bez kalibracije***: Šalje ciljnu temperaturu termostatskoj glavi nepromenjenu i ne primenjuje nikakvu korekciju.",
+          "no_off_system_mode": "Sa ovom opcijom, Better Thermostat šalje termostatskoj glavi njenu minimalnu temperaturu umesto komande za isključivanje („off“). Glava postavljena na minimalnu temperaturu smatra se isključenom: kada su sve glave u prostoriji isključene, grejanje prostorije se isključuje, a okretanjem točkića nagore ponovo se uključuje. Računa se i okretanje dok su prozor ili vrata otvoreni; grejanje tada čeka dok se svi prozori i vrata ne zatvore. Termostatska glava koja nema režim „off“ prima minimalnu temperaturu i bez ove opcije. Uključite je za glave čiji režim „off“ ne radi, ili za one bez režima „off“ čiji točkić treba da uključuje i isključuje Better Thermostat.",
+          "mpc_v2_plant_preset": "Koristi se samo u režimu kalibracije MPC v2.\n***Automatski (koristi naučenu stopu gubitka toplote)***: Uči model prostorije. Polazi od onoga što je Better Thermostat već naučio o prostoriji, poput stope gubitka toplote, a za pojedinačnu termostatsku glavu ponovo prilagođava model zabeleženom zagrevanju i hlađenju prostorije čim prikupi dovoljno podataka.\n***Mala prostorija (~10 m², brz odziv)***, ***Srednja prostorija (~20 m², standardno)*** ili ***Velika prostorija (~40 m², spora dinamika)***: Koristi fiksni model za tu veličinu prostorije i ne uči ga iz podataka prostorije.",
+          "keep_sensor_selection": "Za termostatske glave koje mogu da vrše regulaciju na osnovu spoljne temperature (Sonoff TRVZB i TRV-ZBT, Aqara SRTS-A01). Isključeno: Better Thermostat prebacuje termostatsku glavu na spoljnu temperaturu koju sam upisuje, uključujući i nakon resetovanja ili ponovnog uparivanja. Uključeno: senzor koji ste izabrali na termostatskoj glavi ostaje izabran, a sobna temperatura se i dalje upisuje u spoljni ulaz. Termostatska glava koja se vrati na sopstveni senzor tada se neće automatski vratiti na spoljni."
+        }
+      },
+      "confirm": {
+        "title": "Potvrdite dodavanje integracije Better Thermostat",
+        "description": "Dodajete `{name}` u Home Assistant.\nSa {trv} kao stvarnim termostatom"
+      }
+    },
+    "error": {
+      "failed": "Došlo je do greške.",
+      "no_name": "Unesite naziv.",
+      "no_heater": "Izaberite bar jedan stvarni termostat.",
+      "no_off_mode": "Vaš uređaj je specifičan i nema režim isključivanja :(\nBetter Thermostat će umesto toga koristiti minimalnu ciljnu temperaturu.",
+      "no_outside_temp": "Nemate senzor spoljašnje temperature. Better Thermostat će umesto toga koristiti entitet vremenske prognoze.",
+      "target_temp_min_above_max": "Minimalna ciljna temperatura ne sme biti veća od maksimalne ciljne temperature.",
+      "trv_not_found": "Home Assistant ne prepoznaje {trv}. Izaberite postojeći termostat.",
+      "trv_is_better_thermostat": "{trv} je Better Thermostat. Umesto njega izaberite stvarni termostat.",
+      "trv_no_target_temperature": "{trv} ne prihvata ciljnu temperaturu. Izaberite termostat koji je podržava.",
+      "cooler_is_better_thermostat": "{cooler} je Better Thermostat. Umesto njega izaberite stvarni uređaj za hlađenje.",
+      "cooler_no_target_temperature": "{cooler} ne prihvata ciljnu temperaturu. Izaberite uređaj za hlađenje koji je podržava.",
+      "valve_only_calibration_mode": "Direktno upravljanje ventilom na ovom uređaju zahteva regulator koji izračunava položaj ventila. Izaberite AI vremenski zasnovano, MPC, MPC v2, PID ili TPI.",
+      "bound_sensor_calibration_mode": "Ovaj termostat vrši regulaciju na osnovu senzora temperature koji je direktno povezan sa njim (Matter Binding) i samostalno upravlja prostorijom. Izaberite „Bez kalibracije“: bilo koji drugi režim dodaje drugu kontrolnu petlju preko sopstvene regulacije termostata."
+    },
+    "abort": {
+      "single_instance_allowed": "Dozvoljen je samo jedan Better Thermostat za svaki stvarni termostat.",
+      "no_devices_found": "Nije pronađen nijedan entitet termostata; proverite da li u svom sistemu Home Assistant imate klimatizacioni (climate) entitet",
+      "already_configured": "Better Thermostat sa ovim nazivom već upravlja ovim termostatima.",
+      "trv_in_use": "{trv} je već pod kontrolom integracije Better Thermostat {entry}. Termostat može pripadati samo jednom entitetu Better Thermostat; prvo ga uklonite odatle."
+    }
+  },
+  "options": {
+    "step": {
+      "user": {
+        "description": "Ažurirajte svoja podešavanja za Better Thermostat\n\n**Detaljne informacije:** {docs_url}",
+        "data": {
+          "name": "Naziv",
+          "thermostat": "Stvarni termostat",
+          "temperature_sensor": "Senzor sobne temperature",
+          "humidity_sensor": "Senzor vlažnosti vazduha",
+          "window_sensors": "Senzor prozora",
+          "door_sensors": "Senzor vrata",
+          "off_temperature": "Spoljašnja temperatura na kojoj se termostat isključuje",
+          "tolerance": "Tolerancija, za sprečavanje prečestog uključivanja i isključivanja termostata",
+          "window_off_delay": "Odlaganje isključivanja termostata nakon otvaranja prozora",
+          "window_off_delay_after": "Odlaganje uključivanja termostata nakon zatvaranja prozora",
+          "door_off_delay": "Odlaganje isključivanja termostata nakon otvaranja vrata",
+          "door_off_delay_after": "Odlaganje uključivanja termostata nakon zatvaranja vrata",
+          "outdoor_sensor": "Senzor spoljašnje temperature",
+          "weather": "Entitet vremenske prognoze za očitavanje spoljašnje temperature",
+          "availability_guard": "Zaštita dostupnosti",
+          "availability_guard_grace_seconds": "Period počeka nakon uključivanja zaštite dostupnosti",
+          "target_temp_min": "Minimalna ciljna temperatura",
+          "target_temp_max": "Maksimalna ciljna temperatura",
+          "target_temp_step": "Korak ciljne temperature",
+          "presets": "Omogućena unapred definisana podešavanja",
+          "cooler": "Uređaj za hlađenje (opciono)",
+          "distribute_valve_by_trv_temperature": "Raspodeli otvaranje ventila prema sopstvenoj temperaturi svake termostatske glave (TRV)"
+        },
+        "data_description": {
+          "name": "Naziv ovog termostata i njegovog uređaja u sistemu Home Assistant.",
+          "thermostat": "Termostatske radijatorske glave (TRV) u ovoj prostoriji. Better Thermostat upravlja svima zajedno.",
+          "temperature_sensor": "Senzor sobne temperature na osnovu kog Better Thermostat vrši regulaciju. Postavite ga dalje od radijatora.",
+          "humidity_sensor": "Opciono. Njegovo očitavanje se prikazuje na termostatu i koristi se u okidačima uređaja za vlažnost vazduha.",
+          "window_sensors": "Opciono. Senzor ili grupa koja prijavljuje otvoren prozor; dok je prozor otvoren, grejanje je pauzirano.",
+          "door_sensors": "Opciono. Radi na isti način kao senzor prozora, sa sopstvenim vremenima odlaganja.",
+          "off_temperature": "Grejanje se isključuje kada spoljašnja temperatura dostigne ovu vrednost, a ponovo uključuje kada padne za 1 °C (1,8 °F) ispod nje. Trenutna spoljašnja temperatura se računa kao prosek u periodu od oko jednog dana.",
+          "tolerance": "Koliko prostorija može da se ohladi ispod ciljne temperature pre nego što se grejanje ponovo uključi: ciljna temperatura od 20 i tolerancija od 0,3 ponovo uključuju grejanje na 19,7.",
+          "window_off_delay": "Koliko dugo prozor mora ostati otvoren pre nego što se grejanje pauzira.",
+          "window_off_delay_after": "Koliko dugo svi prozori moraju ostati zatvoreni pre nego što se grejanje nastavi.",
+          "door_off_delay": "Koliko dugo vrata moraju ostati otvorena pre nego što se grejanje pauzira.",
+          "door_off_delay_after": "Koliko dugo sva vrata moraju ostati zatvorena pre nego što se grejanje nastavi.",
+          "outdoor_sensor": "Opciono. Pruža podatak o spoljašnjoj temperaturi za spoljašnji prag i ima prednost u odnosu na entitet vremenske prognoze.",
+          "weather": "Opciono. Pruža podatak o spoljašnjoj temperaturi kada nije izabran nijedan spoljašnji senzor.",
+          "availability_guard": "Opciono. Binarni senzor, prekidač ili pomoćni prekidač (input boolean) koji je uključen dok termostati imaju napajanje. Dok je isključen, nedostupan termostat ne pokreće upozorenje niti zahtev za popravku.",
+          "availability_guard_grace_seconds": "Koliko dugo termostat može ostati nedostupan nakon uključivanja zaštite dostupnosti pre nego što se prijavi greška.",
+          "target_temp_min": "Najniža ciljna temperatura koju možete podesiti. Automatski (Auto) preuzima opseg koji prijavljuju vaši uređaji.",
+          "target_temp_max": "Najviša ciljna temperatura koju možete podesiti. Automatski (Auto) preuzima opseg koji prijavljuju vaši uređaji.",
+          "target_temp_step": "Za koliko se menja ciljna temperatura po jednom koraku. Automatski (Auto) preuzima najgrublji korak koji prijavljuju vaši termostati.",
+          "presets": "Izaberite unapred definisana podešavanja koja želite da budu dostupna za ovaj termostat.",
+          "cooler": "Opciono. Klima-uređaj ili drugi klimatizacioni entitet koji hladi ovu prostoriju zajedno sa termostatima.",
+          "distribute_valve_by_trv_temperature": "Samo za dve ili više termostatskih glava (TRV) u režimu kalibracije MPC ili MPC v2. Isključeno: svaka termostatska glava dobija isto otvaranje ventila. Uključeno: termostatska glava koja očitava nižu temperaturu od najtoplije glave u prostoriji otvara se više, za 8 % po °C (4,4 % po °F) razlike. Porede se sopstvena očitavanja glava, pa Sonoff TRVZB ili TRV-ZBT zahteva da bude izabran sopstveni senzor i uključena opcija „Zadrži izbor senzora termostatske glave“. Termostatska glava kalibrisana putem ofseta dobija otvaranje ventila na nivou prostorije."
+        }
+      },
+      "advanced": {
+        "description": "Napredno podešavanje {trv}\n\n**Detaljne informacije:** {docs_url}",
+        "data": {
+          "protect_overheating": "Zaštita od pregrevanja?",
+          "heat_auto_swapped": "Ako „auto“ znači „grejanje“ za vašu termostatsku glavu i želite da ih zamenite",
+          "child_lock": "Ignoriši sve unose na termostatskoj glavi kao kod dečje zaštite",
+          "homematicip": "Ako koristite HomematicIP, uključite ovu opciju da biste usporili zahteve i sprečili prekoračenje radnog ciklusa (duty cycle)",
+          "valve_maintenance": "Ako vaš termostat nema sopstveni režim održavanja, možete koristiti ovaj",
+          "calibration": "Tip kalibracije",
+          "calibration_mode": "Režim kalibracije",
+          "no_off_system_mode": "Koristi minimalnu temperaturu umesto režima „isključeno“",
+          "mpc_v2_plant_preset": "Veličina prostorije za MPC v2",
+          "keep_sensor_selection": "Zadrži izbor senzora termostatske glave"
+        },
+        "data_description": {
+          "protect_overheating": "Neke termostatske glave ne zatvaraju ventil u potpunosti kada se dostigne ciljna temperatura, ili radijator zadržava mnogo preostale toplote. To može dovesti do pregrevanja, što ova opcija može sprečiti.",
+          "heat_auto_swapped": "Za termostatske glave čiji se režim grejanja naziva „auto“: Better Thermostat tada šalje komandu „auto“ za grejanje.",
+          "child_lock": "Zaključava dugmad na termostatskoj glavi (ukoliko poseduje dečju zaštitu), pa se promene napravljene direktno na samoj glavi ignorišu.",
+          "homematicip": "Šalje komande ređe kako bi HomematicIP uređaji ostali unutar dozvoljenog radnog ciklusa (duty cycle).",
+          "valve_maintenance": "Povremeno otvara i zatvara ventil kako se ne bi zaglavio. Namenjeno termostatskim glavama koje nemaju sopstvenu rutinu održavanja.",
+          "calibration": "Način na koji se kalibracija primenjuje na termostatskoj glavi\n***Na osnovu ciljne temperature***: Primenjuje kalibraciju na ciljnu temperaturu.\n***Na osnovu ofseta***: Primenjuje kalibraciju na temperaturni ofset. Dostupno samo kada termostatska glava podržava upis temperaturnog ofseta.\n***Direktno upravljanje ventilom***: Direktno postavlja stepen otvorenosti ventila. Dostupno samo kada termostatska glava podržava upis položaja ventila ili Better Thermostat ima kontrolu ventila za taj model. Režimi kalibracije koji ne izračunavaju otvorenost ventila umesto toga šalju ciljnu temperaturu.",
+          "calibration_mode": "Način na koji se kalibracija izračunava\n***(AI) Vremenski zasnovano (podrazumevano)***: Vremenom uči snagu grejanja vaše prostorije i na osnovu toga izvodi kalibraciju.\n***Samo ofset spoljnog senzora***: Koriguje unutrašnji senzor termostatske glave pomoću vašeg spoljnog senzora temperature, bez dodatnog regulatora.\n***MPC prediktivni (Beta)***: Predviđa temperaturu prostorije i na osnovu nje izračunava otvorenost ventila. Uči toplotno ponašanje vaše prostorije.\n***(AI) MPC v2 (QP + Kalman, eksperimentalno)***: Procenjuje stanje prostorije pomoću Kalmanovog filtera i izračunava otvorenost ventila pomoću prediktivnog regulatora zasnovanog na modelu. Podešavanje veličine prostorije za MPC v2 bira model prostorije: naučen iz same prostorije (Automatski) ili fiksiran prema veličini (Mala, Srednja, Velika).\n***Agresivno***: Dodaje pojačanje kalibraciji dok se prostorija zagreva i preskače kašnjenje tolerancije, pa termostatska glava ranije počinje sa grejanjem. Korisno ako se prostorija sporo zagreva.\n***TPI regulator***: Izračunava radne cikluse grejanja na osnovu temperaturne razlike.\n***PID regulator***: Izračunava otvorenost ventila na osnovu temperaturne greške pomoću proporcionalnog, integralnog i diferencijalnog člana.\n***Bez kalibracije***: Šalje ciljnu temperaturu termostatskoj glavi nepromenjenu i ne primenjuje nikakvu korekciju.",
+          "no_off_system_mode": "Sa ovom opcijom, Better Thermostat šalje termostatskoj glavi njenu minimalnu temperaturu umesto komande za isključivanje („off“). Glava postavljena na minimalnu temperaturu smatra se isključenom: kada su sve glave u prostoriji isključene, grejanje prostorije se isključuje, a okretanjem točkića nagore ponovo se uključuje. Računa se i okretanje dok su prozor ili vrata otvoreni; grejanje tada čeka dok se svi prozori i vrata ne zatvore. Termostatska glava koja nema režim „off“ prima minimalnu temperaturu i bez ove opcije. Uključite je za glave čiji režim „off“ ne radi, ili za one bez režima „off“ čiji točkić treba da uključuje i isključuje Better Thermostat.",
+          "mpc_v2_plant_preset": "Koristi se samo u režimu kalibracije MPC v2.\n***Automatski (koristi naučenu stopu gubitka toplote)***: Uči model prostorije. Polazi od onoga što je Better Thermostat već naučio o prostoriji, poput stope gubitka toplote, a za pojedinačnu termostatsku glavu ponovo prilagođava model zabeleženom zagrevanju i hlađenju prostorije čim prikupi dovoljno podataka.\n***Mala prostorija (~10 m², brz odziv)***, ***Srednja prostorija (~20 m², standardno)*** ili ***Velika prostorija (~40 m², spora dinamika)***: Koristi fiksni model za tu veličinu prostorije i ne uči ga iz podataka prostorije.",
+          "keep_sensor_selection": "Za termostatske glave koje mogu da vrše regulaciju na osnovu spoljne temperature (Sonoff TRVZB i TRV-ZBT, Aqara SRTS-A01). Isključeno: Better Thermostat prebacuje termostatsku glavu na spoljnu temperaturu koju sam upisuje, uključujući i nakon resetovanja ili ponovnog uparivanja. Uključeno: senzor koji ste izabrali na termostatskoj glavi ostaje izabran, a sobna temperatura se i dalje upisuje u spoljni ulaz. Termostatska glava koja se vrati na sopstveni senzor tada se neće automatski vratiti na spoljni."
+        }
+      }
+    },
+    "error": {
+      "no_heater": "Izaberite bar jedan stvarni termostat.",
+      "target_temp_min_above_max": "Minimalna ciljna temperatura ne sme biti veća od maksimalne ciljne temperature.",
+      "no_sensor": "Izaberite senzor sobne temperature.",
+      "trv_in_use": "{trv} je već pod kontrolom integracije Better Thermostat {entry}. Termostat može pripadati samo jednom entitetu Better Thermostat.",
+      "trv_not_found": "Home Assistant ne prepoznaje {trv}. Izaberite postojeći termostat.",
+      "trv_is_better_thermostat": "{trv} je Better Thermostat. Umesto njega izaberite stvarni termostat.",
+      "trv_no_target_temperature": "{trv} ne prihvata ciljnu temperaturu. Izaberite termostat koji je podržava.",
+      "cooler_is_better_thermostat": "{cooler} je Better Thermostat. Umesto njega izaberite stvarni uređaj za hlađenje.",
+      "cooler_no_target_temperature": "{cooler} ne prihvata ciljnu temperaturu. Izaberite uređaj za hlađenje koji je podržava.",
+      "valve_only_calibration_mode": "Direktno upravljanje ventilom na ovom uređaju zahteva regulator koji izračunava položaj ventila. Izaberite AI vremenski zasnovano, MPC, MPC v2, PID ili TPI.",
+      "bound_sensor_calibration_mode": "Ovaj termostat vrši regulaciju na osnovu senzora temperature koji je direktno povezan sa njim (Matter Binding) i samostalno upravlja prostorijom. Izaberite „Bez kalibracije“: bilo koji drugi režim dodaje drugu kontrolnu petlju preko sopstvene regulacije termostata."
+    }
+  },
+  "issues": {
+    "invalid_valve_calibration": {
+      "title": "BT: {name} - nekompatibilan regulator ventila",
+      "description": "Sačuvani režim kalibracije ({mode}) ne može da upravlja ventilom uređaja {entity}. Better Thermostat zahteva zatvoren ventil i blokira grejanje za ovaj uređaj dok se podešavanje ne ispravi. Zatvaranje zahteva da uređaj bude dostupan.\n\nOtvorite Podešavanja → Uređaji i servisi → Better Thermostat → Konfiguriši i izaberite AI vremenski zasnovano, MPC, MPC v2, PID ili TPI za direktno upravljanje ventilom. Sačuvani algoritam se ne menja automatski."
+    },
+    "missing_entity": {
+      "title": "BT: {name} - nedostaje povezani entitet",
+      "description": "Razlog za ovo je to što entitet ({entity}) nije dostupan u vašem sistemu Home Assistant.\n\nAko je entitet preimenovan ili je uređaj zamenjen, njegov ID entiteta se promenio, a Better Thermostat i dalje traži {entity}. Otvorite podešavanja ovog entiteta Better Thermostat (Podešavanja → Uređaji i servisi → Better Thermostat → Konfiguriši) i izaberite novi entitet.\n\nOvo možete rešiti proverom da li je baterija uređaja puna ili njegovim ponovnim povezivanjem sa HA. Ovaj problem se sam uklanja čim entitet ponovo postane dostupan ili kada se ukloni iz podešavanja ovog entiteta Better Thermostat."
+    },
+    "degraded_mode": {
+      "title": "BT: {name} - greška senzora: {sensors} radi u ograničenom režimu",
+      "description": "Better Thermostat radi u ograničenom režimu jer su neki senzori nedostupni: {sensors}\n\nTermostat nastavlja sa regulacijom i postepeno smanjuje funkcionalnost:\n- Ako je senzor sobne temperature nedostupan, zamenjuje ga prosek unutrašnjih temperatura termostatskih glava (TRV).\n- Ako ni sobni senzor ni temperatura bilo koje termostatske glave nisu upotrebljivi, termostat prestaje sa podešavanjem i zadržava poslednje zadato stanje; zaštita od smrzavanja ostaje aktivna. Uređaji koji koriste ventil kao jedini izvršni element umesto toga dobijaju fiksno prinudno otvaranje od 25%, jer njihov sopstveni termostat ne može da preuzme kontrolu. Ovo održava ograničeno grejanje, ali ne može garantovati zaštitu od smrzavanja. Uređaj mora biti dostupan da bi komanda uspela. Pojačano grejanje (Boost) ne nadjačava ovo otvaranje; ISKLJUČENO (OFF), otvoreni prozori ili vrata i nevažeći režim kalibracije i dalje zatvaraju ventil.\n- Ako je kontaktni senzor (prozora ili vrata) nedostupan, pretpostavlja se da je zatvoren i grejanje se nastavlja; izgubljeni senzor ne sme zaustaviti grejanje.\n- Ako su spoljašnji/meteorološki senzori nedostupni, grejanje ostaje omogućeno.\n\nProverite da li pogođeni uređaji imaju problema sa baterijom ili vezom. Ovaj problem se sam uklanja čim svi senzori ponovo postanu dostupni."
+    },
+    "invalid_window_state": {
+      "title": "BT: {name} - nevažeće stanje senzora prozora",
+      "description": "Senzor prozora za Better Thermostat {name} prijavio je neprepoznato stanje: {state}.\n\nOčekivana stanja su: 'on', 'off', 'true', 'false', 'open', 'closed'.\n\nProverite podešavanja svog senzora prozora."
+    },
+    "invalid_door_state": {
+      "title": "BT: {name} - nevažeće stanje senzora vrata",
+      "description": "Senzor vrata za Better Thermostat {name} prijavio je neprepoznato stanje: {state}.\n\nOčekivana stanja su: 'on', 'off', 'true', 'false', 'open', 'closed'.\n\nProverite podešavanja svog senzora vrata."
+    },
+    "invalid_external_temperature": {
+      "title": "BT: {name} - nevažeća spoljašnja temperatura",
+      "description": "Senzor spoljašnje temperature za Better Thermostat {name} prijavio je nerealnu vrednost: {value}.\n\nOčitavanje je bilo van očekivanog opsega i zanemareno je. Proverite podešavanja svog senzora temperature."
+    },
+    "shared_trv": {
+      "title": "BT: {trv} je pod kontrolom više od jednog entiteta Better Thermostat",
+      "description": "Termostat {trv} pripada sledećim entitetima Better Thermostat: {entries}. Oni mu šalju suprotstavljene ciljne temperature i režime. Uklonite ga iz svih osim jednog u njihovim podešavanjima; ovaj problem se nakon toga sam uklanja."
+    },
+    "unsupported_home_assistant": {
+      "title": "BT: Home Assistant {running} je previše star za Better Thermostat",
+      "description": "Ova verzija integracije Better Thermostat zahteva Home Assistant {required} ili noviji, dok je trenutno pokrenut Home Assistant {running}. Nijedan Better Thermostat neće biti podešen dok se Home Assistant ne ažurira. Ažurirajte Home Assistant ili do tada ponovo instalirajte poslednje izdanje integracije Better Thermostat koje podržava vašu verziju sistema Home Assistant."
+    },
+    "setpoint_not_applied": {
+      "title": "BT: {name} - {entity} ne prihvata ciljnu temperaturu",
+      "description": "Better Thermostat uporno upisuje ciljnu temperaturu {wanted} u {entity}, ali termostat i dalje prijavljuje {held}. Prostorija se ne greje onako kako Better Thermostat namerava.\n\nUobičajeni uzroci:\n- Termostat ima sopstveno ograničenje zadate temperature ispod maksimuma koji objavljuje, na primer `max_heat_setpoint_limit` u Zigbee2MQTT-u.\n- Termostat je u režimu ili unapred definisanom podešavanju u kojem ignoriše ciljne temperature, kao što je režim rasporeda.\n- Termostat je izgubio radio-vezu ili mu je baterija slaba.\n\nBetter Thermostat nastavlja da upisuje ciljnu temperaturu, najviše jednom na sat. Ovaj problem se sam uklanja čim termostat prijavi ciljnu temperaturu."
+    },
+    "calibration_offset_at_limit": {
+      "title": "BT: {name} - ofset kalibracije uređaja {entity} ostaje na svojoj granici",
+      "description": "Ofset kalibracije koji Better Thermostat upisuje u {entity} ostao je na granici opsega koji termostat prihvata tokom {minutes} minuta. Kalibracija na osnovu ofseta dodaje razliku između sobne temperature i sopstvenog očitavanja termostata na ofset, pa ofset koji ostane na granici više nema prostora za korekciju.\n\nUobičajeni uzroci:\n- Termostat prihvata ofset, ali ga ne primenjuje, pa se njegovo očitavanje nikada ne menja. Neki Matter termostati se ovako ponašaju.\n- Termostat primenjuje ofsete samo unutar užeg opsega od onog koji objavljuje.\n- Sopstveno očitavanje termostata je udaljenije od sobne temperature nego što njegov opseg ofseta doseže, na primer zato što se nalazi odmah iznad radijatora.\n\nPrebacite ovaj termostat na tip kalibracije **Na osnovu ciljne temperature** (Podešavanja → Uređaji i servisi → Better Thermostat → Konfiguriši); on ne zavisi od ofseta. Ovaj problem se sam uklanja čim ofset napusti granicu ili čim termostat prestane da koristi kalibraciju na osnovu ofseta."
+    }
+  },
+  "services": {
+    "run_valve_maintenance": {
+      "name": "Pokreni održavanje ventila odmah",
+      "description": "Odmah pokreće ciklus održavanja ventila za ovaj Better Thermostat entitet."
+    },
+    "reset_heating_power": {
+      "name": "Resetuj snagu grejanja",
+      "description": "Resetuje snagu grejanja na podrazumevanu vrednost."
+    },
+    "reset_pid_learnings": {
+      "name": "Resetuj PID učenje",
+      "description": "Briše sva naučena PID stanja za ovaj entitet.",
+      "fields": {
+        "apply_pid_defaults": {
+          "name": "Primeni podrazumevane PID vrednosti nakon resetovanja",
+          "description": "Ako je omogućeno, popunjava trenutne ciljne opsege podrazumevanim PID pojačanjima (kp/ki/kd). Podrazumevane vrednosti možete izmeniti ispod."
+        },
+        "defaults_kp": {
+          "name": "Podrazumevano kp",
+          "description": "Proporcionalno pojačanje koje se postavlja nakon resetovanja (ako nije uneto, koristi se ugrađena podrazumevana PID vrednost)."
+        },
+        "defaults_ki": {
+          "name": "Podrazumevano ki",
+          "description": "Integralno pojačanje koje se postavlja nakon resetovanja (ako nije uneto, koristi se ugrađena podrazumevana PID vrednost)."
+        },
+        "defaults_kd": {
+          "name": "Podrazumevano kd",
+          "description": "Diferencijalno pojačanje koje se postavlja nakon resetovanja (ako nije uneto, koristi se ugrađena podrazumevana PID vrednost)."
+        }
+      }
+    }
+  },
+  "selector": {
+    "presets": {
+      "options": {
+        "eco": "Eko",
+        "away": "Odsutan",
+        "boost": "Pojačano",
+        "comfort": "Udobno",
+        "home": "Kod kuće",
+        "sleep": "Spavanje",
+        "activity": "Aktivnost"
+      }
+    },
+    "target_temp_min": {
+      "options": {
+        "auto": "Automatski",
+        "min_max_0": "0 °C",
+        "min_max_1": "1 °C",
+        "min_max_2": "2 °C",
+        "min_max_3": "3 °C",
+        "min_max_4": "4 °C",
+        "min_max_5": "5 °C",
+        "min_max_6": "6 °C",
+        "min_max_7": "7 °C",
+        "min_max_8": "8 °C",
+        "min_max_9": "9 °C",
+        "min_max_10": "10 °C",
+        "min_max_11": "11 °C",
+        "min_max_12": "12 °C",
+        "min_max_13": "13 °C",
+        "min_max_14": "14 °C",
+        "min_max_15": "15 °C",
+        "min_max_16": "16 °C",
+        "min_max_17": "17 °C",
+        "min_max_18": "18 °C",
+        "min_max_19": "19 °C",
+        "min_max_20": "20 °C",
+        "min_max_21": "21 °C",
+        "min_max_22": "22 °C",
+        "min_max_23": "23 °C",
+        "min_max_24": "24 °C",
+        "min_max_25": "25 °C",
+        "min_max_26": "26 °C",
+        "min_max_27": "27 °C",
+        "min_max_28": "28 °C",
+        "min_max_29": "29 °C",
+        "min_max_30": "30 °C",
+        "min_max_31": "31 °C",
+        "min_max_32": "32 °C",
+        "min_max_33": "33 °C",
+        "min_max_34": "34 °C",
+        "min_max_35": "35 °C",
+        "min_max_36": "36 °C",
+        "min_max_37": "37 °C",
+        "min_max_38": "38 °C",
+        "min_max_39": "39 °C",
+        "min_max_40": "40 °C"
+      }
+    },
+    "target_temp_max": {
+      "options": {
+        "auto": "Auto",
+        "min_max_0": "0 °C",
+        "min_max_1": "1 °C",
+        "min_max_2": "2 °C",
+        "min_max_3": "3 °C",
+        "min_max_4": "4 °C",
+        "min_max_5": "5 °C",
+        "min_max_6": "6 °C",
+        "min_max_7": "7 °C",
+        "min_max_8": "8 °C",
+        "min_max_9": "9 °C",
+        "min_max_10": "10 °C",
+        "min_max_11": "11 °C",
+        "min_max_12": "12 °C",
+        "min_max_13": "13 °C",
+        "min_max_14": "14 °C",
+        "min_max_15": "15 °C",
+        "min_max_16": "16 °C",
+        "min_max_17": "17 °C",
+        "min_max_18": "18 °C",
+        "min_max_19": "19 °C",
+        "min_max_20": "20 °C",
+        "min_max_21": "21 °C",
+        "min_max_22": "22 °C",
+        "min_max_23": "23 °C",
+        "min_max_24": "24 °C",
+        "min_max_25": "25 °C",
+        "min_max_26": "26 °C",
+        "min_max_27": "27 °C",
+        "min_max_28": "28 °C",
+        "min_max_29": "29 °C",
+        "min_max_30": "30 °C",
+        "min_max_31": "31 °C",
+        "min_max_32": "32 °C",
+        "min_max_33": "33 °C",
+        "min_max_34": "34 °C",
+        "min_max_35": "35 °C",
+        "min_max_36": "36 °C",
+        "min_max_37": "37 °C",
+        "min_max_38": "38 °C",
+        "min_max_39": "39 °C",
+        "min_max_40": "40 °C"
+      }
+    },
+    "target_temp_step": {
+      "options": {
+        "auto_legacy": "Automatski (zastarelo)",
+        "auto": "Automatski",
+        "step_0_1": "0,1 °C",
+        "step_0_2": "0,2 °C",
+        "step_0_25": "0,25 °C",
+        "step_0_5": "0,5 °C",
+        "step_1_0": "1 °C"
+      }
+    },
+    "calibration_mode": {
+      "options": {
+        "heating_power_calibration": "(AI) Vremenski zasnovano (podrazumevano)",
+        "default": "Samo ofset spoljnog senzora",
+        "mpc_calibration": "MPC prediktivni (Beta)",
+        "mpc_v2_calibration": "(AI) MPC v2 (QP + Kalman, eksperimentalno)",
+        "fix_calibration": "Agresivno",
+        "tpi_calibration": "TPI regulator",
+        "pid_calibration": "PID regulator",
+        "no_calibration": "Bez kalibracije"
+      }
+    },
+    "calibration_output": {
+      "options": {
+        "direct_valve_based": "Direktno upravljanje ventilom",
+        "target_temp_based": "Na osnovu ciljne temperature",
+        "local_calibration_based": "Na osnovu ofseta"
+      }
+    },
+    "mpc_v2_plant_preset": {
+      "options": {
+        "auto": "Automatski (koristi naučenu stopu gubitka toplote)",
+        "small_room": "Mala prostorija (~10 m², brz odziv)",
+        "medium_room": "Srednja prostorija (~20 m², standardno)",
+        "large_room": "Velika prostorija (~40 m², spora dinamika)"
+      }
+    }
+  },
+  "entity": {
+    "climate": {
+      "better_thermostat": {
+        "state_attributes": {
+          "heating_blocked_by": {
+            "name": "Grejanje blokirano zbog",
+            "state": {
+              "devices_released": "Uređaji oslobođeni",
+              "startup": "Pokretanje",
+              "valve_maintenance": "Održavanje ventila",
+              "hvac_off": "Termostat isključen",
+              "window": "Otvoren prozor",
+              "door": "Otvorena vrata",
+              "no_call_for_heat": "Nema zahteva za grejanjem"
+            }
+          },
+          "active_overrides": {
+            "name": "Aktivna premošćavanja",
+            "state": {
+              "devices_released": "Uređaji oslobođeni",
+              "trvs_released": "TRV glave oslobođene",
+              "learning_paused": "Učenje pauzirano",
+              "window_detection_off": "Detekcija prozora isključena"
+            }
+          }
+        }
+      }
+    },
+    "number": {
+      "pid_kp": {
+        "name": "{trv_name} PID Kp (proporcionalno)"
+      },
+      "pid_ki": {
+        "name": "{trv_name} PID Ki (integralno)"
+      },
+      "pid_kd": {
+        "name": "{trv_name} PID Kd (diferencijalno)"
+      },
+      "pid_kp_no_trv": {
+        "name": "PID Kp (proporcionalno)"
+      },
+      "pid_ki_no_trv": {
+        "name": "PID Ki (integralno)"
+      },
+      "pid_kd_no_trv": {
+        "name": "PID Kd (diferencijalno)"
+      },
+      "preset_eco": {
+        "name": "Eko"
+      },
+      "preset_eco_min": {
+        "name": "Eko min."
+      },
+      "preset_eco_max": {
+        "name": "Eko maks."
+      },
+      "preset_away": {
+        "name": "Odsutan"
+      },
+      "preset_away_min": {
+        "name": "Odsutan min."
+      },
+      "preset_away_max": {
+        "name": "Odsutan maks."
+      },
+      "preset_boost": {
+        "name": "Pojačano"
+      },
+      "preset_boost_min": {
+        "name": "Pojačano min."
+      },
+      "preset_boost_max": {
+        "name": "Pojačano maks."
+      },
+      "preset_comfort": {
+        "name": "Udobno"
+      },
+      "preset_comfort_min": {
+        "name": "Udobno min."
+      },
+      "preset_comfort_max": {
+        "name": "Udobno maks."
+      },
+      "preset_home": {
+        "name": "Kod kuće"
+      },
+      "preset_home_min": {
+        "name": "Kod kuće min."
+      },
+      "preset_home_max": {
+        "name": "Kod kuće maks."
+      },
+      "preset_sleep": {
+        "name": "Spavanje"
+      },
+      "preset_sleep_min": {
+        "name": "Spavanje min."
+      },
+      "preset_sleep_max": {
+        "name": "Spavanje maks."
+      },
+      "preset_activity": {
+        "name": "Aktivnost"
+      },
+      "preset_activity_min": {
+        "name": "Aktivnost min."
+      },
+      "preset_activity_max": {
+        "name": "Aktivnost maks."
+      },
+      "valve_max_opening": {
+        "name": "{trv_name} Maks. otvaranje ventila"
+      },
+      "valve_max_opening_no_trv": {
+        "name": "Maks. otvaranje ventila"
+      },
+      "off_temperature": {
+        "name": "Prag spoljašnje temperature"
+      },
+      "tolerance": {
+        "name": "Tolerancija"
+      }
+    },
+    "switch": {
+      "release_devices": {
+        "name": "Oslobodi uređaje"
+      },
+      "release_trv": {
+        "name": "{trv_name} Oslobodi"
+      },
+      "release_trv_no_trv": {
+        "name": "Oslobodi TRV"
+      },
+      "pid_auto_tune": {
+        "name": "{trv_name} PID automatsko podešavanje"
+      },
+      "pid_auto_tune_no_trv": {
+        "name": "PID automatsko podešavanje"
+      },
+      "child_lock": {
+        "name": "{trv_name} Dečja zaštita"
+      },
+      "child_lock_no_trv": {
+        "name": "Dečja zaštita"
+      },
+      "pause_learning": {
+        "name": "Pauziraj učenje"
+      },
+      "window_detection": {
+        "name": "Detekcija prozora"
+      }
+    },
+    "sensor": {
+      "logbook": {
+        "state": {
+          "window_open": "isključeno jer je otvoren prozor",
+          "window_close": "grejanje nastavljeno jer je prozor zatvoren",
+          "summer_mode_on": "isključeno jer je spoljašnja temperatura previsoka",
+          "summer_mode_off": "grejanje nastavljeno jer je spoljašnja temperatura pala",
+          "weather_forecast_missing": "grejanje nastavljeno jer vremenska prognoza nije dostupna",
+          "degraded_mode_entered": "prešlo u ograničeni režim jer su neki senzori nedostupni",
+          "degraded_mode_resolved": "izašlo iz ograničenog režima jer su svi senzori ponovo dostupni",
+          "door_open": "isključeno jer su otvorena vrata",
+          "door_close": "grejanje nastavljeno jer su vrata zatvorena"
+        }
+      },
+      "external_temp_ema": {
+        "name": "Temperatura EMA"
+      },
+      "external_temp_ema_1h": {
+        "name": "Temperatura EMA 1h"
+      },
+      "temp_slope": {
+        "name": "Nagib temperature"
+      },
+      "heating_power": {
+        "name": "Snaga grejanja"
+      },
+      "heat_loss": {
+        "name": "Gubitak toplote"
+      },
+      "virtual_temp": {
+        "name": "Virtuelna temperatura"
+      },
+      "mpc_gain": {
+        "name": "MPC pojačanje"
+      },
+      "mpc_loss": {
+        "name": "MPC gubitak"
+      },
+      "mpc_ka": {
+        "name": "MPC izolacija (Ka)"
+      },
+      "mpc_v2_virtual_temp": {
+        "name": "MPC v2 virtuelna temperatura"
+      },
+      "mpc_v2_coupling": {
+        "name": "MPC v2 sprega"
+      },
+      "mpc_v2_disturbance": {
+        "name": "MPC v2 poremećaj"
+      },
+      "mpc_v2_room_time_constant": {
+        "name": "MPC v2 vremenska konstanta prostorije"
+      },
+      "pid_output": {
+        "name": "PID izlaz"
+      },
+      "pid_error": {
+        "name": "PID greška"
+      }
+    }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "heating_active": "Termostat prelazi na grejanje",
+      "heating_stopped": "Termostat zaustavlja grejanje",
+      "humidity_high": "Vlažnost prelazi prag",
+      "window_opened": "Prozor otvoren",
+      "window_closed": "Prozor zatvoren",
+      "battery_low": "Baterija prazna",
+      "device_error": "Otkrivena greška uređaja",
+      "target_temp_reached": "Ciljna temperatura dostignuta",
+      "hvac_mode_changed": "HVAC režim promenjen",
+      "current_temperature_changed": "Trenutna temperatura promenjena",
+      "current_humidity_changed": "Trenutna vlažnost promenjena"
+    },
+    "condition_type": {
+      "is_hvac_mode": "Termostat je podešen na određeni HVAC režim",
+      "is_hvac_action": "Termostat obavlja određenu HVAC radnju"
+    },
+    "action_type": {
+      "set_hvac_mode": "Podesi HVAC režim",
+      "set_temperature": "Podesi ciljnu temperaturu"
+    }
+  },
+  "exceptions": {
+    "unsupported_hvac_mode": {
+      "message": "{device_name} ne podržava HVAC režim {mode}. Podržani režimi: {modes}."
+    },
+    "non_numeric_temperature": {
+      "message": "{device_name} je primio vrednost {value} za {attribute}, što nije broj."
+    },
+    "valve_maintenance_running": {
+      "message": "Održavanje ventila je već pokrenuto na uređaju {device_name}."
+    },
+    "valve_maintenance_not_enabled": {
+      "message": "{device_name} nema nijedan ventil sa omogućenim održavanjem ventila."
+    },
+    "valve_maintenance_failed": {
+      "message": "Održavanje ventila na uređaju {device_name} nije uspelo. Detalji se nalaze u zapisniku (log)."
+    },
+    "pid_state_not_ready": {
+      "message": "{device_name} još uvek nije učitao svoje naučeno stanje. Pokušajte ponovo nakon što se pokrene."
+    },
+    "pid_defaults_without_target": {
+      "message": "{device_name} nema ciljnu temperaturu na koju bi primenio podrazumevane PID vrednosti. Ništa nije resetovano."
+    },
+    "pid_reset_failed": {
+      "message": "Resetovanje PID učenja za {device_name} nije uspelo. Detalji se nalaze u zapisniku (log)."
+    },
+    "invalid_settings": {
+      "message": "Sačuvana podešavanja za ovaj Better Thermostat ne mogu da se učitaju: {reason}. Izmenite ih u opcijama ili ga uklonite i ponovo dodajte."
+    },
+    "devices_released": {
+      "message": "Uređaji entiteta {device_name} su oslobođeni. Isključite „Oslobodi uređaje“ da biste omogućili da Better Thermostat ponovo upravlja njima."
+    },
+    "trv_released": {
+      "message": "Sledeće termostatske glave (TRV) entiteta {device_name} su oslobođene: {entity}. Isključite njihov prekidač za oslobađanje da biste omogućili da Better Thermostat ponovo upravlja njima."
+    }
+  }
+}
