@@ -80,6 +80,7 @@ from .adapters.delegate import (
     set_valve as adapter_set_valve,
     write_hvac_mode,
 )
+from .calibration import _get_current_outdoor_temperature
 from .core.clock import Clock
 from .core.containers import BtConfig, BtRuntime
 from .core.decide import KernelState
@@ -232,7 +233,6 @@ from .utils.helpers import (
     configured_calibration_mode,
     configured_calibration_output,
     convert_to_float,
-    convert_to_float_celsius,
     device_released,
     device_setpoint_step,
     dual_role_entity_id,
@@ -4517,25 +4517,20 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 self.schedule_save_state()
 
     def _get_outdoor_temperature(self) -> float | None:
-        """Resolve outdoor temperature from sensor entity, if configured."""
-        if self.outdoor_sensor_entity_id is None:
-            return None
+        """Resolve the outdoor temperature heating-power learning works with.
+
+        Reads it the way the calibration does: the outdoor sensor while it
+        reports a number, the weather entity's temperature otherwise.
+        """
         try:
-            outdoor_state = self.hass.states.get(self.outdoor_sensor_entity_id)
-            if outdoor_state is not None:
-                return convert_to_float_celsius(
-                    outdoor_state.state,
-                    self.device_name,
-                    "calculate_heating_power.outdoor",
-                    unit_of_measurement=outdoor_state.attributes.get(
-                        "unit_of_measurement"
-                    ),
-                )
+            return _get_current_outdoor_temperature(self)
         except AttributeError:
             _LOGGER.debug(
-                "better_thermostat %s: outdoor sensor %s could not be read",
+                "better_thermostat %s: outdoor temperature could not be read "
+                "(outdoor sensor %s, weather entity %s)",
                 self.device_name,
                 self.outdoor_sensor_entity_id,
+                self.weather_entity_id,
                 exc_info=True,
             )
         return None
