@@ -385,6 +385,20 @@ def _write_interval_seconds(
     return max(interval, min(backoff, SETPOINT_RETRY_BACKOFF_MAX_S))
 
 
+def _mode_write_repeats(trv: Trv, mode: str) -> bool:
+    """Whether writing ``mode`` to ``trv`` repeats a mode write, which waits for the budget.
+
+    A mode the device has not been seen taking yet is a repeat. On a
+    HomematicIP head the mode Better Thermostat last commanded is one as
+    well after the device took it and left it again: every mode write
+    costs airtime on the access point's duty cycle, and a head that keeps
+    leaving the mode would otherwise be written on every report (#2968).
+    """
+    if mode == trv.last_hvac_mode_sent:
+        return True
+    return mode == trv.last_hvac_mode and advanced_flag(trv.advanced, CONF_HOMEMATICIP)
+
+
 def _budget_open(
     last_write: float, now_monotonic: float, interval_seconds: float
 ) -> bool:
@@ -3312,10 +3326,11 @@ async def control_trv(
                 # waits for the channel's write budget, so a device that
                 # refuses it or stays off it is not written on every cycle. A
                 # different mode goes out at once, a switch to OFF included,
-                # and so does a mode the device took and left again. The OFF
-                # of an open window or door is repeated at the normal pace on a
-                # HomematicIP head too, so the head does not heat into the open
-                # window for the head's whole interval.
+                # and so does a mode the device took and left again, except on
+                # a HomematicIP head. The OFF of an open window or door is
+                # repeated at the normal pace on a HomematicIP head too, so the
+                # head does not heat into the open window for the head's whole
+                # interval.
                 _mode_last_write = _mode_trv.last_write_monotonic.get("mode")
                 if _released_during_cycle(self, entity_id):
                     return True
@@ -3323,7 +3338,7 @@ async def control_trv(
                     self,
                     entity_id,
                     "mode",
-                    bypass=_new_hvac_mode != _mode_trv.last_hvac_mode_sent
+                    bypass=not _mode_write_repeats(_mode_trv, _new_hvac_mode)
                     or (
                         trv_desired.suppression is not None
                         and (
