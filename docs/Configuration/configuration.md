@@ -76,6 +76,7 @@ For the full explanation of 24-hour exponential smoothing and hysteresis, read *
 
 #### `Weather entity to get the outdoor temperature` *(Optional)*
 - **What it does:** Alternative outdoor source if you don't own a physical outdoor sensor (must provide a forecast). If **both** an outdoor sensor and a weather entity are configured, the **`Outdoor temperature sensor` automatically takes priority**.
+- **Fallback for learning and calibration:** heating-power learning and the `TPI` / `MPC` outdoor terms read the weather entity's current temperature whenever the outdoor sensor is missing or reports no number (`unavailable`, `unknown`). The sensor takes over again as soon as it reports a value.
 - **How it decides:** Heating stays allowed while *either* the weather entity's 24h-damped current temperature *or* its ~2-day forecast mean (averaging daily highs and lows) stays below your threshold.
 
 #### `The outdoor temperature when the thermostat should turn off` *(Default: `20 °C` — Recommended: `15–17 °C`)*
