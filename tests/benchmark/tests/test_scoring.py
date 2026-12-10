@@ -29,6 +29,8 @@ def _zero_metrics(**overrides) -> MetricValues:
         integral_valve_percent_minutes=1000.0,
         delivered_heat_K=1.0,
         total_valve_travel_percent=100.0,
+        valve_write_count=0,
+        valve_writes_per_day=0.0,
         time_above_setpoint_K_h=0.0,
         time_below_setpoint_K_h=0.0,
         valve_sweet_spot_residency_percent=0.0,

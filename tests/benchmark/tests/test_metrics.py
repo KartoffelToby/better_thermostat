@@ -235,3 +235,57 @@ def test_discomfort_charges_each_interval_its_starting_sample():
     m = compute_metrics(series, transient_start_s=0.0)
     # In band for the first hour, 0.3 K beyond it for the second.
     assert m.discomfort_K_h == pytest.approx(0.3)
+
+
+def _valve_series(
+    valves: list[float], window: list[bool] | None = None, dt_s: float = 60.0
+) -> TimeSeries:
+    n = len(valves)
+    return TimeSeries(
+        t_s=[i * dt_s for i in range(n)],
+        T_room=[20.0] * n,
+        T_setpoint=[20.0] * n,
+        valve_percent=valves,
+        heat_to_room_K_per_min=[0.0] * n,
+        window_open=window if window is not None else (),
+    )
+
+
+def test_valve_writes_count_each_change_of_the_whole_percent_command():
+    """A write is a change of the rounded command; a held value sends nothing."""
+    m = compute_metrics(
+        _valve_series([40.0, 40.0, 41.0, 41.2, 43.0, 43.0, 40.0]), transient_start_s=0.0
+    )
+    assert m.valve_write_count == 3
+
+
+def test_valve_writes_ignore_moves_below_half_a_percent():
+    """Changes that round onto the sent percent are not written."""
+    m = compute_metrics(_valve_series([40.0, 40.3, 39.6, 40.4]), transient_start_s=0.0)
+    assert m.valve_write_count == 0
+
+
+def test_valve_writes_skip_the_window_and_compare_against_the_value_before_it():
+    """An open window is a mode write; the valve keeps the value sent before it."""
+    window = [False, False, True, True, False, False]
+    same = compute_metrics(
+        _valve_series([30.0, 30.0, 0.0, 0.0, 30.0, 30.0], window), transient_start_s=0.0
+    )
+    moved = compute_metrics(
+        _valve_series([30.0, 30.0, 0.0, 0.0, 35.0, 35.0], window), transient_start_s=0.0
+    )
+    assert same.valve_write_count == 0
+    assert moved.valve_write_count == 1
+
+
+def test_valve_writes_per_day_scale_the_count_to_the_run_length():
+    """Six writes over a 12 h run are twelve writes per day."""
+    valves = [float(10 * (i % 2)) for i in range(7)]
+    m = compute_metrics(_valve_series(valves, dt_s=7200.0), transient_start_s=0.0)
+    assert m.valve_write_count == 6
+    assert m.valve_writes_per_day == pytest.approx(12.0)
+
+
+def test_window_flags_must_match_the_series_length():
+    with pytest.raises(ValueError, match="window_open"):
+        _valve_series([0.0, 1.0, 2.0], window=[False, True])

@@ -67,6 +67,7 @@ from .reporter import (
     render_per_scenario,
     render_plant_sweep,
     render_score_matrix,
+    render_valve_writes,
     score_results,
 )
 from .scenarios import ALL_SCENARIOS, ScenarioConfig
@@ -354,6 +355,7 @@ def _drive_adapter(
     T_room_list: list[float] = []
     T_setpoint_list: list[float] = []
     valve_percent_list: list[float] = []
+    window_open_list: list[bool] = []
     heat_to_room_list: list[float] = []
 
     t = 0.0
@@ -473,6 +475,7 @@ def _drive_adapter(
         T_room_list.append(facade.T_room)
         T_setpoint_list.append(target)
         valve_percent_list.append(valve_percent)
+        window_open_list.append(window_open)
         heat_to_room_list.append(facade.heat_to_room_K_per_min)
 
         Q_solar = solar_intensity * scenario.solar_max_K_per_min
@@ -493,6 +496,7 @@ def _drive_adapter(
         T_setpoint=T_setpoint_list,
         valve_percent=valve_percent_list,
         heat_to_room_K_per_min=heat_to_room_list,
+        window_open=window_open_list,
     )
 
 
@@ -918,6 +922,7 @@ def main(argv: list[str] | None = None) -> int:
             print(render_score_matrix(scored, profile))
             if args.per_scenario:
                 print(render_per_scenario(scored, profile))
+                print(render_valve_writes(scored))
     elif args.seeds > 1:
         scored, spread = _score_over_seeds(
             controllers, scenarios, args, profile, oracle_by_label, grouped
@@ -933,12 +938,22 @@ def main(argv: list[str] | None = None) -> int:
                     title=f"Per-scenario spread (max − min) over {args.seeds} seeds",
                 )
             )
+            print(
+                render_valve_writes(
+                    scored,
+                    title=(
+                        "Valve writes per day per TRV, "
+                        f"mean of {args.seeds} noise seeds"
+                    ),
+                )
+            )
     else:
         scored = score_results(grouped, oracle_by_label, profile)
         print("\n[single-TRV]")
         print(render_score_matrix(scored, profile))
         if args.per_scenario:
             print(render_per_scenario(scored, profile))
+            print(render_valve_writes(scored))
 
     if args.multi_trv:
         _run_multi_trv_block(controllers, scenarios, args, profile)
@@ -1089,6 +1104,10 @@ def _run_multi_trv_block(
         scored = score_results({label: section}, oracle_cache, profile)
         print(f"\n[{label}]")
         print(render_score_matrix(scored, profile))
+        if args.per_scenario:
+            # Every TRV of the group receives the group command, so the
+            # count is each TRV's own.
+            print(render_valve_writes(scored))
 
 
 if __name__ == "__main__":
