@@ -1,120 +1,81 @@
 """Multi-TRV scenario runner.
 
-Wraps :class:`MultiTrvPlant` with the same simulation loop that
-:func:`runner.run_scenario` uses for single-TRV plants, but with one
-extra step: the controller's u_total goes to every parallel radiator
-unchanged, as BT sends a group's command to each of its TRVs.
+Runs a scenario on a :class:`TrvGroup`, three radiators in one room each
+behind a TRV of its own, with the same loop :func:`runner.run_scenario`
+uses for a single radiator: the run starts from the steady state that
+holds the first setpoint, after a day of holding, on the scenario's wall
+clock. A candidate's single command goes to every TRV unchanged, as
+Better Thermostat sends a group's command to each of its TRVs; each
+valve turns it into its own flow.
 
-This way the simulator measures how a single-output controller drives
-radiators that differ in size, coupling and actuator, which is the actual
-production behaviour, not an idealised perfect-allocation scenario.
+The reference (:class:`IdealOracleAdapter`) commands each TRV on its own.
 """
 
 from __future__ import annotations
 
-from .adapters.base import BenchmarkContext, ControllerAdapter
-from .adapters.baselines import IdealOracleAdapter
-from .metrics import compute_metrics
-from .multi_trv_plant import MultiTrvPlant, MultiTrvPlantParams, MultiTrvPlantState
+from collections.abc import Sequence
+
+from .actuator import Actuator, ActuatorParams
+from .adapters.base import ControllerAdapter
+from .adapters.oracle import IdealOracleAdapter
+from .metrics import MetricValues
+from .multi_trv_plant import MultiTrvPlant, TrvGroup, group_holding_state, trv_group
 from .plant import PlantParams
 from .reporter import ScenarioResult
+from .rooms import valve_of
 from .runner import (
-    _drive_adapter,
-    _plant_time_scale,
+    ADAPTER_FACTORIES,
+    ORACLE_RUNS,
     flow_temperature_at,
-    heat_delivered_at,
+    held_room_temperature,
+    oracle_objective,
+    reference_metrics,
+    run_from_holding,
 )
 from .scenarios import ScenarioConfig
 
 
-def _equivalent_single_plant(params: MultiTrvPlantParams) -> PlantParams:
-    """Build an equivalent single-TRV plant for time-scale + oracle parametrisation.
+def group_in(room: PlantParams, layout: str) -> TrvGroup:
+    """Return the group of ``layout`` in ``room``, with the room's valve.
 
-    Aggregates gains as a sum (parallel radiators contribute additively)
-    and uses the per-TRV time constants directly.
+    The valve is the fitted room's (``rooms.valve_of``), else linear.
     """
-    return PlantParams(
-        tau_room_min=params.tau_room_min,
-        tau_rad_min=params.tau_rad_min,
-        gain_heater=sum(params.gain_heaters),
-        coupling_rad_room=sum(params.coupling_rad_room),
-        T_water=params.T_water,
-    )
+    return trv_group(room, valve_of(room) or ActuatorParams(), layout)
 
 
-def make_multi_trv_adapter(
-    name: str, plant_params: MultiTrvPlantParams
-) -> ControllerAdapter:
-    """Build a benchmark adapter pre-configured for a multi-TRV plant.
+def make_multi_trv_adapter(name: str, group: TrvGroup) -> ControllerAdapter:
+    """Build a benchmark adapter for a multi-TRV room.
 
-    Plant-aware adapters (currently only ``ideal_oracle``) receive an
-    aggregated equivalent plant — sum of gain_heater, sum of
-    coupling_rad_room — so their steady-state math is well-posed.
-    Other controllers get their default constructor.
+    A reference run's label (``runner.ORACLE_RUNS``) gives the reference
+    with that objective, built for the group; every other controller gets
+    its default constructor.
     """
-    from .runner import _make_adapter
-
-    return _make_adapter(name, _equivalent_single_plant(plant_params))
-
-
-def _stabilise_multi_trv(
-    plant: MultiTrvPlant,
-    scenario: ScenarioConfig,
-    stabilisation_min: float,
-    step_s: float,
-) -> None:
-    """Pre-warm the multi-TRV plant via the IdealOracle.
-
-    The oracle is parametrised with the *equivalent* single-TRV plant
-    (sum of gains, coupling) so its steady-state inversion is reasonable.
-    Every radiator gets the oracle's command, as in the scenario itself.
-    """
-    if stabilisation_min <= 0.0:
-        return
-    pre_setpoint = scenario.setpoint_schedule(0.0)
-    pre_outdoor = scenario.outdoor_schedule(0.0)
-    pre_flow = flow_temperature_at(scenario, 0.0)
-    pre_heat_delivered = heat_delivered_at(scenario, 0.0)
-    equiv = _equivalent_single_plant(plant.params)
-    oracle = IdealOracleAdapter(plant_params=equiv)
-    steps = round(stabilisation_min * 60.0 / step_s)
-    for _ in range(steps):
-        ctx = BenchmarkContext(
-            t=0.0,
-            dt=step_s,
-            target_temperature=pre_setpoint,
-            room_temperature=plant.state.T_room,
-            raw_room_temperature=plant.state.T_room,
-            trv_temperature=sum(plant.state.T_rads) / plant.params.n_trvs,
-            outdoor_temperature=pre_outdoor,
-            flow_temperature=pre_flow,
-            heat_delivered=pre_heat_delivered,
-        )
-        out = oracle.step(ctx)
-        u_total = (out.valve_percent or 0.0) / 100.0
-        # Even pre-warm splits the way the scenario does, so the radiator
-        # state diverges naturally with the radiators' gains and couplings.
-        u_per_trv = _distribute(u_total * 100.0, plant)
-        plant.step(
-            step_s,
-            u_per_trv,
-            pre_outdoor,
-            flow_temperature=pre_flow,
-            heat_delivered=pre_heat_delivered,
-        )
+    objective = oracle_objective(name)
+    if objective is not None:
+        return IdealOracleAdapter(plant_params=group.plant, objective=objective)
+    return ADAPTER_FACTORIES[name]()
 
 
-def _distribute(u_total_percent: float, plant: MultiTrvPlant) -> list[float]:
-    """Return the group command as every radiator's u in [0,1]."""
-    u = max(0.0, min(100.0, u_total_percent)) / 100.0
-    return [u] * plant.params.n_trvs
+class TrvGroupRun:
+    """A group's plant and valves, for the shared drive loop."""
 
-
-class _MultiTrvFacade:
-    """Wrap :class:`MultiTrvPlant` for the shared ``_drive_adapter`` loop."""
-
-    def __init__(self, plant: MultiTrvPlant) -> None:
+    def __init__(self, plant: MultiTrvPlant, actuators: Sequence[Actuator]) -> None:
+        if len(actuators) != plant.params.n_trvs:
+            raise ValueError(
+                f"{len(actuators)} valves for {plant.params.n_trvs} radiators"
+            )
         self._plant = plant
+        self._actuators = tuple(actuators)
+
+    @property
+    def plant(self) -> MultiTrvPlant:
+        """The simulated room and radiators, for a reference that reads them."""
+        return self._plant
+
+    @property
+    def actuators(self) -> tuple[Actuator, ...]:
+        """The simulated valves, one per radiator."""
+        return self._actuators
 
     @property
     def T_room(self) -> float:
@@ -137,11 +98,24 @@ class _MultiTrvFacade:
         Q_K_per_min: float,
         flow_temperature: float | None,
         heat_delivered: bool,
+        valve_percent_per_trv: Sequence[float] | None = None,
     ) -> None:
-        u_per_trv = _distribute(valve_percent, self._plant)
+        commands = (
+            [valve_percent] * len(self._actuators)
+            if valve_percent_per_trv is None
+            else list(valve_percent_per_trv)
+        )
+        if len(commands) != len(self._actuators):
+            raise ValueError(
+                f"{len(commands)} commands for {len(self._actuators)} TRVs"
+            )
+        flows = [
+            actuator.apply(command)
+            for actuator, command in zip(self._actuators, commands, strict=True)
+        ]
         self._plant.step(
             dt_s,
-            u_per_trv,
+            flows,
             T_outdoor,
             Q_K_per_min=Q_K_per_min,
             flow_temperature=flow_temperature,
@@ -149,45 +123,67 @@ class _MultiTrvFacade:
         )
 
 
+def start_group_holding(
+    scenario: ScenarioConfig, group: TrvGroup
+) -> tuple[TrvGroupRun, float]:
+    """Return the group at the steady state ``scenario`` starts from, and its command.
+
+    The room sits at :func:`runner.held_room_temperature` under the
+    scenario's initial outdoor temperature, flow temperature and sun, each
+    TRV at the command that holds it (:func:`group_holding_state`); the
+    command returned is the one the TRVs that are open hold.
+    """
+    Q_solar = (
+        scenario.solar_intensity_schedule(0.0) * scenario.solar_max_K_per_min
+        if scenario.solar_intensity_schedule is not None
+        else 0.0
+    )
+    state, commands = group_holding_state(
+        group,
+        held_room_temperature(scenario),
+        scenario.outdoor_schedule(0.0),
+        flow_temperature=flow_temperature_at(scenario, 0.0),
+        Q_K_per_min=Q_solar,
+    )
+    actuators = [Actuator(valve) for valve in group.valves]
+    for actuator, command in zip(actuators, commands, strict=True):
+        actuator.apply(command)
+    # A controller of the group has been sending the command the open TRVs hold.
+    return TrvGroupRun(MultiTrvPlant(group.plant, state), actuators), max(commands)
+
+
 def run_multi_trv_scenario(
     adapter: ControllerAdapter,
     scenario: ScenarioConfig,
-    plant_params: MultiTrvPlantParams,
-    initial_state: MultiTrvPlantState,
+    group: TrvGroup,
     step_s: float = 30.0,
-    stabilisation_min: float = 60.0,
+    learned_sensor: bool = False,
 ) -> ScenarioResult:
-    """Run a scenario against a multi-TRV plant that gives every radiator u_total."""
-    if step_s <= 0.0:
-        raise ValueError("step_s must be > 0")
-    plant = MultiTrvPlant(plant_params, initial_state)
-    effective_stabilisation_min = (
-        scenario.stabilisation_min
-        if scenario.stabilisation_min is not None
-        else stabilisation_min
-    )
-    _stabilise_multi_trv(plant, scenario, effective_stabilisation_min, step_s)
+    """Run a scenario on a TRV group, as :func:`runner.run_scenario` on one radiator.
 
-    equiv = _equivalent_single_plant(plant_params)
-    time_scale = _plant_time_scale(equiv)
-    duration_s = max(
-        scenario.duration_minutes * 60.0, scenario.duration_minutes * 60.0 * time_scale
-    )
-    facade = _MultiTrvFacade(plant)
-    # The multi-TRV driver never fires the restart protocol
-    # (handle_controller_restart=False); restart scenarios are excluded
-    # from the multi-TRV block in the runner for that reason.
-    series = _drive_adapter(
+    Raises
+    ------
+    ValueError
+        If ``step_s`` is not positive.
+    """
+    return run_from_holding(
         adapter,
-        facade,
         scenario,
-        step_s,
-        duration_s,
-        handle_controller_restart=False,
-        nominal_flow_temperature=plant.params.T_water,
+        lambda s: start_group_holding(s, group),
+        nominal_flow_temperature=group.plant.T_water,
+        losses=group.plant,
+        step_s=step_s,
+        learned_sensor=learned_sensor,
     )
-    return ScenarioResult(
-        controller=adapter.name,
-        scenario=scenario.name + " [multi-TRV]",
-        metrics=compute_metrics(series, scenario.transient_start_s),
+
+
+def run_group_reference(
+    scenario: ScenarioConfig, group: TrvGroup, step_s: float = 30.0
+) -> MetricValues:
+    """Run the reference runs of ``scenario`` on ``group``; return what candidates are scored against."""
+    return reference_metrics(
+        run_multi_trv_scenario(
+            make_multi_trv_adapter(label, group), scenario, group, step_s=step_s
+        ).metrics
+        for label in ORACLE_RUNS.values()
     )
