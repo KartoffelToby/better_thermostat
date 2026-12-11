@@ -426,7 +426,7 @@
           "heating_blocked_by": {
             "name": "Грејање блокирано због",
             "state": {
-              "devices_released": "Уређаји ослобођени",
+              "devices_released": "Уређаји премошћени",
               "startup": "Покретање",
               "valve_maintenance": "Одржавање вентила",
               "hvac_off": "Термостат искључен",
@@ -438,8 +438,8 @@
           "active_overrides": {
             "name": "Активна премошћавања",
             "state": {
-              "devices_released": "Уређаји ослобођени",
-              "trvs_released": "TRV главе ослобођене",
+              "devices_released": "Уређаји премошћени",
+              "trvs_released": "TRV главе премошћене",
               "learning_paused": "Учење паузирано",
               "window_detection_off": "Детекција прозора искључена"
             }
@@ -544,13 +544,13 @@
     },
     "switch": {
       "release_devices": {
-        "name": "Ослободи уређаје"
+        "name": "Премости уређаје"
       },
       "release_trv": {
-        "name": "{trv_name} Ослободи"
+        "name": "{trv_name} Премости"
       },
       "release_trv_no_trv": {
-        "name": "Ослободи TRV"
+        "name": "Премости TRV"
       },
       "pid_auto_tune": {
         "name": "{trv_name} PID аутоматско подешавање"
@@ -586,10 +586,10 @@
         }
       },
       "external_temp_ema": {
-        "name": "Температура EMA"
+        "name": "EMA Температура"
       },
       "external_temp_ema_1h": {
-        "name": "Температура EMA 1h"
+        "name": "EMA Температура 1h"
       },
       "temp_slope": {
         "name": "Крива температуре"
@@ -684,10 +684,10 @@
       "message": "Сачувана подешавања за овај Better Thermostat не могу да се учитају: {reason}. Измените их у опцијама или га уклоните и поново додајте."
     },
     "devices_released": {
-      "message": "Уређаји ентитета {device_name} су ослобођени. Искључите „Ослободи уређаје“ да бисте омогућили да Better Thermostat поново управља њима."
+      "message": "Уређаји ентитета {device_name} су Премошћени. Искључите „Премости уређаје“ да бисте омогућили да Better Thermostat поново управља њима."
     },
     "trv_released": {
-      "message": "Следеће термостатске главе (TRV) ентитета {device_name} су ослобођене: {entity}. Искључите њихов прекидач за ослобађање да бисте омогућили да Better Thermostat поново управља њима."
+      "message": "Следеће термостатске главе (TRV) ентитета {device_name} су премошћене: {entity}. Искључите њихов прекидач за ослобађање да бисте омогућили да Better Thermostat поново управља њима."
     }
   }
 }
