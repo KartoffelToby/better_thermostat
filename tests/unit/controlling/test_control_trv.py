@@ -55,6 +55,7 @@ from custom_components.better_thermostat.utils.controlling import (
     SETPOINT_RETRY_BACKOFF_MAX_S,
     SETPOINT_UNAPPLIED_WRITES_LIMIT,
     TaskManager,
+    _heating_rests_dual_role_device,
     _mode_switched_during_cycle,
     _schedule_budget_retry,
     _setpoint_turned_during_cycle,
@@ -62,6 +63,7 @@ from custom_components.better_thermostat.utils.controlling import (
     check_target_temperature,
     compute_control_cycle,
     control_trv,
+    desired_diverges,
 )
 from custom_components.better_thermostat.utils.helpers import resolve_inbound_setpoint
 from custom_components.better_thermostat.utils.watcher import get_device_errors
@@ -3246,6 +3248,7 @@ def mock_bt_grouped():
     bt.ignore_states = False
     bt.outdoor_sensor_entity_id = None
     bt.weather_entity_id = None
+    bt.cooler_entity_id = None
     bt.room_temperature_filtered = None
     bt.temperature_slope = None
     bt.cool_target_temperature = None
@@ -3760,6 +3763,132 @@ class TestControlTrvOnADualRoleEntity:
         assert await self._outbound_system_mode(mock_self, self.SHARED_ID) == (
             HVACMode.HEAT
         )
+
+    @classmethod
+    def _make_resting_room(cls, reported_mode, *, room, last_hvac_mode=HVACMode.HEAT):
+        """Build a heat_cool room at 16-18 °C whose cooler is the controlled AC."""
+        mock_self = cls._make_shared_self(
+            [HVACMode.OFF, HVACMode.HEAT, HVACMode.COOL, HVACMode.HEAT_COOL]
+        )
+        mock_self.hass.states.get.return_value.state = reported_mode
+        mock_self.hass.states.get.return_value.attributes = {"temperature": 18.0}
+        mock_self.heat_target_temperature = 16.0
+        mock_self.cool_target_temperature = 18.0
+        mock_self.room_temperature = room
+        mock_self.real_trvs[cls.SHARED_ID].last_hvac_mode = last_hvac_mode
+        mock_self.real_trvs[cls.SHARED_ID].hvac_mode = reported_mode
+        return mock_self
+
+    @pytest.mark.asyncio
+    async def test_a_room_needing_no_heat_switches_the_ac_off_not_to_heat(self):
+        """The heating channel switches a reversible AC off between the targets.
+
+        The cooling channel has just stood down at 17.6 °C in a 16-18 °C room.
+        Held in its heating mode at its lowest setpoint, the unit heats the
+        room back into the cooling band, and the two channels hand it heat and
+        cool in turn.
+        """
+        mock_self = self._make_resting_room(HVACMode.COOL, room=17.6)
+
+        assert await self._outbound_system_mode(mock_self, self.SHARED_ID) == (
+            HVACMode.OFF
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_room_below_the_heating_target_switches_the_ac_to_heat(self):
+        """A room that needs heat has the AC switched from OFF into heat."""
+        mock_self = self._make_resting_room(
+            HVACMode.OFF, room=15.8, last_hvac_mode=HVACMode.OFF
+        )
+
+        assert await self._outbound_system_mode(mock_self, self.SHARED_ID) == (
+            HVACMode.HEAT
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_radiator_in_a_room_needing_no_heat_stays_in_heat(self):
+        """Only the device carrying both roles is switched off; a TRV is not."""
+        mock_self = self._make_resting_room(HVACMode.OFF, room=17.6)
+        mock_self.cooler_entity_id = "climate.split_unit"
+
+        assert await self._outbound_system_mode(mock_self, self.SHARED_ID) == (
+            HVACMode.HEAT
+        )
+
+    @pytest.mark.parametrize(
+        ("room", "last_hvac_mode", "tolerance", "rests"),
+        [
+            # Switched off: heating starts below the target minus the tolerance.
+            (16.0, HVACMode.OFF, 0.0, True),
+            (15.9, HVACMode.OFF, 0.0, False),
+            (15.6, HVACMode.OFF, 0.5, True),
+            (15.4, HVACMode.OFF, 0.5, False),
+            # Taken over from the cooling channel: the same edge.
+            (16.0, HVACMode.COOL, 0.0, True),
+            # Heating: held until the target plus the band's missing width.
+            (16.1, HVACMode.HEAT, 0.0, False),
+            (16.2, HVACMode.HEAT, 0.0, True),
+            (15.9, HVACMode.HEAT, 0.5, False),
+            (16.0, HVACMode.HEAT, 0.5, True),
+        ],
+    )
+    def test_the_heating_band_of_a_device_carrying_both_roles(
+        self, room, last_hvac_mode, tolerance, rests
+    ):
+        """Heating starts at the room's heating edge and holds a minimum band."""
+        mock_self = self._make_resting_room(
+            HVACMode.OFF, room=room, last_hvac_mode=last_hvac_mode
+        )
+        mock_self.tolerance = tolerance
+
+        assert _heating_rests_dual_role_device(mock_self, self.SHARED_ID) is rests
+
+    def test_a_room_without_a_temperature_keeps_the_heating_mode(self):
+        """No reading, no decision: the device is not switched off on a guess."""
+        mock_self = self._make_resting_room(HVACMode.HEAT, room=None)
+
+        assert _heating_rests_dual_role_device(mock_self, self.SHARED_ID) is False
+
+    @pytest.mark.parametrize(
+        ("reported_mode", "diverges"), [(HVACMode.OFF, False), (HVACMode.HEAT, True)]
+    )
+    def test_the_reconciler_holds_a_resting_ac_off(self, reported_mode, diverges):
+        """An AC switched off between the targets is converged, not a lost write."""
+        mock_self = self._make_resting_room(
+            reported_mode, room=17.6, last_hvac_mode=HVACMode.OFF
+        )
+        mock_self.real_trvs[self.SHARED_ID].system_mode_received = True
+        mock_self.real_trvs[self.SHARED_ID].commanded_setpoint = 18.0
+        snapshot, desired = compute_control_cycle(mock_self, record=False, commit=False)
+
+        assert desired_diverges(mock_self, snapshot, desired) is diverges
+
+    def test_the_cooling_setpoint_on_a_resting_ac_is_no_lost_heating_write(self):
+        """An AC switched off after cooling still shows the cooling setpoint.
+
+        The heating channel last commanded 16 °C and writes no setpoint while
+        the device is off, so a cycle could never bring the 18 °C the cooling
+        channel left on it back to 16 °C.
+        """
+        mock_self = self._make_resting_room(
+            HVACMode.OFF, room=17.6, last_hvac_mode=HVACMode.OFF
+        )
+        mock_self.real_trvs[self.SHARED_ID].system_mode_received = True
+        mock_self.real_trvs[self.SHARED_ID].commanded_setpoint = 16.0
+        snapshot, desired = compute_control_cycle(mock_self, record=False, commit=False)
+
+        assert desired_diverges(mock_self, snapshot, desired) is False
+
+    def test_a_heating_ac_still_has_its_setpoint_reconciled(self):
+        """An AC the heating channel drives keeps its setpoint comparison."""
+        mock_self = self._make_resting_room(
+            HVACMode.HEAT, room=15.0, last_hvac_mode=HVACMode.HEAT
+        )
+        mock_self.real_trvs[self.SHARED_ID].system_mode_received = True
+        mock_self.real_trvs[self.SHARED_ID].commanded_setpoint = 16.0
+        snapshot, desired = compute_control_cycle(mock_self, record=False, commit=False)
+
+        assert desired_diverges(mock_self, snapshot, desired) is True
 
 
 # ---------------------------------------------------------------------------

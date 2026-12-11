@@ -39,6 +39,7 @@ Screen 1 configures the room, its sensors, its comfort deadband (`Tolerance`), a
   - Better Thermostat coordinates heating and cooling from one card so the radiator and AC never run against each other.
   - Enabled presets switch from a single temperature slider to a **`Min` (heating)** and **`Max` (cooling)** pair ([Presets](/setup/presets/)).
   - Includes a built-in **4-minute (240 s) compressor anti-short-cycling guard** between cooling runs.
+- **A reversible AC as heater and cooler:** Select the same `climate` entity here and under the TRVs. Better Thermostat switches it to `cool` when the room is too warm, to `heat` when it is too cold, and `off` while the room sits between the heating and the cooling target.
 
 #### `Humidity sensor` *(Optional)*
 - **What it does:** Shows current ambient humidity on the Better Thermostat entity and powers the `humidity_high` and `current_humidity_changed` device triggers (used by the [High Humidity Alert blueprint](/setup/automation-blueprints/)). It does not alter target temperatures.
