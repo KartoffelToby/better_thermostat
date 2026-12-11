@@ -169,6 +169,8 @@ def _metrics(
         delivered_heat_K=heat,
         heat_per_kelvin_K=heat / 20.0,
         total_valve_travel_percent=heat * 10.0,
+        valve_write_count=0,
+        valve_writes_per_day=0.0,
         run_duration_h=24.0,
         time_above_setpoint_K_h=0.0,
         time_below_setpoint_K_h=0.0,

@@ -72,6 +72,7 @@ from .reporter import (
     render_per_scenario,
     render_plant_sweep,
     render_score_matrix,
+    render_valve_writes,
     score_grids,
     score_results,
 )
@@ -623,6 +624,7 @@ def _drive_adapter(
     T_room_list: list[float] = []
     T_setpoint_list: list[float] = []
     valve_percent_list: list[float] = []
+    window_open_list: list[bool] = []
     heat_to_room_list: list[float] = []
 
     t = 0.0
@@ -748,6 +750,7 @@ def _drive_adapter(
         T_room_list.append(facade.T_room)
         T_setpoint_list.append(target)
         valve_percent_list.append(valve_percent)
+        window_open_list.append(window_open)
         heat_to_room_list.append(facade.heat_to_room_K_per_min)
 
         Q_solar = solar_intensity * scenario.solar_max_K_per_min
@@ -769,6 +772,7 @@ def _drive_adapter(
         T_setpoint=T_setpoint_list,
         valve_percent=valve_percent_list,
         heat_to_room_K_per_min=heat_to_room_list,
+        window_open=window_open_list,
     )
 
 
@@ -1460,6 +1464,7 @@ def main(argv: list[str] | None = None) -> int:
             print(render_score_matrix(items, profile, ranks=ranks))
             if args.per_scenario:
                 print(render_per_scenario(items, profile))
+                print(render_valve_writes(items, title=_valve_writes_title(args)))
     else:
         single = [block for block in blocks if block.layout is None]
         labels = {block.label for block in single}
@@ -1534,6 +1539,7 @@ def _render_room_set(
         print(render_score_matrix(by_block[OWN_PLANTS], profile, ranks=False))
     if args.per_scenario:
         print(render_per_scenario(scored, profile))
+        print(render_valve_writes(scored, title=_valve_writes_title(args)))
         if args.seeds > 1:
             print(
                 render_per_scenario(
@@ -1602,6 +1608,15 @@ def _render_multi_trv(
         )
         if args.per_scenario:
             print(render_per_scenario(items, profile))
+            # Every TRV of the group receives the group command, so the
+            # count is each TRV's own.
+            print(render_valve_writes(items, title=_valve_writes_title(args)))
+
+
+def _valve_writes_title(args: argparse.Namespace) -> str:
+    """Return the valve-writes table's heading, naming the seeds it averages."""
+    title = "Valve writes per day per TRV"
+    return title if args.seeds == 1 else f"{title}, mean of {args.seeds} noise seeds"
 
 
 if __name__ == "__main__":

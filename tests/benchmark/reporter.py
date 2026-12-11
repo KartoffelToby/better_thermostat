@@ -116,8 +116,9 @@ def average_over_seeds(
     Returns
     -------
     tuple of list of ScoredResult
-        The cells with their scores averaged over the seeds, and the same
-        cells carrying each score's spread (max − min) instead.
+        The cells with their scores and valve writes per day averaged over
+        the seeds, and the same cells carrying each score's spread
+        (max − min) instead.
 
     Raises
     ------
@@ -140,6 +141,12 @@ def average_over_seeds(
         means.append(
             replace(
                 first,
+                metrics=replace(
+                    first.metrics,
+                    valve_writes_per_day=statistics.mean(
+                        sr.metrics.valve_writes_per_day for sr in group
+                    ),
+                ),
                 scores=DimensionScores(
                     **{d: statistics.mean(v) for d, v in dims.items()}
                 ),
@@ -347,6 +354,64 @@ def render_per_scenario(
         )
         lines.append(f"  {scen:<34}{cells}")
     return "\n".join(lines)
+
+
+def render_valve_writes(scored: list[ScoredResult], title: str | None = None) -> str:
+    """Render valve writes per day as a controller × scenario matrix.
+
+    Writes per day count the radio commands one TRV receives (see
+    :func:`tests.benchmark.metrics._compute_valve_writes`). Below the
+    scenario rows, each controller's median, 90th percentile and maximum
+    over the scenarios summarise the matrix. Rows are keyed like
+    :func:`render_per_scenario`.
+
+    Parameters
+    ----------
+    scored : list of ScoredResult
+        The cells to render.
+    title : str or None
+        Heading; defaults to ``Valve writes per day per TRV``.
+
+    Returns
+    -------
+    str
+        The rendered table.
+    """
+    labels = {sr.block_label for sr in scored}
+    qualify = len(labels) > 1
+    by_scen: dict[str, dict[str, float]] = {}
+    controllers: list[str] = []
+    for sr in scored:
+        row_key = f"{sr.scenario} [{sr.block_label}]" if qualify else sr.scenario
+        by_scen.setdefault(row_key, {})[sr.controller] = sr.metrics.valve_writes_per_day
+        if sr.controller not in controllers:
+            controllers.append(sr.controller)
+
+    lines: list[str] = ["", title or "Valve writes per day per TRV"]
+    header = f"  {'scenario':<34}" + "".join(f"{c[:9]:>10}" for c in controllers)
+    lines.append(header)
+    lines.append("  " + "-" * (len(header) - 2))
+    for scen in sorted(by_scen):
+        cells = "".join(
+            f"{by_scen[scen].get(c, float('nan')):>10.1f}" for c in controllers
+        )
+        lines.append(f"  {scen:<34}{cells}")
+    lines.append("  " + "-" * (len(header) - 2))
+    columns = {
+        c: sorted(row[c] for row in by_scen.values() if c in row) for c in controllers
+    }
+    for name, pick in (("median", statistics.median), ("p90", _p90), ("max", max)):
+        cells = "".join(f"{pick(columns[c]):>10.1f}" for c in controllers)
+        lines.append(f"  {name:<34}{cells}")
+    return "\n".join(lines)
+
+
+def _p90(values: list[float]) -> float:
+    """Return the 90th percentile by linear interpolation between ranks."""
+    ordered = sorted(values)
+    if len(ordered) == 1:
+        return ordered[0]
+    return statistics.quantiles(ordered, n=10, method="inclusive")[-1]
 
 
 # -----------------------------------------------------------------------------

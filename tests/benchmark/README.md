@@ -43,7 +43,7 @@ and the reference.
 | `uv run python -m tests.benchmark.runner --rooms quintiles --per-room` | The five named measured rooms, one column each |
 | `uv run python -m tests.benchmark.runner --controller mpc --scenario S01_setpoint_step_small` | One controller × one scenario |
 | `uv run python -m tests.benchmark.runner --profile longevity_first` | Re-weight toward actuator wear |
-| `uv run python -m tests.benchmark.runner --per-scenario` | Add per-scenario detail table |
+| `uv run python -m tests.benchmark.runner --per-scenario` | Add the per-scenario score table and the valve writes per day per TRV |
 | `uv run python -m tests.benchmark.runner --per-scenario --seeds 5` | Average every cell over five sensor-noise seeds, plus each cell's spread |
 | `uv run python -m tests.benchmark.runner --multi-trv` | Add one matrix per multi-TRV layout: each room's radiator split over three TRVs |
 | `uv run python -m tests.benchmark.runner --plant measured_p90` | Every scenario on one plant (`measured_p10` … `measured_p90`, `underfloor`, a fitted room such as `ideal_62_bedroom708`; `all` for every named one) |
@@ -269,6 +269,17 @@ holds back adds no heat over a closed valve, however often it is sent.
 ranking can flip. Always check the per-dimension columns to see *why*
 a controller wins.
 
+**valve writes per day** — reported with `--per-scenario`, not scored:
+how many valve commands one TRV receives per day, counted as changes of
+the whole-percent command. It is the radio and battery cost of a
+controller, which travel misses, because a battery TRV pays per command
+received, not per percent moved. Samples with an open window count no
+write (BT switches the TRV off instead), and for the passive and
+indirect modes the number is the TRV's own valve moves, since BT writes
+them a setpoint or an offset. Below the scenario rows the table gives
+each controller's median, 90th percentile and maximum; with `--seeds`
+each cell is the mean over the seeds.
+
 ### Signal path
 
 Every controller sees the room through the signal path Better Thermostat
@@ -363,7 +374,9 @@ radiator gave:
   the held start keeps it shut and the other two hold the room.
 
 Each layout prints its own matrix and headline, with a home × scenario
-bootstrap interval, and `--compare` applies to each. The reference
+bootstrap interval, and `--compare` applies to each; with `--per-scenario`
+it adds its valve writes per day, each TRV's own, since every TRV
+receives the group command. The reference
 (`IdealOracleAdapter`, DESIGN.md §3) plans every radiator's heat on its
 own and commands each TRV on its own, the middle TRV of
 `heterogeneous` either shut or past its deadband: more freedom than any
