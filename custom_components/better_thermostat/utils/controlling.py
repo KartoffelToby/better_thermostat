@@ -313,6 +313,72 @@ VALVE_REFUSAL_BACKOFF_MAX_RUN = 1 + math.ceil(
     )
 )
 
+# A mode written again in a run of writes of the same mode waits this factor
+# longer with each further write, starting at the normal write interval and
+# ending at the mode channel's own interval. A device that keeps leaving the
+# mode it is sent, or keeps reporting the mode it held before, is then not
+# written on each of its reports. A write more than twice the channel's
+# interval after the one before starts a new run.
+MODE_REPEAT_BACKOFF_FACTOR = 2.0
+# Longest run the backoff tells apart; past it the wait is pinned at the
+# channel's interval anyway.
+MODE_REPEAT_BACKOFF_MAX_RUN = 1 + math.ceil(
+    math.log(
+        HOMEMATICIP_MIN_WRITE_INTERVAL_S / MIN_WRITE_INTERVAL_S,
+        MODE_REPEAT_BACKOFF_FACTOR,
+    )
+)
+
+
+def _mode_write_wait_remaining(
+    self: BetterThermostat, trv: Trv, mode: str, *, suppressed: bool
+) -> float:
+    """Seconds until ``mode`` may be written to this TRV; zero when it may now.
+
+    A mode other than the one last written goes out at once, and so does the
+    first write after the device was seen holding the mode and left it again.
+    Writing again a mode the device has not been seen taking waits for the
+    mode channel's interval. ``suppressed`` marks the OFF of an open window
+    or door, which waits the normal write interval on a HomematicIP head too,
+    so the head does not heat into the open window for its whole interval.
+    Each further write of a run waits longer than the one before, up to the
+    channel's interval.
+    """
+    last_write = trv.last_write_monotonic.get("mode")
+    if last_write is None or mode != trv.mode_write_run_mode:
+        return 0.0
+    run = min(trv.mode_write_run, MODE_REPEAT_BACKOFF_MAX_RUN)
+    if mode != trv.last_hvac_mode_sent and run <= 1:
+        return 0.0
+    interval = _write_interval_seconds(self, trv, "mode")
+    wait = interval
+    if suppressed:
+        wait = min(
+            MIN_WRITE_INTERVAL_S * MODE_REPEAT_BACKOFF_FACTOR ** (run - 1),
+            max(interval, MIN_WRITE_INTERVAL_S),
+        )
+    return max(wait - (self.clock.monotonic() - last_write), 0.0)
+
+
+def _count_mode_write(self: BetterThermostat, trv: Trv, mode: str) -> None:
+    """Count a write of ``mode`` into the TRV's run of writes of one mode.
+
+    Read before the write stamps the mode channel: the run goes on while
+    the write before carried the same mode and lies less than twice the
+    channel's interval back.
+    """
+    last_write = trv.last_write_monotonic.get("mode")
+    if (
+        mode == trv.mode_write_run_mode
+        and last_write is not None
+        and self.clock.monotonic() - last_write
+        < 2 * _write_interval_seconds(self, trv, "mode")
+    ):
+        trv.mode_write_run = min(trv.mode_write_run + 1, MODE_REPEAT_BACKOFF_MAX_RUN)
+        return
+    trv.mode_write_run_mode = mode
+    trv.mode_write_run = 1
+
 
 def _valve_refusal_wait_remaining(
     self: BetterThermostat, trv: Trv, *, safety_close: bool
@@ -3192,39 +3258,21 @@ async def control_trv(
                 # waits for the channel's write budget, so a device that
                 # refuses it or stays off it is not written on every cycle. A
                 # different mode goes out at once, a switch to OFF included,
-                # and so does a mode the device took and left again. The OFF
-                # of an open window or door is repeated at the normal pace on a
-                # HomematicIP head too, so the head does not heat into the open
-                # window for the head's whole interval.
-                _mode_last_write = _mode_trv.last_write_monotonic.get("mode")
+                # and so does a mode the device took and left again, once:
+                # a device that keeps leaving it is written it again at a
+                # slowing pace (see _mode_write_wait_remaining).
                 if _released_during_cycle(self, entity_id):
                     return True
-                if not _consume_budget(
+                _mode_wait = _mode_write_wait_remaining(
                     self,
-                    entity_id,
-                    "mode",
-                    bypass=_new_hvac_mode != _mode_trv.last_hvac_mode_sent
-                    or (
-                        trv_desired.suppression is not None
-                        and (
-                            _mode_last_write is None
-                            or _budget_open(
-                                _mode_last_write,
-                                self.clock.monotonic(),
-                                MIN_WRITE_INTERVAL_S,
-                            )
-                        )
-                    ),
-                ):
-                    _schedule_budget_retry(
-                        self,
-                        entity_id,
-                        MIN_WRITE_INTERVAL_S
-                        - (self.clock.monotonic() - _mode_last_write)
-                        if trv_desired.suppression is not None
-                        and _mode_last_write is not None
-                        else _budget_remaining(self, entity_id, "mode"),
-                    )
+                    _mode_trv,
+                    _new_hvac_mode,
+                    suppressed=trv_desired.suppression is not None,
+                )
+                if _mode_wait <= 0:
+                    _count_mode_write(self, _mode_trv, _new_hvac_mode)
+                if not _consume_budget(self, entity_id, "mode", bypass=_mode_wait <= 0):
+                    _schedule_budget_retry(self, entity_id, _mode_wait)
                 else:
                     _LOGGER.debug(
                         "better_thermostat %s: TO TRV set_hvac_mode: %s from: %s to: %s",

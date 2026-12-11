@@ -517,6 +517,8 @@ def hand_over_trv(self: BetterThermostat, entity_id: str, trv: Trv) -> bool:
     """
     trv.handovers += 1
     trv.last_hvac_mode_sent = None
+    trv.mode_write_run_mode = None
+    trv.mode_write_run = 0
     trv.copied_setpoint = None
     if device_released(self, entity_id) or trv.awaiting_initialization:
         return False

@@ -310,6 +310,12 @@ class Trv:
     # a different mode, or one the device took and left again, goes out at
     # once.
     last_hvac_mode_sent: str | None = None
+    # The mode the last mode write carried and how many writes in a row
+    # carried it, whether the device was seen holding it in between or not.
+    # A device that keeps leaving the mode it is sent is written it again at
+    # a pace that slows with each further write of the run.
+    mode_write_run_mode: str | None = None
+    mode_write_run: int = 0
     # A mode command still on the wire that the room took back before the
     # device confirmed it. The device already held the mode the room wanted
     # again, so no newer command went out to replace it, and a slow device

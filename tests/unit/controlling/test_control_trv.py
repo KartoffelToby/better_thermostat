@@ -5407,6 +5407,47 @@ class TestModeWritePacing:
         await self._retry_delays()
 
     @pytest.mark.asyncio
+    async def test_a_head_that_keeps_leaving_off_for_the_window_is_paced(self):
+        """The OFF a head keeps leaving goes out at a slowing pace.
+
+        The head takes every OFF and is back in HEAT five seconds later. The
+        first time it leaves OFF the write goes out at once; every further
+        write of the run waits twice as long as the one before, up to the
+        head's own interval.
+        """
+        mock_self, trv = self._room(
+            homematicip=True, reported=HVACMode.HEAT, window_open=True
+        )
+
+        async def _left_off(after):
+            trv.last_hvac_mode_sent = None
+            trv.system_mode_received = True
+            mock_self.clock.advance(after)
+            return await self._cycle(mock_self, HVACMode.OFF, accepted=True)
+
+        assert await self._cycle(mock_self, HVACMode.OFF, accepted=True) == [
+            HVACMode.OFF
+        ]
+        assert await _left_off(5.0) == [HVACMode.OFF]
+        for wait in (60.0, 120.0, 240.0, 480.0, 600.0, 600.0):
+            assert await _left_off(5.0) == []
+            assert await self._retry_delays() == [pytest.approx(wait - 5.0)]
+            assert await _left_off(wait - 5.0) == [HVACMode.OFF]
+
+    @pytest.mark.asyncio
+    async def test_a_head_that_held_its_mode_long_is_answered_at_once_again(self):
+        """A head that leaves its mode long after the last write starts anew."""
+        mock_self, trv = self._room(homematicip=True)
+
+        for _ in range(3):
+            assert await self._cycle(mock_self, HVACMode.HEAT, accepted=True) == [
+                HVACMode.HEAT
+            ]
+            trv.last_hvac_mode_sent = None
+            trv.system_mode_received = True
+            mock_self.clock.advance(2 * HOMEMATICIP_MIN_WRITE_INTERVAL_S)
+
+    @pytest.mark.asyncio
     async def test_a_device_seen_holding_the_sent_mode_has_taken_it(self):
         """A cycle that finds the sent mode reported ends the repeat.
 
