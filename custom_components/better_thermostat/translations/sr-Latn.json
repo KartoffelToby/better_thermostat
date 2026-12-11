@@ -544,13 +544,13 @@
     },
     "switch": {
       "release_devices": {
-        "name": "Oslobodi uređaje"
+        "name": "Premosti uređaje"
       },
       "release_trv": {
         "name": "{trv_name} Oslobodi"
       },
       "release_trv_no_trv": {
-        "name": "Oslobodi TRV"
+        "name": "Premosti TRV"
       },
       "pid_auto_tune": {
         "name": "{trv_name} PID automatsko podešavanje"
@@ -586,10 +586,10 @@
         }
       },
       "external_temp_ema": {
-        "name": "Temperatura EMA"
+        "name": "EMA temperatura"
       },
       "external_temp_ema_1h": {
-        "name": "Temperatura EMA 1h"
+        "name": "EMA temperatura 1h"
       },
       "temp_slope": {
         "name": "Kriva temperature"
