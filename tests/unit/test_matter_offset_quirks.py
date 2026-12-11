@@ -909,8 +909,51 @@ class TestTheTinkTrvIsNotCalibratedByOffset:
             is CalibrationOutput.LOCAL_BASED
         ) is offered
 
-    def test_the_default_initialisation_resets_the_offset(self):
-        """The default initialisation writes 0 to an offset left on the device."""
+    def test_the_default_initialisation_runs(self):
         quirks: object = TINK
         assert isinstance(quirks, InitialTweakQuirk)
         assert quirks.initial_tweak is default.initial_tweak
+
+
+class TestTheInitialisationResetsAnIgnoredMatterOffset:
+    """An offset left on a head that ignores it is set back to 0 at startup.
+
+    Home Assistant's Matter integration names the offset number by its
+    translation key ``temperature_offset`` and gives it the unique id
+    ``<device>-<endpoint>-TemperatureOffset-513-16``; neither, nor an entity
+    id in another language, carries the word calibration.
+    """
+
+    @pytest.mark.parametrize(
+        ("quirks", "model", "manufacturer"),
+        [(LILJEBAGGE, "20480", "IKEA of Sweden"), (TINK, "38", TINK_MANUFACTURER)],
+        ids=["liljebagge", "tink"],
+    )
+    @pytest.mark.asyncio
+    async def test_a_nonzero_offset_is_written_back_to_zero(
+        self, monkeypatch, quirks, model, manufacturer
+    ):
+        _with_device(monkeypatch, manufacturer)
+        head = SimulatedMatterHead(lowest_applied=1.0, highest_applied=-1.0)
+        head.calibration_offset = -3.0
+        bt = _host(monkeypatch, head, quirks, model=model)
+        entity_registry = make_entity_registry(
+            make_registry_entry(ENTITY_ID, platform="matter"),
+            make_registry_entry(
+                OFFSET_ENTITY_ID,
+                unique_id="0000000000000001-0000000000000026-MatterNodeDevice-1-TemperatureOffset-513-16",
+                platform="matter",
+                translation_key="temperature_offset",
+            ),
+        )
+        monkeypatch.setattr(er, "async_get", lambda _hass: entity_registry)
+        bt.window_sensor_entity_id = None
+        bt.door_sensor_entity_id = None
+        assert bt.real_trvs[ENTITY_ID].calibration_offset_ignored is True
+
+        await quirks.initial_tweak(bt, ENTITY_ID)
+
+        assert head.written == [0.0]
+        assert head.calibration_offset == 0.0
+        assert await delegate.set_calibration_offset(bt, ENTITY_ID, -3.0) is False
+        assert head.written == [0.0]

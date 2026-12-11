@@ -31,6 +31,7 @@ from ..utils.helpers import (
     device_released,
     find_child_lock_entity,
     find_device_entity,
+    is_sibling_entry,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -104,6 +105,41 @@ async def override_set_temperature(
     return False
 
 
+def _adopted_offset_number(
+    entity_registry: er.EntityRegistry, adopted: str | None, device_id: str
+) -> str | None:
+    """Return the offset entity the adapter adopted, if a reset can write it.
+
+    The adapter's discovery matches the offset entity by its translation key
+    as well as by its ids, so it finds an offset that carries no
+    calibration keyword in any id, as Home Assistant's Matter integration
+    publishes it. The reset writes through ``number.set_value``, so only an
+    enabled number entity of the TRV's own device qualifies.
+
+    Parameters
+    ----------
+    entity_registry : er.EntityRegistry
+        The registry to look the adopted entity up in.
+    adopted : str | None
+        Entity id of the offset entity the adapter adopted; None when it
+        adopted none.
+    device_id : str
+        The TRV's device.
+
+    Returns
+    -------
+    str | None
+        The adopted entity id, or None when it is no enabled number entity
+        of the device.
+    """
+    if adopted is None:
+        return None
+    entry = entity_registry.async_get(adopted)
+    if entry is None or entry.domain != "number":
+        return None
+    return adopted if is_sibling_entry(entry, device_id) else None
+
+
 async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
     """Run initial tweaks for the device.
 
@@ -123,8 +159,14 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
 
         # 1. Local calibration -> 0, unless the TRV regulates on a remote
         # sensor bound to it: that offset is the user's, for the TRV's own
-        # sensor it falls back to.
-        cal_entity = find_entity(
+        # sensor it falls back to. The entity the offset writes go to is the
+        # one reset; a TRV without one adopted resets a number of its device
+        # whose ids name a calibration.
+        cal_entity = _adopted_offset_number(
+            entity_registry,
+            self.real_trvs[entity_id].local_temperature_calibration_entity,
+            device_id,
+        ) or find_entity(
             ["number"],
             ["local_temperature_calibration", "local_calibration", "calibration"],
         )
