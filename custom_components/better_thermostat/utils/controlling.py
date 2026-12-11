@@ -3281,11 +3281,21 @@ async def control_trv(
                     _new_hvac_mode,
                     suppressed=trv_desired.suppression is not None,
                 )
-                if _mode_wait <= 0:
-                    _count_mode_write(self, _mode_trv, _new_hvac_mode)
-                if not _consume_budget(self, entity_id, "mode", bypass=_mode_wait <= 0):
+                # The wait is the one admission decision: a write it admits
+                # is counted into its run and stamps the mode channel, and
+                # one it holds back leaves both as they are.
+                if _mode_wait > 0:
+                    _LOGGER.debug(
+                        "better_thermostat %s: mode write of %s to %s waits %.0fs",
+                        self.device_name,
+                        _new_hvac_mode,
+                        entity_id,
+                        _mode_wait,
+                    )
                     _schedule_budget_retry(self, entity_id, _mode_wait)
                 else:
+                    _count_mode_write(self, _mode_trv, _new_hvac_mode)
+                    _consume_budget(self, entity_id, "mode", bypass=True)
                     _LOGGER.debug(
                         "better_thermostat %s: TO TRV set_hvac_mode: %s from: %s to: %s",
                         self.device_name,

@@ -5450,6 +5450,38 @@ class TestModeWritePacing:
             mock_self.clock.advance(2 * HOMEMATICIP_MIN_WRITE_INTERVAL_S)
 
     @pytest.mark.asyncio
+    async def test_a_mode_write_held_by_its_wait_is_not_sent(self):
+        """A write the wait holds back is not sent, even once the budget opens.
+
+        The wait is read a moment before the interval ends and the budget a
+        moment after it. The write waits for its retry and is counted into
+        its run when it goes out.
+        """
+        mock_self, trv = self._room(homematicip=True)
+        assert await self._cycle(mock_self, HVACMode.HEAT) == [HVACMode.HEAT]
+        assert trv.mode_write_run == 1
+
+        wait_remaining = importlib.import_module(_CTRL)._mode_write_wait_remaining
+
+        def _read_before_the_budget(bt, *args, **kwargs):
+            bt.clock.monotonic_value -= 0.002
+            try:
+                return wait_remaining(bt, *args, **kwargs)
+            finally:
+                bt.clock.monotonic_value += 0.002
+
+        mock_self.clock.advance(HOMEMATICIP_MIN_WRITE_INTERVAL_S + 0.001)
+        with patch(
+            f"{_CTRL}._mode_write_wait_remaining", side_effect=_read_before_the_budget
+        ):
+            assert await self._cycle(mock_self, HVACMode.HEAT) == []
+        assert await self._retry_delays() == [pytest.approx(0.001)]
+
+        mock_self.clock.advance(0.001)
+        assert await self._cycle(mock_self, HVACMode.HEAT) == [HVACMode.HEAT]
+        assert trv.mode_write_run == 2
+
+    @pytest.mark.asyncio
     async def test_a_window_opened_again_switches_off_at_once(self):
         """The OFF of a window opened again starts a run of its own.
 
