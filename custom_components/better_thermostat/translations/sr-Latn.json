@@ -426,7 +426,7 @@
           "heating_blocked_by": {
             "name": "Grejanje blokirano zbog",
             "state": {
-              "devices_released": "Uređaji oslobođeni",
+              "devices_released": "Uređaji premošćeni",
               "startup": "Pokretanje",
               "valve_maintenance": "Održavanje ventila",
               "hvac_off": "Termostat isključen",
@@ -438,8 +438,8 @@
           "active_overrides": {
             "name": "Aktivna premošćavanja",
             "state": {
-              "devices_released": "Uređaji oslobođeni",
-              "trvs_released": "TRV glave oslobođene",
+              "devices_released": "Uređaji premošćeni",
+              "trvs_released": "TRV glave premošćene",
               "learning_paused": "Učenje pauzirano",
               "window_detection_off": "Detekcija prozora isključena"
             }
@@ -547,7 +547,7 @@
         "name": "Premosti uređaje"
       },
       "release_trv": {
-        "name": "{trv_name} Oslobodi"
+        "name": "{trv_name} Premosti"
       },
       "release_trv_no_trv": {
         "name": "Premosti TRV"
@@ -684,10 +684,10 @@
       "message": "Sačuvana podešavanja za ovaj Better Thermostat ne mogu da se učitaju: {reason}. Izmenite ih u opcijama ili ga uklonite i ponovo dodajte."
     },
     "devices_released": {
-      "message": "Uređaji entiteta {device_name} su oslobođeni. Isključite „Oslobodi uređaje“ da biste omogućili da Better Thermostat ponovo upravlja njima."
+      "message": "Uređaji entiteta {device_name} su premošćeni. Isključite „Premosti uređaje“ da biste omogućili da Better Thermostat ponovo upravlja njima."
     },
     "trv_released": {
-      "message": "Sledeće termostatske glave (TRV) entiteta {device_name} su oslobođene: {entity}. Isključite njihov prekidač za oslobađanje da biste omogućili da Better Thermostat ponovo upravlja njima."
+      "message": "Sledeće termostatske glave (TRV) entiteta {device_name} su premošćene: {entity}. Isključite njihov prekidač za premošćevanje da biste omogućili da Better Thermostat ponovo upravlja njima."
     }
   }
 }
