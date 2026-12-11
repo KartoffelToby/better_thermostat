@@ -7,14 +7,23 @@ import math
 
 import pytest
 
-from tests.benchmark.metrics import MetricValues
+from tests.benchmark.metrics import MetricValues, TimeSeries, compute_metrics
+from tests.benchmark.plant import PlantParams
 from tests.benchmark.scoring import (
+    ACTUATOR_CEILING_PCT_PER_DAY,
+    ACTUATOR_FLOOR_PCT_PER_DAY,
+    ENERGY_FAILURE_K,
     PROFILES,
+    SETTLING_FAILURE_K,
     UserProfile,
     actuator_score,
+    beaten_components,
     comfort_score,
     compute_scores,
     energy_score,
+    reference_settling_is_scored,
+    settling_penalty,
+    valve_travel_per_day,
 )
 
 
@@ -28,12 +37,19 @@ def _zero_metrics(**overrides) -> MetricValues:
         valve_cycle_count=0,
         integral_valve_percent_minutes=1000.0,
         delivered_heat_K=1.0,
+        heat_per_kelvin_K=1.0,
         total_valve_travel_percent=100.0,
         time_above_setpoint_K_h=0.0,
         time_below_setpoint_K_h=0.0,
         valve_sweet_spot_residency_percent=0.0,
+        settling_scored=True,
+        settling_window_min=8.0 * 60.0,
+        settling_error_K_h=0.0,
+        held_offset_K=0.0,
         discomfort_K_h=0.0,
         transient_duration_h=8.0,
+        # A day, so travel in these tests reads as travel per day.
+        run_duration_h=24.0,
     )
     return replace(base, **overrides)
 
@@ -79,11 +95,64 @@ def test_comfort_score_overshoot_penalty():
     assert comfort_score(candidate, oracle) == pytest.approx(0.75, abs=0.01)
 
 
-def test_comfort_score_inf_settling_penalised():
-    """Inf settling costs the full 0.25 settling weight."""
+#: The lateness weight integrates to half the 8 h window of ``_zero_metrics``.
+_SETTLING_WEIGHT_H = 4.0
+
+
+def test_a_deviation_that_lingers_at_the_failure_costs_the_settling_weight():
+    """A late-weighted mean of 0.5 K beyond the reference costs the full 0.25."""
     oracle = _zero_metrics()
-    candidate = _zero_metrics(settling_time_min=math.inf)
+    candidate = _zero_metrics(
+        settling_time_min=math.inf,
+        settling_error_K_h=SETTLING_FAILURE_K * _SETTLING_WEIGHT_H,
+    )
     assert comfort_score(candidate, oracle) == pytest.approx(0.75)
+
+
+def test_a_run_that_never_settles_still_shows_how_far_off_it_stays():
+    """Two runs outside the band to the window's end score by how far they stay out."""
+    oracle = _zero_metrics()
+    near = _zero_metrics(settling_time_min=math.inf, settling_error_K_h=0.05 * 4.0)
+    far = _zero_metrics(settling_time_min=math.inf, settling_error_K_h=0.2 * 4.0)
+    assert 1.0 > comfort_score(near, oracle) > comfort_score(far, oracle) > 0.75
+
+
+def test_no_settling_penalty_without_an_oracle_settling():
+    oracle = _zero_metrics(settling_time_min=math.inf)
+    candidate = _zero_metrics(settling_time_min=math.inf)
+    assert comfort_score(candidate, oracle) == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize(
+    ("reference_settling", "scored"),
+    [(60.0, True), (240.0, True), (241.0, False), (math.inf, False)],
+)
+def test_settling_is_scored_where_the_reference_settles_in_half_the_window(
+    reference_settling: float, scored: bool
+) -> None:
+    """Settling counts only where the window shows a candidate twice as slow as the reference."""
+    oracle = _zero_metrics(
+        settling_time_min=reference_settling, settling_window_min=480.0
+    )
+    assert reference_settling_is_scored(oracle) is scored
+    late = _zero_metrics(
+        settling_time_min=math.inf,
+        settling_window_min=480.0,
+        settling_error_K_h=1.0,
+        max_overshoot_K=0.6,
+    )
+    expected = 1.0 - 0.25 * 0.6 / 0.75 if not scored else None
+    if expected is not None:
+        assert comfort_score(late, oracle) == pytest.approx(expected)
+    else:
+        assert comfort_score(late, oracle) < 1.0 - 0.25 * 0.6
+
+
+def test_a_reference_that_never_settles_gives_no_settling_credit() -> None:
+    """Without a reference settling the other components carry the whole score."""
+    oracle = _zero_metrics(settling_time_min=math.inf)
+    overshooting = _zero_metrics(settling_time_min=math.inf, max_overshoot_K=1.0)
+    assert comfort_score(overshooting, oracle) == pytest.approx(1.0 - 0.25 / 0.75)
 
 
 def test_comfort_score_discomfort_penalty():
@@ -113,7 +182,10 @@ def test_comfort_score_clamps_to_zero():
     """Catastrophic comfort fails (discomfort + overshoot + settling) clamp at 0."""
     oracle = _zero_metrics()
     candidate = _zero_metrics(
-        max_overshoot_K=10.0, settling_time_min=math.inf, discomfort_K_h=40.0
+        max_overshoot_K=10.0,
+        settling_time_min=math.inf,
+        settling_error_K_h=40.0,
+        discomfort_K_h=40.0,
     )
     assert comfort_score(candidate, oracle) == pytest.approx(0.0)
 
@@ -145,9 +217,11 @@ def test_actuator_score_less_travel_than_oracle_scores_one():
 def test_actuator_score_handles_low_oracle_travel():
     """When the oracle barely moved, the candidate is compared against a floor."""
     oracle = _zero_metrics(total_valve_travel_percent=0.5)
-    candidate = _zero_metrics(total_valve_travel_percent=250.0)
-    # Floor of 500 → 250/500 = 0.5 penalty → score 0.5
-    assert 0.4 < actuator_score(candidate, oracle) < 0.6
+    candidate = _zero_metrics(
+        total_valve_travel_percent=0.5 + 2.0 * ACTUATOR_FLOOR_PCT_PER_DAY
+    )
+    # Two floors of excess against four → score 0.5.
+    assert actuator_score(candidate, oracle) == pytest.approx(0.5)
 
 
 def test_actuator_score_is_continuous_as_oracle_travel_approaches_zero():
@@ -159,15 +233,65 @@ def test_actuator_score_is_continuous_as_oracle_travel_approaches_zero():
     assert above > 0.9
 
 
-def test_actuator_score_against_idle_oracle_fails_at_500_percent():
-    """An idle oracle still lets a candidate spend up to 500 % of travel."""
+def test_actuator_score_against_idle_oracle_fails_at_four_floors_a_day():
+    """An idle oracle still lets a candidate spend four floors of travel a day."""
     idle = _zero_metrics(total_valve_travel_percent=0.0)
     assert actuator_score(
-        _zero_metrics(total_valve_travel_percent=500.0), idle
+        _zero_metrics(total_valve_travel_percent=4.0 * ACTUATOR_FLOOR_PCT_PER_DAY), idle
     ) == pytest.approx(0.0)
     assert actuator_score(
-        _zero_metrics(total_valve_travel_percent=250.0), idle
+        _zero_metrics(total_valve_travel_percent=2.0 * ACTUATOR_FLOOR_PCT_PER_DAY), idle
     ) == pytest.approx(0.5)
+
+
+def test_actuator_score_takes_travel_per_day() -> None:
+    """Twice the travel over twice the time is the same travel per day."""
+    oracle = _zero_metrics(total_valve_travel_percent=50.0)
+    candidate = _zero_metrics(total_valve_travel_percent=300.0)
+    longer = {"run_duration_h": 48.0}
+    assert valve_travel_per_day(replace(candidate, **longer)) == pytest.approx(150.0)
+    assert actuator_score(
+        replace(candidate, total_valve_travel_percent=600.0, **longer),
+        replace(oracle, total_valve_travel_percent=100.0, **longer),
+    ) == pytest.approx(actuator_score(candidate, oracle))
+
+
+def test_a_run_without_duration_moved_nothing() -> None:
+    """A single sample spans no time and gives no travel per day."""
+    assert valve_travel_per_day(_zero_metrics(run_duration_h=0.0)) == 0.0
+
+
+def _days_of_service(days: int, valve_per_hour: list[float]) -> MetricValues:
+    """Return the metrics of ``days`` identical days of a valve pattern."""
+    step_s = 300.0
+    samples = int(days * 86400 / step_s) + 1
+    t_s = [i * step_s for i in range(samples)]
+    valve = [valve_per_hour[int(t // 3600) % len(valve_per_hour)] for t in t_s]
+    series = TimeSeries(
+        t_s=t_s,
+        T_room=[21.0] * samples,
+        T_setpoint=[21.0] * samples,
+        valve_percent=valve,
+        heat_to_room_K_per_min=[0.01] * samples,
+    )
+    return compute_metrics(series, 0.0)
+
+
+@pytest.mark.parametrize("candidate_moves", [4.0, 12.0])
+def test_actuator_score_does_not_depend_on_the_run_length(
+    candidate_moves: float,
+) -> None:
+    """The same daily valve behaviour scores the same over one day and five."""
+    oracle_day = [20.0] * 6 + [40.0] * 12 + [20.0] * 6
+    candidate_day = [20.0 + candidate_moves * (h % 2) for h in range(24)]
+    one_day = actuator_score(
+        _days_of_service(1, candidate_day), _days_of_service(1, oracle_day)
+    )
+    five_days = actuator_score(
+        _days_of_service(5, candidate_day), _days_of_service(5, oracle_day)
+    )
+    assert 0.0 < five_days < 1.0
+    assert five_days == pytest.approx(one_day, abs=0.01)
 
 
 # ---------- Energy score ----------
@@ -180,33 +304,12 @@ def test_energy_score_matches_oracle_returns_one():
     assert energy_score(candidate, oracle) == pytest.approx(1.0)
 
 
-def test_energy_score_double_oracle_scores_zero():
-    """Delivering 2× the oracle's heat scores 0."""
-    oracle = _zero_metrics(delivered_heat_K=5.0)
-    candidate = _zero_metrics(delivered_heat_K=10.0)
-    assert energy_score(candidate, oracle) == pytest.approx(0.0)
-
-
-def test_energy_score_low_oracle_neutral_for_matching_candidate():
-    """When the oracle barely heated, a candidate near it still scores ~1.0."""
-    oracle = _zero_metrics(delivered_heat_K=0.02)
-    candidate = _zero_metrics(delivered_heat_K=0.025)
-    assert energy_score(candidate, oracle) == pytest.approx(1.0 - 0.005 / 0.1)
-
-
-def test_energy_score_low_oracle_penalises_gross_overuse():
-    """A grossly over-heating candidate must not escape via the low-oracle path."""
-    oracle = _zero_metrics(delivered_heat_K=0.02)
-    candidate = _zero_metrics(delivered_heat_K=2.0)
-    # Excess of ~1.98 K against the 0.1 K floor → fully penalised.
-    assert energy_score(candidate, oracle) == pytest.approx(0.0)
-
-
-def test_energy_score_low_oracle_leaves_underheating_to_comfort():
-    """Heating less than a barely-heating oracle costs no energy score."""
-    oracle = _zero_metrics(delivered_heat_K=0.08)
-    candidate = _zero_metrics(delivered_heat_K=0.0)
-    assert energy_score(candidate, oracle) == pytest.approx(1.0)
+def test_energy_score_fails_at_the_heat_of_a_room_held_half_a_kelvin_warm():
+    """Heat beyond the oracle's fails at what holds the room 0.5 K warmer."""
+    oracle = _zero_metrics(delivered_heat_K=5.0, heat_per_kelvin_K=0.3)
+    failing = _zero_metrics(delivered_heat_K=5.0 + ENERGY_FAILURE_K * 0.3)
+    assert energy_score(failing, oracle) == pytest.approx(0.0)
+    assert energy_score(_zero_metrics(delivered_heat_K=10.0), oracle) == 0.0
 
 
 def test_energy_score_leaves_underheating_to_comfort():
@@ -218,9 +321,20 @@ def test_energy_score_leaves_underheating_to_comfort():
 
 
 def test_energy_score_charges_excess_heat_proportionally():
-    oracle = _zero_metrics(delivered_heat_K=5.0)
-    candidate = _zero_metrics(delivered_heat_K=6.0)
-    assert energy_score(candidate, oracle) == pytest.approx(0.8)
+    """Each part of the failure heat costs its share, without a step."""
+    oracle = _zero_metrics(delivered_heat_K=5.0, heat_per_kelvin_K=4.0)
+    scores = [
+        energy_score(_zero_metrics(delivered_heat_K=5.0 + excess), oracle)
+        for excess in (0.0, 0.01, 0.5, 1.0, 1.5, 2.0)
+    ]
+    assert scores == pytest.approx([1.0, 0.995, 0.75, 0.5, 0.25, 0.0])
+
+
+def test_energy_score_needs_the_rooms_loss_rate():
+    """A reference measured without the room's loss rate cannot score energy."""
+    oracle = _zero_metrics(delivered_heat_K=5.0, heat_per_kelvin_K=0.0)
+    with pytest.raises(ValueError, match="heat_per_kelvin_K"):
+        energy_score(_zero_metrics(delivered_heat_K=5.0), oracle)
 
 
 def test_energy_score_ignores_the_commanded_valve_integral():
@@ -269,6 +383,104 @@ def test_overall_score_respects_profile_weights():
 def test_zero_settling_oracle_still_penalises_slow_candidates():
     """An instantly-settled oracle must not mask slow candidate settling."""
     oracle = _zero_metrics(settling_time_min=0.0)
-    slow = _zero_metrics(settling_time_min=10.0)
+    slow = _zero_metrics(settling_time_min=10.0, settling_error_K_h=0.01)
     instant = _zero_metrics(settling_time_min=0.0)
     assert comfort_score(slow, oracle) < comfort_score(instant, oracle)
+
+
+@pytest.mark.parametrize("reference", [0.0, 0.1, 1.0])
+def test_settling_is_scored_on_a_continuous_scale(reference: float) -> None:
+    """Every bit of late deviation costs a little more, up to the failure."""
+    oracle = _zero_metrics(settling_error_K_h=reference)
+    scale = SETTLING_FAILURE_K * _SETTLING_WEIGHT_H
+    penalties = [
+        settling_penalty(_zero_metrics(settling_error_K_h=reference + excess), oracle)
+        for excess in (0.0, 0.01, 0.1, 0.5 * scale, scale, 2.0 * scale)
+    ]
+    assert penalties == pytest.approx([0.0, 0.01 / scale, 0.1 / scale, 0.5, 1.0, 1.0])
+
+
+def test_a_scenario_without_a_transient_scores_no_settling() -> None:
+    """Discomfort and overshoot share the comfort score 2:1 there."""
+    oracle = _zero_metrics(settling_time_min=0.0, settling_scored=False)
+    never = _zero_metrics(settling_time_min=math.inf, settling_scored=False)
+    assert comfort_score(never, oracle) == 1.0
+    overshoot = _zero_metrics(max_overshoot_K=0.6, settling_scored=False)
+    assert comfort_score(overshoot, oracle) == pytest.approx(1.0 - 0.6 / 3.0)
+    discomfort = _zero_metrics(discomfort_K_h=0.5 * 8.0 * 0.3, settling_scored=False)
+    assert comfort_score(discomfort, oracle) == pytest.approx(1.0 - 0.3 * 2.0 / 3.0)
+
+
+@pytest.mark.parametrize("reference_per_day", [1500.0, 8000.0])
+def test_a_busy_reference_does_not_make_valve_travel_free(
+    reference_per_day: float,
+) -> None:
+    """Above the ceiling the yardstick is the ceiling, whatever the reference travels."""
+    oracle = _zero_metrics(total_valve_travel_percent=reference_per_day)
+    at_ceiling = _zero_metrics(total_valve_travel_percent=ACTUATOR_CEILING_PCT_PER_DAY)
+    double = _zero_metrics(
+        total_valve_travel_percent=3.0 * ACTUATOR_CEILING_PCT_PER_DAY
+    )
+    failing = _zero_metrics(
+        total_valve_travel_percent=5.0 * ACTUATOR_CEILING_PCT_PER_DAY
+    )
+    assert actuator_score(at_ceiling, oracle) == 1.0
+    assert actuator_score(double, oracle) == pytest.approx(0.5)
+    assert actuator_score(failing, oracle) == 0.0
+
+
+def _held_room(T_room: float, loss_rate_per_min: float) -> MetricValues:
+    """Return a day of a room held at ``T_room`` at 5 °C outdoor, heated as it loses."""
+    samples = 24 * 60 + 1
+    series = TimeSeries(
+        t_s=[60.0 * i for i in range(samples)],
+        T_room=[T_room] * samples,
+        T_setpoint=[21.0] * samples,
+        valve_percent=[30.0] * samples,
+        heat_to_room_K_per_min=[loss_rate_per_min * (T_room - 5.0)] * samples,
+    )
+    room = PlantParams(tau_room_min=1.0 / loss_rate_per_min, tau_wall_min=0.0)
+    return compute_metrics(series, 0.0, losses=room)
+
+
+@pytest.mark.parametrize("cold_K", [0.1, 0.3, 1.0, 3.0])
+def test_underheating_buys_no_energy_score(cold_K: float) -> None:
+    """A room held cold saves heat, but scores no more energy and less overall."""
+    rate = 1.0 / 600.0
+    tracking = _held_room(21.0, rate)
+    cold = _held_room(21.0 - cold_K, rate)
+    warm = _held_room(21.0 + 0.25, rate)
+    profile = PROFILES["balanced"]
+
+    held = compute_scores(tracking, tracking, profile)
+    under = compute_scores(cold, tracking, profile)
+    over = compute_scores(warm, tracking, profile)
+
+    assert cold.delivered_heat_K < tracking.delivered_heat_K
+    assert under.energy == held.energy == 1.0
+    assert under.overall <= held.overall
+    if cold_K > 0.2:
+        assert under.comfort < held.comfort
+        assert under.overall < held.overall
+    # A quarter kelvin too warm for a day, against the heat that warms the
+    # air half a kelvin and holds it there for the day.
+    wasted = rate * 0.25 * 24 * 60
+    failure = ENERGY_FAILURE_K * (1.0 + rate * 24 * 60)
+    assert over.energy == pytest.approx(1.0 - wasted / failure)
+
+
+@pytest.mark.parametrize(
+    ("reference_settling", "beaten"),
+    [(240.0, ["settling"]), (241.0, []), (math.inf, [])],
+)
+def test_a_run_beats_the_reference_on_settling_only_where_settling_is_scored(
+    reference_settling: float, beaten: list[str]
+) -> None:
+    """Ahead on the settling deviation counts only where the reference settles in half the window."""
+    reference = _zero_metrics(
+        settling_time_min=reference_settling,
+        settling_window_min=480.0,
+        settling_error_K_h=1.0,
+    )
+    ahead = _zero_metrics(settling_window_min=480.0, settling_error_K_h=0.0)
+    assert beaten_components(ahead, reference) == beaten

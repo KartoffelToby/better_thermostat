@@ -7,9 +7,12 @@ specific resolution document their assumptions.
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections.abc import Sequence
 from dataclasses import dataclass
 import math
+
+from .plant import RoomLosses, heat_to_hold_warmer_K
 
 
 @dataclass(frozen=True)
@@ -55,6 +58,31 @@ class TimeSeries:
         if any(t2 <= t1 for t1, t2 in zip(self.t_s, self.t_s[1:])):
             raise ValueError("TimeSeries.t_s must be strictly increasing")
 
+    def window(self, start_seconds: float, end_seconds: float) -> TimeSeries:
+        """Return the samples taken from ``start_seconds`` up to ``end_seconds``.
+
+        The start is included and the end is not, so adjacent windows
+        share no sample.
+
+        Raises
+        ------
+        ValueError
+            If no sample falls into the window.
+        """
+        first = bisect_left(self.t_s, start_seconds)
+        last = bisect_left(self.t_s, end_seconds)
+        if first >= last:
+            raise ValueError(
+                f"TimeSeries holds no sample in [{start_seconds}, {end_seconds})"
+            )
+        return TimeSeries(
+            t_s=self.t_s[first:last],
+            T_room=self.T_room[first:last],
+            T_setpoint=self.T_setpoint[first:last],
+            valve_percent=self.valve_percent[first:last],
+            heat_to_room_K_per_min=self.heat_to_room_K_per_min[first:last],
+        )
+
 
 @dataclass(frozen=True)
 class MetricValues:
@@ -64,9 +92,10 @@ class MetricValues:
     in DESIGN.md §4 (the fifth — adaptation across runs — is a
     benchmark-suite-level metric, not a per-run one):
 
-    * **Comfort**: discomfort_K_h, max_overshoot_K, settling_time_min
-      (scored); max_undershoot_K, rmse_tracking_K, steady_state_error_K
-      (diagnostics)
+    * **Comfort**: discomfort_K_h, max_overshoot_K, settling_error_K_h
+      (scored, the last only where ``settling_scored``); settling_time_min,
+      max_undershoot_K, rmse_tracking_K, steady_state_error_K,
+      held_offset_K (diagnostics)
     * **Actuator longevity**: valve_cycle_count, total_valve_travel_percent
     * **Energy**: delivered_heat_K (integral_valve_percent_minutes is
       the commanded-valve diagnostic)
@@ -75,7 +104,10 @@ class MetricValues:
 
     max_overshoot_K: float
     max_undershoot_K: float
-    settling_time_min: float  # math.inf if not settled within run
+    # Minutes from the start of the scored phase until the room enters the
+    # band for the last time before the setpoint next changes or the run
+    # ends; math.inf if it is outside the band then.
+    settling_time_min: float
     steady_state_error_K: float
     rmse_tracking_K: float
     valve_cycle_count: int
@@ -83,9 +115,17 @@ class MetricValues:
     # Heat delivered to the room over the whole run, expressed as the
     # room-air temperature rise it would cause without losses, in K.
     delivered_heat_K: float
+    # Heat that would warm the room 1 K above its held state and hold it
+    # there over the run, the air, the loss to outdoor and the wall's
+    # charge (plant.heat_to_hold_warmer_K), in the unit of delivered_heat_K:
+    # the energy score's yardstick. 0 where the caller gave no room.
+    heat_per_kelvin_K: float
     # Actuator-longevity proxy: Σ|Δu_pct| across the whole run, so small
     # wiggles add up even if they never reverse direction.
     total_valve_travel_percent: float
+    # Time the whole-run metrics (valve travel, delivered heat) span, from
+    # the first sample to the last, in hours.
+    run_duration_h: float
     # Asymmetric comfort accounting in K·h (BOPTEST tdis_tot split), useful
     # where overshoot and undershoot have different cost. Integrated over
     # the transient phase only.
@@ -98,6 +138,21 @@ class MetricValues:
     # Fraction of run time spent with the valve at 40–60 %. Heat-pump
     # COP suffers at the extremes; the sweet spot is mid-range modulation.
     valve_sweet_spot_residency_percent: float
+    # Whether the run scores settling: its scored phase opens with the
+    # setpoint moving away from where the room has been held.
+    settling_scored: bool
+    # The span settling is measured over, from the start of the scored
+    # phase to the next setpoint change or the end of the run, in minutes.
+    settling_window_min: float
+    # Deviation beyond the band over the settling window, each moment
+    # weighted by the share of the window gone by, in K·h: what of the
+    # step's error is still there late in the window. The settling
+    # component of the comfort score.
+    settling_error_K_h: float
+    # How far the controller's day of holding left the room from the
+    # setpoint, in K: the offset of its own equilibrium after a day, which
+    # the run starts without. 0 where no day was held.
+    held_offset_K: float
 
 
 def _compute_overshoot(
@@ -119,30 +174,85 @@ def _compute_overshoot(
 COMFORT_BAND_K = 0.2
 
 
-def _compute_settling(
-    series: TimeSeries,
-    transient_start_s: float,
-    band_K: float = COMFORT_BAND_K,
-    min_dwell_s: float = 600.0,
-) -> float:
-    """Return settling time in minutes.
+def _settling_window(series: TimeSeries, transient_start_s: float) -> tuple[int, int]:
+    """Return the sample range settling is measured over, ``[first, end)``.
 
-    Minutes from the transient start until ``|T - setpoint| < band_K`` stays
-    true for at least ``min_dwell_s`` continuous seconds. Returns inf if the
-    settling never occurs within the run.
+    It opens at the start of the scored phase and closes at the next change
+    of the setpoint or at the end of the run.
     """
+    first = bisect_left(series.t_s, transient_start_s)
+    end = first
+    while end < len(series.t_s) and (
+        series.T_setpoint[end] == series.T_setpoint[first]
+    ):
+        end += 1
+    return first, end
+
+
+def _compute_settling(
+    series: TimeSeries, transient_start_s: float, band_K: float = COMFORT_BAND_K
+) -> float:
+    """Return the settling time in minutes.
+
+    Minutes from the start of the scored phase until the room enters the
+    band ``|T - setpoint| < band_K`` for the last time in the settling window
+    (:func:`_settling_window`), so that it stays in the band to the window's
+    end. ``0`` when it never leaves the band; ``inf`` when it is outside the
+    band at the window's end.
+    """
+    first, end = _settling_window(series, transient_start_s)
     in_band_since: float | None = None
-    for t, T, sp in zip(series.t_s, series.T_room, series.T_setpoint):
-        if t < transient_start_s:
-            continue
-        if abs(T - sp) < band_K:
+    for i in range(first, end):
+        if abs(series.T_room[i] - series.T_setpoint[i]) < band_K:
             if in_band_since is None:
-                in_band_since = t
-            elif (t - in_band_since) >= min_dwell_s:
-                return (in_band_since - transient_start_s) / 60.0
+                in_band_since = series.t_s[i]
         else:
             in_band_since = None
-    return math.inf
+    if in_band_since is None:
+        return math.inf
+    return max(0.0, in_band_since - transient_start_s) / 60.0
+
+
+def _compute_settling_error_K_h(
+    series: TimeSeries, transient_start_s: float, band_K: float = COMFORT_BAND_K
+) -> float:
+    """Return the deviation beyond the band in the settling window, weighted by lateness.
+
+    ``∫ (τ / W) · max(|T − setpoint| − band_K, 0) dt`` in K·h over the
+    settling window (:func:`_settling_window`), with ``τ`` the time since
+    the window opened and ``W`` its length: a deviation as the setpoint
+    moves weighs nothing, one at the window's close weighs fully. Each
+    sample holds for the interval it starts, as in the discomfort
+    integral, and is weighted at that interval's middle.
+    """
+    first, end = _settling_window(series, transient_start_s)
+    if first >= len(series.t_s):
+        return 0.0
+    close = series.t_s[end] if end < len(series.t_s) else series.t_s[-1]
+    window_s = close - transient_start_s
+    if window_s <= 0.0:
+        return 0.0
+    total = 0.0
+    for i in range(first, min(end, len(series.t_s) - 1)):
+        beyond = abs(series.T_room[i] - series.T_setpoint[i]) - band_K
+        if beyond <= 0.0:
+            continue
+        seg_start = max(series.t_s[i], transient_start_s)
+        seg_end = min(series.t_s[i + 1], close)
+        if seg_end <= seg_start:
+            continue
+        lateness = ((seg_start + seg_end) / 2.0 - transient_start_s) / window_s
+        total += lateness * beyond * (seg_end - seg_start) / 3600.0
+    return total
+
+
+def _settling_window_min(series: TimeSeries, transient_start_s: float) -> float:
+    """Return the length of the settling window in minutes."""
+    first, end = _settling_window(series, transient_start_s)
+    if first >= len(series.t_s):
+        return 0.0
+    close = series.t_s[end] if end < len(series.t_s) else series.t_s[-1]
+    return max(0.0, close - transient_start_s) / 60.0
 
 
 def _compute_steady_state(
@@ -299,8 +409,19 @@ def _compute_total_valve_travel(series: TimeSeries) -> float:
     )
 
 
-def compute_metrics(series: TimeSeries, transient_start_s: float) -> MetricValues:
-    """Compute all defined metrics for a single time-series."""
+def compute_metrics(
+    series: TimeSeries,
+    transient_start_s: float,
+    scores_settling: bool = True,
+    losses: RoomLosses | None = None,
+) -> MetricValues:
+    """Compute all defined metrics for a single time-series.
+
+    ``scores_settling`` says whether the run's scored phase opens with a
+    move of the setpoint, so that its settling is scored. ``losses`` is the
+    room the run heated; the energy score's yardstick
+    (:func:`plant.heat_to_hold_warmer_K`) needs it.
+    """
     over, under = _compute_overshoot(series, transient_start_s)
     above_K_h, below_K_h = _compute_setpoint_imbalance_K_h(series, transient_start_s)
     return MetricValues(
@@ -312,7 +433,15 @@ def compute_metrics(series: TimeSeries, transient_start_s: float) -> MetricValue
         valve_cycle_count=_compute_valve_cycles(series),
         integral_valve_percent_minutes=_compute_integral_valve(series),
         delivered_heat_K=_compute_delivered_heat(series),
+        heat_per_kelvin_K=(
+            heat_to_hold_warmer_K(losses, (series.t_s[-1] - series.t_s[0]) / 60.0)
+            if series.t_s and losses is not None
+            else 0.0
+        ),
         total_valve_travel_percent=_compute_total_valve_travel(series),
+        run_duration_h=(
+            (series.t_s[-1] - series.t_s[0]) / 3600.0 if series.t_s else 0.0
+        ),
         time_above_setpoint_K_h=above_K_h,
         time_below_setpoint_K_h=below_K_h,
         discomfort_K_h=_compute_discomfort_K_h(series, transient_start_s),
@@ -320,4 +449,8 @@ def compute_metrics(series: TimeSeries, transient_start_s: float) -> MetricValue
             max(0.0, series.t_s[-1] - transient_start_s) / 3600.0 if series.t_s else 0.0
         ),
         valve_sweet_spot_residency_percent=_compute_valve_sweet_spot_residency(series),
+        settling_scored=scores_settling,
+        settling_window_min=_settling_window_min(series, transient_start_s),
+        settling_error_K_h=_compute_settling_error_K_h(series, transient_start_s),
+        held_offset_K=0.0,
     )

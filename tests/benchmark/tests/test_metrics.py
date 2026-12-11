@@ -48,7 +48,7 @@ def test_overshoot_detected():
 
 
 def test_settling_time_detected():
-    """Settling is reported once the band is held continuously for the dwell."""
+    """Settling is the minute the room enters the band to stay."""
     n = 50
     dt_s = 60.0
     t = [i * dt_s for i in range(n)]
@@ -62,9 +62,38 @@ def test_settling_time_detected():
         heat_to_room_K_per_min=[0.0] * n,
     )
     m = compute_metrics(series, transient_start_s=0.0)
-    # Enters band at t=5min, dwell requirement is 10min, so settling
-    # reported as "entered band at minute 5".
+    # Enters the band at minute 5 and stays there.
     assert m.settling_time_min == 5.0
+    assert m.settling_window_min == 49.0
+
+
+def _settling(T_room: list[float], T_setpoint: list[float]) -> float:
+    n = len(T_room)
+    return compute_metrics(
+        TimeSeries(
+            t_s=[i * 60.0 for i in range(n)],
+            T_room=T_room,
+            T_setpoint=T_setpoint,
+            valve_percent=[0.0] * n,
+            heat_to_room_K_per_min=[0.0] * n,
+        ),
+        transient_start_s=0.0,
+    ).settling_time_min
+
+
+def test_settling_counts_the_last_entry_into_the_band():
+    """A room that enters the band and leaves it again has not settled yet."""
+    held_then_left = [21.0] * 10 + [20.0] * 20 + [21.0] * 30
+    assert _settling(held_then_left, [21.0] * 60) == 30.0
+    assert math.isinf(_settling([21.0] * 59 + [20.0], [21.0] * 60))
+    assert _settling([21.1] * 60, [21.0] * 60) == 0.0
+
+
+def test_settling_ends_at_the_next_setpoint_change():
+    """The room has settled when it holds the band until the setpoint moves again."""
+    setpoint = [21.0] * 30 + [18.0] * 30
+    assert _settling([20.0] * 10 + [21.0] * 20 + [21.0] * 30, setpoint) == 10.0
+    assert math.isinf(_settling([20.0] * 30 + [18.0] * 30, setpoint))
 
 
 def test_settling_inf_when_never_in_band():
@@ -235,3 +264,67 @@ def test_discomfort_charges_each_interval_its_starting_sample():
     m = compute_metrics(series, transient_start_s=0.0)
     # In band for the first hour, 0.3 K beyond it for the second.
     assert m.discomfort_K_h == pytest.approx(0.3)
+
+
+def _settling_error(
+    T_room: list[float], T_setpoint: list[float] | None = None
+) -> float:
+    """Return the lateness-weighted deviation of a run sampled every minute."""
+    n = len(T_room)
+    return compute_metrics(
+        TimeSeries(
+            t_s=[i * 60.0 for i in range(n)],
+            T_room=T_room,
+            T_setpoint=T_setpoint if T_setpoint is not None else [21.0] * n,
+            valve_percent=[0.0] * n,
+            heat_to_room_K_per_min=[0.0] * n,
+        ),
+        transient_start_s=0.0,
+    ).settling_error_K_h
+
+
+def test_settling_error_weighs_a_deviation_by_how_late_it_lies():
+    """0.3 K beyond the band throughout a 2 h window weighs half its K·h."""
+    assert _settling_error([21.5] * 121) == pytest.approx(0.3 * 2.0 / 2.0)
+    assert _settling_error([21.0] * 121) == 0.0
+
+
+def test_settling_error_is_continuous_across_the_band_edge():
+    """A lasting offset costs in proportion to how far beyond the band it stays."""
+    errors = [
+        _settling_error([21.0 - below_K] * 121)
+        for below_K in (0.19, 0.2, 0.21, 0.25, 0.3, 0.4)
+    ]
+    assert errors == pytest.approx([0.0, 0.0, 0.01, 0.05, 0.1, 0.2])
+
+
+def test_settling_error_grows_with_every_deviation():
+    """A run further from the setpoint at some moment scores more."""
+    base = [20.0] * 30 + [20.9] * 91
+    worse_early = [19.5] * 30 + [20.9] * 91
+    worse_late = [20.0] * 30 + [20.9] * 80 + [20.6] * 11
+    assert _settling_error(worse_early) > _settling_error(base)
+    assert _settling_error(worse_late) > _settling_error(base)
+
+
+def test_touching_the_band_briefly_gains_only_the_touch():
+    """A brief visit to the band saves only the deviation of the visit itself."""
+    outside = [20.5] * 121
+    touched = [20.5] * 60 + [21.0] * 2 + [20.5] * 59
+    saved = _settling_error(outside) - _settling_error(touched)
+    # Two minutes at 0.3 K beyond the band, half way through the window.
+    assert saved == pytest.approx(0.3 * 2.0 / 60.0 * 0.5, rel=0.05)
+
+
+def test_leaving_the_band_later_costs_more_than_early():
+    """The same excursion costs more the later in the window it lies."""
+    early = [21.0] * 10 + [20.5] * 20 + [21.0] * 91
+    late = [21.0] * 91 + [20.5] * 20 + [21.0] * 10
+    assert _settling_error(late) > 3.0 * _settling_error(early) > 0.0
+
+
+def test_settling_error_ends_at_the_next_setpoint_change():
+    """A deviation after the setpoint moves again belongs to the next step."""
+    setpoint = [21.0] * 60 + [18.0] * 61
+    held = [21.0] * 60 + [21.0] * 61
+    assert _settling_error(held, setpoint) == 0.0

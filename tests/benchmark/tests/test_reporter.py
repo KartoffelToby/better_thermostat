@@ -32,12 +32,18 @@ def _m(rmse: float = 0.1, integral: float = 100.0, cycles: int = 10) -> MetricVa
         valve_cycle_count=cycles,
         integral_valve_percent_minutes=integral,
         delivered_heat_K=integral / 1000.0,
+        heat_per_kelvin_K=1.0,
         total_valve_travel_percent=500.0,
         time_above_setpoint_K_h=0.1,
         time_below_setpoint_K_h=0.1,
         valve_sweet_spot_residency_percent=50.0,
+        settling_scored=True,
+        settling_window_min=24.0 * 60.0,
+        settling_error_K_h=0.0,
+        held_offset_K=0.0,
         discomfort_K_h=0.0,
         transient_duration_h=2.0,
+        run_duration_h=3.0,
     )
 
 
@@ -262,3 +268,33 @@ def test_average_over_seeds_keeps_plant_blocks_apart():
     means, _ = average_over_seeds([seed0])
     by_block = {sr.block_label: sr.scores.overall for sr in means}
     assert by_block == {"plant=a": pytest.approx(0.8), "plant=b": pytest.approx(0.4)}
+
+
+def test_average_over_seeds_keeps_cells_with_the_same_label_apart():
+    """Two vendor presets share a controller label and stay two cells."""
+    seed0 = [
+        _scored("tpi+indirect_trv", "S01", 0.9),
+        _scored("tpi+indirect_trv", "S01", 0.7),
+    ]
+    seed1 = [
+        _scored("tpi+indirect_trv", "S01", 0.7),
+        _scored("tpi+indirect_trv", "S01", 0.7),
+    ]
+    means, spreads = average_over_seeds([seed0, seed1])
+    assert [sr.scores.overall for sr in means] == pytest.approx([0.8, 0.7])
+    assert [sr.scores.overall for sr in spreads] == pytest.approx([0.2, 0.0])
+
+
+def test_average_over_seeds_rejects_seeds_that_list_different_cells():
+    with pytest.raises(ValueError, match="different cells"):
+        average_over_seeds([[_scored("pid", "S01", 0.8)], [_scored("tpi", "S01", 0.8)]])
+
+
+def test_an_assumed_plant_matrix_marks_no_best_row():
+    out = render_score_matrix(
+        [_scored("pid", "S01", 0.8), _scored("tpi", "S01", 0.6)],
+        PROFILES["balanced"],
+        ranks=False,
+    )
+    assert " *pid" not in out
+    assert "rank no controller" in out
