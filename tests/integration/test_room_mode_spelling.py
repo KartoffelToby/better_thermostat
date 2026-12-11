@@ -484,3 +484,42 @@ async def test_an_ac_reporting_cool_takes_a_press_of_off_before_the_next_cycle(h
             await _settle(hass)
 
         assert bt.bt_hvac_mode == HVACMode.OFF
+
+
+async def test_an_ac_echoing_cool_takes_a_press_of_off_before_the_next_cycle(hass):
+    """The AC's own echo of COOL ends the protection of the mode it left.
+
+    The echo comes back in Better Thermostat's context and requests no
+    cycle, so no cycle finding the AC in COOL follows it before the press.
+    """
+    scenario = HEAT_COOL_OFFERING_DUAL_ROLE
+    with patch(COOLER_RESEND, 0.0):
+        _, bt, device = await _start(hass, scenario)
+        await hass.services.async_call(
+            CLIMATE_DOMAIN,
+            SERVICE_SET_TEMPERATURE,
+            {"entity_id": BT_ENTITY, "target_temp_low": 20.0, "target_temp_high": 24.0},
+            blocking=True,
+        )
+        await _settle(hass)
+        await _room_at(hass, bt, 27.0)
+        await _room_at(hass, bt, 22.0)
+        assert device.hvac_mode == HVACMode.OFF
+
+        async with deferring_next_write(device, "async_set_hvac_mode") as deferred:
+            await _room_at(hass, bt, 27.0)
+            trv = bt.real_trvs[device.entity_id]
+            assert trv.withdrawn_hvac_mode is not None
+            with patch(RECONCILE_REQUEST), patch(EVENT_REQUEST):
+                assert bt.context is not None
+                device.async_set_context(bt.context)
+                await deferred.land()
+                await _settle(hass)
+                assert device.hvac_mode == HVACMode.COOL
+
+                device._attr_hvac_mode = HVACMode.OFF
+                device.async_set_context(Context())
+                device.async_write_ha_state()
+                await _settle(hass)
+
+        assert bt.bt_hvac_mode == HVACMode.OFF
