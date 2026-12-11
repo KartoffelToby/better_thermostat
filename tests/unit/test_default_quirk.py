@@ -371,18 +371,56 @@ class TestCalibrationStartsFromZero:
 
     @pytest.mark.asyncio
     async def test_an_unavailable_offset_is_left_for_the_next_initialisation(self):
-        """Home Assistant would drop the reset, so none is sent and it is raised."""
+        """Home Assistant would drop the reset, so it is not sent but raised.
+
+        The child lock, window and away tweaks do not depend on the offset,
+        and nothing else writes them, so they run before the raise.
+        """
         thermostat = _thermostat(
             child_lock=True,
             states={
                 CALIBRATION_ENTITY: STATE_UNAVAILABLE,
                 CHILD_LOCK_SWITCH: STATE_OFF,
+                WINDOW_SWITCH: STATE_ON,
+                AWAY_SWITCH: STATE_ON,
             },
         )
 
         with pytest.raises(OffsetResetNotSentError, match=CALIBRATION_ENTITY):
             await _run_tweak(
-                thermostat, calibration=CALIBRATION_ENTITY, child_lock=CHILD_LOCK_SWITCH
+                thermostat,
+                calibration=CALIBRATION_ENTITY,
+                child_lock=CHILD_LOCK_SWITCH,
+                window=WINDOW_SWITCH,
+                away=AWAY_SWITCH,
+            )
+
+        assert _calls(thermostat) == [
+            ("switch", "turn_on", {"entity_id": CHILD_LOCK_SWITCH}),
+            ("switch", "turn_off", {"entity_id": WINDOW_SWITCH}),
+            ("switch", "turn_off", {"entity_id": AWAY_SWITCH}),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_a_tweak_run_again_writes_only_what_differs(self):
+        """A retried initialisation leaves settings that already match alone."""
+        thermostat = _thermostat(
+            child_lock=True,
+            states={
+                CALIBRATION_ENTITY: STATE_UNAVAILABLE,
+                CHILD_LOCK_SWITCH: STATE_ON,
+                WINDOW_SWITCH: STATE_OFF,
+                AWAY_SWITCH: STATE_OFF,
+            },
+        )
+
+        with pytest.raises(OffsetResetNotSentError):
+            await _run_tweak(
+                thermostat,
+                calibration=CALIBRATION_ENTITY,
+                child_lock=CHILD_LOCK_SWITCH,
+                window=WINDOW_SWITCH,
+                away=AWAY_SWITCH,
             )
 
         assert _calls(thermostat) == []

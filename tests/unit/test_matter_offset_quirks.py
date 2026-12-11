@@ -971,6 +971,8 @@ class TestTheInitialisationResetsAnIgnoredMatterOffset:
             if requested == OFFSET_ENTITY_ID
             else None
         )
+        bt.window_sensor_entity_id = None
+        bt.door_sensor_entity_id = None
 
         quirks: object = TINK
         assert isinstance(quirks, InitialTweakQuirk)

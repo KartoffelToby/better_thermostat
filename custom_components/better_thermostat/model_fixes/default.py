@@ -150,7 +150,8 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
     Raises
     ------
     OffsetResetNotSentError
-        When the offset entity to reset is unavailable; no tweak is sent.
+        When the offset entity to reset is unavailable, after the other
+        tweaks have run.
     """
     entity_registry = er.async_get(self.hass)
     reg_entity = entity_registry.async_get(entity_id)
@@ -176,6 +177,11 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
             ["number"],
             ["local_temperature_calibration", "local_calibration", "calibration"],
         )
+        cal_state = self.hass.states.get(cal_entity) if cal_entity else None
+        # Home Assistant drops a call to an unavailable entity, so such a
+        # reset is not sent; the tweaks after it still run, and the reset is
+        # raised once they have.
+        unsent_offset_reset: str | None = None
         if cal_entity and defers_to_bound_sensor(self.hass, entity_id):
             _LOGGER.info(
                 "better_thermostat %s: %s regulates on a remote sensor, its "
@@ -184,10 +190,13 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
                 entity_id,
                 cal_entity,
             )
+        elif (
+            cal_entity
+            and cal_state is not None
+            and cal_state.state == STATE_UNAVAILABLE
+        ):
+            unsent_offset_reset = cal_entity
         elif cal_entity:
-            cal_state = self.hass.states.get(cal_entity)
-            if cal_state is not None and cal_state.state == STATE_UNAVAILABLE:
-                raise OffsetResetNotSentError(cal_entity)
             try:
                 _LOGGER.debug(
                     "better_thermostat %s: Resetting local calibration for %s to 0",
@@ -338,6 +347,9 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
                     away_entity,
                     e,
                 )
+
+        if unsent_offset_reset is not None:
+            raise OffsetResetNotSentError(unsent_offset_reset)
 
 
 class _Surface:
