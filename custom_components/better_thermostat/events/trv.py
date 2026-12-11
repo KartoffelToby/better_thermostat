@@ -1002,6 +1002,13 @@ async def trigger_trv_change(
             request_control_cycle(self, origin=event.context)
         return
 
+    # A device carrying both roles that reports COOL has taken the cooling
+    # channel's command, which supersedes every heating command still on the
+    # wire, so the mode it left is no longer one that can land late: a report
+    # of it from now on is a press.
+    if _org_trv_state.state == HVACMode.COOL and entity_id == dual_role_entity_id(self):
+        trv.withdrawn_hvac_mode = None
+
     _was_off = (
         prior_hvac_mode if prior_hvac_mode is not None else trv.hvac_mode
     ) == HVACMode.OFF

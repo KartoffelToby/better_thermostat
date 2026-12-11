@@ -2856,12 +2856,15 @@ async def control_cooler(
         # device. A device that accepted COOL can still report the mode it is
         # leaving before it reports COOL; that mode is the heating channel's
         # own command, which COOL supersedes, so it is remembered as withdrawn
-        # and a report of it is not read as a press back to it. A refused
-        # command leaves the device in its old mode, and the cache with it,
-        # so that mode's next report is not read as a press either.
+        # and a report of it is not read as a press back to it. Once the
+        # device holds COOL, that mode can no longer land late, and a report
+        # of it is a press. A refused command leaves the device in its old
+        # mode, and the cache with it, so that mode's next report is not read
+        # as a press either.
         _shared_trv = self.real_trvs[_shared_entity_id]
         if current_hvac_mode == HVACMode.COOL:
             _shared_trv.last_hvac_mode = HVACMode.COOL
+            _shared_trv.withdrawn_hvac_mode = None
         elif _mode_written:
             _shared_trv.last_hvac_mode = HVACMode.COOL
             _shared_trv.withdrawn_hvac_mode = WithdrawnHvacMode(

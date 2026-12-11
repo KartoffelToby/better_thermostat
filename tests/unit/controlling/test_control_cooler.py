@@ -16,7 +16,7 @@ from custom_components.better_thermostat.climate import BetterThermostat
 from custom_components.better_thermostat.core.clock import FakeClock
 from custom_components.better_thermostat.core.containers import BtConfig
 from custom_components.better_thermostat.core.snapshot import HvacMode as CoreHvacMode
-from custom_components.better_thermostat.trv import Trv
+from custom_components.better_thermostat.trv import Trv, WithdrawnHvacMode
 from custom_components.better_thermostat.utils.controlling import (
     COOLER_FAILURE_BACKOFF_BASE_S,
     COOLER_FAILURE_BACKOFF_MAX_RUN,
@@ -2947,11 +2947,17 @@ class TestControlCoolerOnADualRoleEntity:
 
     @pytest.mark.asyncio
     async def test_a_device_already_cooling_is_cached_as_cooling(self):
-        """A device that reports COOL needs no command to be cached as cooling."""
+        """A device that reports COOL needs no command to be cached as cooling.
+
+        The mode it left can no longer land late, so a press of it is a press.
+        """
         mock_self, mock_hass, _ = self._make_shared_setup(
             cooler_state=HVACMode.COOL, cooler_temperature_attr=24.0
         )
         mock_self.real_trvs[self.SHARED_ID].last_hvac_mode = HVACMode.OFF
+        mock_self.real_trvs[self.SHARED_ID].withdrawn_hvac_mode = WithdrawnHvacMode(
+            mode=HVACMode.OFF, until=mock_self.clock.monotonic() + 360.0
+        )
 
         await control_cooler(mock_self, self._cooling_snapshot())
 

@@ -24,6 +24,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 import pytest
 
+from custom_components.better_thermostat.trv import WithdrawnHvacMode
 from custom_components.better_thermostat.utils.controlling import reconcile_tick
 
 from .conftest import (
@@ -75,6 +76,8 @@ HEAT_COOL_OFFERING_DUAL_ROLE = replace(
 RECONCILE_REQUEST = (
     "custom_components.better_thermostat.utils.controlling.request_control_cycle"
 )
+
+EVENT_REQUEST = "custom_components.better_thermostat.events.trv.request_control_cycle"
 
 SCENARIOS = [HEAT_COOL_OFFERING_TRV_ROOM, HEAT_COOL_OFFERING_DUAL_ROLE, HEAT_ONLY]
 
@@ -406,3 +409,78 @@ async def test_an_accepted_cool_write_waits_for_the_ac_to_report_it(hass):
         assert bt.bt_hvac_mode == HVACMode.HEAT
         assert device.hvac_mode == HVACMode.COOL
         assert bt.real_trvs[device.entity_id].hvac_mode == HVACMode.COOL
+
+
+async def test_an_ac_switched_off_at_the_device_while_cooling_switches_the_room_off(
+    hass,
+):
+    """A press of OFF at an AC that has taken COOL is the user's.
+
+    The mode the AC left for COOL is BT's own superseded command only until
+    the AC reports COOL; a press of that mode afterwards is a press.
+    """
+    scenario = HEAT_COOL_OFFERING_DUAL_ROLE
+    with patch(COOLER_RESEND, 0.0):
+        _, bt, device = await _start(hass, scenario)
+        await hass.services.async_call(
+            CLIMATE_DOMAIN,
+            SERVICE_SET_TEMPERATURE,
+            {"entity_id": BT_ENTITY, "target_temp_low": 20.0, "target_temp_high": 24.0},
+            blocking=True,
+        )
+        await _settle(hass)
+        await _room_at(hass, bt, 27.0)
+        await _room_at(hass, bt, 22.0)
+        assert device.hvac_mode == HVACMode.OFF
+        await _room_at(hass, bt, 27.0)
+        assert device.hvac_mode == HVACMode.COOL
+        await _room_at(hass, bt, 27.2)
+
+        device._attr_hvac_mode = HVACMode.OFF
+        device.async_set_context(Context())
+        device.async_write_ha_state()
+        await _settle(hass)
+
+        assert bt.bt_hvac_mode == HVACMode.OFF
+
+
+async def test_an_ac_reporting_cool_takes_a_press_of_off_before_the_next_cycle(hass):
+    """A report of COOL ends the protection of the mode the AC left.
+
+    The AC's own echo of the COOL command comes back in Better Thermostat's
+    context and is not read, so the mode it left is still remembered as
+    withdrawn. No control cycle runs between the next report and the press,
+    so that report alone has to tell the press from the old command landing
+    late.
+    """
+    scenario = HEAT_COOL_OFFERING_DUAL_ROLE
+    with patch(COOLER_RESEND, 0.0):
+        _, bt, device = await _start(hass, scenario)
+        await hass.services.async_call(
+            CLIMATE_DOMAIN,
+            SERVICE_SET_TEMPERATURE,
+            {"entity_id": BT_ENTITY, "target_temp_low": 20.0, "target_temp_high": 24.0},
+            blocking=True,
+        )
+        await _settle(hass)
+        await _room_at(hass, bt, 27.0)
+        await _room_at(hass, bt, 22.0)
+        await _room_at(hass, bt, 27.0)
+        assert device.hvac_mode == HVACMode.COOL
+
+        trv = bt.real_trvs[device.entity_id]
+        trv.withdrawn_hvac_mode = WithdrawnHvacMode(
+            mode=HVACMode.OFF, until=bt.clock.monotonic() + 360.0
+        )
+        with patch(RECONCILE_REQUEST), patch(EVENT_REQUEST):
+            device._attr_current_temperature = 26.5
+            device.async_set_context(Context())
+            device.async_write_ha_state()
+            await _settle(hass)
+
+            device._attr_hvac_mode = HVACMode.OFF
+            device.async_set_context(Context())
+            device.async_write_ha_state()
+            await _settle(hass)
+
+        assert bt.bt_hvac_mode == HVACMode.OFF
