@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 
 from homeassistant.components.lock import LockState
-from homeassistant.const import STATE_OFF, STATE_ON
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.better_thermostat.model_fixes.types import (
@@ -19,6 +19,7 @@ from custom_components.better_thermostat.model_fixes.types import (
     MaintenanceIntervalQuirk,
     ModelFixHost,
     ModelQuirks,
+    OffsetResetNotSentError,
     RegistryHost,
     UnknownStateQuirk,
 )
@@ -145,6 +146,11 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
 
     Each tweak is a write of its own. The device can be released while an
     earlier one is under way, and the tweaks after it are not sent then.
+
+    Raises
+    ------
+    OffsetResetNotSentError
+        When the offset entity to reset is unavailable; no tweak is sent.
     """
     entity_registry = er.async_get(self.hass)
     reg_entity = entity_registry.async_get(entity_id)
@@ -179,15 +185,16 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
                 cal_entity,
             )
         elif cal_entity:
+            cal_state = self.hass.states.get(cal_entity)
+            if cal_state is not None and cal_state.state == STATE_UNAVAILABLE:
+                raise OffsetResetNotSentError(cal_entity)
             try:
                 _LOGGER.debug(
                     "better_thermostat %s: Resetting local calibration for %s to 0",
                     self.device_name,
                     cal_entity,
                 )
-                zero = offset_to_published(
-                    offset_scale(self.hass.states.get(cal_entity)), 0.0
-                )
+                zero = offset_to_published(offset_scale(cal_state), 0.0)
                 await self.hass.services.async_call(
                     "number",
                     "set_value",

@@ -30,7 +30,7 @@ import importlib
 from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from homeassistant.const import UnitOfTemperature
+from homeassistant.const import STATE_UNAVAILABLE, UnitOfTemperature
 from homeassistant.core import State
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 import pytest
@@ -54,6 +54,7 @@ from custom_components.better_thermostat.model_fixes.types import (
     ModelQuirks,
     OffsetConventionHost,
     OffsetRangeQuirk,
+    OffsetResetNotSentError,
 )
 from custom_components.better_thermostat.utils.const import (
     CalibrationMode,
@@ -957,3 +958,24 @@ class TestTheInitialisationResetsAnIgnoredMatterOffset:
         assert head.calibration_offset == 0.0
         assert await delegate.set_calibration_offset(bt, ENTITY_ID, -3.0) is False
         assert head.written == [0.0]
+
+    @pytest.mark.asyncio
+    async def test_an_unavailable_offset_keeps_the_reset_for_later(self, monkeypatch):
+        """Home Assistant would drop the reset; it is raised, not lost."""
+        _with_device(monkeypatch, TINK_MANUFACTURER)
+        head = SimulatedMatterHead(lowest_applied=1.0, highest_applied=-1.0)
+        head.calibration_offset = -3.0
+        bt = _host(monkeypatch, head, TINK, model="38")
+        bt.hass.states.get = lambda requested: (
+            State(OFFSET_ENTITY_ID, STATE_UNAVAILABLE)
+            if requested == OFFSET_ENTITY_ID
+            else None
+        )
+
+        quirks: object = TINK
+        assert isinstance(quirks, InitialTweakQuirk)
+
+        with pytest.raises(OffsetResetNotSentError):
+            await quirks.initial_tweak(bt, ENTITY_ID)
+
+        assert head.written == []

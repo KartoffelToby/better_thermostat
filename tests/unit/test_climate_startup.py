@@ -46,6 +46,9 @@ from custom_components.better_thermostat.events.temperature import (
     trigger_temperature_change,
 )
 from custom_components.better_thermostat.model_fixes import default as default_quirk
+from custom_components.better_thermostat.model_fixes.types import (
+    OffsetResetNotSentError,
+)
 from custom_components.better_thermostat.utils.const import (
     ATTR_STATE_CALL_FOR_HEAT,
     ATTR_STATE_HEAT_LOSS,
@@ -3994,6 +3997,60 @@ class TestStartupWithoutAnUnavailableTrv:
         assert list(bt.all_entities) == [TRV_ID, TRV_ID_2]
 
 
+class TestAnOffsetResetThatCannotBeSent:
+    """A TRV whose stale offset cannot be reset waits for its next report."""
+
+    @pytest.mark.asyncio
+    async def test_startup_leaves_the_trv_awaiting_its_initialisation(self, bt):
+        """The offset entity went unavailable after startup waited for it.
+
+        Home Assistant would drop the reset, so the TRV is initialised again
+        once it reports, as a TRV that was unavailable at startup is.
+        """
+        bt.real_trvs = {
+            TRV_ID: trv_record(entity_id=TRV_ID, calibration=None),
+            TRV_ID_2: trv_record(entity_id=TRV_ID_2, calibration=None),
+        }
+        bt.hass.states.get.side_effect = lambda entity_id: _make_trv_state(
+            entity_id=entity_id
+        )
+
+        async def tweak(_bt, entity_id):
+            if entity_id == TRV_ID_2:
+                raise OffsetResetNotSentError("number.trv_2_temperature_offset")
+
+        with (
+            patch(f"{_CLIMATE}.init", autospec=True),
+            patch(f"{_CLIMATE}.initial_tweak", autospec=True, side_effect=tweak),
+        ):
+            failed = await BetterThermostat._initialize_trvs(bt)
+
+        assert failed == {TRV_ID_2}
+        assert bt.real_trvs[TRV_ID].awaiting_initialization is False
+        assert bt.real_trvs[TRV_ID_2].awaiting_initialization is True
+
+    @pytest.mark.asyncio
+    async def test_another_failing_tweak_still_lets_startup_drive_the_trv(self, bt):
+        """Only an unsent offset reset holds the TRV back."""
+        bt.real_trvs = {TRV_ID: trv_record(entity_id=TRV_ID, calibration=None)}
+        bt.hass.states.get.side_effect = lambda entity_id: _make_trv_state(
+            entity_id=entity_id
+        )
+
+        with (
+            patch(f"{_CLIMATE}.init", autospec=True),
+            patch(
+                f"{_CLIMATE}.initial_tweak",
+                autospec=True,
+                side_effect=RuntimeError("quirk"),
+            ),
+        ):
+            failed = await BetterThermostat._initialize_trvs(bt)
+
+        assert failed == {TRV_ID}
+        assert bt.real_trvs[TRV_ID].awaiting_initialization is False
+
+
 def _room_with_a_trv_left_behind(bt, *, available: bool):
     """Give ``bt`` a TRV startup went ahead without, and its state."""
     bt.is_removed = False
@@ -4015,11 +4072,21 @@ def _room_with_a_trv_left_behind(bt, *, available: bool):
 # setup step is accepted the way startup accepts it.
 LATE_SETUP_ATTEMPTS = 3
 
-_FAILING_STEPS = ["init_raises", "init_times_out", "tweak_raises", "offset_read_raises"]
+_FAILING_STEPS = [
+    "init_raises",
+    "init_times_out",
+    "tweak_raises",
+    "offset_reset_unsent",
+    "offset_read_raises",
+]
 _STEP_FAILURES = {
     "init_raises": ("init", RuntimeError("adapter")),
     "init_times_out": ("init", TimeoutError()),
     "tweak_raises": ("initial_tweak", RuntimeError("quirk")),
+    "offset_reset_unsent": (
+        "initial_tweak",
+        OffsetResetNotSentError("number.trv_2_temperature_offset"),
+    ),
     "offset_read_raises": ("get_calibration_offset", RuntimeError("offset")),
 }
 

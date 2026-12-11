@@ -328,12 +328,26 @@ class ModelQuirks(Protocol):
         ...
 
 
+class OffsetResetNotSentError(Exception):
+    """The reset of a TRV's calibration offset to 0 could not be sent.
+
+    Home Assistant drops an unavailable entity from a service call and
+    returns as if the call went out, so a reset aimed at an unavailable
+    offset entity changes nothing on the device. An initial tweak raises
+    this instead; the TRV is then initialised again once it reports.
+    """
+
+
 @runtime_checkable
 class InitialTweakQuirk(Protocol):
     """A quirk that prepares its device once the TRV is set up."""
 
     async def initial_tweak(self, host: ModelFixHost, entity_id: str, /) -> None:
-        """Bring the device's own settings in line with Better Thermostat."""
+        """Bring the device's own settings in line with Better Thermostat.
+
+        Raises :class:`OffsetResetNotSentError` when the offset to reset is
+        unavailable.
+        """
         ...
 
 

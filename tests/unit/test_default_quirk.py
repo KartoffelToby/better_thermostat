@@ -19,12 +19,15 @@ halves are tested apart because they promise different things:
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.components.lock import LockState
-from homeassistant.const import STATE_OFF, STATE_ON
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import State
 from homeassistant.helpers import entity_registry as er
 import pytest
 
 from custom_components.better_thermostat.model_fixes import default as default_quirk
+from custom_components.better_thermostat.model_fixes.types import (
+    OffsetResetNotSentError,
+)
 from custom_components.better_thermostat.utils.entry_schema import (
     TrvAdvanced,
     _parse_advanced,
@@ -361,6 +364,35 @@ class TestCalibrationStartsFromZero:
         await _run_tweak(
             thermostat, make_entity_registry(*entries), calibration=CALIBRATION_ENTITY
         )
+
+        assert _calls(thermostat) == [
+            ("number", "set_value", {"entity_id": CALIBRATION_ENTITY, "value": 0})
+        ]
+
+    @pytest.mark.asyncio
+    async def test_an_unavailable_offset_is_left_for_the_next_initialisation(self):
+        """Home Assistant would drop the reset, so none is sent and it is raised."""
+        thermostat = _thermostat(
+            child_lock=True,
+            states={
+                CALIBRATION_ENTITY: STATE_UNAVAILABLE,
+                CHILD_LOCK_SWITCH: STATE_OFF,
+            },
+        )
+
+        with pytest.raises(OffsetResetNotSentError, match=CALIBRATION_ENTITY):
+            await _run_tweak(
+                thermostat, calibration=CALIBRATION_ENTITY, child_lock=CHILD_LOCK_SWITCH
+            )
+
+        assert _calls(thermostat) == []
+
+    @pytest.mark.asyncio
+    async def test_an_offset_without_a_reading_yet_is_reset(self):
+        """An entity that reports unknown is available and takes the reset."""
+        thermostat = _thermostat(states={CALIBRATION_ENTITY: STATE_UNKNOWN})
+
+        await _run_tweak(thermostat, calibration=CALIBRATION_ENTITY)
 
         assert _calls(thermostat) == [
             ("number", "set_value", {"entity_id": CALIBRATION_ENTITY, "value": 0})

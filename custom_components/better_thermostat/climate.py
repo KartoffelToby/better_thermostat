@@ -135,7 +135,7 @@ from .model_fixes.model_quirks import (
     quirk_ignores_calibration_offset,
     trv_report_is_unreadable,
 )
-from .model_fixes.types import ExternalTemperatureQuirk
+from .model_fixes.types import ExternalTemperatureQuirk, OffsetResetNotSentError
 from .switch import restored_child_lock, restored_window_detection
 from .trv import Trv
 from .utils.advanced_flags import advanced_flag
@@ -3123,7 +3123,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
 
         A step that fails is logged and the TRV is initialised as far as the
         remaining steps go, with defaults where the failed step would have
-        read a value.
+        read a value. A tweak that finds the offset entity unavailable leaves
+        the TRV awaiting its initialisation, which its next report runs.
 
         The init and the tweak write to the device, so neither starts once
         the devices are released, also when the release comes in while an
@@ -3206,6 +3207,19 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 async with asyncio.timeout(INITIAL_TWEAK_BUDGET_S):
                     with command_cancellation_as_disconnect():
                         await initial_tweak(self, entity_id)
+            except OffsetResetNotSentError as exc:
+                # The TRV's offset entity went unavailable after startup
+                # waited for it, so the reset of a stale offset would be
+                # dropped. The TRV is initialised again once it reports.
+                failed.add(entity_id)
+                trv.awaiting_initialization = True
+                _LOGGER.info(
+                    "better_thermostat %s: calibration offset %s of TRV %s is "
+                    "unavailable; it is initialised once it reports again",
+                    self.device_name,
+                    exc,
+                    entity_id,
+                )
             except TimeoutError:
                 failed.add(entity_id)
                 _LOGGER.error(
