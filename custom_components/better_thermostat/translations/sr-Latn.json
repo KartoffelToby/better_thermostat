@@ -592,7 +592,7 @@
         "name": "Temperatura EMA 1h"
       },
       "temp_slope": {
-        "name": "Nagib temperature"
+        "name": "Kriva temperature"
       },
       "heating_power": {
         "name": "Snaga grejanja"
