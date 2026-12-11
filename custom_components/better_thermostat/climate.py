@@ -275,7 +275,7 @@ from .utils.restore import (
     saved_cooling_target,
     saved_heating_target,
 )
-from .utils.retry import command_cancellation_as_disconnect
+from .utils.retry import CommandCancelledError, command_cancellation_as_disconnect
 from .utils.scheduler import request_control_cycle
 from .utils.state_manager import FilterState, StateManager, ThermalStats
 from .utils.target_changes import ChangeLog, attribute_changes, change_cause
@@ -3123,8 +3123,9 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
 
         A step that fails is logged and the TRV is initialised as far as the
         remaining steps go, with defaults where the failed step would have
-        read a value. A tweak that finds the offset entity unavailable leaves
-        the TRV awaiting its initialisation, which its next report runs.
+        read a value. A tweak that finds the offset entity unavailable, or
+        whose device drops its connection, leaves the TRV awaiting its
+        initialisation, which its next report runs.
 
         The init and the tweak write to the device, so neither starts once
         the devices are released, also when the release comes in while an
@@ -3218,6 +3219,20 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                     "unavailable; it is initialised once it reports again",
                     self.device_name,
                     exc,
+                    entity_id,
+                )
+            except CommandCancelledError:
+                # The device's client library dropped its connection mid-tweak,
+                # so the tweak's remaining writes, an offset reset among them,
+                # did not reach the device. The TRV is initialised again once
+                # it reports.
+                failed.add(entity_id)
+                trv.awaiting_initialization = True
+                _LOGGER.info(
+                    "better_thermostat %s: the connection to TRV %s dropped "
+                    "during its initial tweak; it is initialised once it "
+                    "reports again",
+                    self.device_name,
                     entity_id,
                 )
             except TimeoutError:

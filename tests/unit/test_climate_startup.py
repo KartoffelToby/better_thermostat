@@ -67,6 +67,7 @@ from custom_components.better_thermostat.utils.const import (
 from custom_components.better_thermostat.utils.entry_schema import TrvSettings
 from custom_components.better_thermostat.utils.helpers import resolve_inbound_setpoint
 from custom_components.better_thermostat.utils.preset_manager import PresetManager
+from custom_components.better_thermostat.utils.retry import CommandCancelledError
 from custom_components.better_thermostat.utils.state_manager import (
     FilterState,
     StateManager,
@@ -4030,6 +4031,57 @@ class TestAnOffsetResetThatCannotBeSent:
         assert bt.real_trvs[TRV_ID_2].awaiting_initialization is True
 
     @pytest.mark.asyncio
+    async def test_a_tweak_whose_connection_drops_leaves_the_trv_awaiting(self, bt):
+        """A dropped connection may have cut off an unsent offset reset.
+
+        The device's client library cancels the command in flight, which
+        reaches startup as a lost connection; the TRV is initialised again
+        once it reports.
+        """
+        bt.real_trvs = {TRV_ID: trv_record(entity_id=TRV_ID, calibration=None)}
+        bt.hass.states.get.side_effect = lambda entity_id: _make_trv_state(
+            entity_id=entity_id
+        )
+
+        with (
+            patch(f"{_CLIMATE}.init", autospec=True),
+            patch(
+                f"{_CLIMATE}.initial_tweak",
+                autospec=True,
+                side_effect=asyncio.CancelledError,
+            ),
+        ):
+            failed = await BetterThermostat._initialize_trvs(bt)
+
+        assert failed == {TRV_ID}
+        assert bt.real_trvs[TRV_ID].awaiting_initialization is True
+
+    @pytest.mark.asyncio
+    async def test_a_cancelled_startup_is_not_taken_for_a_dropped_connection(self, bt):
+        """Cancelling the startup task itself still ends it."""
+        bt.real_trvs = {TRV_ID: trv_record(entity_id=TRV_ID, calibration=None)}
+        bt.hass.states.get.side_effect = lambda entity_id: _make_trv_state(
+            entity_id=entity_id
+        )
+        tweak_started = asyncio.Event()
+
+        async def tweak(_bt, _entity_id):
+            tweak_started.set()
+            await asyncio.Event().wait()
+
+        with (
+            patch(f"{_CLIMATE}.init", autospec=True),
+            patch(f"{_CLIMATE}.initial_tweak", autospec=True, side_effect=tweak),
+        ):
+            task = asyncio.ensure_future(BetterThermostat._initialize_trvs(bt))
+            await tweak_started.wait()
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+        assert bt.real_trvs[TRV_ID].awaiting_initialization is False
+
+    @pytest.mark.asyncio
     async def test_another_failing_tweak_still_lets_startup_drive_the_trv(self, bt):
         """Only an unsent offset reset holds the TRV back."""
         bt.real_trvs = {TRV_ID: trv_record(entity_id=TRV_ID, calibration=None)}
@@ -4077,6 +4129,7 @@ _FAILING_STEPS = [
     "init_times_out",
     "tweak_raises",
     "offset_reset_unsent",
+    "tweak_connection_dropped",
     "offset_read_raises",
 ]
 _STEP_FAILURES = {
@@ -4087,6 +4140,7 @@ _STEP_FAILURES = {
         "initial_tweak",
         OffsetResetNotSentError("number.trv_2_temperature_offset"),
     ),
+    "tweak_connection_dropped": ("initial_tweak", CommandCancelledError("dropped")),
     "offset_read_raises": ("get_calibration_offset", RuntimeError("offset")),
 }
 
