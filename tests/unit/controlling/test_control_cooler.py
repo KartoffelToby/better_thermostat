@@ -2901,6 +2901,66 @@ class TestControlCoolerOnADualRoleEntity:
         assert shared_trv.system_mode_received is True
 
     @pytest.mark.asyncio
+    async def test_an_accepted_cool_command_withdraws_the_mode_it_leaves(self):
+        """The mode cache follows the cooling channel once COOL is accepted.
+
+        The device has not reported COOL yet, so the OFF the heating channel
+        left it in is remembered as withdrawn: a report still carrying it is
+        that command, not a press that switched the room off.
+        """
+        mock_self, _, _ = self._make_shared_setup(
+            cooler_state=HVACMode.OFF, cooler_temperature_attr=30.0
+        )
+        mock_self.real_trvs[self.SHARED_ID].last_hvac_mode = HVACMode.OFF
+
+        await control_cooler(mock_self, self._cooling_snapshot())
+
+        shared_trv = mock_self.real_trvs[self.SHARED_ID]
+        assert shared_trv.last_hvac_mode == HVACMode.COOL
+        assert shared_trv.system_mode_received is True
+        assert shared_trv.withdrawn_hvac_mode is not None
+        assert shared_trv.withdrawn_hvac_mode.mode == HVACMode.OFF
+
+    @pytest.mark.asyncio
+    async def test_a_refused_cool_command_keeps_the_mode_the_device_holds(self):
+        """A device that refused COOL stays in its mode, and so does its cache.
+
+        Cached as COOL, the device's next plain report of OFF would read as a
+        press that switched the room off.
+        """
+        mock_self, mock_hass, _ = self._make_shared_setup(
+            cooler_state=HVACMode.OFF, cooler_temperature_attr=30.0
+        )
+        mock_self.real_trvs[self.SHARED_ID].last_hvac_mode = HVACMode.OFF
+
+        async def refuse_the_mode(domain, service, data, **kwargs):
+            if service == "set_hvac_mode":
+                raise HomeAssistantError("refused")
+
+        mock_hass.services.async_call.side_effect = refuse_the_mode
+
+        await control_cooler(mock_self, self._cooling_snapshot())
+
+        shared_trv = mock_self.real_trvs[self.SHARED_ID]
+        assert shared_trv.last_hvac_mode == HVACMode.OFF
+        assert shared_trv.withdrawn_hvac_mode is None
+
+    @pytest.mark.asyncio
+    async def test_a_device_already_cooling_is_cached_as_cooling(self):
+        """A device that reports COOL needs no command to be cached as cooling."""
+        mock_self, mock_hass, _ = self._make_shared_setup(
+            cooler_state=HVACMode.COOL, cooler_temperature_attr=24.0
+        )
+        mock_self.real_trvs[self.SHARED_ID].last_hvac_mode = HVACMode.OFF
+
+        await control_cooler(mock_self, self._cooling_snapshot())
+
+        shared_trv = mock_self.real_trvs[self.SHARED_ID]
+        assert _service_calls(mock_hass, "set_hvac_mode") == []
+        assert shared_trv.last_hvac_mode == HVACMode.COOL
+        assert shared_trv.withdrawn_hvac_mode is None
+
+    @pytest.mark.asyncio
     async def test_a_shared_entity_held_by_an_open_contact_writes_nothing_either(self):
         """An airing decides OFF, so the heating channel keeps the device.
 

@@ -3863,6 +3863,33 @@ class TestControlTrvOnADualRoleEntity:
 
         assert desired_diverges(mock_self, snapshot, desired) is diverges
 
+    def test_the_cooling_setpoint_on_a_resting_ac_is_no_lost_heating_write(self):
+        """An AC switched off after cooling still shows the cooling setpoint.
+
+        The heating channel last commanded 16 °C and writes no setpoint while
+        the device is off, so a cycle could never bring the 18 °C the cooling
+        channel left on it back to 16 °C.
+        """
+        mock_self = self._make_resting_room(
+            HVACMode.OFF, room=17.6, last_hvac_mode=HVACMode.OFF
+        )
+        mock_self.real_trvs[self.SHARED_ID].system_mode_received = True
+        mock_self.real_trvs[self.SHARED_ID].commanded_setpoint = 16.0
+        snapshot, desired = compute_control_cycle(mock_self, record=False, commit=False)
+
+        assert desired_diverges(mock_self, snapshot, desired) is False
+
+    def test_a_heating_ac_still_has_its_setpoint_reconciled(self):
+        """An AC the heating channel drives keeps its setpoint comparison."""
+        mock_self = self._make_resting_room(
+            HVACMode.HEAT, room=15.0, last_hvac_mode=HVACMode.HEAT
+        )
+        mock_self.real_trvs[self.SHARED_ID].system_mode_received = True
+        mock_self.real_trvs[self.SHARED_ID].commanded_setpoint = 16.0
+        snapshot, desired = compute_control_cycle(mock_self, record=False, commit=False)
+
+        assert desired_diverges(mock_self, snapshot, desired) is True
+
 
 # ---------------------------------------------------------------------------
 # Offset write gate: intent, command and the device's report
