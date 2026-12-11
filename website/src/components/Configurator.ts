@@ -66,11 +66,15 @@ interface SettingRow {
   highlight?: boolean;
 }
 
-interface BenchmarkScores {
-  label: string;
+interface BenchmarkBars {
   comfort: number;
   actuator: number;
   energy: number;
+}
+
+interface BenchmarkScores {
+  label: string;
+  bars?: BenchmarkBars;
   summary: string;
 }
 
@@ -1182,9 +1186,11 @@ export class BtConfigurator extends LitElement {
     let whySummary = '';
     let benchmark: BenchmarkScores = {
       label: '(AI) Time Based — Adaptive Heating-Power Learning',
-      comfort: 74,
-      actuator: 65,
-      energy: 98,
+      bars: {
+        comfort: 63,
+        actuator: 38,
+        energy: 99
+      },
       summary: 'Event-driven (no 5-minute timer polling), low radio traffic, learns room heat-up rate from each heating cycle.'
     };
 
@@ -1208,13 +1214,10 @@ export class BtConfigurator extends LitElement {
       whySummary = reason;
       benchmark = {
         label: isCoarseSensor
-          ? 'MPC v2 on 0.5 °C Coarse Sensor (38-Scenario Benchmark: 0.90 Overall Learned)'
-          : 'MPC v2 Direct-Valve Benchmark (38 Scenarios: 0.85 Overall vs Oracle 1.00)',
-        comfort: 98,
-        actuator: 56,
-        energy: 99,
+          ? 'MPC v2 on 0.5 °C Coarse Sensor — Thermal Benchmark'
+          : 'MPC v2 Direct-Valve — Thermal Benchmark',
         summary:
-          'Highest setpoint comfort (0.975) across 38 thermal scenarios; Kalman filter learns sensor step size automatically.'
+          'Highest setpoint comfort across 38 thermal scenarios; Kalman filter learns sensor step size automatically.'
       };
     };
 
@@ -1224,12 +1227,14 @@ export class BtConfigurator extends LitElement {
       mpcPreset = null;
       whySummary = reason;
       benchmark = {
-        label: 'TPI Controller Benchmark (38 Scenarios: 0.77 Overall · #1 Valve Longevity)',
-        comfort: isCoarseSensor ? 81 : 78,
-        actuator: 60,
-        energy: 100,
+        label: 'TPI Controller — Thermal Benchmark',
+        bars: {
+          comfort: isCoarseSensor ? 63 : 67,
+          actuator: isCoarseSensor ? 78 : 53,
+          energy: isCoarseSensor ? 90 : 92
+        },
         summary:
-          'Top actuator-longevity score (0.603) and zero overheating penalty (1.000), with no learning wait on Day 1.'
+          'No learning wait on Day 1; on 0.5 °C sensors it moves the valve least of the valve modes as they ship, on a typical 0.1 °C sensor more than PID.'
       };
     };
 
@@ -1239,12 +1244,14 @@ export class BtConfigurator extends LitElement {
       mpcPreset = null;
       whySummary = reason;
       benchmark = {
-        label: 'PID Controller Benchmark (38 Scenarios: 0.76 Overall · 0.87 Comfort)',
-        comfort: 87,
-        actuator: 43,
-        energy: 99,
+        label: 'PID Controller — Thermal Benchmark',
+        bars: {
+          comfort: isCoarseSensor ? 60 : 73,
+          actuator: isCoarseSensor ? 38 : 68,
+          energy: isCoarseSensor ? 73 : 86
+        },
         summary:
-          'Strong setpoint tracking (0.866) and derivative disturbance braking on fast 0.1 °C sensors; higher motor travel (0.429).'
+          'Highest overall of the modes as they ship on fast 0.1 °C sensors, though not clearly ahead of TPI, with derivative braking against disturbances; on 0.5 °C sensors it moves the valve much more.'
       };
     };
 
@@ -1255,9 +1262,11 @@ export class BtConfigurator extends LitElement {
         'Applies a pure 1:1 thermometer bias correction from your external room sensor while leaving your TRV’s own internal motor control algorithm in charge—plus Better Thermostat’s window/door, Summer Mode, and preset features.';
       benchmark = {
         label: 'External Sensor Offset Only — Native TRV Motor Loop',
-        comfort: 75,
-        actuator: 72,
-        energy: 97,
+        bars: {
+          comfort: 44,
+          actuator: 77,
+          energy: 100
+        },
         summary: 'Zero extra control loop on top; modulation smoothness depends on your TRV’s built-in firmware.'
       };
     } else if (isUnderfloor) {
@@ -1287,18 +1296,18 @@ export class BtConfigurator extends LitElement {
     } else if (isDirectValve) {
       if (priority === 'longevity_first' || roomProfile === 'bedroom_quiet') {
         setTpi(
-          'Even on a Direct Valve TRV, you prioritized quiet motor behavior and maximum battery longevity. TPI Controller leads the benchmark in actuator longevity (0.603) with calm proportional steps and little overshoot.',
+          'Even on a Direct Valve TRV, you prioritized quiet motor behavior and maximum battery longevity. TPI Controller holds calm proportional steps with no learning wait, and on coarse 0.5 °C sensors it moves the valve least of the valve modes as they ship.',
           '(AI) MPC v2 (QP + Kalman, experimental)'
         );
       } else if (roomProfile === 'disturbance' && sensorQuality === 'fine' && priority === 'comfort_first') {
         setMpcV2(
-          'Your TRV exposes direct 0–100 % valve control and your room sensor reports fine 0.1 °C steps. MPC v2’s Kalman disturbance observer absorbs cooking, solar, or hallway heat spikes while leading the benchmark in comfort (0.975).',
+          'Your TRV exposes direct 0–100 % valve control and your room sensor reports fine 0.1 °C steps. MPC v2’s Kalman disturbance observer absorbs cooking, solar, or hallway heat spikes while leading the benchmark in comfort.',
           'PID Controller'
         );
       } else {
         setMpcV2(
           isCoarseSensor
-            ? 'Built for Direct Valve TRVs: MPC v2 automatically learns your coarse 0.5 °C room sensor’s step threshold and weighs valve moves accordingly—scoring 0.901 once learned without derivative spikes.'
+            ? 'Built for Direct Valve TRVs: MPC v2 automatically learns your coarse 0.5 °C room sensor’s step threshold and weighs valve moves accordingly, without derivative spikes.'
             : 'Built specifically for Direct Valve TRVs: MPC v2 models radiator and room thermal momentum ahead of time so it brakes softly before overshooting. Prefer a non-experimental Day-1 controller? Choose TPI Controller.',
           'TPI Controller'
         );
@@ -1335,9 +1344,11 @@ export class BtConfigurator extends LitElement {
         'Poorly insulated rooms or brisk morning warm-ups can stall near setpoint on gentle controllers. Aggressive skips the initial tolerance delay and adds a +2.5 °C heating push while active, paired with Overheating protection to trim residual heat.';
       benchmark = {
         label: 'Aggressive Mode — Immediate Start + 2.5 °C Heating Boost',
-        comfort: 76,
-        actuator: 52,
-        energy: 95,
+        bars: {
+          comfort: 76,
+          actuator: 14,
+          energy: 86
+        },
         summary: 'Eliminates sluggish warm-up below target; switch to (AI) Time Based or TPI if the room overshoots.'
       };
     } else if (
@@ -1359,7 +1370,7 @@ export class BtConfigurator extends LitElement {
     ) {
       setTpi(
         isCoarseSensor
-          ? 'Because your room sensor reports in coarse 0.5 °C steps, PID’s derivative term would spike on step jumps. TPI Controller scores 0.807 on 0.5 °C sensors and throttles smoothly near target without valve chatter.'
+          ? 'Because your room sensor reports in coarse 0.5 °C steps, PID’s derivative term would spike on step jumps. On 0.5 °C sensors TPI Controller scores best of the modes as they ship in the benchmark and throttles smoothly near target without valve chatter.'
           : 'TPI Controller throttles heating proportionally inside a ±1.0 °C window around your setpoint—preventing overshoot in well-insulated, bedroom, or disturbance-prone rooms while keeping battery wear minimal.',
         '(AI) Time Based (Default)'
       );
@@ -2000,47 +2011,51 @@ export class BtConfigurator extends LitElement {
               <span class="bench-title">${rec.benchmark.label}</span>
               <span class="bench-caption">${rec.benchmark.summary}</span>
             </div>
-            <div class="bench-bars">
-              <div class="bench-metric">
-                <div class="bench-metric-label">
-                  <span id="bm-comfort">Setpoint Comfort</span>
-                  <strong>${rec.benchmark.comfort} %</strong>
+            ${rec.benchmark.bars
+              ? html`
+              <div class="bench-bars">
+                <div class="bench-metric">
+                  <div class="bench-metric-label">
+                    <span id="bm-comfort">Setpoint Comfort</span>
+                    <strong>${rec.benchmark.bars.comfort} %</strong>
+                  </div>
+                  <progress
+                    class="metric-bar"
+                    max="100"
+                    .value=${rec.benchmark.bars.comfort}
+                    value=${rec.benchmark.bars.comfort}
+                    aria-labelledby="bm-comfort"
+                  ></progress>
                 </div>
-                <progress
-                  class="metric-bar"
-                  max="100"
-                  .value=${rec.benchmark.comfort}
-                  value=${rec.benchmark.comfort}
-                  aria-labelledby="bm-comfort"
-                ></progress>
-              </div>
-              <div class="bench-metric">
-                <div class="bench-metric-label">
-                  <span id="bm-actuator">Valve &amp; Battery Life</span>
-                  <strong>${rec.benchmark.actuator} %</strong>
+                <div class="bench-metric">
+                  <div class="bench-metric-label">
+                    <span id="bm-actuator">Valve &amp; Battery Life</span>
+                    <strong>${rec.benchmark.bars.actuator} %</strong>
+                  </div>
+                  <progress
+                    class="metric-bar"
+                    max="100"
+                    .value=${rec.benchmark.bars.actuator}
+                    value=${rec.benchmark.bars.actuator}
+                    aria-labelledby="bm-actuator"
+                  ></progress>
                 </div>
-                <progress
-                  class="metric-bar"
-                  max="100"
-                  .value=${rec.benchmark.actuator}
-                  value=${rec.benchmark.actuator}
-                  aria-labelledby="bm-actuator"
-                ></progress>
-              </div>
-              <div class="bench-metric">
-                <div class="bench-metric-label">
-                  <span id="bm-energy">Energy Discipline</span>
-                  <strong>${rec.benchmark.energy} %</strong>
+                <div class="bench-metric">
+                  <div class="bench-metric-label">
+                    <span id="bm-energy">Energy Discipline</span>
+                    <strong>${rec.benchmark.bars.energy} %</strong>
+                  </div>
+                  <progress
+                    class="metric-bar"
+                    max="100"
+                    .value=${rec.benchmark.bars.energy}
+                    value=${rec.benchmark.bars.energy}
+                    aria-labelledby="bm-energy"
+                  ></progress>
                 </div>
-                <progress
-                  class="metric-bar"
-                  max="100"
-                  .value=${rec.benchmark.energy}
-                  value=${rec.benchmark.energy}
-                  aria-labelledby="bm-energy"
-                ></progress>
               </div>
-            </div>
+              `
+              : nothing}
           </div>
         </div>
 
