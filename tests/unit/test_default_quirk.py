@@ -19,11 +19,15 @@ halves are tested apart because they promise different things:
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.components.lock import LockState
-from homeassistant.const import STATE_OFF, STATE_ON
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import State
+from homeassistant.helpers import entity_registry as er
 import pytest
 
 from custom_components.better_thermostat.model_fixes import default as default_quirk
+from custom_components.better_thermostat.model_fixes.types import (
+    OffsetResetNotSentError,
+)
 from custom_components.better_thermostat.utils.entry_schema import (
     TrvAdvanced,
     _parse_advanced,
@@ -41,6 +45,7 @@ ENTITY_ID = "climate.trv"
 DEVICE_ID = "device-1"
 
 CALIBRATION_ENTITY = "number.trv_local_temperature_calibration"
+ADOPTED_OFFSET = "number.trv_temperatur_offset"
 CHILD_LOCK_SWITCH = "switch.trv_child_lock"
 CHILD_LOCK_LOCK = "lock.trv_child_lock"
 WINDOW_SWITCH = "switch.trv_window_detection"
@@ -296,6 +301,139 @@ class TestCalibrationStartsFromZero:
 
         assert _calls(thermostat) == [
             ("number", "set_value", {"entity_id": CALIBRATION_ENTITY, "value": zero})
+        ]
+
+    @pytest.mark.asyncio
+    async def test_the_offset_entity_the_adapter_adopted_is_reset(self):
+        """The offset entity calibration writes to is the one set back to 0."""
+        thermostat = _thermostat()
+        thermostat.real_trvs[
+            ENTITY_ID
+        ].local_temperature_calibration_entity = ADOPTED_OFFSET
+        registry = make_entity_registry(
+            make_registry_entry(ENTITY_ID, device_id=DEVICE_ID),
+            make_registry_entry(
+                ADOPTED_OFFSET,
+                device_id=DEVICE_ID,
+                translation_key="temperature_offset",
+            ),
+        )
+
+        await _run_tweak(thermostat, registry, calibration=CALIBRATION_ENTITY)
+
+        assert _calls(thermostat) == [
+            ("number", "set_value", {"entity_id": ADOPTED_OFFSET, "value": 0})
+        ]
+
+    @pytest.mark.parametrize(
+        ("adopted", "entry"),
+        [
+            ("number.not_registered", None),
+            (
+                "select.trv_temperature_offset",
+                make_registry_entry(
+                    "select.trv_temperature_offset", device_id=DEVICE_ID
+                ),
+            ),
+            (
+                ADOPTED_OFFSET,
+                make_registry_entry(ADOPTED_OFFSET, device_id="another-device"),
+            ),
+            (
+                ADOPTED_OFFSET,
+                make_registry_entry(
+                    ADOPTED_OFFSET,
+                    device_id=DEVICE_ID,
+                    disabled_by=er.RegistryEntryDisabler.USER,
+                ),
+            ),
+        ],
+        ids=["unregistered", "select", "other_device", "disabled"],
+    )
+    @pytest.mark.asyncio
+    async def test_an_adopted_entity_the_reset_cannot_write_falls_back(
+        self, adopted, entry
+    ):
+        """Only an enabled number of the TRV's device takes the reset."""
+        thermostat = _thermostat()
+        thermostat.real_trvs[ENTITY_ID].local_temperature_calibration_entity = adopted
+        entries = [make_registry_entry(ENTITY_ID, device_id=DEVICE_ID)]
+        if entry is not None:
+            entries.append(entry)
+
+        await _run_tweak(
+            thermostat, make_entity_registry(*entries), calibration=CALIBRATION_ENTITY
+        )
+
+        assert _calls(thermostat) == [
+            ("number", "set_value", {"entity_id": CALIBRATION_ENTITY, "value": 0})
+        ]
+
+    @pytest.mark.asyncio
+    async def test_an_unavailable_offset_is_left_for_the_next_initialisation(self):
+        """Home Assistant would drop the reset, so it is not sent but raised.
+
+        The child lock, window and away tweaks do not depend on the offset,
+        and nothing else writes them, so they run before the raise.
+        """
+        thermostat = _thermostat(
+            child_lock=True,
+            states={
+                CALIBRATION_ENTITY: STATE_UNAVAILABLE,
+                CHILD_LOCK_SWITCH: STATE_OFF,
+                WINDOW_SWITCH: STATE_ON,
+                AWAY_SWITCH: STATE_ON,
+            },
+        )
+
+        with pytest.raises(OffsetResetNotSentError, match=CALIBRATION_ENTITY):
+            await _run_tweak(
+                thermostat,
+                calibration=CALIBRATION_ENTITY,
+                child_lock=CHILD_LOCK_SWITCH,
+                window=WINDOW_SWITCH,
+                away=AWAY_SWITCH,
+            )
+
+        assert _calls(thermostat) == [
+            ("switch", "turn_on", {"entity_id": CHILD_LOCK_SWITCH}),
+            ("switch", "turn_off", {"entity_id": WINDOW_SWITCH}),
+            ("switch", "turn_off", {"entity_id": AWAY_SWITCH}),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_a_tweak_run_again_writes_only_what_differs(self):
+        """A retried initialisation leaves settings that already match alone."""
+        thermostat = _thermostat(
+            child_lock=True,
+            states={
+                CALIBRATION_ENTITY: STATE_UNAVAILABLE,
+                CHILD_LOCK_SWITCH: STATE_ON,
+                WINDOW_SWITCH: STATE_OFF,
+                AWAY_SWITCH: STATE_OFF,
+            },
+        )
+
+        with pytest.raises(OffsetResetNotSentError):
+            await _run_tweak(
+                thermostat,
+                calibration=CALIBRATION_ENTITY,
+                child_lock=CHILD_LOCK_SWITCH,
+                window=WINDOW_SWITCH,
+                away=AWAY_SWITCH,
+            )
+
+        assert _calls(thermostat) == []
+
+    @pytest.mark.asyncio
+    async def test_an_offset_without_a_reading_yet_is_reset(self):
+        """An entity that reports unknown is available and takes the reset."""
+        thermostat = _thermostat(states={CALIBRATION_ENTITY: STATE_UNKNOWN})
+
+        await _run_tweak(thermostat, calibration=CALIBRATION_ENTITY)
+
+        assert _calls(thermostat) == [
+            ("number", "set_value", {"entity_id": CALIBRATION_ENTITY, "value": 0})
         ]
 
     @pytest.mark.asyncio
