@@ -56,6 +56,7 @@ Direct valve control is available for TRVs that expose their valve position as a
 - **Sonoff TRV-ZBT** (via Zigbee2MQTT or ZHA), *built-in*: Better Thermostat writes its position into both `heating_valve_position` and `idle_valve_position`, so the valve holds it whether or not the TRV's own controller heats. ZHA shows the two as the opening and closing degree
 - **Eurotronic Spirit Z / Aeotec ZWA021 / Eurotronic Stella Z** (Z-Wave JS), *built-in*: Better Thermostat drives the valve through the Multilevel Switch command class
 - **Shelly BLU TRV**, once its built-in thermostat is switched off on the Shelly side and Home Assistant shows its valve position entity. Reload Better Thermostat after switching, so it finds the entity
+- **Shelly TRV Gen1** (`SHTRV-01`), through its valve position entity. The first position Better Thermostat writes switches the TRV's own temperature control off
 - **TRVs exposed via MQTT / Zigbee2MQTT** or **Z-Wave JS** with writable valve position entities (such as Eurotronic Spirit Zigbee `SPZB0001` or Danfoss/Popp/Hive TRVs)
 - **ZHA TRVs** whose quirk exposes the valve position as a writable `number` entity. A valve position that ZHA only shows as a `sensor`, such as the PI heating demand of the Bosch Radiator Thermostat II, reports the opening but cannot set it
 
