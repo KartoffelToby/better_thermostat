@@ -19,6 +19,7 @@ from dataclasses import dataclass, replace
 import logging
 import math
 import os
+from pathlib import Path
 import sys
 from typing import Any, Protocol
 import zlib
@@ -48,6 +49,7 @@ from .adapters.passive_modes import (
 from .adapters.pid_adapter import PidAdapter
 from .adapters.tpi_adapter import TpiAdapter
 from .bootstrap import ClusteredBootstrap
+from .cell_cache import DEFAULT_CACHE_DIR, CellCache, cache_from_env
 from .input_stage import RoomTemperatureInput
 from .metrics import MetricValues, TimeSeries, compute_metrics
 from .multi_trv_plant import TRV_LAYOUTS
@@ -1051,13 +1053,31 @@ def _quiet_worker() -> None:
     logging.disable(logging.CRITICAL)
 
 
-def _run_cells(cells: list[_Cell], jobs: int) -> dict[_Cell, ScenarioResult]:
-    """Run every distinct cell once, in ``jobs`` worker processes."""
-    unique = list(dict.fromkeys(cells))
-    if jobs == 1 or len(unique) == 1:
-        return {cell: _run_cell(cell) for cell in unique}
+def _compute_cells(cells: list[_Cell], jobs: int) -> dict[_Cell, ScenarioResult]:
+    """Run each cell, in ``jobs`` worker processes."""
+    if jobs == 1 or len(cells) == 1:
+        return {cell: _run_cell(cell) for cell in cells}
     with ProcessPoolExecutor(max_workers=jobs, initializer=_quiet_worker) as pool:
-        return dict(zip(unique, pool.map(_run_cell, unique), strict=True))
+        return dict(zip(cells, pool.map(_run_cell, cells), strict=True))
+
+
+def _run_cells(
+    cells: list[_Cell], jobs: int, cache: CellCache | None = None
+) -> dict[_Cell, ScenarioResult]:
+    """Run every distinct cell once, in ``jobs`` worker processes.
+
+    With a ``cache``, or one named by ``BT_BENCHMARK_CACHE``, a cell whose
+    result is stored for the current code is read instead of run.
+    """
+    unique = list(dict.fromkeys(cells))
+    cache = cache if cache is not None else cache_from_env()
+    if cache is None:
+        return _compute_cells(unique, jobs)
+    return cache.run(
+        unique,
+        lambda missing: _compute_cells(missing, jobs),
+        lambda cell: oracle_objective(cell.controller) is not None,
+    )
 
 
 @dataclass(frozen=True)
@@ -1147,6 +1167,11 @@ def _block_cell(
     )
 
 
+def _cli_cache(args: argparse.Namespace) -> CellCache | None:
+    """Return the cache the command line asks for, or ``None`` for ``--no-cache``."""
+    return None if args.no_cache else CellCache(args.cache_dir)
+
+
 def _score_blocks(
     blocks: list[_Block],
     controllers: list[str],
@@ -1161,7 +1186,13 @@ def _score_blocks(
         for controller in [*ORACLE_RUNS.values(), *controllers]
         for scenario in block.scenarios
     ]
-    results = _run_cells(cells, args.jobs)
+    cache = _cli_cache(args)
+    results = _run_cells(cells, args.jobs, cache)
+    if cache is not None:
+        print(
+            f"cache {cache.directory}: {cache.hits} runs read, {cache.misses} simulated",
+            file=sys.stderr,
+        )
     per_seed: list[list[ScoredResult]] = []
     for seed in range(args.seeds):
         oracles: dict[tuple[str, str], MetricValues] = {}
@@ -1337,6 +1368,21 @@ def main(argv: list[str] | None = None) -> int:
         type=int,
         default=os.cpu_count() or 1,
         help="Worker processes for the single-TRV runs (default: one per CPU).",
+    )
+    parser.add_argument(
+        "--cache-dir",
+        type=Path,
+        default=DEFAULT_CACHE_DIR,
+        help=(
+            "Directory that stores each run under a hash of the run and of the "
+            "code it depends on, so a repeated run is read, not simulated "
+            "(default: .benchmark-cache in the repository)."
+        ),
+    )
+    parser.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="Simulate every run, reading and storing nothing.",
     )
     args = parser.parse_args(argv)
     profile = PROFILES[args.profile]

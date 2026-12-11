@@ -33,6 +33,17 @@ with 12 workers on a 14-core machine, the same in the holdout rooms.
 `--compare` without `--controller` runs only the compared controllers
 and the reference.
 
+Every run is stored in `.benchmark-cache/` (`--cache-dir`, off with
+`--no-cache`) under a hash of the run and of every file it can depend
+on, so a repeated run is read instead of simulated. A reference run
+reads no controller code, so its key leaves the controllers out
+(`tests/benchmark/cell_cache.py`): after a change to a controller only
+the candidates run again. The reference takes about four fifths of a
+fresh run. In the 26 training rooms, `--compare pid tpi` takes about
+ten minutes from an empty cache, eleven seconds after a change to PID
+and under a second unchanged. Scripts that call the runner directly
+use the cache named by `BT_BENCHMARK_CACHE`.
+
 ## Common runs
 
 | Command | What it shows |

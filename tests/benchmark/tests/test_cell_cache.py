@@ -1,0 +1,132 @@
+"""The run cache: what a key depends on, and that a stored run reads back equal."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+from tests.benchmark import cell_cache, runner
+from tests.benchmark.cell_cache import REPO_ROOT, CellCache
+
+_REFERENCE_MODULES = (
+    "tests.benchmark.actuator",
+    "tests.benchmark.adapters.oracle",
+    "tests.benchmark.input_stage",
+    "tests.benchmark.metrics",
+    "tests.benchmark.multi_trv_plant",
+    "tests.benchmark.plant",
+    "tests.benchmark.rooms",
+    "tests.benchmark.scenarios",
+    "tests.benchmark.schedules",
+    "tests.benchmark.scoring",
+    "tests.benchmark.sensor",
+    "custom_components.better_thermostat.core.watchdog",
+)
+
+
+def test_the_reference_path_loads_no_controller_code() -> None:
+    """A reference key may leave out the controllers only while the reference path imports none."""
+    script = (
+        "import importlib, json, sys\n"
+        f"for name in {_REFERENCE_MODULES!r}:\n"
+        "    importlib.import_module(name)\n"
+        "print(json.dumps([getattr(m, '__file__', None) for m in list(sys.modules.values())]))\n"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    loaded = [Path(f).resolve() for f in json.loads(out.stdout) if f]
+    controller = [
+        path
+        for path in loaded
+        if path.is_relative_to(REPO_ROOT) and cell_cache._is_controller_source(path)
+    ]
+    adapters = [
+        path
+        for path in loaded
+        if path.parent == cell_cache.BENCHMARK_DIR / "adapters"
+        and path.name not in cell_cache.REFERENCE_ADAPTERS
+    ]
+    assert controller == []
+    assert adapters == []
+
+
+def test_the_reference_key_leaves_out_exactly_the_controllers() -> None:
+    reference = set(cell_cache._benchmark_files(with_controllers=False))
+    candidate = set(cell_cache._benchmark_files(with_controllers=True))
+    adapters = cell_cache.BENCHMARK_DIR / "adapters"
+    assert adapters / "oracle.py" in reference
+    assert adapters / "pid_adapter.py" not in reference
+    assert adapters / "pid_adapter.py" in candidate
+    assert cell_cache.BENCHMARK_DIR / "plant.py" in reference
+    assert not any(
+        "tests" in p.relative_to(cell_cache.BENCHMARK_DIR).parts[:-1] for p in candidate
+    )
+
+    integration = set(cell_cache._integration_files(with_controllers=False))
+    tpi = REPO_ROOT / "custom_components/better_thermostat/utils/calibration/tpi.py"
+    assert tpi not in integration
+    assert tpi in set(cell_cache._integration_files(with_controllers=True))
+    assert (
+        REPO_ROOT / "custom_components/better_thermostat/core/watchdog.py"
+        in integration
+    )
+    assert cell_cache.code_fingerprint(reference=True) != cell_cache.code_fingerprint(
+        reference=False
+    )
+
+
+def test_every_controller_source_exists() -> None:
+    """A renamed controller file would otherwise drop out of the exclusion silently."""
+    for entry in cell_cache.CONTROLLER_SOURCES:
+        assert (REPO_ROOT / entry).exists(), entry
+
+
+def test_a_cache_runs_only_the_missing_cells(tmp_path: Path) -> None:
+    computed: list[list[str]] = []
+
+    def compute(cells: list[str]) -> dict[str, int]:
+        computed.append(list(cells))
+        return {cell: len(cell) for cell in cells}
+
+    cache = CellCache(tmp_path)
+    first = cache.run(["a", "bb"], compute, lambda cell: cell == "a")
+    second = cache.run(["a", "bb", "ccc"], compute, lambda cell: cell == "a")
+    assert first == {"a": 1, "bb": 2}
+    assert second == {"a": 1, "bb": 2, "ccc": 3}
+    assert computed == [["a", "bb"], ["ccc"]]
+    assert (cache.hits, cache.misses) == (2, 3)
+
+
+def test_a_reference_and_a_candidate_key_differ(tmp_path: Path) -> None:
+    cache = CellCache(tmp_path)
+    assert cache._path("cell", reference=True) != cache._path("cell", reference=False)
+
+
+def test_an_unreadable_entry_counts_as_missing(tmp_path: Path) -> None:
+    cache = CellCache(tmp_path)
+    path = cache._path("cell", reference=False)
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"not a pickle")
+    assert cache.get("cell", reference=False) is None
+
+
+def test_a_stored_run_reads_back_equal(tmp_path: Path) -> None:
+    room = next(iter(runner.ROOM_SETS["gate"]))
+    cells = [
+        runner._Cell(label, "S07_outdoor_step_cold", room, 0, False, (), 60.0, False)
+        for label in (runner.ORACLE, "pid")
+    ]
+    fresh = runner._run_cells(cells, 1)
+    cache = CellCache(tmp_path)
+    runner._run_cells(cells, 1, cache)
+    stored = runner._run_cells(cells, 1, cache)
+    assert cache.hits == len(cells)
+    for cell in cells:
+        assert stored[cell].metrics == fresh[cell].metrics
