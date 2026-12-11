@@ -5443,9 +5443,51 @@ class TestModeWritePacing:
             assert await self._cycle(mock_self, HVACMode.HEAT, accepted=True) == [
                 HVACMode.HEAT
             ]
+            assert trv.mode_write_run == 1
+            assert trv.mode_write_run_mode == HVACMode.HEAT
             trv.last_hvac_mode_sent = None
             trv.system_mode_received = True
             mock_self.clock.advance(2 * HOMEMATICIP_MIN_WRITE_INTERVAL_S)
+
+    @pytest.mark.asyncio
+    async def test_a_window_opened_again_switches_off_at_once(self):
+        """The OFF of a window opened again starts a run of its own.
+
+        The head left two OFFs of the open window. The window closes while
+        the head reports HEAT, so the room wants HEAT and nothing is written.
+        When the window opens again, the OFF goes out at once instead of
+        waiting as the third write of the earlier run.
+        """
+        mock_self, trv = self._room(
+            homematicip=True, reported=HVACMode.HEAT, window_open=True
+        )
+
+        assert await self._cycle(mock_self, HVACMode.OFF, accepted=True) == [
+            HVACMode.OFF
+        ]
+        trv.last_hvac_mode_sent = None
+        trv.system_mode_received = True
+        mock_self.clock.advance(5.0)
+        assert await self._cycle(mock_self, HVACMode.OFF, accepted=True) == [
+            HVACMode.OFF
+        ]
+        assert trv.mode_write_run == 2
+        trv.last_hvac_mode_sent = None
+        trv.system_mode_received = True
+
+        mock_self.window_open = False
+        mock_self.kernel_state = _kernel_state_for(mock_self)
+        mock_self.clock.advance(10.0)
+        assert await self._cycle(mock_self, HVACMode.HEAT, accepted=True) == []
+
+        mock_self.window_open = True
+        mock_self.kernel_state = _kernel_state_for(mock_self)
+        mock_self.clock.advance(5.0)
+        assert await self._cycle(mock_self, HVACMode.OFF, accepted=True) == [
+            HVACMode.OFF
+        ]
+        assert trv.mode_write_run == 1
+        await self._retry_delays()
 
     @pytest.mark.asyncio
     async def test_a_device_seen_holding_the_sent_mode_has_taken_it(self):

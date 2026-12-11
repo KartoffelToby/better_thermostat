@@ -3229,6 +3229,18 @@ async def control_trv(
                 and _mode_trv.last_hvac_mode_sent == _new_hvac_mode
             ):
                 _mode_trv.last_hvac_mode_sent = None
+            # A device holding a mode the room now wants other than the one
+            # its run of writes carried has not left that run's mode on its
+            # own: the room took the mode back. The run ends, and the next
+            # write of the earlier mode goes out as a new request.
+            if (
+                _new_hvac_mode is not None
+                and _new_hvac_mode == _reported_hvac_mode
+                and _mode_trv.mode_write_run_mode is not None
+                and _mode_trv.mode_write_run_mode != _new_hvac_mode
+            ):
+                _mode_trv.mode_write_run_mode = None
+                _mode_trv.mode_write_run = 0
             # An open window or door switches the device off whatever was
             # switched on it meanwhile.
             if (

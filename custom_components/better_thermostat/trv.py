@@ -313,7 +313,8 @@ class Trv:
     # The mode the last mode write carried and how many writes in a row
     # carried it, whether the device was seen holding it in between or not.
     # A device that keeps leaving the mode it is sent is written it again at
-    # a pace that slows with each further write of the run.
+    # a pace that slows with each further write of the run. The run ends
+    # when the device is seen holding another mode the room asks for.
     mode_write_run_mode: str | None = None
     mode_write_run: int = 0
     # A mode command still on the wire that the room took back before the
