@@ -450,6 +450,41 @@ def _no_off_system_mode(trv: Trv) -> bool:
     return not trv.capabilities().supports_off_mode
 
 
+def _heating_rests_dual_role_device(self: BetterThermostat, entity_id: str) -> bool:
+    """Whether the heating channel switches a device carrying both roles off.
+
+    A reversible air conditioner held in its heating mode runs its own
+    thermostat on its own sensor, and the lowest setpoint it accepts does not
+    keep it from heating: it heats a room that needs no heat, and in a room
+    with a cooling target it heats the room into the cooling band, where the
+    cooling channel takes it over and cools it back down. While the room
+    needs no heat, the heating channel therefore switches the device off, as
+    the cooling channel switches a cooler of its own off.
+
+    Heating starts below the heating target minus the tolerance, the edge the
+    room's heating action uses. Once the heating channel has switched the
+    device into a heating mode it stays there until the room is back at the
+    target; a tolerance narrower than COOLER_MODE_HYSTERESIS_K takes the
+    missing width from above the target, so a device whose own thermostat
+    holds the room at the target is not switched off and on with every
+    reading there. A room without a usable temperature keeps the heating
+    mode, as the heating channel's other devices do.
+    """
+    if entity_id != dual_role_entity_id(self):
+        return False
+    room_temperature = self.room_temperature
+    if room_temperature is None:
+        return False
+    heat_target_temperature = self.heat_target_temperature
+    tolerance = max(0.0, self.tolerance)
+    last_mode = self.real_trvs[entity_id].last_hvac_mode
+    if last_mode not in (None, HVACMode.OFF, HVACMode.COOL):
+        return room_temperature >= heat_target_temperature + max(
+            0.0, COOLER_MODE_HYSTERESIS_K - tolerance
+        )
+    return room_temperature >= heat_target_temperature - tolerance
+
+
 def _schedule_budget_retry(
     self: BetterThermostat, entity_id: str, retry_in_seconds: float
 ) -> None:
@@ -1064,7 +1099,9 @@ def desired_diverges(
             continue
 
         if intent.hvac_mode is not None:
-            if intent.hvac_mode == HVACMode.OFF:
+            if intent.hvac_mode == HVACMode.OFF or _heating_rests_dual_role_device(
+                self, entity_id
+            ):
                 # A device that cannot switch off converges on its min
                 # temperature instead; the setpoint comparison below covers it.
                 if not _no_off_system_mode(trv) and state.state not in (
@@ -2479,10 +2516,14 @@ async def control_cooler(
         # The heating channel's pending confirmations wait on a setpoint and a
         # mode this cycle supersedes, and while they are outstanding the
         # inbound handler declines every reported setpoint as unconfirmed.
-        # Taking the device over releases them.
+        # Taking the device over releases them. The device leaves the mode the
+        # heating channel commanded, OFF included, so its mode cache follows
+        # the cooling channel: a device cached as off would have a press on
+        # it read as a turn at a switched-off device.
         _shared_trv = self.real_trvs[_shared_entity_id]
         _shared_trv.target_temperature_received = True
         _shared_trv.system_mode_received = True
+        _shared_trv.last_hvac_mode = HVACMode.COOL
 
     # A cooler of its own receives its mode before the setpoint: a unit
     # switched on receives COOL first and its cooling setpoint after, and a
@@ -2491,8 +2532,8 @@ async def control_cooler(
     # cooling on any setpoint write, and some drop a setpoint written while
     # the unit is off, so a setpoint sent ahead of the mode would either start
     # the unit Better Thermostat is stopping or be lost on the unit it starts.
-    # A device that also carries the heating role is never off for the
-    # cooling channel, which takes it over from a heating mode; its setpoint
+    # A device that also carries the heating role is taken over from the mode
+    # the heating channel left it in, a heating mode or OFF; its setpoint
     # goes out first, so the mode report that hands it to the cooling channel
     # carries the cooling setpoint and not the heating one.
     if _shared_entity_id is None:
@@ -3091,10 +3132,15 @@ async def control_trv(
             # Apply the kernel's intent: a suppression (open window/door, no heat
             # demand) forces a literal OFF; otherwise the mode follows the
             # device-specific remap of the BT mode. The intent carries the
-            # distinction so no shell code re-derives it from the regions.
+            # distinction so no shell code re-derives it from the regions. A
+            # device carrying both roles is switched off while the room needs
+            # no heat.
             if (
                 trv_desired.hvac_mode == HVACMode.OFF
                 and trv_desired.suppression is not None
+            ) or (
+                trv_desired.hvac_mode != HVACMode.OFF
+                and _heating_rests_dual_role_device(self, entity_id)
             ):
                 _new_hvac_mode = HVACMode.OFF
             else:

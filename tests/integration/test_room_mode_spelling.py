@@ -244,7 +244,8 @@ async def test_a_dual_role_device_cools_and_heats_whichever_way_the_room_is_on(
     """A device that is heater and cooler cools when due and heats when due.
 
     It is handed from one channel to the other in cool and heat, never in
-    ``heat_cool``, which would make it run its own pair of targets.
+    ``heat_cool``, which would make it run its own pair of targets, and it is
+    off while the room sits between the two targets.
     """
     scenario = HEAT_COOL_OFFERING_DUAL_ROLE
     with patch(COOLER_RESEND, 0.0):
@@ -278,6 +279,9 @@ async def test_a_dual_role_device_cools_and_heats_whichever_way_the_room_is_on(
         )
 
         await _room_at(hass, bt, 22.0)
+        assert device.hvac_mode == HVACMode.OFF
+
+        await _room_at(hass, bt, 19.0)
         assert device.hvac_mode == HVACMode.HEAT
 
         await _room_at(hass, bt, 27.0)
