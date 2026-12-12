@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Coroutine, Iterable, Sequence
+from collections.abc import Callable, Coroutine, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import Enum
@@ -514,6 +514,46 @@ def _no_off_system_mode(trv: Trv) -> bool:
     descriptor, not by re-deriving from raw fields.
     """
     return not trv.capabilities().supports_off_mode
+
+
+def _heating_rests_dual_role_device(self: BetterThermostat, entity_id: str) -> bool:
+    """Whether the heating channel switches a device carrying both roles off.
+
+    A reversible air conditioner held in its heating mode runs its own
+    thermostat on its own sensor, and the lowest setpoint it accepts does not
+    keep it from heating: it heats a room that needs no heat, and in a room
+    with a cooling target it heats the room into the cooling band, where the
+    cooling channel takes it over and cools it back down. While the room
+    needs no heat, the heating channel therefore switches the device off, as
+    the cooling channel switches a cooler of its own off.
+
+    Heating starts below the heating target minus the tolerance, the edge the
+    room's heating action uses. Once the heating channel has switched the
+    device into a heating mode it stays there until the room is back at the
+    target; a tolerance narrower than COOLER_MODE_HYSTERESIS_K takes the
+    missing width from above the target, so a device whose own thermostat
+    holds the room at the target is not switched off and on with every
+    reading there. A room without a usable temperature keeps the heating
+    mode, as the heating channel's other devices do. A device that cannot be
+    switched off keeps its heating mode as well: in place of OFF it would
+    receive its lowest setpoint without a mode, and a device the cooling
+    channel left in COOL would keep cooling at that setpoint.
+    """
+    if entity_id != dual_role_entity_id(self):
+        return False
+    if _no_off_system_mode(self.real_trvs[entity_id]):
+        return False
+    room_temperature = self.room_temperature
+    if room_temperature is None:
+        return False
+    heat_target_temperature = self.heat_target_temperature
+    tolerance = max(0.0, self.tolerance)
+    last_mode = self.real_trvs[entity_id].last_hvac_mode
+    if last_mode not in (None, HVACMode.OFF, HVACMode.COOL):
+        return room_temperature >= heat_target_temperature + max(
+            0.0, COOLER_MODE_HYSTERESIS_K - tolerance
+        )
+    return room_temperature >= heat_target_temperature - tolerance
 
 
 def _schedule_budget_retry(
@@ -1130,7 +1170,9 @@ def desired_diverges(
             continue
 
         if intent.hvac_mode is not None:
-            if intent.hvac_mode == HVACMode.OFF:
+            if intent.hvac_mode == HVACMode.OFF or _heating_rests_dual_role_device(
+                self, entity_id
+            ):
                 # A device that cannot switch off converges on its min
                 # temperature instead; the setpoint comparison below covers it.
                 if not _no_off_system_mode(trv) and state.state not in (
@@ -1139,6 +1181,19 @@ def desired_diverges(
                     STATE_UNKNOWN,
                 ):
                     return True
+                # A device carrying both roles that holds OFF has converged:
+                # the setpoint it holds may be the one the cooling channel
+                # wrote, and a cycle that keeps it off writes neither a
+                # setpoint nor an offset, so comparing them with the heating
+                # channel's last command would queue a cycle on every tick.
+                if (
+                    state.state == HVACMode.OFF
+                    and not _no_off_system_mode(trv)
+                    and entity_id == dual_role_entity_id(self)
+                ):
+                    if _valve_diverges(self, trv):
+                        return True
+                    continue
             elif state.state == HVACMode.OFF:
                 return True
 
@@ -2253,7 +2308,8 @@ async def _write_cooler_mode(
     current_hvac_mode: str,
     desired_mode: HVACMode,
     now_monotonic: float,
-) -> None:
+    before_send: Callable[[], None] | None = None,
+) -> bool | None:
     """Send the cooler the mode the cycle decided on, when it needs one.
 
     Identical resends are throttled the same way as setpoint commands, and a
@@ -2268,6 +2324,13 @@ async def _write_cooler_mode(
     against the command, or an integration that reports the command before
     the device takes it, still receives no more than two commands per
     interval.
+
+    ``before_send`` runs right before the command goes out, so whatever it
+    records is in place for every report that arrives while the call is
+    open.
+
+    Returns True when a command went out and the call returned, False when
+    the call failed, and None when no command was sent.
     """
     _sent_mode = last_sent.get("hvac_mode", _NOTHING_SENT)
     last_mode = _sent_mode.value
@@ -2323,6 +2386,8 @@ async def _write_cooler_mode(
             current_hvac_mode,
             desired_mode,
         )
+        if before_send is not None:
+            before_send()
         # Any exception from this one service call is isolated, so a failing
         # mode channel does not abort the cooler cycle and the setpoint
         # channel still gets its turn.
@@ -2345,14 +2410,16 @@ async def _write_cooler_mode(
                 self.cooler_entity_id,
                 err,
             )
-        else:
-            last_sent["hvac_mode_resent_early"] = (
-                not mode_changed_since_last_send
-                and last_mode_ts is not None
-                and (now_monotonic - last_mode_ts) < COOLER_RESEND_INTERVAL_S
-            )
-            last_sent["hvac_mode"] = SentCommand(desired_mode, now_monotonic)
-            last_sent.pop("hvac_mode_failed", None)
+            return False
+        last_sent["hvac_mode_resent_early"] = (
+            not mode_changed_since_last_send
+            and last_mode_ts is not None
+            and (now_monotonic - last_mode_ts) < COOLER_RESEND_INTERVAL_S
+        )
+        last_sent["hvac_mode"] = SentCommand(desired_mode, now_monotonic)
+        last_sent.pop("hvac_mode_failed", None)
+        return True
+    return None
 
 
 async def control_cooler(
@@ -2557,8 +2624,8 @@ async def control_cooler(
     # cooling on any setpoint write, and some drop a setpoint written while
     # the unit is off, so a setpoint sent ahead of the mode would either start
     # the unit Better Thermostat is stopping or be lost on the unit it starts.
-    # A device that also carries the heating role is never off for the
-    # cooling channel, which takes it over from a heating mode; its setpoint
+    # A device that also carries the heating role is taken over from the mode
+    # the heating channel left it in, a heating mode or OFF; its setpoint
     # goes out first, so the mode report that hands it to the cooling channel
     # carries the cooling setpoint and not the heating one.
     if _shared_entity_id is None:
@@ -2857,9 +2924,57 @@ async def control_cooler(
                 last_sent.pop("target_temp_low_settled", None)
 
     if _shared_entity_id is not None:
-        await _write_cooler_mode(
-            self, last_sent, current_hvac_mode, desired_mode, now_monotonic
+        # The device leaves the mode the heating channel commanded, OFF
+        # included, so its mode cache follows the cooling channel once the
+        # device holds COOL or the command goes out: a device cached as off
+        # would have a press on it read as a turn at a switched-off device. A
+        # device sent COOL can still report the mode it is leaving before it
+        # reports COOL; that mode is the heating channel's own command, which
+        # COOL supersedes, so it is remembered as withdrawn and a report of it
+        # is not read as a press back to it. Both are recorded before the
+        # command goes out, so every report that arrives while the call is
+        # open is read against them: a report of COOL ends the record, and a
+        # press of the mode the device left after that is a press. A failed
+        # command leaves the device in its old mode, so the cache and the
+        # record go back to what they were, unless a report has ended the
+        # record meanwhile. The device's mode is read again here: the
+        # setpoint write above awaits, and a COOL reported during it needs
+        # no command.
+        _reported_now = self.hass.states.get(cooler_entity_id)
+        if _reported_now is not None and state_is_live(_reported_now):
+            current_hvac_mode = _reported_now.state
+        _shared_trv = self.real_trvs[_shared_entity_id]
+        _mode_before_send = _shared_trv.last_hvac_mode
+        _withdrawn_before_send = _shared_trv.withdrawn_hvac_mode
+        _withdrawn_by_send: WithdrawnHvacMode | None = None
+
+        def _record_mode_left() -> None:
+            nonlocal _withdrawn_by_send
+            _withdrawn_by_send = WithdrawnHvacMode(
+                mode=current_hvac_mode,
+                until=self.clock.monotonic() + WRITE_CONFIRM_TIMEOUT_S,
+            )
+            _shared_trv.last_hvac_mode = HVACMode.COOL
+            _shared_trv.withdrawn_hvac_mode = _withdrawn_by_send
+
+        if current_hvac_mode == HVACMode.COOL:
+            _shared_trv.last_hvac_mode = HVACMode.COOL
+            _shared_trv.withdrawn_hvac_mode = None
+        _mode_written = await _write_cooler_mode(
+            self,
+            last_sent,
+            current_hvac_mode,
+            desired_mode,
+            now_monotonic,
+            before_send=_record_mode_left,
         )
+        if (
+            _mode_written is False
+            and _withdrawn_by_send is not None
+            and _shared_trv.withdrawn_hvac_mode is _withdrawn_by_send
+        ):
+            _shared_trv.last_hvac_mode = _mode_before_send
+            _shared_trv.withdrawn_hvac_mode = _withdrawn_before_send
 
 
 async def control_trv(
@@ -3157,10 +3272,15 @@ async def control_trv(
             # Apply the kernel's intent: a suppression (open window/door, no heat
             # demand) forces a literal OFF; otherwise the mode follows the
             # device-specific remap of the BT mode. The intent carries the
-            # distinction so no shell code re-derives it from the regions.
+            # distinction so no shell code re-derives it from the regions. A
+            # device carrying both roles is switched off while the room needs
+            # no heat.
             if (
                 trv_desired.hvac_mode == HVACMode.OFF
                 and trv_desired.suppression is not None
+            ) or (
+                trv_desired.hvac_mode != HVACMode.OFF
+                and _heating_rests_dual_role_device(self, entity_id)
             ):
                 _new_hvac_mode = HVACMode.OFF
             else:
