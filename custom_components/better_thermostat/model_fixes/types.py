@@ -346,7 +346,16 @@ class OffsetResetNotSentError(Exception):
     returns as if the call went out, so a reset aimed at an unavailable
     offset entity changes nothing on the device. An initial tweak raises
     this instead; the TRV is then initialised again once it reports.
+
+    Parameters
+    ----------
+    entity_id : str
+        The offset entity the reset was meant for.
     """
+
+    def __init__(self, entity_id: str) -> None:
+        super().__init__(entity_id)
+        self.entity_id = entity_id
 
 
 @runtime_checkable

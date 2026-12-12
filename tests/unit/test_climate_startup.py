@@ -31,6 +31,7 @@ from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant.common import async_fire_time_changed
 
+from custom_components.better_thermostat import climate as climate_module
 from custom_components.better_thermostat.adapters.delegate import (
     set_temperature as delegate_set_temperature,
 )
@@ -4137,6 +4138,116 @@ class TestAnOffsetResetThatCannotBeSent:
         assert failed == ({TRV_ID} if held_back else set())
         assert bt.real_trvs[TRV_ID].awaiting_initialization is held_back
         bt.hass.services.async_call.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_the_trv_and_offset_states_it_was_held_back_on_are_kept(self, bt):
+        """What a later look compares against, and a watch on the offset."""
+        calibration_offset = "number.test_trv_temperature_offset"
+        bt.real_trvs = {TRV_ID: trv_record(entity_id=TRV_ID, calibration=None)}
+        trv_state = _make_trv_state(entity_id=TRV_ID)
+        offset_state = State(calibration_offset, STATE_UNAVAILABLE)
+        states = {TRV_ID: trv_state, calibration_offset: offset_state}
+        bt.hass.states.get.side_effect = states.get
+
+        with (
+            patch(f"{_CLIMATE}.init", autospec=True),
+            patch(
+                f"{_CLIMATE}.initial_tweak",
+                autospec=True,
+                side_effect=OffsetResetNotSentError(calibration_offset),
+            ),
+            patch(f"{_CLIMATE}.async_track_state_change_event") as track,
+        ):
+            await BetterThermostat._initialize_trvs(bt)
+
+        trv = bt.real_trvs[TRV_ID]
+        assert trv.initialization_held_back_on == (
+            (TRV_ID, trv_state.last_updated),
+            (calibration_offset, offset_state.last_updated),
+        )
+        assert track.call_args.args[1] == [calibration_offset]
+        assert trv.stop_offset_return_watch is not None
+
+
+class TestTheOffsetThatHeldATrvBackReturns:
+    """An offset entity that becomes available looks for the TRV again."""
+
+    _OFFSET = "number.test_trv_temperature_offset"
+
+    def _watch(self, bt):
+        """Start the watch for TRV_ID; return the listener and its unsubscribe."""
+        bt.is_removed = False
+        bt.real_trvs = {
+            TRV_ID: trv_record(entity_id=TRV_ID, awaiting_initialization=True)
+        }
+        unsubscribe = MagicMock()
+        with patch(
+            f"{_CLIMATE}.async_track_state_change_event", return_value=unsubscribe
+        ) as track:
+            climate_module._look_again_once_offset_returns(bt, TRV_ID, self._OFFSET)
+        listener = track.call_args.args[2]
+        return listener, unsubscribe
+
+    def _event(self, state):
+        """A state change of the offset entity to ``state``."""
+        return MagicMock(
+            data={
+                "entity_id": self._OFFSET,
+                "new_state": None if state is None else State(self._OFFSET, state),
+            }
+        )
+
+    def test_an_offset_still_unavailable_changes_nothing(self, bt):
+        listener, unsubscribe = self._watch(bt)
+
+        listener(self._event(STATE_UNAVAILABLE))
+        listener(self._event(None))
+
+        bt._spawn_owned.assert_not_called()
+        unsubscribe.assert_not_called()
+
+    def test_an_available_offset_looks_for_the_trv_once(self, bt):
+        """The look counts toward the TRV's bound as a report's does."""
+        listener, unsubscribe = self._watch(bt)
+
+        listener(self._event("0.0"))
+        listener(self._event("0.5"))
+
+        bt._spawn_owned.assert_called_once()
+        assert bt._spawn_owned.call_args.kwargs["name"] == (
+            f"bt_initialize_arrived_trvs_{bt.device_name}"
+        )
+        unsubscribe.assert_called_once()
+        assert bt.real_trvs[TRV_ID].stop_offset_return_watch is None
+
+    def test_a_trv_initialised_meanwhile_is_left_alone(self, bt):
+        listener, unsubscribe = self._watch(bt)
+        bt.real_trvs[TRV_ID].awaiting_initialization = False
+
+        listener(self._event("0.0"))
+
+        bt._spawn_owned.assert_not_called()
+        unsubscribe.assert_called_once()
+
+    def test_a_new_watch_and_the_removal_end_the_old_one(self, bt):
+        _, first_unsubscribe = self._watch(bt)
+        trv = bt.real_trvs[TRV_ID]
+        stop_first = trv.stop_offset_return_watch
+        second_unsubscribe = MagicMock()
+        with patch(
+            f"{_CLIMATE}.async_track_state_change_event",
+            return_value=second_unsubscribe,
+        ):
+            climate_module._look_again_once_offset_returns(bt, TRV_ID, self._OFFSET)
+
+        first_unsubscribe.assert_called_once()
+        assert stop_first is not None
+        stop_first()
+        first_unsubscribe.assert_called_once()
+        removal = bt.async_on_remove.call_args.args[0]
+        removal()
+        removal()
+        second_unsubscribe.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_another_failing_tweak_still_lets_startup_drive_the_trv(self, bt):

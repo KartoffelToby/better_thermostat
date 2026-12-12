@@ -626,6 +626,105 @@ def _seed_maintenance_schedule(self: BetterThermostat) -> list[str]:
     return maint_trvs
 
 
+def _last_updates(
+    hass: HomeAssistant, *entity_ids: str
+) -> tuple[tuple[str, datetime | None], ...]:
+    """Return when each entity last updated its state, None for one without.
+
+    Parameters
+    ----------
+    hass : HomeAssistant
+        The Home Assistant instance whose states are read.
+    *entity_ids : str
+        The entities to read.
+
+    Returns
+    -------
+    tuple[tuple[str, datetime | None], ...]
+        (entity id, last updated) per entity, in the order given.
+    """
+    return tuple(
+        (entity_id, None if state is None else state.last_updated)
+        for entity_id in entity_ids
+        for state in (hass.states.get(entity_id),)
+    )
+
+
+def _held_back_unchanged(self: BetterThermostat, entity_id: str) -> bool:
+    """Whether nothing a TRV was held back on has updated since.
+
+    Parameters
+    ----------
+    self : BetterThermostat
+        The thermostat the TRV belongs to.
+    entity_id : str
+        The TRV.
+
+    Returns
+    -------
+    bool
+        True when the TRV and the offset entity that held it back carry
+        the states the attempt that held it back saw.
+    """
+    held_back_on = self.real_trvs[entity_id].initialization_held_back_on
+    return held_back_on == _last_updates(
+        self.hass, *(watched for watched, _ in held_back_on)
+    )
+
+
+def _look_again_once_offset_returns(
+    self: BetterThermostat, entity_id: str, offset_entity: str
+) -> None:
+    """Look for returned TRVs once the offset entity holding one back is available.
+
+    A TRV held back by an offset reset that could not be sent is otherwise
+    looked for again only when a TRV reports, which a TRV in a room at rest
+    may not do for a long while. The listener ends with the first state of
+    the offset entity that is not unavailable, with the next one set up for
+    the TRV, and with the thermostat. Each look counts toward the TRV's
+    bound on failed attempts as a report does.
+
+    Parameters
+    ----------
+    self : BetterThermostat
+        The thermostat the TRV belongs to.
+    entity_id : str
+        The TRV held back.
+    offset_entity : str
+        The offset entity whose reset could not be sent.
+    """
+    trv = self.real_trvs[entity_id]
+    if trv.stop_offset_return_watch is not None:
+        trv.stop_offset_return_watch()
+
+    def stop() -> None:
+        if trv.stop_offset_return_watch is stop:
+            trv.stop_offset_return_watch = None
+            unsubscribe()
+
+    @callback
+    def _on_offset_change(event: Event[EventStateChangedData]) -> None:
+        new_state = event.data.get("new_state")
+        if (
+            trv.stop_offset_return_watch is not stop
+            or new_state is None
+            or new_state.state == STATE_UNAVAILABLE
+        ):
+            return
+        stop()
+        if trv.awaiting_initialization and not self.is_removed:
+            self._spawn_owned(
+                self._initialize_arrived_trvs(),
+                name=f"bt_initialize_arrived_trvs_{self.device_name}",
+            )
+
+    unsubscribe = async_track_state_change_event(
+        self.hass, [offset_entity], _on_offset_change
+    )
+    trv.stop_offset_return_watch = stop
+    self.async_on_remove(stop)
+
+
 async def _refresh_trv_model(self: BetterThermostat, entity_id: str) -> None:
     """Take up the model the device registry names for a TRV by now.
 
@@ -3223,6 +3322,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 # dropped. The TRV is initialised again once it reports.
                 failed.add(entity_id)
                 trv.awaiting_initialization = True
+                trv.initialization_held_back_on = _last_updates(
+                    self.hass, entity_id, exc.entity_id
+                )
+                _look_again_once_offset_returns(self, entity_id, exc.entity_id)
                 _LOGGER.info(
                     "better_thermostat %s: calibration offset %s of TRV %s is "
                     "unavailable; it is initialised once it reports again",
@@ -3237,6 +3340,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 # it reports.
                 failed.add(entity_id)
                 trv.awaiting_initialization = True
+                trv.initialization_held_back_on = _last_updates(self.hass, entity_id)
                 _LOGGER.info(
                     "better_thermostat %s: the connection to TRV %s dropped "
                     "during its initial tweak; it is initialised once it "
@@ -3616,8 +3720,9 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         ----------
         failed_at_startup : Collection[str]
             TRVs whose initialisation failed in this startup. One left
-            awaiting its initialisation is tried again on its next report,
-            not in this pass.
+            awaiting its initialisation is tried again in this pass only
+            when it, or the offset entity that held it back, has updated
+            its state since.
         """
         # The degraded-mode grace window is normally armed at the top of
         # startup(); arming here as well keeps the deadline in place before
@@ -3915,8 +4020,15 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         # A TRV startup went ahead without may have come back before the
         # listener above existed, and a TRV that has come back does not
         # necessarily report again soon. A TRV that startup has just tried
-        # and left awaiting met a cause that is still there.
-        await self._initialize_arrived_trvs(skip=failed_at_startup)
+        # and left awaiting, and that nothing has updated for since, would
+        # meet the same cause again.
+        await self._initialize_arrived_trvs(
+            skip={
+                entity_id
+                for entity_id in failed_at_startup
+                if entity_id in self.real_trvs and _held_back_unchanged(self, entity_id)
+            }
+        )
         if self.window_sensor_entity_id is not None:
             self.async_on_remove(
                 async_track_state_change_event(

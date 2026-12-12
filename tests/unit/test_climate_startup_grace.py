@@ -13,6 +13,7 @@ Home Assistant repair issue; both fire once the window has elapsed.
 import asyncio
 from contextlib import ExitStack
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.core import State
@@ -290,16 +291,57 @@ async def test_startup_hands_the_trvs_it_failed_to_initialise_on():
     bt._finalize_startup.assert_awaited_once_with({TRV_ID})
 
 
+_HELD_BACK_AT = datetime(2026, 12, 12, 8, 0, tzinfo=UTC)
+_OFFSET_ID = "number.test_trv_temperature_offset"
+
+
+def _held_back_trv(bt, *, updated: set[str]) -> None:
+    """Leave TRV_ID held back by its offset; ``updated`` reported since."""
+    trv = bt.real_trvs[TRV_ID]
+    trv.awaiting_initialization = True
+    trv.initialization_held_back_on = (
+        (TRV_ID, _HELD_BACK_AT),
+        (_OFFSET_ID, _HELD_BACK_AT),
+    )
+    states = {
+        TRV_ID: State(TRV_ID, "heat", last_updated=_HELD_BACK_AT),
+        _OFFSET_ID: State(_OFFSET_ID, "unavailable", last_updated=_HELD_BACK_AT),
+    }
+    for entity_id in updated:
+        states[entity_id] = State(
+            entity_id, "0.0", last_updated=_HELD_BACK_AT + timedelta(seconds=5)
+        )
+    bt.hass.states.get.side_effect = states.get
+
+
 @pytest.mark.asyncio
 async def test_finalize_startup_does_not_try_a_failed_trv_again_at_once():
-    """A TRV startup has just left awaiting waits for its next report.
+    """A TRV startup has just left awaiting, with nothing new, waits.
 
     Trying it again here would use up one of its attempts on a cause that
     is still there, and its adapter waits would hold up the window and door
     listeners registered after this pass.
     """
     bt = _startup_bt()
+    _held_back_trv(bt, updated=set())
 
     await _run_finalize_startup(bt, failed_at_startup={TRV_ID})
 
     bt._initialize_arrived_trvs.assert_awaited_once_with(skip={TRV_ID})
+
+
+@pytest.mark.parametrize("updated", [TRV_ID, _OFFSET_ID], ids=["trv", "offset"])
+@pytest.mark.asyncio
+async def test_finalize_startup_tries_a_failed_trv_that_has_reported_since(updated):
+    """A report that came in before the TRV listener existed is not lost.
+
+    The TRV, or the offset entity that held it back, updated its state
+    after startup's attempt failed and before anything listened to it, so
+    the look after the subscription tries the TRV again.
+    """
+    bt = _startup_bt()
+    _held_back_trv(bt, updated={updated})
+
+    await _run_finalize_startup(bt, failed_at_startup={TRV_ID})
+
+    bt._initialize_arrived_trvs.assert_awaited_once_with(skip=set())

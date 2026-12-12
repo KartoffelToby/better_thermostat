@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Literal
@@ -227,6 +228,14 @@ class Trv:
     # bounds how long it is kept out before it is driven on defaults the way
     # startup drives a TRV whose step failed.
     failed_initialization_attempts: int = 0
+    # When the TRV, and the offset entity whose reset could not be sent,
+    # last updated their states as of the attempt that left the TRV
+    # awaiting: (entity id, last updated) per entity, None for an entity
+    # without a state.
+    initialization_held_back_on: tuple[tuple[str, datetime | None], ...] = ()
+    # Stops the listener that looks for the TRV again once that offset
+    # entity is available; None while no such listener runs.
+    stop_offset_return_watch: Callable[[], None] | None = None
 
     # -- Write tracking ----------------------------------------------------
     ignore_trv_states: bool = False
