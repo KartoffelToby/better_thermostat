@@ -231,7 +231,8 @@ class Trv:
     # When the TRV, and the offset entity whose reset could not be sent,
     # last updated their states as of the attempt that left the TRV
     # awaiting: (entity id, last updated) per entity, None for an entity
-    # without a state.
+    # without a state. Empty unless the last attempt was held back that
+    # way. The TRV is not tried again while all of them are unchanged.
     initialization_held_back_on: tuple[tuple[str, datetime | None], ...] = ()
     # Stops the listener that looks for the TRV again once that offset
     # entity is available; None while no such listener runs.

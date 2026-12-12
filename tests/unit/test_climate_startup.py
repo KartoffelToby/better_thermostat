@@ -7,7 +7,7 @@ _restore_state, _validate_hvac_mode.
 
 import asyncio
 import contextlib
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 import importlib
 import json
 import logging
@@ -4168,6 +4168,28 @@ class TestAnOffsetResetThatCannotBeSent:
         assert track.call_args.args[1] == [calibration_offset]
         assert trv.stop_offset_return_watch is not None
 
+    @pytest.mark.asyncio
+    async def test_an_attempt_that_is_not_held_back_forgets_the_last_one(self, bt):
+        """Only the latest attempt decides what the TRV waits for."""
+        bt.real_trvs = {
+            TRV_ID: trv_record(
+                entity_id=TRV_ID,
+                calibration=None,
+                initialization_held_back_on=((TRV_ID, None),),
+            )
+        }
+        bt.hass.states.get.side_effect = lambda entity_id: _make_trv_state(
+            entity_id=entity_id
+        )
+
+        with (
+            patch(f"{_CLIMATE}.init", autospec=True),
+            patch(f"{_CLIMATE}.initial_tweak", autospec=True),
+        ):
+            await BetterThermostat._initialize_trvs(bt)
+
+        assert bt.real_trvs[TRV_ID].initialization_held_back_on == ()
+
 
 class TestTheOffsetThatHeldATrvBackReturns:
     """An offset entity that becomes available looks for the TRV again."""
@@ -4415,22 +4437,68 @@ class TestATrvThatArrivesAfterStartup:
         bt._initialize_trvs.assert_not_awaited()
         assert bt.real_trvs[TRV_ID_2].awaiting_initialization is True
 
-    @pytest.mark.asyncio
-    async def test_a_trv_startup_has_just_tried_is_left_to_its_next_report(self, bt):
-        """A TRV the startup pass has just left awaiting is not tried again.
+    _HELD_BACK_AT = datetime(2026, 12, 12, 8, 0, tzinfo=UTC)
+    _OFFSET_2 = "number.test_trv_2_temperature_offset"
 
-        Its cause, such as an offset entity still unavailable, is still
-        there, so another attempt would only use one of its tries up.
-        """
+    def _held_back(self, bt, *, updated: set[str]) -> None:
+        """Hold TRV_ID_2 back on its offset; ``updated`` have reported since."""
         _room_with_a_trv_left_behind(bt, available=True)
+        bt.real_trvs[TRV_ID_2].initialization_held_back_on = (
+            (TRV_ID_2, self._HELD_BACK_AT),
+            (self._OFFSET_2, self._HELD_BACK_AT),
+        )
+        later = self._HELD_BACK_AT + timedelta(seconds=5)
+        states = {
+            TRV_ID: _make_trv_state(entity_id=TRV_ID),
+            TRV_ID_2: State(
+                TRV_ID_2,
+                "heat",
+                _make_trv_state(entity_id=TRV_ID_2).attributes,
+                last_updated=later if TRV_ID_2 in updated else self._HELD_BACK_AT,
+            ),
+            self._OFFSET_2: State(
+                self._OFFSET_2,
+                "0.0" if self._OFFSET_2 in updated else STATE_UNAVAILABLE,
+                last_updated=later if self._OFFSET_2 in updated else self._HELD_BACK_AT,
+            ),
+        }
+        bt.hass.states.get.side_effect = states.get
+
+    @pytest.mark.asyncio
+    async def test_a_held_back_trv_is_not_tried_while_nothing_of_it_changed(self, bt):
+        """Looks started by other TRVs do not use up its attempts.
+
+        Another TRV's report, or another TRV's offset coming back, starts a
+        look across the room. A TRV whose own state and blocking offset are
+        as its failed attempt saw them would meet the same cause again, so
+        it keeps all its attempts for when one of them changes.
+        """
+        self._held_back(bt, updated=set())
 
         with patch(f"{_CLIMATE}.request_control_cycle") as request:
-            await BetterThermostat._initialize_arrived_trvs(bt, skip={TRV_ID_2})
+            for _ in range(LATE_SETUP_ATTEMPTS + 1):
+                await BetterThermostat._initialize_arrived_trvs(bt)
 
         bt._initialize_trvs.assert_not_awaited()
         assert bt.real_trvs[TRV_ID_2].awaiting_initialization is True
         assert bt.real_trvs[TRV_ID_2].failed_initialization_attempts == 0
         request.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "updated", [{TRV_ID_2}, {_OFFSET_2}], ids=["trv_reported", "offset_returned"]
+    )
+    @pytest.mark.asyncio
+    async def test_a_held_back_trv_is_tried_once_it_or_its_offset_changed(
+        self, bt, updated
+    ):
+        """A report of its own, or its offset coming back, tries it again."""
+        self._held_back(bt, updated=updated)
+
+        with patch(f"{_CLIMATE}.request_control_cycle"):
+            await BetterThermostat._initialize_arrived_trvs(bt)
+
+        bt._initialize_trvs.assert_awaited_once_with([TRV_ID_2])
+        assert bt.real_trvs[TRV_ID_2].awaiting_initialization is False
 
     @pytest.mark.asyncio
     async def test_it_is_initialised_and_joins_the_room(self, bt):

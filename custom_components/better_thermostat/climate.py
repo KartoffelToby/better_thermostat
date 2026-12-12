@@ -4,14 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
-from collections.abc import (
-    Awaitable,
-    Callable,
-    Collection,
-    Coroutine,
-    Iterable,
-    Mapping,
-)
+from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -2514,10 +2507,9 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 for entity_id, trv in self.real_trvs.items():
                     trv.awaiting_initialization = True
                     self.all_entities[entity_id] = None
-                failed_at_startup: set[str] = set()
             else:
-                failed_at_startup = await self._initialize_trvs()
-            await self._finalize_startup(failed_at_startup)
+                await self._initialize_trvs()
+            await self._finalize_startup()
             break
 
     def _check_entities_ready(self, sensor_state: State | None) -> bool:
@@ -3260,6 +3252,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             ]
         for entity_id in entity_ids:
             trv = self.real_trvs[entity_id]
+            trv.initialization_held_back_on = ()
             self.all_entities[entity_id] = None
             # The refresh writes nothing to the device and may yield while a
             # quirk module is imported, so it runs before the release check
@@ -3515,9 +3508,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             trv.current_temperature = _trv_current_temperature
         return failed
 
-    async def _initialize_arrived_trvs(
-        self, *, skip: Collection[str] = frozenset()
-    ) -> None:
+    async def _initialize_arrived_trvs(self) -> None:
         """Initialise the TRVs startup went ahead without, once they are back.
 
         Such a TRV gets what startup gives every other TRV, and the
@@ -3534,10 +3525,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         up while the devices are released either, nor for a TRV released on
         its own; taking them back looks again.
 
-        Parameters
-        ----------
-        skip : Collection[str]
-            TRVs left out of this pass.
+        A TRV held back by an offset reset that could not be sent, or by a
+        connection dropped during its tweak, is tried only once it or that
+        offset entity has updated its state since: any other look would
+        meet the same cause and use up one of its attempts on it.
         """
         if self.devices_released:
             return
@@ -3548,7 +3539,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 return
             if (
                 not trv.awaiting_initialization
-                or entity_id in skip
+                or (
+                    trv.initialization_held_back_on
+                    and _held_back_unchanged(self, entity_id)
+                )
                 or entity_id in self._trvs_initializing
                 or not is_trv_available(self, entity_id)
                 or device_released(self, entity_id)
@@ -3711,19 +3705,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 exc_info=True,
             )
 
-    async def _finalize_startup(
-        self, failed_at_startup: Collection[str] = frozenset()
-    ) -> None:
-        """Run post-init tasks: triggers, listeners, periodic jobs.
-
-        Parameters
-        ----------
-        failed_at_startup : Collection[str]
-            TRVs whose initialisation failed in this startup. One left
-            awaiting its initialisation is tried again in this pass only
-            when it, or the offset entity that held it back, has updated
-            its state since.
-        """
+    async def _finalize_startup(self) -> None:
+        """Run post-init tasks: triggers, listeners, periodic jobs."""
         # The degraded-mode grace window is normally armed at the top of
         # startup(); arming here as well keeps the deadline in place before
         # the triggers below run their degraded checks.
@@ -4019,16 +4002,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             self.async_on_remove(self._async_unsub_state_changed)
         # A TRV startup went ahead without may have come back before the
         # listener above existed, and a TRV that has come back does not
-        # necessarily report again soon. A TRV that startup has just tried
-        # and left awaiting, and that nothing has updated for since, would
-        # meet the same cause again.
-        await self._initialize_arrived_trvs(
-            skip={
-                entity_id
-                for entity_id in failed_at_startup
-                if entity_id in self.real_trvs and _held_back_unchanged(self, entity_id)
-            }
-        )
+        # necessarily report again soon.
+        await self._initialize_arrived_trvs()
         if self.window_sensor_entity_id is not None:
             self.async_on_remove(
                 async_track_state_change_event(
