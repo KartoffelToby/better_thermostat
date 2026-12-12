@@ -503,6 +503,59 @@ class TestCalibrationStartsFromZero:
             )
 
     @pytest.mark.asyncio
+    async def test_a_refused_reset_that_counts_is_sent_again_and_raised(self):
+        """An available offset the device refuses is not left stale.
+
+        Where the offset counts, the reset is sent once more after the other
+        tweaks, and raised when the device refuses it again, so startup holds
+        the TRV back.
+        """
+        thermostat = _thermostat(
+            child_lock=True,
+            states={CALIBRATION_ENTITY: "1.5", CHILD_LOCK_SWITCH: STATE_OFF},
+        )
+        thermostat.real_trvs[ENTITY_ID].calibration = CalibrationOutput.LOCAL_BASED
+
+        async def refuses_the_offset(domain, *_args, **_kwargs):
+            if domain == "number":
+                raise RuntimeError("refused")
+
+        thermostat.hass.services.async_call.side_effect = refuses_the_offset
+
+        with pytest.raises(OffsetResetNotSentError, match=CALIBRATION_ENTITY):
+            await _run_tweak(
+                thermostat, calibration=CALIBRATION_ENTITY, child_lock=CHILD_LOCK_SWITCH
+            )
+
+        assert _calls(thermostat) == [
+            ("number", "set_value", {"entity_id": CALIBRATION_ENTITY, "value": 0}),
+            ("switch", "turn_on", {"entity_id": CHILD_LOCK_SWITCH}),
+            ("number", "set_value", {"entity_id": CALIBRATION_ENTITY, "value": 0}),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_a_refused_reset_taken_on_the_second_send_is_not_raised(self):
+        """A device that takes the reset sent again lets the TRV start."""
+        thermostat = _thermostat(
+            child_lock=True,
+            states={CALIBRATION_ENTITY: "1.5", CHILD_LOCK_SWITCH: STATE_OFF},
+        )
+        thermostat.real_trvs[ENTITY_ID].calibration = CalibrationOutput.LOCAL_BASED
+        thermostat.hass.services.async_call = AsyncMock(
+            side_effect=[RuntimeError("refused"), None, None]
+        )
+
+        await _run_tweak(
+            thermostat, calibration=CALIBRATION_ENTITY, child_lock=CHILD_LOCK_SWITCH
+        )
+
+        assert _calls(thermostat) == [
+            ("number", "set_value", {"entity_id": CALIBRATION_ENTITY, "value": 0}),
+            ("switch", "turn_on", {"entity_id": CHILD_LOCK_SWITCH}),
+            ("number", "set_value", {"entity_id": CALIBRATION_ENTITY, "value": 0}),
+        ]
+
+    @pytest.mark.asyncio
     async def test_a_returned_offset_of_a_trv_on_a_bound_sensor_is_left(self):
         """A remote sensor bound while the tweaks ran keeps the user's offset."""
         states = {CALIBRATION_ENTITY: STATE_UNAVAILABLE, CHILD_LOCK_SWITCH: STATE_OFF}
