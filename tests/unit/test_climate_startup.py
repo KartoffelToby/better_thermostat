@@ -4141,12 +4141,18 @@ class TestAnOffsetResetThatCannotBeSent:
 
     @pytest.mark.asyncio
     async def test_the_trv_and_offset_states_it_was_held_back_on_are_kept(self, bt):
-        """What a later look compares against, and a watch on the offset."""
+        """What a later look compares against, and a watch on the offset.
+
+        The offset's entry is the unavailable state the tweak saw. An
+        offset that has come back by the time the tweak's failure is
+        handled then no longer matches it, so the next look tries the TRV.
+        """
         calibration_offset = "number.test_trv_temperature_offset"
         bt.real_trvs = {TRV_ID: trv_record(entity_id=TRV_ID, calibration=None)}
         trv_state = _make_trv_state(entity_id=TRV_ID)
-        offset_state = State(calibration_offset, STATE_UNAVAILABLE)
-        states = {TRV_ID: trv_state, calibration_offset: offset_state}
+        seen_unavailable_at = datetime(2026, 12, 12, 8, 0, tzinfo=UTC)
+        returned_state = State(calibration_offset, "0.0")
+        states = {TRV_ID: trv_state, calibration_offset: returned_state}
         bt.hass.states.get.side_effect = states.get
 
         with (
@@ -4154,7 +4160,9 @@ class TestAnOffsetResetThatCannotBeSent:
             patch(
                 f"{_CLIMATE}.initial_tweak",
                 autospec=True,
-                side_effect=OffsetResetNotSentError(calibration_offset),
+                side_effect=OffsetResetNotSentError(
+                    calibration_offset, seen_unavailable_at
+                ),
             ),
             patch(f"{_CLIMATE}.async_track_state_change_event") as track,
         ):
@@ -4163,8 +4171,9 @@ class TestAnOffsetResetThatCannotBeSent:
         trv = bt.real_trvs[TRV_ID]
         assert trv.initialization_held_back_on == (
             (TRV_ID, trv_state.last_updated),
-            (calibration_offset, offset_state.last_updated),
+            (calibration_offset, seen_unavailable_at),
         )
+        assert not climate_module._held_back_unchanged(bt, TRV_ID)
         assert track.call_args.args[1] == [calibration_offset]
         assert trv.stop_offset_return_watch is not None
 

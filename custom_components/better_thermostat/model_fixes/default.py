@@ -7,6 +7,7 @@ require specific quirks.
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 
 from homeassistant.components.lock import LockState
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
@@ -34,6 +35,9 @@ from ..utils.helpers import (
     find_device_entity,
     is_sibling_entry,
 )
+
+if TYPE_CHECKING:
+    from homeassistant.core import State
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -141,6 +145,43 @@ def _adopted_offset_number(
     return adopted if is_sibling_entry(entry, device_id) else None
 
 
+async def _reset_offset(
+    self: ModelFixHost, cal_entity: str, cal_state: State | None
+) -> None:
+    """Write 0 to the TRV's offset entity; a device failure is logged.
+
+    Parameters
+    ----------
+    self : ModelFixHost
+        The thermostat.
+    cal_entity : str
+        The offset entity.
+    cal_state : State | None
+        Its current state, which carries the scale the value is published in.
+    """
+    try:
+        _LOGGER.debug(
+            "better_thermostat %s: Resetting local calibration for %s to 0",
+            self.device_name,
+            cal_entity,
+        )
+        zero = offset_to_published(offset_scale(cal_state), 0.0)
+        await self.hass.services.async_call(
+            "number",
+            "set_value",
+            {"entity_id": cal_entity, "value": zero},
+            blocking=True,
+            context=self.context,
+        )
+    except Exception as e:  # noqa: BLE001 - a device failure arrives as any exception type
+        _LOGGER.warning(
+            "better_thermostat %s: Failed to reset calibration for %s: %s",
+            self.device_name,
+            cal_entity,
+            e,
+        )
+
+
 async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
     """Run initial tweaks for the device.
 
@@ -216,27 +257,7 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
                     entity_id,
                 )
         elif cal_entity:
-            try:
-                _LOGGER.debug(
-                    "better_thermostat %s: Resetting local calibration for %s to 0",
-                    self.device_name,
-                    cal_entity,
-                )
-                zero = offset_to_published(offset_scale(cal_state), 0.0)
-                await self.hass.services.async_call(
-                    "number",
-                    "set_value",
-                    {"entity_id": cal_entity, "value": zero},
-                    blocking=True,
-                    context=self.context,
-                )
-            except Exception as e:  # noqa: BLE001 - a device failure arrives as any exception type
-                _LOGGER.warning(
-                    "better_thermostat %s: Failed to reset calibration for %s: %s",
-                    self.device_name,
-                    cal_entity,
-                    e,
-                )
+            await _reset_offset(self, cal_entity, cal_state)
 
         # 2. Child lock sync setting
         if device_released(self, entity_id):
@@ -368,7 +389,18 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
                 )
 
         if unsent_offset_reset is not None:
-            raise OffsetResetNotSentError(unsent_offset_reset)
+            # The offset entity may have come back while the tweaks above
+            # ran; the reset is then sent now, and raised only while the
+            # entity is still unavailable.
+            cal_state = self.hass.states.get(unsent_offset_reset)
+            if cal_state is None or cal_state.state == STATE_UNAVAILABLE:
+                raise OffsetResetNotSentError(
+                    unsent_offset_reset,
+                    None if cal_state is None else cal_state.last_updated,
+                )
+            if device_released(self, entity_id):
+                return
+            await _reset_offset(self, unsent_offset_reset, cal_state)
 
 
 class _Surface:

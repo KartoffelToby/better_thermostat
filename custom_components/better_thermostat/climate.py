@@ -3315,8 +3315,9 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 # dropped. The TRV is initialised again once it reports.
                 failed.add(entity_id)
                 trv.awaiting_initialization = True
-                trv.initialization_held_back_on = _last_updates(
-                    self.hass, entity_id, exc.entity_id
+                trv.initialization_held_back_on = (
+                    *_last_updates(self.hass, entity_id),
+                    (exc.entity_id, exc.observed_at),
                 )
                 _look_again_once_offset_returns(self, entity_id, exc.entity_id)
                 _LOGGER.info(

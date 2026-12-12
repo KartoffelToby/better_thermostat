@@ -454,6 +454,53 @@ class TestCalibrationStartsFromZero:
         ]
 
     @pytest.mark.asyncio
+    async def test_an_offset_that_returns_during_the_tweaks_is_reset(self):
+        """The offset is read again before an unsent reset is raised.
+
+        It may come back while the child lock, window and away tweaks are
+        written, and its return then fires before anything could listen
+        for it; the reset goes out instead.
+        """
+        states = {CALIBRATION_ENTITY: STATE_UNAVAILABLE, CHILD_LOCK_SWITCH: STATE_OFF}
+        thermostat = _thermostat(child_lock=True, states=states)
+        thermostat.real_trvs[ENTITY_ID].calibration = CalibrationOutput.LOCAL_BASED
+
+        async def offset_returns(*_args, **_kwargs):
+            states[CALIBRATION_ENTITY] = "1.5"
+
+        thermostat.hass.services.async_call.side_effect = offset_returns
+
+        await _run_tweak(
+            thermostat, calibration=CALIBRATION_ENTITY, child_lock=CHILD_LOCK_SWITCH
+        )
+
+        assert _calls(thermostat) == [
+            ("switch", "turn_on", {"entity_id": CHILD_LOCK_SWITCH}),
+            ("number", "set_value", {"entity_id": CALIBRATION_ENTITY, "value": 0}),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_an_offset_that_returns_for_a_released_device_is_left(self):
+        """A device released during the last tweak gets no reset written."""
+        states = {CALIBRATION_ENTITY: STATE_UNAVAILABLE, AWAY_SWITCH: STATE_ON}
+        thermostat = _thermostat(states=states)
+        thermostat.real_trvs[ENTITY_ID].calibration = CalibrationOutput.LOCAL_BASED
+
+        async def offset_returns_and_device_released(*_args, **_kwargs):
+            states[CALIBRATION_ENTITY] = "1.5"
+            release_device(thermostat, ENTITY_ID, RELEASE_SCOPES[0])
+
+        thermostat.hass.services.async_call.side_effect = (
+            offset_returns_and_device_released
+        )
+
+        await _run_tweak(thermostat, calibration=CALIBRATION_ENTITY, away=AWAY_SWITCH)
+
+        assert _calls(thermostat) == [
+            ("switch", "turn_off", {"entity_id": AWAY_SWITCH})
+        ]
+
+    @pytest.mark.asyncio
     async def test_a_tweak_run_again_writes_only_what_differs(self):
         """A retried initialisation leaves settings that already match alone."""
         thermostat = _thermostat(

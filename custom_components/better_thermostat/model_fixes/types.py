@@ -33,6 +33,8 @@ from typing import (
 )
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from homeassistant.core import Context, HomeAssistant, State
 
     from custom_components.better_thermostat.core.decide import KernelState
@@ -351,11 +353,15 @@ class OffsetResetNotSentError(Exception):
     ----------
     entity_id : str
         The offset entity the reset was meant for.
+    observed_at : datetime | None
+        When the unavailable state the reset was dropped for was last
+        updated; None when it is not known.
     """
 
-    def __init__(self, entity_id: str) -> None:
+    def __init__(self, entity_id: str, observed_at: datetime | None = None) -> None:
         super().__init__(entity_id)
         self.entity_id = entity_id
+        self.observed_at = observed_at
 
 
 @runtime_checkable
