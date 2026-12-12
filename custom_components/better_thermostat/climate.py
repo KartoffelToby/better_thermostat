@@ -135,7 +135,7 @@ from .model_fixes.model_quirks import (
     quirk_ignores_calibration_offset,
     trv_report_is_unreadable,
 )
-from .model_fixes.types import ExternalTemperatureQuirk
+from .model_fixes.types import ExternalTemperatureQuirk, OffsetResetNotSentError
 from .switch import restored_child_lock, restored_window_detection
 from .trv import Trv
 from .utils.advanced_flags import advanced_flag
@@ -275,7 +275,7 @@ from .utils.restore import (
     saved_cooling_target,
     saved_heating_target,
 )
-from .utils.retry import command_cancellation_as_disconnect
+from .utils.retry import CommandCancelledError, command_cancellation_as_disconnect
 from .utils.scheduler import request_control_cycle
 from .utils.state_manager import FilterState, StateManager, ThermalStats
 from .utils.target_changes import ChangeLog, attribute_changes, change_cause
@@ -617,6 +617,105 @@ def _seed_maintenance_schedule(self: BetterThermostat) -> list[str]:
         maintenance=maintenance_reschedule(self.kernel_state.maintenance, first_due),
     )
     return maint_trvs
+
+
+def _last_updates(
+    hass: HomeAssistant, *entity_ids: str
+) -> tuple[tuple[str, datetime | None], ...]:
+    """Return when each entity last updated its state, None for one without.
+
+    Parameters
+    ----------
+    hass : HomeAssistant
+        The Home Assistant instance whose states are read.
+    *entity_ids : str
+        The entities to read.
+
+    Returns
+    -------
+    tuple[tuple[str, datetime | None], ...]
+        (entity id, last updated) per entity, in the order given.
+    """
+    return tuple(
+        (entity_id, None if state is None else state.last_updated)
+        for entity_id in entity_ids
+        for state in (hass.states.get(entity_id),)
+    )
+
+
+def _held_back_unchanged(self: BetterThermostat, entity_id: str) -> bool:
+    """Whether nothing a TRV was held back on has updated since.
+
+    Parameters
+    ----------
+    self : BetterThermostat
+        The thermostat the TRV belongs to.
+    entity_id : str
+        The TRV.
+
+    Returns
+    -------
+    bool
+        True when the TRV and the offset entity that held it back carry
+        the states the attempt that held it back saw.
+    """
+    held_back_on = self.real_trvs[entity_id].initialization_held_back_on
+    return held_back_on == _last_updates(
+        self.hass, *(watched for watched, _ in held_back_on)
+    )
+
+
+def _look_again_once_offset_returns(
+    self: BetterThermostat, entity_id: str, offset_entity: str
+) -> None:
+    """Look for returned TRVs once the offset entity holding one back is available.
+
+    A TRV held back by an offset reset that could not be sent is otherwise
+    looked for again only when a TRV reports, which a TRV in a room at rest
+    may not do for a long while. The listener ends with the first state of
+    the offset entity that is not unavailable, with the next one set up for
+    the TRV, and with the thermostat. Each look counts toward the TRV's
+    bound on failed attempts as a report does.
+
+    Parameters
+    ----------
+    self : BetterThermostat
+        The thermostat the TRV belongs to.
+    entity_id : str
+        The TRV held back.
+    offset_entity : str
+        The offset entity whose reset could not be sent.
+    """
+    trv = self.real_trvs[entity_id]
+    if trv.stop_offset_return_watch is not None:
+        trv.stop_offset_return_watch()
+
+    def stop() -> None:
+        if trv.stop_offset_return_watch is stop:
+            trv.stop_offset_return_watch = None
+            unsubscribe()
+
+    @callback
+    def _on_offset_change(event: Event[EventStateChangedData]) -> None:
+        new_state = event.data.get("new_state")
+        if (
+            trv.stop_offset_return_watch is not stop
+            or new_state is None
+            or new_state.state == STATE_UNAVAILABLE
+        ):
+            return
+        stop()
+        if trv.awaiting_initialization and not self.is_removed:
+            self._spawn_owned(
+                self._initialize_arrived_trvs(),
+                name=f"bt_initialize_arrived_trvs_{self.device_name}",
+            )
+
+    unsubscribe = async_track_state_change_event(
+        self.hass, [offset_entity], _on_offset_change
+    )
+    trv.stop_offset_return_watch = stop
+    self.async_on_remove(stop)
 
 
 async def _refresh_trv_model(self: BetterThermostat, entity_id: str) -> None:
@@ -3123,7 +3222,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
 
         A step that fails is logged and the TRV is initialised as far as the
         remaining steps go, with defaults where the failed step would have
-        read a value.
+        read a value. A tweak that cannot send the reset of an offset the
+        TRV's calibration or valve depends on, or whose device drops its
+        connection, leaves the TRV awaiting its initialisation, which its
+        next report runs.
 
         The init and the tweak write to the device, so neither starts once
         the devices are released, also when the release comes in while an
@@ -3150,6 +3252,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             ]
         for entity_id in entity_ids:
             trv = self.real_trvs[entity_id]
+            trv.initialization_held_back_on = ()
             self.all_entities[entity_id] = None
             # The refresh writes nothing to the device and may yield while a
             # quirk module is imported, so it runs before the release check
@@ -3206,6 +3309,39 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 async with asyncio.timeout(INITIAL_TWEAK_BUDGET_S):
                     with command_cancellation_as_disconnect():
                         await initial_tweak(self, entity_id)
+            except OffsetResetNotSentError as exc:
+                # The TRV's offset entity went unavailable after startup
+                # waited for it, so the reset of a stale offset would be
+                # dropped. The TRV is initialised again once it reports.
+                failed.add(entity_id)
+                trv.awaiting_initialization = True
+                trv.initialization_held_back_on = (
+                    *_last_updates(self.hass, entity_id),
+                    (exc.entity_id, exc.observed_at),
+                )
+                _look_again_once_offset_returns(self, entity_id, exc.entity_id)
+                _LOGGER.info(
+                    "better_thermostat %s: calibration offset %s of TRV %s is "
+                    "unavailable; it is initialised once it reports again",
+                    self.device_name,
+                    exc,
+                    entity_id,
+                )
+            except CommandCancelledError:
+                # The device's client library dropped its connection mid-tweak,
+                # so the tweak's remaining writes, an offset reset among them,
+                # did not reach the device. The TRV is initialised again once
+                # it reports.
+                failed.add(entity_id)
+                trv.awaiting_initialization = True
+                trv.initialization_held_back_on = _last_updates(self.hass, entity_id)
+                _LOGGER.info(
+                    "better_thermostat %s: the connection to TRV %s dropped "
+                    "during its initial tweak; it is initialised once it "
+                    "reports again",
+                    self.device_name,
+                    entity_id,
+                )
             except TimeoutError:
                 failed.add(entity_id)
                 _LOGGER.error(
@@ -3389,6 +3525,11 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         exercise. Maintenance looks again once it has ended. Nothing is set
         up while the devices are released either, nor for a TRV released on
         its own; taking them back looks again.
+
+        A TRV held back by an offset reset that could not be sent, or by a
+        connection dropped during its tweak, is tried only once it or that
+        offset entity has updated its state since: any other look would
+        meet the same cause and use up one of its attempts on it.
         """
         if self.devices_released:
             return
@@ -3399,6 +3540,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 return
             if (
                 not trv.awaiting_initialization
+                or (
+                    trv.initialization_held_back_on
+                    and _held_back_unchanged(self, entity_id)
+                )
                 or entity_id in self._trvs_initializing
                 or not is_trv_available(self, entity_id)
                 or device_released(self, entity_id)
