@@ -1234,7 +1234,7 @@ export class BtConfigurator extends LitElement {
           energy: isCoarseSensor ? 90 : 92
         },
         summary:
-          'No learning wait on Day 1; on 0.5 °C sensors it moves the valve least of the valve modes as they ship, on a typical 0.1 °C sensor more than PID.'
+          'No learning wait on Day 1; on 0.5 °C sensors it moves the valve less than PID and MPC Predictive, on a typical 0.1 °C sensor more than PID.'
       };
     };
 
@@ -1251,7 +1251,7 @@ export class BtConfigurator extends LitElement {
           energy: isCoarseSensor ? 73 : 86
         },
         summary:
-          'Highest overall of the modes as they ship on fast 0.1 °C sensors, though not clearly ahead of TPI, with derivative braking against disturbances; on 0.5 °C sensors it moves the valve much more.'
+          'Ahead of (AI) Time Based overall on fast 0.1 °C sensors and of TPI too, though not clearly, with derivative braking against disturbances; on 0.5 °C sensors it moves the valve much more.'
       };
     };
 
@@ -1296,7 +1296,7 @@ export class BtConfigurator extends LitElement {
     } else if (isDirectValve) {
       if (priority === 'longevity_first' || roomProfile === 'bedroom_quiet') {
         setTpi(
-          'Even on a Direct Valve TRV, you prioritized quiet motor behavior and maximum battery longevity. TPI Controller holds calm proportional steps with no learning wait, and on coarse 0.5 °C sensors it moves the valve least of the valve modes as they ship.',
+          'Even on a Direct Valve TRV, you prioritized quiet motor behavior and maximum battery longevity. TPI Controller holds calm proportional steps with no learning wait, and on coarse 0.5 °C sensors it moves the valve less than PID or MPC Predictive.',
           '(AI) MPC v2 (QP + Kalman, experimental)'
         );
       } else if (roomProfile === 'disturbance' && sensorQuality === 'fine' && priority === 'comfort_first') {
@@ -1370,7 +1370,7 @@ export class BtConfigurator extends LitElement {
     ) {
       setTpi(
         isCoarseSensor
-          ? 'Because your room sensor reports in coarse 0.5 °C steps, PID’s derivative term would spike on step jumps. On 0.5 °C sensors TPI Controller scores best of the modes as they ship in the benchmark and throttles smoothly near target without valve chatter.'
+          ? 'Because your room sensor reports in coarse 0.5 °C steps, PID’s derivative term would spike on step jumps. On 0.5 °C sensors TPI Controller scores ahead of PID, MPC Predictive and (AI) Time Based in the benchmark and throttles smoothly near target without valve chatter.'
           : 'TPI Controller throttles heating proportionally inside a ±1.0 °C window around your setpoint—preventing overshoot in well-insulated, bedroom, or disturbance-prone rooms while keeping battery wear minimal.',
         '(AI) Time Based (Default)'
       );
