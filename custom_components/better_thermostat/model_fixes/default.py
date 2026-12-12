@@ -147,7 +147,7 @@ def _adopted_offset_number(
 
 async def _reset_offset(
     self: ModelFixHost, cal_entity: str, cal_state: State | None
-) -> None:
+) -> bool:
     """Write 0 to the TRV's offset entity; a device failure is logged.
 
     Parameters
@@ -158,6 +158,11 @@ async def _reset_offset(
         The offset entity.
     cal_state : State | None
         Its current state, which carries the scale the value is published in.
+
+    Returns
+    -------
+    bool
+        Whether the device took the write.
     """
     try:
         _LOGGER.debug(
@@ -180,6 +185,8 @@ async def _reset_offset(
             cal_entity,
             e,
         )
+        return False
+    return True
 
 
 async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
@@ -390,8 +397,9 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
 
         if unsent_offset_reset is not None:
             # The offset entity may have come back while the tweaks above
-            # ran; the reset is then sent now, and raised only while the
-            # entity is still unavailable.
+            # ran; the reset is then sent now, and raised while the entity is
+            # still unavailable or the device refuses the write. A remote
+            # sensor bound in the meantime owns the offset, so it is left.
             cal_state = self.hass.states.get(unsent_offset_reset)
             if cal_state is None or cal_state.state == STATE_UNAVAILABLE:
                 raise OffsetResetNotSentError(
@@ -400,7 +408,12 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
                 )
             if device_released(self, entity_id):
                 return
-            await _reset_offset(self, unsent_offset_reset, cal_state)
+            if defers_to_bound_sensor(self.hass, entity_id):
+                return
+            if not await _reset_offset(self, unsent_offset_reset, cal_state):
+                raise OffsetResetNotSentError(
+                    unsent_offset_reset, cal_state.last_updated
+                )
 
 
 class _Surface:
