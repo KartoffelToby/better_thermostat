@@ -75,7 +75,13 @@ from custom_components.better_thermostat.utils.state_manager import (
 )
 from custom_components.better_thermostat.utils.target_changes import attribute_changes
 from custom_components.better_thermostat.utils.watcher import BatteryReading
-from tests.factories import ThermostatStandIn, make_trv, trv_record
+from tests.factories import (
+    ThermostatStandIn,
+    make_entity_registry,
+    make_registry_entry,
+    make_trv,
+    trv_record,
+)
 
 IGNORED_OFFSET_QUIRK = importlib.import_module(
     "custom_components.better_thermostat.model_fixes.20480"
@@ -4081,6 +4087,57 @@ class TestAnOffsetResetThatCannotBeSent:
 
         assert bt.real_trvs[TRV_ID].awaiting_initialization is False
 
+    @pytest.mark.parametrize(
+        ("offset_ignored", "held_back"),
+        [(False, False), (True, True)],
+        ids=["offset_unused", "offset_ignored"],
+    )
+    @pytest.mark.asyncio
+    async def test_the_default_tweak_holds_back_only_a_trv_its_offset_counts_for(
+        self, bt, offset_ignored, held_back
+    ):
+        """An unavailable offset holds back a TRV only where the offset counts.
+
+        A TRV on target temperature calibration is driven without its
+        offset, so an orphaned offset entity restored as unavailable leaves
+        it in the room. One whose quirk says it ignores the offset still
+        takes a stale one on its valve, and waits for the reset.
+        """
+        calibration_offset = "number.test_trv_temperature_offset"
+        bt.real_trvs = {
+            TRV_ID: trv_record(
+                entity_id=TRV_ID,
+                calibration=CalibrationOutput.TARGET_TEMP_BASED,
+                local_temperature_calibration_entity=calibration_offset,
+            )
+        }
+        registry = make_entity_registry(
+            make_registry_entry(TRV_ID, device_id="trv-device"),
+            make_registry_entry(calibration_offset, device_id="trv-device"),
+        )
+
+        def state(entity_id):
+            if entity_id == calibration_offset:
+                return State(calibration_offset, STATE_UNAVAILABLE)
+            return _make_trv_state(entity_id=entity_id)
+
+        bt.hass.states.get.side_effect = state
+        bt.hass.services.async_call = AsyncMock()
+
+        with (
+            patch(f"{_CLIMATE}.init", autospec=True),
+            patch(
+                f"{_CLIMATE}.quirk_ignores_calibration_offset",
+                return_value=offset_ignored,
+            ),
+            patch.object(default_quirk.er, "async_get", return_value=registry),
+        ):
+            failed = await BetterThermostat._initialize_trvs(bt)
+
+        assert failed == ({TRV_ID} if held_back else set())
+        assert bt.real_trvs[TRV_ID].awaiting_initialization is held_back
+        bt.hass.services.async_call.assert_not_awaited()
+
     @pytest.mark.asyncio
     async def test_another_failing_tweak_still_lets_startup_drive_the_trv(self, bt):
         """Only an unsent offset reset holds the TRV back."""
@@ -4246,6 +4303,23 @@ class TestATrvThatArrivesAfterStartup:
 
         bt._initialize_trvs.assert_not_awaited()
         assert bt.real_trvs[TRV_ID_2].awaiting_initialization is True
+
+    @pytest.mark.asyncio
+    async def test_a_trv_startup_has_just_tried_is_left_to_its_next_report(self, bt):
+        """A TRV the startup pass has just left awaiting is not tried again.
+
+        Its cause, such as an offset entity still unavailable, is still
+        there, so another attempt would only use one of its tries up.
+        """
+        _room_with_a_trv_left_behind(bt, available=True)
+
+        with patch(f"{_CLIMATE}.request_control_cycle") as request:
+            await BetterThermostat._initialize_arrived_trvs(bt, skip={TRV_ID_2})
+
+        bt._initialize_trvs.assert_not_awaited()
+        assert bt.real_trvs[TRV_ID_2].awaiting_initialization is True
+        assert bt.real_trvs[TRV_ID_2].failed_initialization_attempts == 0
+        request.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_it_is_initialised_and_joins_the_room(self, bt):

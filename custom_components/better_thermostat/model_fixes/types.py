@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from homeassistant.core import Context, HomeAssistant, State
 
     from custom_components.better_thermostat.core.decide import KernelState
+    from custom_components.better_thermostat.utils.const import CalibrationOutput
 
 
 class QuirkScratchpad(TypedDict, total=False):
@@ -106,6 +107,16 @@ class ModelFixTrv(Protocol):
     @property
     def model(self) -> str:
         """Device model string."""
+        ...
+
+    @property
+    def calibration(self) -> CalibrationOutput | None:
+        """What Better Thermostat writes to calibrate the TRV, if anything."""
+        ...
+
+    @property
+    def calibration_offset_ignored(self) -> bool:
+        """Whether the model's quirk says the TRV ignores its offset."""
         ...
 
     @property
@@ -346,7 +357,8 @@ class InitialTweakQuirk(Protocol):
         """Bring the device's own settings in line with Better Thermostat.
 
         Raises :class:`OffsetResetNotSentError` when the offset to reset is
-        unavailable.
+        unavailable on a TRV that is calibrated through its offset or
+        ignores it.
         """
         ...
 

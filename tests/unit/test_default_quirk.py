@@ -28,6 +28,7 @@ from custom_components.better_thermostat.model_fixes import default as default_q
 from custom_components.better_thermostat.model_fixes.types import (
     OffsetResetNotSentError,
 )
+from custom_components.better_thermostat.utils.const import CalibrationOutput
 from custom_components.better_thermostat.utils.entry_schema import (
     TrvAdvanced,
     _parse_advanced,
@@ -369,12 +370,24 @@ class TestCalibrationStartsFromZero:
             ("number", "set_value", {"entity_id": CALIBRATION_ENTITY, "value": 0})
         ]
 
+    @pytest.mark.parametrize(
+        ("calibration", "offset_ignored"),
+        [
+            (CalibrationOutput.LOCAL_BASED, False),
+            (CalibrationOutput.TARGET_TEMP_BASED, True),
+        ],
+        ids=["offset_calibration", "offset_ignored"],
+    )
     @pytest.mark.asyncio
-    async def test_an_unavailable_offset_is_left_for_the_next_initialisation(self):
+    async def test_an_unavailable_offset_is_left_for_the_next_initialisation(
+        self, calibration, offset_ignored
+    ):
         """Home Assistant would drop the reset, so it is not sent but raised.
 
-        The child lock, window and away tweaks do not depend on the offset,
-        and nothing else writes them, so they run before the raise.
+        That holds where the offset counts: on a TRV calibrated through it,
+        and on one whose valve takes a stale offset the TRV is said to
+        ignore. The child lock, window and away tweaks do not depend on the
+        offset, and nothing else writes them, so they run before the raise.
         """
         thermostat = _thermostat(
             child_lock=True,
@@ -385,6 +398,9 @@ class TestCalibrationStartsFromZero:
                 AWAY_SWITCH: STATE_ON,
             },
         )
+        trv = thermostat.real_trvs[ENTITY_ID]
+        trv.calibration = calibration
+        trv.calibration_offset_ignored = offset_ignored
 
         with pytest.raises(OffsetResetNotSentError, match=CALIBRATION_ENTITY):
             await _run_tweak(
@@ -401,6 +417,42 @@ class TestCalibrationStartsFromZero:
             ("switch", "turn_off", {"entity_id": AWAY_SWITCH}),
         ]
 
+    @pytest.mark.parametrize(
+        "calibration",
+        [
+            None,
+            CalibrationOutput.TARGET_TEMP_BASED,
+            CalibrationOutput.DIRECT_VALVE_BASED,
+        ],
+        ids=["no_calibration", "target_temperature", "direct_valve"],
+    )
+    @pytest.mark.asyncio
+    async def test_an_unavailable_offset_that_does_not_count_is_passed_over(
+        self, calibration
+    ):
+        """A TRV not calibrated through its offset is driven without it.
+
+        An orphaned offset entity Home Assistant restores as unavailable
+        holds nothing up: the reset is not sent and nothing is raised, and
+        the remaining tweaks run.
+        """
+        thermostat = _thermostat(
+            child_lock=True,
+            states={
+                CALIBRATION_ENTITY: STATE_UNAVAILABLE,
+                CHILD_LOCK_SWITCH: STATE_OFF,
+            },
+        )
+        thermostat.real_trvs[ENTITY_ID].calibration = calibration
+
+        await _run_tweak(
+            thermostat, calibration=CALIBRATION_ENTITY, child_lock=CHILD_LOCK_SWITCH
+        )
+
+        assert _calls(thermostat) == [
+            ("switch", "turn_on", {"entity_id": CHILD_LOCK_SWITCH})
+        ]
+
     @pytest.mark.asyncio
     async def test_a_tweak_run_again_writes_only_what_differs(self):
         """A retried initialisation leaves settings that already match alone."""
@@ -413,6 +465,7 @@ class TestCalibrationStartsFromZero:
                 AWAY_SWITCH: STATE_OFF,
             },
         )
+        thermostat.real_trvs[ENTITY_ID].calibration = CalibrationOutput.LOCAL_BASED
 
         with pytest.raises(OffsetResetNotSentError):
             await _run_tweak(

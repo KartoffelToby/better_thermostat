@@ -26,7 +26,7 @@ from custom_components.better_thermostat.model_fixes.types import (
 
 from ..adapters.base import offset_scale, offset_to_published
 from ..utils.advanced_flags import as_bool
-from ..utils.const import CONF_CHILD_LOCK
+from ..utils.const import CONF_CHILD_LOCK, CalibrationOutput
 from ..utils.helpers import (
     defers_to_bound_sensor,
     device_released,
@@ -150,8 +150,9 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
     Raises
     ------
     OffsetResetNotSentError
-        When the offset entity to reset is unavailable, after the other
-        tweaks have run.
+        When the offset entity to reset is unavailable and the TRV is
+        calibrated through its offset or ignores it, after the other tweaks
+        have run.
     """
     entity_registry = er.async_get(self.hass)
     reg_entity = entity_registry.async_get(entity_id)
@@ -179,8 +180,16 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
         )
         cal_state = self.hass.states.get(cal_entity) if cal_entity else None
         # Home Assistant drops a call to an unavailable entity, so such a
-        # reset is not sent; the tweaks after it still run, and the reset is
-        # raised once they have.
+        # reset is not sent. Where the offset counts, the tweaks after it
+        # still run and the reset is raised once they have: on a TRV
+        # calibrated through its offset, and on one whose quirk says it
+        # ignores the offset, whose valve still takes a stale one. Any other
+        # TRV is driven without regard to its offset.
+        trv = self.real_trvs[entity_id]
+        offset_counts = (
+            trv.calibration is CalibrationOutput.LOCAL_BASED
+            or trv.calibration_offset_ignored
+        )
         unsent_offset_reset: str | None = None
         if cal_entity and defers_to_bound_sensor(self.hass, entity_id):
             _LOGGER.info(
@@ -195,7 +204,17 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
             and cal_state is not None
             and cal_state.state == STATE_UNAVAILABLE
         ):
-            unsent_offset_reset = cal_entity
+            if offset_counts:
+                unsent_offset_reset = cal_entity
+            else:
+                _LOGGER.debug(
+                    "better_thermostat %s: calibration offset %s of %s is "
+                    "unavailable and not used to calibrate it; its reset is "
+                    "skipped",
+                    self.device_name,
+                    cal_entity,
+                    entity_id,
+                )
         elif cal_entity:
             try:
                 _LOGGER.debug(

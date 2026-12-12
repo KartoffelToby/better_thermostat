@@ -370,7 +370,7 @@ async def test_a_trv_that_returned_before_its_listener_existed_is_looked_for():
     """
     bt = _startup_bt()
     subscribed_when_looked = []
-    bt._initialize_arrived_trvs.side_effect = lambda: subscribed_when_looked.append(
+    bt._initialize_arrived_trvs.side_effect = lambda **_: subscribed_when_looked.append(
         bt._async_unsub_state_changed is not None
     )
 

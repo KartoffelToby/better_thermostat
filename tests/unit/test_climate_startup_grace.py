@@ -80,7 +80,9 @@ def _startup_bt():
     return mock
 
 
-async def _run_finalize_startup(bt, *, patch_degraded_check=True):
+async def _run_finalize_startup(
+    bt, *, patch_degraded_check=True, failed_at_startup=frozenset()
+):
     """Run _finalize_startup with the external hooks patched."""
     patches = [
         patch(f"{_CLIMATE}.await_critical_entities", AsyncMock()),
@@ -96,7 +98,7 @@ async def _run_finalize_startup(bt, *, patch_degraded_check=True):
     with ExitStack() as stack:
         for p in patches:
             stack.enter_context(p)
-        await BetterThermostat._finalize_startup(bt)
+        await BetterThermostat._finalize_startup(bt, failed_at_startup)
 
 
 def _startup_loop_bt():
@@ -271,3 +273,33 @@ async def test_degraded_sensor_stays_silent_during_grace_and_warns_after(caplog)
         create_issue.assert_called_once()
         warned: bool = bt._degraded_warning_emitted
         assert warned is True
+
+
+@pytest.mark.asyncio
+async def test_startup_hands_the_trvs_it_failed_to_initialise_on():
+    """The pass after startup knows which TRVs startup has just tried."""
+    bt = _startup_loop_bt()
+    bt._initialize_trvs = AsyncMock(return_value={TRV_ID})
+
+    with (
+        patch(f"{_WATCHER}.ir.async_create_issue"),
+        patch(f"{_WATCHER}.get_battery_status", MagicMock()),
+    ):
+        await asyncio.wait_for(BetterThermostat.startup(bt), timeout=1)
+
+    bt._finalize_startup.assert_awaited_once_with({TRV_ID})
+
+
+@pytest.mark.asyncio
+async def test_finalize_startup_does_not_try_a_failed_trv_again_at_once():
+    """A TRV startup has just left awaiting waits for its next report.
+
+    Trying it again here would use up one of its attempts on a cause that
+    is still there, and its adapter waits would hold up the window and door
+    listeners registered after this pass.
+    """
+    bt = _startup_bt()
+
+    await _run_finalize_startup(bt, failed_at_startup={TRV_ID})
+
+    bt._initialize_arrived_trvs.assert_awaited_once_with(skip={TRV_ID})
