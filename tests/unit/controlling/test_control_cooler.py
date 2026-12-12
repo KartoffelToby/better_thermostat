@@ -2922,28 +2922,83 @@ class TestControlCoolerOnADualRoleEntity:
         assert shared_trv.withdrawn_hvac_mode.mode == HVACMode.OFF
 
     @pytest.mark.asyncio
-    async def test_a_cool_report_during_the_write_withdraws_nothing(self):
-        """A device that reports COOL while the command is out holds COOL.
+    async def test_the_mode_left_is_withdrawn_before_the_command_goes_out(self):
+        """Every report that arrives while the COOL call is open reads the record.
 
-        That report has already ended any withdrawn record, and no report
-        after the write would end one recorded from the mode read before it:
-        a press of OFF would then be read as that command landing late.
+        The device can report COOL, the mode it left, or a press of that mode
+        before the call returns; the inbound handler tells them apart only
+        against a record that is already in place.
         """
-        mock_self, mock_hass, cooler_state = self._make_shared_setup(
+        mock_self, mock_hass, _ = self._make_shared_setup(
             cooler_state=HVACMode.OFF, cooler_temperature_attr=30.0
         )
-        mock_self.real_trvs[self.SHARED_ID].last_hvac_mode = HVACMode.OFF
+        shared_trv = mock_self.real_trvs[self.SHARED_ID]
+        shared_trv.last_hvac_mode = HVACMode.OFF
+        seen_while_writing = []
+
+        async def read_the_record(domain, service, data, **kwargs):
+            if service == "set_hvac_mode":
+                seen_while_writing.append(
+                    (shared_trv.last_hvac_mode, shared_trv.withdrawn_hvac_mode)
+                )
+
+        mock_hass.services.async_call.side_effect = read_the_record
+
+        await control_cooler(mock_self, self._cooling_snapshot())
+
+        assert len(seen_while_writing) == 1
+        cached_mode, withdrawn = seen_while_writing[0]
+        assert cached_mode == HVACMode.COOL
+        assert withdrawn is not None
+        assert withdrawn.mode == HVACMode.OFF
+
+    @pytest.mark.asyncio
+    async def test_a_cool_report_during_the_write_is_not_overwritten(self):
+        """A record a COOL report ended while the call was open stays ended.
+
+        A record written again from the mode read before the call would
+        have a later press of OFF read as the command landing late.
+        """
+        mock_self, mock_hass, _ = self._make_shared_setup(
+            cooler_state=HVACMode.OFF, cooler_temperature_attr=30.0
+        )
+        shared_trv = mock_self.real_trvs[self.SHARED_ID]
+        shared_trv.last_hvac_mode = HVACMode.OFF
 
         async def report_cool_while_writing(domain, service, data, **kwargs):
             if service == "set_hvac_mode":
-                cooler_state.state = HVACMode.COOL
+                shared_trv.withdrawn_hvac_mode = None
 
         mock_hass.services.async_call.side_effect = report_cool_while_writing
 
         await control_cooler(mock_self, self._cooling_snapshot())
 
-        shared_trv = mock_self.real_trvs[self.SHARED_ID]
         assert _service_calls(mock_hass, "set_hvac_mode") != []
+        assert shared_trv.last_hvac_mode == HVACMode.COOL
+        assert shared_trv.withdrawn_hvac_mode is None
+
+    @pytest.mark.asyncio
+    async def test_a_failed_call_after_a_cool_report_keeps_the_device_cooling(self):
+        """A call that fails after the device reported COOL is not undone.
+
+        The device has said it holds COOL, so the cache and the record are
+        not put back to the mode it was read in before the call.
+        """
+        mock_self, mock_hass, _ = self._make_shared_setup(
+            cooler_state=HVACMode.OFF, cooler_temperature_attr=30.0
+        )
+        shared_trv = mock_self.real_trvs[self.SHARED_ID]
+        shared_trv.last_hvac_mode = HVACMode.OFF
+
+        async def report_cool_then_fail(domain, service, data, **kwargs):
+            if service == "set_hvac_mode":
+                shared_trv.withdrawn_hvac_mode = None
+                raise HomeAssistantError("no answer")
+
+        mock_hass.services.async_call.side_effect = report_cool_then_fail
+
+        await control_cooler(mock_self, self._cooling_snapshot())
+
         assert shared_trv.last_hvac_mode == HVACMode.COOL
         assert shared_trv.withdrawn_hvac_mode is None
 

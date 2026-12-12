@@ -47,7 +47,7 @@ from .device_profiles import (
     SEPARATE_COOLER,
     RoleScenario,
 )
-from .write_hold import deferring_next_write
+from .write_hold import deferring_next_write, holding_next_write, poll_until
 
 HEAT_COOL_OFFERING_TRV_ROOM = replace(
     SEPARATE_COOLER,
@@ -580,3 +580,43 @@ async def test_an_unanswered_off_landing_late_on_a_cooling_ac_is_no_press(
                 await _settle(hass)
 
         assert bt.bt_hvac_mode == HVACMode.HEAT
+
+
+async def test_an_ac_switched_off_while_its_cool_command_is_answered_switches_the_room_off(
+    hass,
+):
+    """A press of OFF after the AC took COOL is the user's, mid-write included.
+
+    The AC applies COOL and reports it while the service call is still open,
+    and the user switches it off before the call returns. The mode it left
+    can no longer land late once it reports COOL, so the press is adopted.
+    """
+    scenario = HEAT_COOL_OFFERING_DUAL_ROLE
+    with patch(COOLER_RESEND, 0.0):
+        _, bt, device = await _start(hass, scenario)
+        await hass.services.async_call(
+            CLIMATE_DOMAIN,
+            SERVICE_SET_TEMPERATURE,
+            {"entity_id": BT_ENTITY, "target_temp_low": 20.0, "target_temp_high": 24.0},
+            blocking=True,
+        )
+        await _settle(hass)
+        await _room_at(hass, bt, 27.0)
+        await _room_at(hass, bt, 22.0)
+        assert device.hvac_mode == HVACMode.OFF
+
+        async with holding_next_write(device, "async_set_hvac_mode") as held:
+            bt.last_external_sensor_change = dt_util.now() - timedelta(hours=1)
+            set_room_sensor(hass, 27.0)
+            await held.wait_reached(hass)
+            assert device.hvac_mode == HVACMode.COOL
+
+            device._attr_hvac_mode = HVACMode.OFF
+            device.async_set_context(Context())
+            device.async_write_ha_state()
+            assert bt.ignore_states, "the press has to land inside the cycle"
+            held.release()
+            assert await poll_until(hass, lambda: not bt.ignore_states)
+        await _settle(hass)
+
+        assert bt.bt_hvac_mode == HVACMode.OFF

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Coroutine, Iterable, Sequence
+from collections.abc import Callable, Coroutine, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import Enum
@@ -2242,6 +2242,7 @@ async def _write_cooler_mode(
     current_hvac_mode: str,
     desired_mode: HVACMode,
     now_monotonic: float,
+    before_send: Callable[[], None] | None = None,
 ) -> bool | None:
     """Send the cooler the mode the cycle decided on, when it needs one.
 
@@ -2257,6 +2258,10 @@ async def _write_cooler_mode(
     against the command, or an integration that reports the command before
     the device takes it, still receives no more than two commands per
     interval.
+
+    ``before_send`` runs right before the command goes out, so whatever it
+    records is in place for every report that arrives while the call is
+    open.
 
     Returns True when a command went out and the call returned, False when
     the call failed, and None when no command was sent.
@@ -2315,6 +2320,8 @@ async def _write_cooler_mode(
             current_hvac_mode,
             desired_mode,
         )
+        if before_send is not None:
+            before_send()
         # Any exception from this one service call is isolated, so a failing
         # mode channel does not abort the cooler cycle and the setpoint
         # channel still gets its turn.
@@ -2851,37 +2858,52 @@ async def control_cooler(
                 last_sent.pop("target_temp_low_settled", None)
 
     if _shared_entity_id is not None:
-        _mode_written = await _write_cooler_mode(
-            self, last_sent, current_hvac_mode, desired_mode, now_monotonic
-        )
         # The device leaves the mode the heating channel commanded, OFF
         # included, so its mode cache follows the cooling channel once the
-        # device holds COOL or has accepted the command: a device cached as
-        # off would have a press on it read as a turn at a switched-off
-        # device. A device that accepted COOL can still report the mode it is
-        # leaving before it reports COOL; that mode is the heating channel's
-        # own command, which COOL supersedes, so it is remembered as withdrawn
-        # and a report of it is not read as a press back to it. Once the
-        # device holds COOL, that mode can no longer land late, and a report
-        # of it is a press. A refused command leaves the device in its old
-        # mode, and the cache with it, so that mode's next report is not read
-        # as a press either. The device's report is read again after the
-        # write: a COOL report that arrived during it has already ended the
-        # withdrawn record, and no later report would end it again.
+        # device holds COOL or the command goes out: a device cached as off
+        # would have a press on it read as a turn at a switched-off device. A
+        # device sent COOL can still report the mode it is leaving before it
+        # reports COOL; that mode is the heating channel's own command, which
+        # COOL supersedes, so it is remembered as withdrawn and a report of it
+        # is not read as a press back to it. Both are recorded before the
+        # command goes out, so every report that arrives while the call is
+        # open is read against them: a report of COOL ends the record, and a
+        # press of the mode the device left after that is a press. A failed
+        # command leaves the device in its old mode, so the cache and the
+        # record go back to what they were, unless a report has ended the
+        # record meanwhile.
         _shared_trv = self.real_trvs[_shared_entity_id]
-        _reported_after_write = self.hass.states.get(cooler_entity_id)
-        if current_hvac_mode == HVACMode.COOL or (
-            _reported_after_write is not None
-            and _reported_after_write.state == HVACMode.COOL
-        ):
-            _shared_trv.last_hvac_mode = HVACMode.COOL
-            _shared_trv.withdrawn_hvac_mode = None
-        elif _mode_written:
-            _shared_trv.last_hvac_mode = HVACMode.COOL
-            _shared_trv.withdrawn_hvac_mode = WithdrawnHvacMode(
+        _mode_before_send = _shared_trv.last_hvac_mode
+        _withdrawn_before_send = _shared_trv.withdrawn_hvac_mode
+        _withdrawn_by_send: WithdrawnHvacMode | None = None
+
+        def _record_mode_left() -> None:
+            nonlocal _withdrawn_by_send
+            _withdrawn_by_send = WithdrawnHvacMode(
                 mode=current_hvac_mode,
                 until=self.clock.monotonic() + WRITE_CONFIRM_TIMEOUT_S,
             )
+            _shared_trv.last_hvac_mode = HVACMode.COOL
+            _shared_trv.withdrawn_hvac_mode = _withdrawn_by_send
+
+        if current_hvac_mode == HVACMode.COOL:
+            _shared_trv.last_hvac_mode = HVACMode.COOL
+            _shared_trv.withdrawn_hvac_mode = None
+        _mode_written = await _write_cooler_mode(
+            self,
+            last_sent,
+            current_hvac_mode,
+            desired_mode,
+            now_monotonic,
+            before_send=_record_mode_left,
+        )
+        if (
+            _mode_written is False
+            and _withdrawn_by_send is not None
+            and _shared_trv.withdrawn_hvac_mode is _withdrawn_by_send
+        ):
+            _shared_trv.last_hvac_mode = _mode_before_send
+            _shared_trv.withdrawn_hvac_mode = _withdrawn_before_send
 
 
 async def control_trv(
