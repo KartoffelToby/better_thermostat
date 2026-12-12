@@ -1214,8 +1214,8 @@ export class BtConfigurator extends LitElement {
       whySummary = reason;
       benchmark = {
         label: isCoarseSensor
-          ? 'MPC v2 on 0.5 °C Coarse Sensor — Thermal Benchmark'
-          : 'MPC v2 Direct-Valve — Thermal Benchmark',
+          ? 'MPC v2 on 0.5 °C Coarse Sensor: Thermal Benchmark'
+          : 'MPC v2 Direct-Valve: Thermal Benchmark',
         summary:
           'Highest setpoint comfort across 38 thermal scenarios; Kalman filter learns sensor step size automatically.'
       };
@@ -1227,7 +1227,7 @@ export class BtConfigurator extends LitElement {
       mpcPreset = null;
       whySummary = reason;
       benchmark = {
-        label: 'TPI Controller — Thermal Benchmark',
+        label: 'TPI Controller: Thermal Benchmark',
         bars: {
           comfort: isCoarseSensor ? 63 : 67,
           actuator: isCoarseSensor ? 78 : 53,
@@ -1244,14 +1244,14 @@ export class BtConfigurator extends LitElement {
       mpcPreset = null;
       whySummary = reason;
       benchmark = {
-        label: 'PID Controller — Thermal Benchmark',
+        label: 'PID Controller: Thermal Benchmark',
         bars: {
           comfort: isCoarseSensor ? 60 : 73,
           actuator: isCoarseSensor ? 38 : 68,
           energy: isCoarseSensor ? 73 : 86
         },
         summary:
-          'Ahead of (AI) Time Based overall on fast 0.1 °C sensors and of TPI too, though not clearly, with derivative braking against disturbances; on 0.5 °C sensors it moves the valve much more.'
+          'Ahead of (AI) Time Based overall on fast 0.1 °C sensors, and ahead of TPI too, though not clearly; derivative braking counters disturbances. On 0.5 °C sensors it moves the valve much more.'
       };
     };
 
