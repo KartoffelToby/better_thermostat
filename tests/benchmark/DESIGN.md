@@ -104,6 +104,13 @@ sensor, and actuator.
 > `heating_power` formula to its production source so the re-implementation
 > cannot silently diverge.
 
+> Prior caveat: the `mpc_v2` adapter starts MPC v2 on the benchmark's
+> plant prior, the room time constant of 480 min that
+> `make_plant_prior()` returns without inputs. A new installation does not
+> start there: the integration derives its prior from the heat-loss rate
+> it has learned and, under `Auto`, from a re-identified fit. The `mpc_v2`
+> rows score MPC v2 on the benchmark's prior, not as it ships.
+
 ---
 
 ## §3 — Why oracle-normalisation
@@ -205,8 +212,8 @@ comes. It scores 1.0 on both by construction, except where it moves the
 valve more than the actuator ceiling of §6. Its comfort is that of
 the best controller without foresight, and it is no bound: over the
 training matrix of the acceptance check below, candidates beat its
-discomfort beyond the tolerance in 3175 runs, its overshoot in 4152 and
-its settling in 50.
+discomfort beyond the tolerance in 2782 runs, its overshoot in 4033 and
+its settling in 42.
 
 ### The acceptance check
 
@@ -224,17 +231,17 @@ radiator, the coolest flow), the ceiling check of `test_regression_gate.py`
 on every gate run.
 
 Over the default matrix, the 26 training rooms, the 29 scenarios that
-run in every room and all 34 controllers besides the reference (25 636
+run in every room and all 31 controllers besides the reference (23 374
 runs), no candidate beats the reference in any component beyond its
 tolerance. Within it, and counting a run as ahead where it is ahead by
 more than 1e-9 K, a rounding floor, candidates come out ahead on
 overshoot in 403 runs, by at most 0.016 K: `default`, linear P,
 `no_calibration`, TPI and `heating_power` in S31's coarse valve (182
 runs), in S21 (165) and in S07 (44), a few in S03 and S25, mostly where
-they leave the room below the setpoint. On discomfort 329 runs are
-ahead, by at most 0.0025 K, and on settling 58, all of them in S13's
+they leave the room below the setpoint. On discomfort 337 runs are
+ahead, by at most 0.0025 K, and on settling 78, all of them in S13's
 cold start and most of them by the indirect-TRV wrappers. Counting any
-lead above zero, 839 runs are ahead on overshoot and 429 on discomfort.
+lead above zero, 836 runs are ahead on overshoot and 429 on discomfort.
 In the same matrix in the holdout rooms one run beats the reference
 beyond the tolerance: `bangbang` in S21 in `ideal_169_hall1550`, ahead
 on discomfort by 0.0058 K against a tolerance of 0.005 K. Planning again
@@ -255,9 +262,9 @@ that inverts the plant's steady state and feeds back proportionally on the true 
 (`SteadyStateOracleAdapter`, which normalises no score) is
 beaten in the training matrix by `mpc_v2`, `tpi`,
 `pid`, `mpc`, `heating_power`, `bangbang`, linear P, `default`,
-`aggressive` and `no_calibration` (8294 runs) 4335 times on discomfort,
-by up to 1.1 K on average over the scored phase, 582 times on
-overshoot, by up to 2.8 K, and 132 times on settling.
+`aggressive` and `no_calibration` (7540 runs) 3794 times on discomfort,
+by up to 1.1 K on average over the scored phase, 573 times on
+overshoot, by up to 2.8 K, and 110 times on settling.
 
 ### Rooms with several TRVs
 
@@ -278,7 +285,7 @@ TRV the plan is the single-TRV reference's (`test_multi_trv.py`).
 Over the multi-TRV training matrix, the 26 training rooms, the 29
 scenarios that run in every room, the three layouts and eight
 controllers (`mpc_v2`, `pid`, `tpi`, `heating_power`, `mpc`, `default`,
-`no_calibration`, `bangbang`; 20 358 runs), no
+`no_calibration`, `bangbang`; 18 096 runs), no
 candidate beats the reference in any component beyond its tolerance.
 The most a candidate comes out ahead is 0.0025 K of discomfort and
 0.011 K of overshoot. In the same matrix in the holdout rooms three runs
@@ -299,7 +306,7 @@ the small steps of S01 and S35 within minutes by heating ahead of them,
 and in S16 and S30 it has the room warm when the occupants return;
 discomfort saturates there for each of `mpc_v2`, `pid`, `tpi`,
 `heating_power` and `mpc` in 12 of the 26 training rooms in
-S16 and in seven in S30. That lowers every candidate's
+S16 and in eight in S30. That lowers every candidate's
 comfort score in those scenarios and leaves less of the scale to tell
 them apart there. Settling is measured so that it keeps a slope there
 (§5): over the 26 training rooms it reaches its failure in 1.5 to 10 %
@@ -377,7 +384,7 @@ All metrics are computed from a `TimeSeries` (`metrics.py`) of
   It replaces the time until the room enters the band to stay, which
   saturated: over the 26 training rooms and ten controllers
   (`mpc_v2`, `pid`, `tpi`, `heating_power`, `mpc`, `default`,
-  `no_calibration`, `bangbang`, linear P, `aggressive`), 71 %
+  `no_calibration`, `bangbang`, linear P, `aggressive`), 69 %
   of the candidate runs that score settling, and 63 % of those of the
   first five, reached its failure, mostly because the room was outside
   the band when the window closed. Whether such a run missed the band by
@@ -475,12 +482,12 @@ All metrics are computed from a `TimeSeries` (`metrics.py`) of
   `(1 + r) / tau_wall`, and over a run of length D the yardstick is
   `1 + r / (1 + r) · D / tau_room + (r / (1 + r))² · tau_wall / tau_room
   · (1 − exp(−(1 + r) D / tau_wall))`; on an RC2 plant `1 + D / tau_room`.
-  The middle term alone, the steady-state loss, left out the wall's
-  charge, which in these rooms is several times the air's: over the
-  training rooms the full heat is a median 2.0× the steady-state term
-  over 6 h, 2.2× over 24 h and 1.6× over 72 h (up to 4.3×), so the
-  energy score failed at 0.12–0.5 K of sustained over-heating depending
-  on the wall, not at 0.5 K. The energy score's yardstick (§6).
+  The first two terms alone, the air's 1 K and the steady-state loss,
+  left out the wall's charge, which in these rooms is several times the
+  air's: over the training rooms the full heat is a median 2.0× those
+  two terms over 6 h, 2.2× over 24 h and 1.6× over 72 h (up to 4.3×),
+  so the energy score failed at 0.12–0.5 K of sustained over-heating
+  depending on the wall, not at 0.5 K. The energy score's yardstick (§6).
 * **integral_valve_percent_minutes** = ∫ valve% dt of the commanded valve.
   Reported as a diagnostic, *not* scored: it charges a valve the actuator
   never opened, and it overstates a wide-open valve, because a hotter
@@ -537,8 +544,8 @@ says "oracle", it means that reference:
   rank above TPI; at 1 K both rank below it.
 
   Settling largely re-measures discomfort: over the settling-scored
-  runs of the ten controllers of §5 in the training rooms (2981 runs)
-  the two penalties correlate at r = 0.87, and at r = 0.80 over the 2122
+  runs of the ten controllers of §5 in the training rooms (2710 runs)
+  the two penalties correlate at r = 0.87, and at r = 0.81 over the 1885
   runs where neither saturates; a lasting offset late in the window
   costs in both. Comfort therefore weighs late deviation more than early
   deviation, which is the intent, and gives an optimiser no separate
@@ -579,7 +586,7 @@ says "oracle", it means that reference:
   scenario library the oracle moves much less per day in most runs,
   because a scenario is one event followed by a long settled tail: a
   median of 65 % a day, about 1200 % at the 90th percentile and about
-  9600 % at the 99th (percentiles interpolated linearly). The ceiling
+  9700 % at the 99th (percentiles interpolated linearly). The ceiling
   sits below that 90th percentile; it binds in 112 of the 754 training
   cells, in S21 and S36 in every room and in S25, S31, S06, S20 and S07
   in some.
@@ -648,7 +655,7 @@ says "oracle", it means that reference:
   `bangbang`'s 7.8 %.
   The fixed 1 K of heat that warms the room air keeps short runs from
   failing on the heat a radiator still holds when the run ends: without
-  it the 5 h runs of S07 and S11 would reach 0 in 6 and 8 % of the
+  it the 5 h runs of S07 and S11 would reach 0 in 5 and 7 % of the
   runs of the first five controllers of §5.
 
   Heating less than the oracle earns nothing, so a controller cannot buy
@@ -917,7 +924,7 @@ mean overall score in the training rooms falls by 0.140 to 0.602
 valve, the PID keeps the room within 0.05 K in every training room but
 the one with the least headroom (`ideal_139_kitchen1315`, 0.27 K), TPI
 within 0.03–0.50 K, `heating_power` within 0.07–0.56 K and MPC v2
-within 0.02–0.94 K. MPC v2 moves its valve at least 1.3 times as fast
+within 0.03–1.06 K. MPC v2 moves its valve at least 1.3 times as fast
 in its first six hours as on its second day in the same room, which the
 day of holding keeps out of the score. The
 reference's run without foresight keeps the held room within 0.05 K for
@@ -1172,10 +1179,10 @@ derivation):
   (spread median 8.4 K at a median 35.7 K supply excess). Above
   `k = 0.95` (`rooms.MAX_FULL_FLOW_SHARE`) the spread is below about
   3.5 K, where a 1 K clamp error moves `g` by more than half, and three
-  rooms measure `k ≥ 1`, which no radiator reaches; two of them have a
-  negative spread (−0.9 and −2.0 K, the return warmer than the flow,
-  beyond the 0.6 K offset spread), which points to swapped or faulty
-  clamps rather than a strong radiator. The clamps measure no share in
+  rooms measure `k ≥ 1`, which no radiator reaches; all three have a
+  negative spread (−0.5, −0.9 and −2.0 K, the return warmer than the
+  flow), two of them beyond the 0.6 K offset spread, which points to
+  swapped or faulty clamps rather than a strong radiator. The clamps measure no share in
   these 10 rooms, and they take the median of the 46 that do,
   `k = 0.883` (`rooms.MEDIAN_FULL_FLOW_SHARE`), as rooms without enough
   cool-downs take the median time constant below. The gains are
@@ -1241,7 +1248,7 @@ coupling `r` at 0.02 in all four, the radiator coupling `c` too in
 upper bounds, so these passed it. A parameter on its bound is not the
 room's value but the edge of the search, and the room it describes
 loses 2 % of its indoor-outdoor difference through the wall: a
-physically meaningless room, with a headroom of 24 in
+physically meaningless room, with a headroom of 22 in
 `ideal_73_bathroom787`. They stay in the table, marked `EXCLUDED`, and
 `test_rooms.py` holds that a room is excluded exactly when its fit sits
 on a bound.

@@ -28,7 +28,7 @@ their own; it ranks nothing. [Results](#results) gives the current
 numbers.
 
 The single-TRV runs spread over one worker process per CPU (`--jobs`);
-the full default run, all 32 controllers, takes about twenty minutes
+the full default run, all 32 controllers, takes about eighteen minutes
 with 12 workers on a 14-core machine, the same in the holdout rooms.
 `--compare` without `--controller` runs only the compared controllers
 and the reference.
@@ -38,10 +38,10 @@ Every run is stored in `.benchmark-cache/` (`--cache-dir`, off with
 on, so a repeated run is read instead of simulated. A reference run
 reads no controller code, so its key leaves the controllers out
 (`tests/benchmark/cell_cache.py`): after a change to a controller only
-the candidates run again. The reference takes about four fifths of a
-fresh run. In the 26 training rooms, `--compare pid tpi` takes about
-ten minutes from an empty cache, eleven seconds after a change to PID
-and under a second unchanged. Scripts that call the runner directly
+the candidates run again. The reference is most of the cost: about
+ten of the full run's eighteen minutes. In the 26 training rooms,
+`--compare pid tpi` takes about ten minutes from an empty cache, eleven
+seconds after a change to PID and under a second unchanged. Scripts that call the runner directly
 use the cache named by `BT_BENCHMARK_CACHE`.
 
 ## Common runs
@@ -77,8 +77,10 @@ except where it moves the valve more than the actuator ceiling
 |---|---|---|---|---|---|
 | `ideal_oracle` | 0.895 [0.844, 0.941] | 0.817 | 0.956 | 1.000 | 0.907 [0.862, 0.947] |
 | `mpc_v2` | 0.795 [0.743, 0.849] | 0.783 | 0.706 | 0.957 | 0.799 [0.743, 0.854] |
+| `mpc_v2+flow_temperature` | 0.791 [0.739, 0.842] | 0.782 | 0.692 | 0.959 | 0.781 [0.726, 0.836] |
 | `pid` | 0.742 [0.663, 0.824] | 0.733 | 0.679 | 0.858 | 0.741 [0.640, 0.845] |
 | `tpi` | 0.677 [0.642, 0.717] | 0.671 | 0.528 | 0.919 | 0.668 [0.619, 0.710] |
+| `mpc_v2+indirect_trv` | 0.670 [0.622, 0.729] | 0.761 | 0.345 | 0.929 | 0.680 [0.616, 0.751] |
 | `no_calibration` | 0.655 [0.636, 0.683] | 0.336 | 0.957 | 1.000 | 0.666 [0.642, 0.696] |
 | `default` | 0.652 [0.617, 0.688] | 0.442 | 0.770 | 1.000 | 0.676 [0.627, 0.718] |
 | `tpi+indirect_trv` | 0.633 [0.591, 0.683] | 0.736 | 0.335 | 0.824 | 0.621 [0.561, 0.691] |
@@ -89,10 +91,15 @@ except where it moves the valve more than the actuator ceiling
 | `pid+indirect_trv` | 0.623 [0.549, 0.707] | 0.706 | 0.360 | 0.810 | 0.628 [0.528, 0.731] |
 | `mpc+indirect_trv` | 0.598 [0.552, 0.652] | 0.726 | 0.177 | 0.910 | 0.623 [0.571, 0.681] |
 | `aggressive` | 0.595 [0.545, 0.656] | 0.762 | 0.141 | 0.860 | 0.594 [0.514, 0.682] |
-| `mpc_v2+indirect_trv` | 0.594 [0.528, 0.671] | 0.718 | 0.240 | 0.814 | 0.592 [0.493, 0.698] |
 | `bangbang` | 0.494 [0.398, 0.595] | 0.572 | 0.254 | 0.658 | 0.525 [0.404, 0.652] |
 
-A `*+indirect_trv` row is the mean over the four vendor presets (see
+The `mpc_v2` row runs MPC v2 on the benchmark's plant prior, the one
+`make_plant_prior()` returns without inputs, a room time constant of
+480 min (`adapters/mpc_v2_adapter.py`). That is not the cold start a new
+installation gets: the integration derives its prior from the heat-loss
+rate it has learned and, under `Auto`, from a re-identified fit, so the
+row does not measure MPC v2 as it ships. A `*+indirect_trv` row is the
+mean over the four vendor presets (see
 [Indirect TRVs](#indirect-trvs-pidindirect_trv-tpiindirect_trv-mpcindirect_trv-mpc_v2indirect_trv)).
 The `mpc_v2+flow_temperature` row is described in
 [Known flow temperature](#known-flow-temperature-mpc_v2flow_temperature).
@@ -102,8 +109,9 @@ the interval of the difference (paired over homes and scenarios) and the
 verdict; `--compare A B` prints each, per dimension as well. The holdout
 difference is in the fourth column, and the fifth gives the verdict over
 the 17 holdout rooms no split has trained on (`--rooms holdout-clean`),
-which alone confirm a change decided before the present split. Five verdicts differ in the holdout rooms, four of
-them in the never-trained ones too.
+which alone confirm a change decided before the present split. Four
+verdicts differ in the holdout rooms, all four in the never-trained ones
+too.
 
 | comparison | training: difference [95 %] | verdict | holdout: difference, verdict | never-trained holdout |
 |---|---|---|---|---|
@@ -118,7 +126,9 @@ them in the never-trained ones too.
 | `heating_power` − `bangbang` | +0.135 [+0.040, +0.236] | better | +0.122, **not distinguishable** | +0.118, **not distinguishable** |
 
 Every verdict that differs loses its training verdict to an interval
-that reaches zero. No overall difference changes sign. MPC v2 ahead of
+that reaches zero. One overall difference changes sign, `tpi` −
+`default` in the holdout rooms (−0.009), and it cannot be told apart
+from zero on either side. MPC v2 ahead of
 PID, the one verdict that ranks two of the leading modes, does not hold
 in the holdout rooms: read it as not confirmed.
 
@@ -128,8 +138,8 @@ the same way but cannot be told apart from zero. In comfort PID and TPI
 cannot be told apart (+0.062 [−0.016, +0.134]). MPC v2 is ahead of PID
 in comfort (+0.050 [+0.009, +0.102]) and in energy (+0.099 [+0.046,
 +0.170]), in the holdout rooms too, not in actuator (+0.027 [−0.067,
-+0.121]). In energy MPC v2 (0.96) and TPI (0.92) heat least beyond the
-reference among the production modes, PID (0.86) most. The controllers
++0.121]). In energy MPC v2 (0.96) heats least beyond the reference of
+the three, TPI (0.92) next and PID (0.86) most. The controllers
 that leave the room cold, `default` and `no_calibration`, score level
 with TPI overall: they lose comfort and win it back on a still valve
 and on energy, which never rewards a cold room (DESIGN.md §6).
@@ -148,7 +158,7 @@ Across five seeds (`--seeds 5`) the means of `mpc_v2`, `tpi`, `pid`,
 `mpc`, `heating_power` and `bangbang` move by at most 0.006
 (`pid`), but a single room × scenario cell moves by up to 0.84
 (`pid` on S07 in `ideal_242_bathroom2258`), and the better of two of
-them changes between seeds in 2221 of 15834 cell × pair comparisons.
+them changes between seeds in 1448 of 11310 cell × pair comparisons.
 Averaged over the five seeds, every verdict among these six stays the
 one of the single seed. Read the matrix from one seed; read
 `--per-scenario` with `--seeds`, and a difference between two
@@ -165,8 +175,8 @@ controllers from its interval.
 * **`bangbang`** — the noise floor, a deliberately naive on/off
   controller, 0.10 below the next row; anything near it has a clear
   weakness in at least one dimension.
-* **Production controllers.** MPC v2 scores highest of the production
-  modes and is ahead of PID in comfort and in energy; overall it is
+* **Controllers.** `mpc_v2` scores highest of the candidates and is
+  ahead of PID in comfort and in energy; overall it is
   ahead in the training rooms only, and the holdout rooms do not confirm
   it. PID cannot be told apart from TPI.
 * **Read the columns, not the overall alone.** `no_calibration` scores
@@ -329,12 +339,12 @@ scenarios that run in every room, in each of the 26 training rooms):
 
 | σ | threshold | mpc_v2 | mpc_v2 learned | tpi | pid | mpc | heating_power | bangbang |
 |---|---|---|---|---|---|---|---|---|
-| 0.00 K | 0.1 K | 0.800 | – | 0.758 | 0.740 | 0.631 | 0.700 | 0.495 |
-| **0.02 K** | **0.1 K** | **0.795** | **–** | **0.677** | **0.742** | **0.632** | **0.629** | **0.494** |
-| 0.05 K | 0.1 K | 0.766 | – | 0.588 | 0.694 | 0.628 | 0.559 | 0.492 |
-| 0.00 K | 0.5 K | 0.795 | – | 0.732 | 0.590 | 0.550 | 0.668 | 0.457 |
-| 0.02 K | 0.5 K | 0.791 | – | 0.728 | 0.560 | 0.552 | 0.665 | 0.459 |
-| 0.05 K | 0.5 K | 0.780 | – | 0.716 | 0.516 | 0.559 | 0.655 | 0.456 |
+| 0.00 K | 0.1 K | 0.800 | 0.800 | 0.758 | 0.740 | 0.631 | 0.700 | 0.495 |
+| **0.02 K** | **0.1 K** | **0.795** | **0.795** | **0.677** | **0.742** | **0.632** | **0.629** | **0.494** |
+| 0.05 K | 0.1 K | 0.766 | 0.767 | 0.588 | 0.694 | 0.628 | 0.559 | 0.492 |
+| 0.00 K | 0.5 K | 0.795 | 0.797 | 0.732 | 0.590 | 0.550 | 0.668 | 0.457 |
+| 0.02 K | 0.5 K | 0.791 | 0.795 | 0.728 | 0.560 | 0.552 | 0.665 | 0.459 |
+| 0.05 K | 0.5 K | 0.780 | 0.782 | 0.716 | 0.516 | 0.559 | 0.655 | 0.456 |
 
 Bold is the default; the 0.5 K rows add an hourly report. TPI depends on
 the noise most: on a noise-free 0.1 K sensor it scores 0.758, ahead of
@@ -356,7 +366,8 @@ before each scenario, and until MPC v2 has seen three steps it treats
 the sensor as a 0.1 K one. A 0.5 K sensor in a steady room takes hours
 to show three. The `mpc_v2 learned` column starts it with the threshold
 already learned (`--learned-sensor`), which is where it stands once
-enough steps are stored; they survive restarts.
+enough steps are stored; they survive restarts. Learning it moves the
+score by at most 0.004.
 
 ### Multi-TRV (`--multi-trv`)
 
@@ -399,22 +410,24 @@ training rooms with its 95 % interval, and the holdout mean:
 
 | controller | symmetric [95 %] | asymmetric | heterogeneous | holdout, symmetric |
 |---|---|---|---|---|
-| `mpc_v2` | 0.789 [0.736, 0.843] | 0.790 | 0.783 | 0.792 |
-| `pid` | 0.736 [0.657, 0.821] | 0.735 | 0.730 | 0.732 |
+| `mpc_v2` | 0.789 [0.738, 0.843] | 0.790 | 0.783 | 0.792 |
+| `pid` | 0.736 [0.657, 0.820] | 0.735 | 0.730 | 0.732 |
 | `tpi` | 0.679 [0.641, 0.722] | 0.680 | 0.697 | 0.667 |
-| `default` | 0.662 [0.625, 0.698] | 0.663 | 0.638 | 0.687 |
+| `default` | 0.662 [0.624, 0.699] | 0.663 | 0.638 | 0.687 |
 | `no_calibration` | 0.657 [0.638, 0.685] | 0.657 | 0.647 | 0.670 |
 | `heating_power` | 0.634 [0.592, 0.678] | 0.635 | 0.639 | 0.649 |
-| `mpc` | 0.631 [0.590, 0.682] | 0.632 | 0.631 | 0.667 |
-| `bangbang` | 0.490 [0.393, 0.592] | 0.489 | 0.492 | 0.520 |
+| `mpc` | 0.631 [0.589, 0.682] | 0.632 | 0.631 | 0.667 |
+| `bangbang` | 0.490 [0.394, 0.593] | 0.489 | 0.492 | 0.520 |
 
 In the symmetric and asymmetric layouts every controller scores within
-0.011 of its single-TRV score. Every verdict among MPC v2, PID and TPI
-is the single-TRV one, in every layout and in the training and the
-holdout rooms alike: MPC v2 is ahead of PID in the training rooms
-(symmetric: +0.052 [+0.001, +0.109]) and cannot be told apart from it
-in the holdout rooms, and PID against TPI cannot be told apart. Per
-dimension PID moves the valves less than TPI (actuator +0.145 [+0.040,
+0.011 of its single-TRV score. The verdicts among MPC v2, PID and TPI
+are the single-TRV ones in the holdout rooms in every layout, and in the
+training rooms in the symmetric and asymmetric layouts: MPC v2 is ahead
+of PID in the training rooms (symmetric: +0.052 [+0.000, +0.111]) and
+cannot be told apart from it in the holdout rooms, and PID against TPI
+cannot be told apart. In `heterogeneous` MPC v2 cannot be told apart
+from PID in the training rooms either (+0.053 [−0.001, +0.113]). Per
+dimension PID moves the valves less than TPI (actuator +0.145 [+0.039,
 +0.255], not distinguishable in the holdout rooms). The deadband of
 `heterogeneous` helps TPI most (+0.018 against `symmetric`) and costs
 `default` most (−0.023).
@@ -453,18 +466,18 @@ most, away from setpoint changes. A negative change is an improvement.
 
 | Zone spread, even command | Rooms | Change (K) | 95 % interval (K) | Rooms improved | Opening travel |
 | ------------------------- | ----: | ---------: | ----------------- | -------------: | -----------: |
-| 0.0–0.2 K                 |   115 |     +0.059 | +0.047 to +0.071  |           19 % |       +14 % |
-| 0.2–0.4 K                 |    70 |     +0.060 | +0.041 to +0.081  |           24 % |       +15 % |
-| 0.4–0.6 K                 |    40 |     +0.050 | +0.030 to +0.074  |           22 % |       +15 % |
-| 0.6–0.8 K                 |    31 |     +0.009 | −0.024 to +0.043  |           52 % |       +15 % |
-| 0.8–1.0 K                 |    17 |     −0.002 | −0.069 to +0.064  |           53 % |       +16 % |
-| 1.0–1.5 K                 |    34 |     −0.059 | −0.095 to −0.024  |           59 % |       +14 % |
-| 1.5–2.5 K                 |    36 |     −0.194 | −0.248 to −0.141  |           92 % |       +17 % |
-| above 2.5 K               |    32 |     −0.629 | −0.738 to −0.531  |           97 % |       +20 % |
+| 0.0–0.2 K                 |   120 |     +0.059 | +0.049 to +0.069  |            5 % |       +22 % |
+| 0.2–0.4 K                 |    67 |     +0.057 | +0.039 to +0.078  |           13 % |       +24 % |
+| 0.4–0.6 K                 |    44 |     +0.037 | +0.016 to +0.059  |           30 % |       +25 % |
+| 0.6–0.8 K                 |    25 |     +0.001 | −0.030 to +0.035  |           44 % |       +25 % |
+| 0.8–1.0 K                 |    19 |     −0.052 | −0.113 to +0.002  |           68 % |       +22 % |
+| 1.0–1.5 K                 |    32 |     −0.108 | −0.150 to −0.065  |           81 % |       +24 % |
+| 1.5–2.5 K                 |    37 |     −0.313 | −0.382 to −0.243  |           97 % |       +29 % |
+| above 2.5 K               |    31 |     −0.886 | −1.021 to −0.757  |          100 % |       +36 % |
 
 The split costs comfort below about 0.6 K and helps from about 1 K. In
-the hours after a setpoint change it helps only above about 2.5 K. Heat
-delivered rises by 0.1 to 1.3 %. A cold-zone TRV that reads too warm hides
+the hours after a setpoint change it helps only from about 1.5 K. Heat
+delivered rises by 0.3 to 1.6 %. A cold-zone TRV that reads too warm hides
 part of the difference from the split, so its benefit starts later.
 Sticky valves and the TRV report interval leave the comfort result about
 where it is. The TRV report interval and the cold TRV's bias act on the
@@ -517,11 +530,11 @@ library. Both start at 18 °C and keep 21 °C from 06:00 to 22:00 and
 * `winter_weather`: S37's synthetic winter weather with its sun, and a
   window open from 08:00 to 08:15 every day.
 
-`--days` defaults to 14. The 26 training rooms with three requested
-controllers and three seeds, plus TPI, PID and the four
-reference runs, take about four minutes with one worker per CPU
-(`--jobs`) on a 14-core machine. The tests run one or two days;
-the sweep itself is not in CI.
+`--days` defaults to 14. The example above, two requested controllers
+with three seeds each in the 26 training rooms, plus TPI, PID and the
+four reference runs, takes about four minutes with 12 workers
+(`--jobs`) on a 14-core machine; service runs are not cached. The tests
+run one or two days; the sweep itself is not in CI.
 
 The report prints, per controller and room:
 
@@ -592,13 +605,15 @@ and down while idle, then clamped to the TRV's range. The mapping starts
 from the TRV's own reading (see [Signal path](#signal-path)); the
 scenario's `trv_sensor_rad_fraction`, 0.1 by default, sets how much of
 the radiator's excess that reading picks up. The fraction is an
-estimate, and it moves the ranking (mean over the training rooms): at
-0.1 PID leads on Tado, TPI on Bosch and on Tuya, by 0.0005 ahead of
-`heating_power` there, and `heating_power` on Sonoff. On Sonoff
-`heating_power` leads at 0.05 and 0.2 as well, and on Tuya at 0.05; on
-Tado TPI leads at 0.05, on Bosch PID at 0.2. Absolute scores move by up
-to 0.070 between 0.05 and 0.2, PID behind a Bosch the most. The older `"heuristic"`
-and `"inversion"` mappings remain selectable.
+estimate, and it moves the ranking (mean over the training rooms). MPC
+v2 leads behind every preset at every fraction except on Sonoff at 0.05
+and 0.1, where `heating_power` leads, at 0.1 by 0.0001. Of the other
+four, at 0.1 PID leads on Tado, TPI on Bosch and on Tuya, by 0.0005
+ahead of `heating_power` there, and `heating_power` on Sonoff. On Sonoff
+`heating_power` leads them at 0.05 and 0.2 as well, and on Tuya at
+0.05; on Tado TPI leads at 0.05, on Bosch PID at 0.2. Absolute scores
+move by up to 0.076 between 0.05 and 0.2, PID behind a Bosch the most.
+The older `"heuristic"` and `"inversion"` mappings remain selectable.
 
 `reports_valve_position` decides what the inner controller gets as the
 previous valve: off (the default for all four presets), its own
