@@ -89,15 +89,15 @@ Even without `Direct Valve Based`, algorithms like `(AI) Time Based`, `TPI`, and
 
 ## Part 2: Quick comparison of all 8 `Calibration mode` algorithms
 
-Qualitative ratings below reflect the single-TRV `balanced` profile of Better Thermostat's thermal benchmark (`uv run python -m tests.benchmark.runner`); actual behavior depends on your room insulation, radiator sizing, hardware channel (`Direct Valve Based` vs. offset/setpoint), and room-sensor resolution (`0.1 °C` vs. `0.5 °C`).
+Qualitative ratings below reflect the single-TRV `balanced` profile of Better Thermostat's thermal benchmark (`uv run python -m tests.benchmark.runner`), run in 26 rooms fitted to measured homes. For every mode except MPC v2, *Overshoot protection* follows the mean peak excess over the setpoint in those rooms, from `0.47 °C` for `(AI) Time Based` to `0.68 °C` for `PID`. Actual behavior depends on your room insulation, radiator sizing, hardware channel (`Direct Valve Based` vs. offset/setpoint), and room-sensor resolution (`0.1 °C` vs. `0.5 °C`).
 
 | Exact UI name (`Calibration mode`) | Needs learning? | Overshoot protection | Warm-up speed | Valve & battery wear | Works with `Direct Valve`? | Uses `Overheating protection?` toggle? | Best for |
 |---|---|---|---|---|---|---|---|
-| **`(AI) Time Based (Default)`** | Yes (every heating cycle) | Good | Medium–Fast | Low | **Yes** | **Yes** (non-valve) | Everyday rooms; set-and-forget default |
-| **`TPI Controller`** | **No** (instant) | **Very high** *(in steady rooms)* | Steady / Gentle | **Very low** *(steady proportional)* | **Yes** | No (built-in) | Bedrooms, well-insulated rooms, multi-TRV rooms, overshoot issues |
+| **`(AI) Time Based (Default)`** | Yes (every heating cycle) | High | Medium–Fast | Medium–High | **Yes** | **Yes** (non-valve) | Everyday rooms; set-and-forget default |
+| **`TPI Controller`** | **No** (instant) | High | Steady / Gentle | Medium *(less than PID and `MPC Predictive` on `0.5 °C` sensors; more than PID on a typical `0.1 °C` sensor, less on a noise-free one)* | **Yes** | No (built-in) | Bedrooms, well-insulated rooms, multi-TRV rooms, overshoot issues |
 | **`(AI) MPC v2 (QP + Kalman, experimental)`** | Optional (`Auto` adapts) | **Very high** *(on direct valve)* | Fast & smooth *(direct valve)* | Low–Medium *(direct valve)* | **Yes (designed for it)** | No (built-in) | **Direct-valve TRVs** (Sonoff TRVZB, Shelly BLU, Spirit) |
-| **`PID Controller`** *(Beta)* | Auto-Tune or manual | High *(once tuned, `≤0.2 °C` sensor)* | Fast *(direct valve)* | Medium–High *(higher on `0.5 °C` sensors)* | **Yes (best)** | No (built-in) | Sunny rooms, kitchens, hallways with sudden heat/cold swings (`0.1 °C` sensor) |
-| **`Aggressive`** | No | Low (can overshoot) | **Fast** *(`+2.5 °C` boost, non-valve)* | Low–Medium | No (falls back) | **Yes** | Drafty, poorly insulated, or sluggish rooms where fast heat-up beats precision |
+| **`PID Controller`** *(Beta)* | Auto-Tune or manual | Medium *(once tuned, `≤0.2 °C` sensor)* | Fast *(direct valve)* | Medium *(higher on `0.5 °C` sensors)* | **Yes (best)** | No (built-in) | Sunny rooms, kitchens, hallways with sudden heat/cold swings (`0.1 °C` sensor) |
+| **`Aggressive`** | No | Medium *(the boost can overshoot)* | **Fast** *(`+2.5 °C` boost, non-valve)* | **High** | No (falls back) | **Yes** | Drafty, poorly insulated, or sluggish rooms where fast heat-up beats precision |
 | **`External Sensor Offset Only`** | No | TRV's own loop | TRV's own loop | Very low | No (falls back) | No | Smart TRVs (e.g. tado°) whose internal controller you like—just fixes sensor bias |
 | **`MPC Predictive (Beta)`** | Yes (continuous) | Medium | Fast | **High** | Yes | No | Earlier 30-min predictive beta; prefer **TPI** or **MPC v2** for most rooms |
 | **`No Calibration`** | No | TRV's own loop | TRV's own loop | Lowest | No (falls back) | No | Using BT only for window/door pause, Summer Mode, presets, or grouping |
@@ -105,7 +105,7 @@ Qualitative ratings below reflect the single-TRV `balanced` profile of Better Th
 ### Which algorithm should I choose in 15 seconds?
 
 - **Just starting out?** Keep **`(AI) Time Based (Default)`** or pick **`TPI Controller`**. Both are rock-solid across standard radiators.
-- **Room overshoots target, has multiple radiators, or drains batteries?** Pick **`TPI Controller`**.
+- **Room overshoots target or has multiple radiators?** Pick **`TPI Controller`**.
 - **Using a `Direct Valve Based` TRV (Sonoff TRVZB, Shelly BLU TRV, Spirit) and want cutting-edge predictive control?** Try **`(AI) MPC v2 (QP + Kalman, experimental)`** (or **`PID Controller`** if your room gets sudden sun/cooking heat and has a fast `0.1 °C` sensor).
 - **Cold, leaky room takes forever to warm up?** Pick **`Aggressive`** (with `Overheating protection?` turned **On**).
 
@@ -193,7 +193,7 @@ In Better Thermostat's 40-scenario thermal benchmark (`S29`, `S33`, `S39`, `S40`
   - **P (`Proportional`):** Pulls harder the further the room is below target right now.
   - **I (`Integral`):** Slowly adds extra valve opening if a cold winter day leaves the room stubbornly `0.2 °C` below target for an hour.
   - **D (`Derivative`):** Hits the brakes as soon as room temperature starts rising fast (or when afternoon sun / cooking heats the room), read from the room temperature smoothed over time so two control cycles a few seconds apart do not jolt the valve.
-- **What you'll notice:** Tight setpoint holding and quick recovery from sudden disturbances, at the cost of **more frequent valve adjustments** (and slightly faster battery drain) than `TPI` or `(AI) Time Based`.
+- **What you'll notice:** Tight setpoint holding and quick recovery from sudden disturbances, with **more valve movement** (and faster battery drain) than `TPI` on a `0.5 °C` sensor or a noise-free `0.1 °C` one, and **less** than `TPI` and `(AI) Time Based` on a typical, slightly noisy `0.1 °C` sensor.
 - **Best setup:** Shines with **`Direct Valve Based`** TRVs and a responsive room sensor reporting **`0.1 °C`** changes every 1–5 minutes. Avoid PID if your room sensor only updates in `0.5 °C` jumps (coarse steps cause derivative spikes).
 
 #### Auto-tuning and manual tuning
@@ -256,7 +256,7 @@ The *PID Auto Tune* switch and the values you set apply to the TRV at every targ
   MPC (Model Predictive Control) predicts how your room temperature will change over the next 30 minutes, in six steps of five minutes. It reads several inputs, among them:
   your room sensor, outdoor temperature, and learned diagnostic parameters (`MPC Gain`, `MPC Loss`, `MPC Insulation (Ka)`, `Virtual Temperature`).
 - **Should I use it?**
-  MPC is still in testing. In the project's benchmark it does not overshoot less than the other controller modes, it works the valve harder than PID or TPI, and with several radiators in one room it can over-react. For a room that overshoots, start with TPI instead.
+  MPC is still in testing. In the project's benchmark it overshoots about as much as PID and more than TPI, it works the valve harder than PID or TPI, and with several radiators in one room it fell behind TPI in the benchmark's training rooms, though not in the rooms held back to confirm that. For a room that overshoots, start with TPI instead.
   - For **`Direct Valve Based`** TRVs, choose **`(AI) MPC v2 (QP + Kalman, experimental)`** instead.
   - For **`Offset Based`** or **`Target Temperature Based`** TRVs, choose **`TPI Controller`** or **`(AI) Time Based (Default)`** instead.
 

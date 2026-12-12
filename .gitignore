@@ -98,3 +98,5 @@ opencode.json
 .codebase-memory
 .serena
 RELEASE.md
+# Benchmark run cache (tests/benchmark/cell_cache.py)
+.benchmark-cache/

@@ -45,9 +45,8 @@ if str(_REPO_ROOT) not in sys.path:
 from tests.benchmark.plant import PlantParams, PlantState, TwoStatePlant  # noqa: E402
 
 # --- Ground-truth plant params for the two simulated rooms -------------------
-# Numerically close to the PROFILE_REAL_LIVING_ROOM / PROFILE_REAL_KITCHEN
-# constants in plant.py, so a fit against this dataset lands in the same
-# parameter region as a fit against a typical mid-European apartment.
+# Two RC2 rooms with a known answer for ``fit_plant`` to recover: a faster
+# living room and a slower kitchen.
 
 GROUND_TRUTH_LIVING = PlantParams(
     tau_room_min=570.0,

@@ -91,8 +91,41 @@ class Actuator:
         self.params = params
         self._last_applied_percent: float = 0.0
 
+    @property
+    def applied_percent(self) -> float:
+        """Return the position the valve last took, in percent."""
+        return self._last_applied_percent
+
+    def command_for_flow(self, flow: float) -> float:
+        """Return the command percent whose profile gives ``flow`` in [0, 1].
+
+        The inverse of the flow profile alone: quantisation, deadband and
+        hysteresis act on the command afterwards, as in :meth:`apply`.
+        """
+        p = self.params
+        flow = max(0.0, min(1.0, flow))
+        if p.profile == ActuatorProfile.THRESHOLD:
+            if flow == 0.0:
+                return 0.0
+            return p.dead_zone_percent + flow * (100.0 - p.dead_zone_percent)
+        if p.profile == ActuatorProfile.QUADRATIC:
+            return 100.0 * flow**0.5
+        if p.profile == ActuatorProfile.EQUAL_PERCENTAGE:
+            return 100.0 * flow ** (1.0 / p.equal_percentage_exponent)
+        return 100.0 * flow
+
     def apply(self, command_percent: float) -> float:
         """Translate a commanded percent into an effective flow in [0, 1]."""
+        percent, flow = self._resolve(command_percent)
+        self._last_applied_percent = percent
+        return flow
+
+    def flow_for(self, command_percent: float) -> float:
+        """Return the flow :meth:`apply` would give ``command_percent``, moving nothing."""
+        return self._resolve(command_percent)[1]
+
+    def _resolve(self, command_percent: float) -> tuple[float, float]:
+        """Return the position the valve takes for a command, and its flow."""
         p = self.params
         percent = max(0.0, min(100.0, command_percent))
 
@@ -109,8 +142,7 @@ class Actuator:
             percent = max(0.0, min(100.0, percent))
 
         if p.deadband_percent > 0.0 and percent < p.deadband_percent:
-            self._last_applied_percent = percent
-            return 0.0
+            return percent, 0.0
 
         if p.profile == ActuatorProfile.THRESHOLD:
             if percent < p.dead_zone_percent:
@@ -129,5 +161,4 @@ class Actuator:
         else:  # LINEAR
             flow = percent / 100.0
 
-        self._last_applied_percent = percent
-        return max(0.0, min(1.0, flow))
+        return percent, max(0.0, min(1.0, flow))

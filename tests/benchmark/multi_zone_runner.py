@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import argparse
 from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass, replace
 from itertools import product
@@ -316,12 +316,16 @@ class _MultiZoneFacade:
         Q_K_per_min: float,
         flow_temperature: float | None,
         heat_delivered: bool,
+        valve_percent_per_trv: Sequence[float] | None = None,
     ) -> None:
+        commands = (
+            self.valve_percents(valve_percent)
+            if valve_percent_per_trv is None
+            else list(valve_percent_per_trv)
+        )
         openings = [
             actuator.apply(percent)
-            for actuator, percent in zip(
-                self._actuators, self.valve_percents(valve_percent), strict=True
-            )
+            for actuator, percent in zip(self._actuators, commands, strict=True)
         ]
         self.zone_samples.append(list(self._plant.state.T_zones))
         self.valve_samples.append([opening * 100.0 for opening in openings])
@@ -741,10 +745,19 @@ def _grouped(
     return dict(sorted(groups.items()))
 
 
+#: What the sweep's report reminds its reader of first.
+ASSUMED_ROOMS_NOTE = (
+    "Rooms: synthetic two-zone rooms, assumed and fitted to no measured room. "
+    "The sweep compares the split with the even command in them and ranks "
+    "no controller."
+)
+
+
 def print_report(effects: list[RoomEffect]) -> None:
     """Print how the split's effect depends on the room."""
     unbiased = [e for e in effects if reading_class(e.case) == UNBIASED_LABEL]
     cohort = f"cold TRV {UNBIASED_LABEL}"
+    print(ASSUMED_ROOMS_NOTE)
     _print_table("All rooms, steady, 0.5 K band", {"all": effects})
     _print_table(f"By zone spread, {cohort}", by_spread(unbiased))
     _print_table("By zone spread, any cold TRV bias", by_spread(effects))

@@ -16,8 +16,9 @@ from tests.benchmark.adapters.base import (
     ControllerFamily,
 )
 from tests.benchmark.adapters.mpc_adapter import MpcAdapter
-from tests.benchmark.multi_trv_plant import PROFILE_MULTI_SYMMETRIC, MultiTrvPlantState
+from tests.benchmark.metrics import compute_metrics
 from tests.benchmark.multi_trv_runner import (
+    group_in,
     make_multi_trv_adapter,
     run_multi_trv_scenario,
 )
@@ -29,11 +30,7 @@ from tests.benchmark.runner import (
     _SingleTrvFacade,
     run_scenario,
 )
-from tests.benchmark.scenarios import (
-    S01_SETPOINT_STEP_SMALL,
-    InitialConditions,
-    ScenarioConfig,
-)
+from tests.benchmark.scenarios import S01_SETPOINT_STEP_SMALL, ScenarioConfig
 from tests.benchmark.sensor import SensorParams
 
 
@@ -75,12 +72,11 @@ _COLD_ROOM_WINDOW_OPEN = ScenarioConfig(
     name="window_open_cold_room",
     description="Window open throughout, room 4 K below a 21 °C target",
     duration_minutes=20,
-    initial=InitialConditions(T_room=17.0, T_rad=17.0),
     plant=S01_SETPOINT_STEP_SMALL.plant,
     setpoint_schedule=schedules.constant(21.0),
     outdoor_schedule=schedules.constant(5.0),
     window_open_schedule=lambda _t: True,
-    stabilisation_min=0.0,
+    initial_room_temperature=17.0,
 )
 
 
@@ -99,12 +95,9 @@ def test_open_window_closes_the_valve_for_every_controller(controller):
 
 def test_open_window_closes_the_valve_on_a_multi_trv_plant():
     """The multi-TRV block drives the same loop and closes every radiator."""
-    plant = PROFILE_MULTI_SYMMETRIC
+    group = group_in(_COLD_ROOM_WINDOW_OPEN.plant, "symmetric")
     result = run_multi_trv_scenario(
-        make_multi_trv_adapter("pid", plant),
-        _COLD_ROOM_WINDOW_OPEN,
-        plant_params=plant,
-        initial_state=MultiTrvPlantState(T_room=17.0, T_rads=[17.0] * plant.n_trvs),
+        make_multi_trv_adapter("pid", group), _COLD_ROOM_WINDOW_OPEN, group
     )
     assert result.metrics.integral_valve_percent_minutes == 0.0
 
@@ -155,6 +148,29 @@ def test_open_window_overrides_the_valve_only_while_open():
     # The valve applied at minutes 4, 5, 9 and 10.
     applied = [seen[m + 1].last_valve_percent for m in (4, 5, 9, 10)]
     assert applied == [60.0, 0.0, 0.0, 60.0]
+
+
+def test_a_constant_command_through_a_window_writes_the_valve_never():
+    """The window is the TRV's mode, so the series marks it and the valve stays.
+
+    The plant gets a closed valve while the window is open, but Better
+    Thermostat switches the TRV off rather than writing 0 %, and the
+    command it sends after the window is the one it sent before.
+    """
+    scenario = replace(
+        _COLD_ROOM_WINDOW_OPEN,
+        window_open_schedule=schedules.pulse_bool(5 * 60.0, 10 * 60.0),
+    )
+    adapter = _ConstantValveAdapter(60.0)
+    plant = TwoStatePlant(scenario.plant, PlantState(T_room=17.0, T_rad=17.0))
+    facade = _SingleTrvFacade(plant, Actuator(ActuatorParams()))
+
+    series = _drive_adapter(
+        adapter, facade, scenario, 60.0, 15 * 60.0, handle_controller_restart=False
+    )
+
+    assert list(series.window_open) == [False] * 5 + [True] * 5 + [False] * 6
+    assert compute_metrics(series, transient_start_s=0.0).valve_write_count == 0
 
 
 class _RecordingActuator(Actuator):
@@ -306,15 +322,15 @@ def test_without_a_committed_reading_the_controller_sees_the_trv():
     scenario = replace(
         _COLD_ROOM_WINDOW_OPEN,
         window_open_schedule=None,
-        # A warm radiator, so the TRV reads well above the room.
-        initial=InitialConditions(T_room=17.0, T_rad=40.0),
         sensor_params=SensorParams(dropout_from_t_s=0.0, dropout_until_t_s=300.0),
     )
     adapter = _ConstantValveAdapter(100.0)
     run_scenario(adapter, scenario, step_s=60.0)
     first = adapter.seen[0]
     assert first.trv_temperature is not None
-    assert first.trv_temperature > first.raw_room_temperature + 1.0
+    # The room is held at 17 °C, so the radiator is warm and the TRV on it
+    # reads above the room.
+    assert first.trv_temperature > first.raw_room_temperature + 0.5
     assert first.room_temperature == first.trv_temperature
 
 

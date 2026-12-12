@@ -72,6 +72,10 @@ class BenchmarkOutput:
     setpoint_offset_K: float | None = None
     duty_cycle_percent: float | None = None
     diagnostics: dict[str, Any] = field(default_factory=dict)
+    # One command per TRV of a group, in place of ``valve_percent`` for the
+    # plant, from a reference that commands each TRV on its own;
+    # ``valve_percent`` then carries their mean.
+    valve_percent_per_trv: tuple[float, ...] | None = None
 
     def __post_init__(self) -> None:
         """Validate the one-output contract at the adapter boundary.

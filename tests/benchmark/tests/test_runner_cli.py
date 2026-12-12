@@ -16,18 +16,51 @@ import pytest
 from tests.benchmark import runner
 from tests.benchmark.adapters.base import ControllerAdapter
 from tests.benchmark.adapters.baselines import LinearPAdapter
+from tests.benchmark.metrics import MetricValues
 from tests.benchmark.plant import PlantParams
 from tests.benchmark.reporter import ScenarioResult
 from tests.benchmark.runner import main, run_scenario
-from tests.benchmark.scenarios import S01_SETPOINT_STEP_SMALL, ScenarioConfig
+from tests.benchmark.scenarios import (
+    ALL_SCENARIOS,
+    S01_SETPOINT_STEP_SMALL,
+    ScenarioConfig,
+    realised,
+)
 from tests.benchmark.sensor import REALISTIC_SENSOR_PARAMS, SensorParams
+
+_FLAT_METRICS = MetricValues(
+    max_overshoot_K=0.2,
+    max_undershoot_K=0.1,
+    settling_time_min=10.0,
+    steady_state_error_K=0.05,
+    rmse_tracking_K=0.1,
+    valve_cycle_count=10,
+    integral_valve_percent_minutes=100.0,
+    delivered_heat_K=0.1,
+    heat_per_kelvin_K=0.1,
+    total_valve_travel_percent=500.0,
+    valve_write_count=0,
+    valve_writes_per_day=0.0,
+    time_above_setpoint_K_h=0.1,
+    time_below_setpoint_K_h=0.1,
+    valve_sweet_spot_residency_percent=50.0,
+    settling_scored=True,
+    settling_window_min=24.0 * 60.0,
+    settling_error_K_h=0.0,
+    held_offset_K=0.0,
+    discomfort_K_h=0.0,
+    transient_duration_h=2.0,
+    run_duration_h=3.0,
+)
 
 
 def _run(argv: list[str]) -> tuple[int, str]:
+    """Run ``main`` in one process, on the gate's five rooms unless told otherwise."""
+    rooms = [] if {"--plant", "--rooms"} & set(argv) else ["--rooms", "gate"]
     buf_out = io.StringIO()
     buf_err = io.StringIO()
     with contextlib.redirect_stdout(buf_out), contextlib.redirect_stderr(buf_err):
-        rc = main(argv)
+        rc = main([*argv, *rooms, "--jobs", "1"])
     return rc, buf_out.getvalue() + buf_err.getvalue()
 
 
@@ -39,8 +72,6 @@ def test_main_single_controller_single_scenario():
             "linear_p",
             "--scenario",
             "S01_setpoint_step_small",
-            "--stabilisation-min",
-            "0",
             "--step-s",
             "60",
         ]
@@ -90,8 +121,6 @@ def test_main_per_scenario_flag_prints_detail_table():
             "S01_setpoint_step_small",
             "--scenario",
             "S02_setpoint_step_large",
-            "--stabilisation-min",
-            "0",
             "--step-s",
             "60",
             "--per-scenario",
@@ -101,6 +130,7 @@ def test_main_per_scenario_flag_prints_detail_table():
     assert "Per-scenario" in out
     assert "S01_setpoint_step_small" in out
     assert "S02_setpoint_step_large" in out
+    assert "Valve writes per day per TRV" in out
 
 
 def test_main_plant_override_runs_against_named_plant():
@@ -112,15 +142,34 @@ def test_main_plant_override_runs_against_named_plant():
             "--scenario",
             "S01_setpoint_step_small",
             "--plant",
-            "realistic",
-            "--stabilisation-min",
-            "0",
+            "underfloor",
             "--step-s",
             "60",
         ]
     )
-    # We assert rc=0 — the plant label only surfaces under --plant-sweep.
     assert rc == 0
+    assert "[plant=underfloor (assumed)]" in _out
+    assert "Assumed plant: these rows rank no controller." in _out
+    assert " *linear_p" not in _out
+
+
+def test_main_labels_a_measured_plant_measured_and_ranks_it():
+    rc, out = _run(
+        [
+            "--controller",
+            "linear_p",
+            "--scenario",
+            "S01_setpoint_step_small",
+            "--plant",
+            "measured_p10",
+            "--step-s",
+            "120",
+        ]
+    )
+    assert rc == 0
+    assert "[plant=measured_p10 (measured)]" in out
+    assert "rank no controller" not in out
+    assert " *linear_p" in out
 
 
 @pytest.mark.parametrize(
@@ -136,8 +185,6 @@ def test_main_accepts_each_user_profile(profile_name):
             "S01_setpoint_step_small",
             "--profile",
             profile_name,
-            "--stabilisation-min",
-            "0",
             "--step-s",
             "60",
         ]
@@ -146,24 +193,25 @@ def test_main_accepts_each_user_profile(profile_name):
     assert profile_name in out
 
 
-def test_main_multi_trv_block_runs():
-    """Main multi trv block runs."""
+def test_main_multi_trv_block_runs(monkeypatch: pytest.MonkeyPatch):
+    """--multi-trv prints a matrix and a headline per layout over the room set."""
+    monkeypatch.setitem(runner.ROOM_SETS, "gate", runner.ROOM_SETS["gate"][:1])
     rc, out = _run(
         [
             "--controller",
             "linear_p",
             "--scenario",
-            "S01_setpoint_step_small",
-            "--stabilisation-min",
-            "0",
+            "S07_outdoor_step_cold",
             "--step-s",
             "120",
             "--multi-trv",
         ]
     )
     assert rc == 0
-    # Multi-TRV emits an additional matrix block with one of the multi profiles.
-    assert "multi-symmetric" in out or "multi-asymmetric" in out
+    for layout in runner.MULTI_TRV_LAYOUTS:
+        assert f"[multi-TRV {layout}, mean over the 1 gate rooms]" in out
+    assert out.count("Headline") == 1 + len(runner.MULTI_TRV_LAYOUTS)
+    assert runner.MULTI_TRV_NOTE in out
 
 
 def test_main_plant_sweep_prints_cross_plant_summary():
@@ -174,8 +222,6 @@ def test_main_plant_sweep_prints_cross_plant_summary():
             "linear_p",
             "--scenario",
             "S01_setpoint_step_small",
-            "--stabilisation-min",
-            "0",
             "--step-s",
             "120",
             "--plant-sweep",
@@ -183,17 +229,9 @@ def test_main_plant_sweep_prints_cross_plant_summary():
     )
     assert rc == 0
     assert "Cross-plant" in out
-    # Per-plant labels appear.
-    assert "plant=realistic" in out
-    # All five DOE / realistic plants are represented.
-    for p in (
-        "realistic",
-        "doe_sfd_pre1980",
-        "doe_sfd_2004",
-        "doe_sfd_2010",
-        "doe_midrise_apt",
-    ):
-        assert p in out
+    # Every room of the set gets its own labelled matrix.
+    for room in runner.ROOM_SETS["gate"]:
+        assert f"[{room}]" in out
 
 
 def test_main_plant_all_keyword_runs_full_sweep():
@@ -206,8 +244,6 @@ def test_main_plant_all_keyword_runs_full_sweep():
             "S01_setpoint_step_small",
             "--plant",
             "all",
-            "--stabilisation-min",
-            "0",
             "--step-s",
             "120",
         ]
@@ -257,13 +293,9 @@ def test_run_scenario_rejects_non_positive_step_s():
         run_scenario(LinearPAdapter(), S01_SETPOINT_STEP_SMALL, step_s=0.0)
 
 
-def test_main_multi_trv_excludes_restart_scenarios():
-    """The multi-TRV block skips scenarios whose restart cannot fire.
-
-    The multi-TRV driver runs with ``handle_controller_restart=False``,
-    so a restart scenario would silently measure a run without its
-    defining event; the runner excludes it and says so.
-    """
+def test_main_multi_trv_runs_restart_scenarios(monkeypatch: pytest.MonkeyPatch):
+    """A restart scenario runs on a TRV group as on a single radiator."""
+    monkeypatch.setitem(runner.ROOM_SETS, "gate", runner.ROOM_SETS["gate"][:1])
     rc, out = _run(
         [
             "--multi-trv",
@@ -271,11 +303,22 @@ def test_main_multi_trv_excludes_restart_scenarios():
             "S24_controller_restart",
             "--controller",
             "linear_p",
+            "--step-s",
+            "120",
         ]
     )
     assert rc == 0
-    assert "[multi-TRV]" not in out
-    assert "no eligible scenarios" in out
+    assert "[multi-TRV symmetric" in out
+
+
+@pytest.mark.parametrize(
+    "extra", [["--plant", "measured_p50"], ["--plant-sweep"]], ids=["plant", "sweep"]
+)
+def test_main_multi_trv_needs_a_room_set(extra: list[str]):
+    """A TRV group splits the radiator of each room in a room set."""
+    rc, out = _run(["--controller", "linear_p", "--multi-trv", *extra])
+    assert rc == 2
+    assert "--multi-trv needs a room set" in out
 
 
 def test_main_seeds_prints_the_mean_and_the_spread():
@@ -285,8 +328,6 @@ def test_main_seeds_prints_the_mean_and_the_spread():
             "linear_p",
             "--scenario",
             "S01_setpoint_step_small",
-            "--stabilisation-min",
-            "0",
             "--step-s",
             "60",
             "--seeds",
@@ -297,15 +338,11 @@ def test_main_seeds_prints_the_mean_and_the_spread():
     assert rc == 0
     assert "mean of 2 noise seeds" in out
     assert "Per-scenario spread (max − min) over 2 seeds" in out
+    assert "Valve writes per day per TRV, mean of 2 noise seeds" in out
 
 
 @pytest.mark.parametrize(
-    "extra",
-    [
-        ["--seeds", "0"],
-        ["--seeds", "2", "--plant", "standard"],
-        ["--seeds", "2", "--multi-trv"],
-    ],
+    "extra", [["--seeds", "0"], ["--seeds", "2", "--plant", "measured_p50"]]
 )
 def test_main_rejects_unusable_seeds(extra: list[str]):
     rc, out = _run(["--controller", "linear_p", *extra])
@@ -324,14 +361,56 @@ def test_a_noise_seed_draws_another_realisation():
     assert other.metrics != base.metrics
 
 
+def _window_opening_minutes(scenario: ScenarioConfig) -> list[float]:
+    schedule = scenario.window_open_schedule
+    assert schedule is not None
+    return [
+        minute
+        for minute in range(scenario.duration_minutes)
+        if schedule(minute * 60.0) and not schedule((minute - 1) * 60.0)
+    ]
+
+
+def test_a_realisation_draws_its_own_windows_and_weather():
+    """Realisation 0 is the scenario as listed; another draws new events."""
+    windows = ALL_SCENARIOS["S21_stochastic_windows"]
+    assert realised(windows, 0) is windows
+    openings = {
+        realisation: _window_opening_minutes(realised(windows, realisation))
+        for realisation in (0, 1, 1000)
+    }
+    assert len({tuple(minutes) for minutes in openings.values()}) == 3
+    assert all(len(minutes) == 3 for minutes in openings.values())
+    assert realised(windows, 1000).noise_seed == 1000
+
+    hours = [h * 3600.0 for h in range(168)]
+    for name in ("S37_winter_week_humid_continental", "S38_winter_week_semi_arid"):
+        week = ALL_SCENARIOS[name]
+        own = [week.outdoor_schedule(t) for t in hours]
+        other = [realised(week, 1000).outdoor_schedule(t) for t in hours]
+        assert other != own
+    # S40 is S39 with hot-water pauses in every realisation.
+    curve, hot_water = (
+        realised(ALL_SCENARIOS[name], 1000)
+        for name in ("S39_heat_pump_heating_curve", "S40_heat_pump_hot_water")
+    )
+    assert [curve.outdoor_schedule(t) for t in hours] == [
+        hot_water.outdoor_schedule(t) for t in hours
+    ]
+    flow = curve.flow_temperature_schedule
+    own_flow = ALL_SCENARIOS["S39_heat_pump_heating_curve"].flow_temperature_schedule
+    assert flow is not None and own_flow is not None
+    assert [flow(t) for t in hours] != [own_flow(t) for t in hours]
+
+
 @pytest.mark.parametrize("seeds", ["1", "2"])
 def test_main_hands_the_sensor_flags_to_every_run(
     monkeypatch: pytest.MonkeyPatch, seeds: str
 ) -> None:
-    """Every controller and oracle run gets the overridden sensor.
+    """Every controller run gets the overridden sensor and ``learned_sensor``.
 
-    Controller runs also get ``learned_sensor``; the second seed takes the
-    same path.
+    The reference runs read the true room, so they run once, with the
+    scenario's own sensor, and serve every seed.
     """
     seen: list[tuple[SensorParams | None, bool]] = []
     real_run = runner.run_scenario
@@ -341,7 +420,6 @@ def test_main_hands_the_sensor_flags_to_every_run(
         scenario: ScenarioConfig,
         *,
         step_s: float,
-        stabilisation_min: float,
         plant_params: PlantParams | None = None,
         learned_sensor: bool = False,
     ) -> ScenarioResult:
@@ -351,7 +429,6 @@ def test_main_hands_the_sensor_flags_to_every_run(
             scenario,
             step_s=step_s,
             plant_params=plant_params,
-            stabilisation_min=stabilisation_min,
             learned_sensor=learned_sensor,
         )
 
@@ -362,8 +439,6 @@ def test_main_hands_the_sensor_flags_to_every_run(
             "linear_p",
             "--scenario",
             "S01_setpoint_step_small",
-            "--stabilisation-min",
-            "0",
             "--step-s",
             "60",
             "--seeds",
@@ -384,8 +459,11 @@ def test_main_hands_the_sensor_flags_to_every_run(
         report_threshold_K=0.5,
         heartbeat_s=1800.0,
     )
-    # One oracle and one controller run per seed.
-    assert seen == [(expected, False), (expected, True)] * int(seeds)
+    # The reference runs per room, then one controller run per
+    # room and seed.
+    first_seed = [(None, False)] * len(runner.ORACLE_RUNS) + [(expected, True)]
+    rooms = len(runner.ROOM_SETS["gate"])
+    assert seen == first_seed * rooms + [(expected, True)] * (rooms * (int(seeds) - 1))
 
 
 @pytest.mark.parametrize(
@@ -396,7 +474,6 @@ def test_main_hands_the_sensor_flags_to_every_run(
         pytest.param(["--heartbeat-s", "inf"], id="infinite-heartbeat"),
         pytest.param(["--report-threshold", "-0.1"], id="negative-threshold"),
         pytest.param(["--heartbeat-s", "-1"], id="negative-heartbeat"),
-        pytest.param(["--learned-sensor", "--multi-trv"], id="multi-trv"),
         pytest.param(["--report-threshold", "0.5", "--plant-sweep"], id="plant-sweep"),
     ],
 )
@@ -405,3 +482,147 @@ def test_main_rejects_unusable_sensor_flags(extra: list[str]) -> None:
     rc, out = _run(["--controller", "linear_p", *extra])
     assert rc == 2
     assert "--sensor-noise, --report-threshold" in out
+
+
+def test_main_rejects_no_workers() -> None:
+    """--jobs below one exits with code 2."""
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+        rc = main(["--controller", "linear_p", "--jobs", "0"])
+    assert rc == 2
+    assert "--jobs" in buf.getvalue()
+
+
+def test_workers_change_nothing() -> None:
+    """The default matrix in worker processes prints what one process prints."""
+    argv = [
+        "--controller",
+        "linear_p",
+        "--scenario",
+        "S01_setpoint_step_small",
+        "--scenario",
+        "S05_slow_radiator",
+        "--step-s",
+        "120",
+        "--rooms",
+        "gate",
+        "--per-room",
+    ]
+    outputs = []
+    for jobs in ("1", "2"):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            assert main([*argv, "--jobs", jobs]) == 0
+        outputs.append(buf.getvalue())
+    assert outputs[0] == outputs[1]
+    assert "mean over the 5 gate rooms" in outputs[0]
+    assert "Per room" in outputs[0]
+    # S05 pins its own plant: it runs apart and stays out of the headline.
+    assert "Headline: overall mean over 5 rooms × 1 scenarios" in outputs[0]
+    assert runner.OWN_PLANTS_NOTE in outputs[0]
+
+
+def test_main_runs_the_training_rooms_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without --rooms or --plant the matrix runs every training room."""
+    seen: list[str | None] = []
+
+    def _record(cell: runner._Cell) -> ScenarioResult:
+        seen.append(cell.plant)
+        return ScenarioResult(cell.controller, cell.scenario, _FLAT_METRICS)
+
+    monkeypatch.setattr(runner, "_run_cell", _record)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        assert (
+            main(
+                [
+                    "--controller",
+                    "linear_p",
+                    "--scenario",
+                    "S01_setpoint_step_small",
+                    "--jobs",
+                    "1",
+                ]
+            )
+            == 0
+        )
+    assert set(seen) == set(runner.ROOM_SETS["train"])
+    assert "mean over the 26 training rooms" in buf.getvalue()
+
+
+def test_main_reminds_a_holdout_run_of_its_rule() -> None:
+    rc, out = _run(
+        [
+            "--controller",
+            "linear_p",
+            "--scenario",
+            "S07_outdoor_step_cold",
+            "--step-s",
+            "120",
+            "--rooms",
+            "holdout",
+        ]
+    )
+    assert rc == 0
+    assert runner.HOLDOUT_RULE in out
+    assert "mean over the 26 holdout rooms" in out
+
+
+def test_main_compares_two_controllers() -> None:
+    """--compare alone runs the pair and prints its difference and verdict."""
+    rc, out = _run(
+        [
+            "--compare",
+            "linear_p",
+            "bangbang",
+            "--scenario",
+            "S07_outdoor_step_cold",
+            "--step-s",
+            "120",
+        ]
+    )
+    assert rc == 0
+    requested = out.split("Requested comparisons")[1].strip().splitlines()
+    assert requested[0].startswith("linear_p − bangbang  ")
+    assert requested[0].endswith(("better", "worse", "not distinguishable"))
+    # Then the pair in each dimension, on the same draws.
+    for line, dimension in zip(
+        requested[1:4], ("comfort", "actuator", "energy"), strict=True
+    ):
+        assert line.strip().startswith(f"linear_p − bangbang ({dimension})  ")
+    assert "default" not in out.split("Headline")[1]
+
+
+@pytest.mark.parametrize(
+    ("argv", "message"),
+    [
+        pytest.param(
+            ["--rooms", "train", "--plant", "measured_p50"],
+            "--rooms cannot be combined with --plant",
+            id="rooms-and-plant",
+        ),
+        pytest.param(
+            ["--compare", "pid", "tpi", "--plant", "measured_p50"],
+            "--compare needs a room set",
+            id="compare-on-a-plant",
+        ),
+        pytest.param(
+            ["--compare", "pid+indirect_tado", "pid+indirect_bosch"],
+            "both report as pid+indirect_trv",
+            id="compare-one-row",
+        ),
+        pytest.param(
+            ["--compare", "pid", "no_such_controller"],
+            "Unknown controller",
+            id="compare-unknown",
+        ),
+    ],
+)
+def test_main_rejects_unusable_room_and_compare_flags(
+    argv: list[str], message: str
+) -> None:
+    rc, out = _run(argv)
+    assert rc == 2
+    assert message in out

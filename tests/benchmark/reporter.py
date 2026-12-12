@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 import math
 import statistics
 
+from .bootstrap import CONFIDENCE, ClusteredBootstrap, Comparison, Grid
 from .metrics import MetricValues
 from .scoring import DimensionScores, UserProfile, compute_scores
 
@@ -71,11 +72,11 @@ def score_results(
     oracle_per_scenario: Mapping[tuple[str, str], MetricValues],
     profile: UserProfile,
 ) -> list[ScoredResult]:
-    """Compute per-(controller, scenario) scores against the Oracle baseline.
+    """Compute per-(controller, scenario) scores against the reference.
 
     ``oracle_per_scenario`` is keyed by ``(block_label, scenario_name)`` so
     the same physical scenario evaluated under multiple plant overrides
-    gets its own Oracle reference.
+    gets its own reference.
     """
     out: list[ScoredResult] = []
     for label, block in results.items():
@@ -99,7 +100,12 @@ def score_results(
 def average_over_seeds(
     per_seed: list[list[ScoredResult]],
 ) -> tuple[list[ScoredResult], list[ScoredResult]]:
-    """Average each (block, controller, scenario) cell over several noise seeds.
+    """Average each cell over several noise seeds.
+
+    Every seed lists the same cells in the same order, and a cell is its
+    position in that list. Two runs that share a block, controller label
+    and scenario stay two cells: the vendor presets of an indirect TRV all
+    carry the label ``<inner>+indirect_trv``.
 
     Parameters
     ----------
@@ -110,17 +116,23 @@ def average_over_seeds(
     Returns
     -------
     tuple of list of ScoredResult
-        The cells with their scores averaged over the seeds, and the same
-        cells carrying each score's spread (max − min) instead.
+        The cells with their scores and valve writes per day averaged over
+        the seeds, and the same cells carrying each score's spread
+        (max − min) instead.
+
+    Raises
+    ------
+    ValueError
+        If the seeds do not list the same cells in the same order.
     """
-    cells: dict[tuple[str, str, str], list[ScoredResult]] = {}
-    for run in per_seed:
-        for sr in run:
-            key = (sr.block_label, sr.controller, sr.scenario)
-            cells.setdefault(key, []).append(sr)
+    cells = list(zip(*per_seed, strict=True))
+    for group in cells:
+        labels = {(sr.block_label, sr.controller, sr.scenario) for sr in group}
+        if len(labels) != 1:
+            raise ValueError(f"seeds list different cells: {sorted(labels)}")
     means: list[ScoredResult] = []
     spreads: list[ScoredResult] = []
-    for group in cells.values():
+    for group in cells:
         dims = {
             d: [getattr(sr.scores, d) for sr in group]
             for d in ("comfort", "actuator", "energy", "overall")
@@ -129,6 +141,12 @@ def average_over_seeds(
         means.append(
             replace(
                 first,
+                metrics=replace(
+                    first.metrics,
+                    valve_writes_per_day=statistics.mean(
+                        sr.metrics.valve_writes_per_day for sr in group
+                    ),
+                ),
                 scores=DimensionScores(
                     **{d: statistics.mean(v) for d, v in dims.items()}
                 ),
@@ -154,13 +172,17 @@ def _stdev(values: list[float]) -> float:
     return statistics.pstdev(finite) if len(finite) >= 2 else 0.0
 
 
-def render_score_matrix(scored: list[ScoredResult], profile: UserProfile) -> str:
+def render_score_matrix(
+    scored: list[ScoredResult], profile: UserProfile, *, ranks: bool = True
+) -> str:
     """Per-controller mean (comfort, actuator, energy, overall) ranking.
 
     Each metric column is followed by a ``σ`` column — the population
     standard deviation of that metric across the controller's scenarios.
     High σ means the mean hides big per-scenario swings (one bad
-    scenario dragging the row down, or vice versa).
+    scenario dragging the row down, or vice versa). With ``ranks`` false
+    the plant is assumed: the rows carry no best marker and the header
+    says they rank nothing.
     """
     by_ctrl: dict[str, list[ScoredResult]] = {}
     for sr in scored:
@@ -195,10 +217,15 @@ def render_score_matrix(scored: list[ScoredResult], profile: UserProfile) -> str
         f"Score matrix — user profile: {profile.name} "
         f"(w_c={profile.w_comfort}, w_a={profile.w_actuator}, w_e={profile.w_energy})"
     )
-    lines.append("Scores are 0..1, oracle-normalised; 1.0 = oracle-equivalent.")
+    lines.append(
+        "Scores are 0..1 against the reference: comfort 1.0 = the clairvoyant "
+        "bound, actuator and energy 1.0 = the oracle without foresight."
+    )
     lines.append(
         "σ = population stdev across scenarios (lower = steadier per dimension)."
     )
+    if not ranks:
+        lines.append("Assumed plant: these rows rank no controller.")
     lines.append("=" * width)
     lines.append(
         f"  {'controller':<18}"
@@ -210,7 +237,7 @@ def render_score_matrix(scored: list[ScoredResult], profile: UserProfile) -> str
     )
     lines.append("  " + "-" * (width - 4))
     for row in rows:
-        marker = " *" if row.controller == rows[0].controller else "  "
+        marker = " *" if ranks and row.controller == rows[0].controller else "  "
         lines.append(
             f"{marker}{row.controller:<18}"
             f"{row.overall_mean:>9.3f}{row.overall_stdev:>7.3f}"
@@ -224,12 +251,15 @@ def render_score_matrix(scored: list[ScoredResult], profile: UserProfile) -> str
 
 
 def render_plant_sweep(
-    scored_per_plant: Mapping[str, list[ScoredResult]], profile: UserProfile
+    scored_per_plant: Mapping[str, list[ScoredResult]],
+    profile: UserProfile,
+    title: str = "Cross-plant overall",
 ) -> str:
     """Cross-plant overall-score matrix — one column per plant.
 
     Each cell is the controller's mean overall score on that plant.
-    Rows are sorted by the mean across all plants.
+    Rows are sorted by the mean across all plants; ``title`` heads the
+    table.
     """
     plant_names = list(scored_per_plant.keys())
     controllers: list[str] = []
@@ -269,7 +299,7 @@ def render_plant_sweep(
     )
     header_cells = "".join(f"{p[:13]:>14}" for p in plant_names)
     lines.append(
-        f"Cross-plant overall — profile: {profile.name}  "
+        f"{title} — profile: {profile.name}  "
         f"({len(plant_names)} plants × {scenario_count} scenarios)"
     )
     lines.append(
@@ -323,4 +353,157 @@ def render_per_scenario(
             f"{by_scen[scen].get(c, float('nan')):>10.3f}" for c in controllers
         )
         lines.append(f"  {scen:<34}{cells}")
+    return "\n".join(lines)
+
+
+def render_valve_writes(scored: list[ScoredResult], title: str | None = None) -> str:
+    """Render valve writes per day as a controller × scenario matrix.
+
+    Writes per day count the radio commands one TRV receives (see
+    :func:`tests.benchmark.metrics._compute_valve_writes`). Below the
+    scenario rows, each controller's median, 90th percentile and maximum
+    over the scenarios summarise the matrix. Rows are keyed like
+    :func:`render_per_scenario`.
+
+    Parameters
+    ----------
+    scored : list of ScoredResult
+        The cells to render.
+    title : str or None
+        Heading; defaults to ``Valve writes per day per TRV``.
+
+    Returns
+    -------
+    str
+        The rendered table.
+    """
+    labels = {sr.block_label for sr in scored}
+    qualify = len(labels) > 1
+    by_scen: dict[str, dict[str, float]] = {}
+    controllers: list[str] = []
+    for sr in scored:
+        row_key = f"{sr.scenario} [{sr.block_label}]" if qualify else sr.scenario
+        by_scen.setdefault(row_key, {})[sr.controller] = sr.metrics.valve_writes_per_day
+        if sr.controller not in controllers:
+            controllers.append(sr.controller)
+
+    lines: list[str] = ["", title or "Valve writes per day per TRV"]
+    header = f"  {'scenario':<34}" + "".join(f"{c[:9]:>10}" for c in controllers)
+    lines.append(header)
+    lines.append("  " + "-" * (len(header) - 2))
+    for scen in sorted(by_scen):
+        cells = "".join(
+            f"{by_scen[scen].get(c, float('nan')):>10.1f}" for c in controllers
+        )
+        lines.append(f"  {scen:<34}{cells}")
+    lines.append("  " + "-" * (len(header) - 2))
+    columns = {
+        c: sorted(row[c] for row in by_scen.values() if c in row) for c in controllers
+    }
+    for name, pick in (("median", statistics.median), ("p90", _p90), ("max", max)):
+        cells = "".join(f"{pick(columns[c]):>10.1f}" for c in controllers)
+        lines.append(f"  {name:<34}{cells}")
+    return "\n".join(lines)
+
+
+def _p90(values: list[float]) -> float:
+    """Return the 90th percentile by linear interpolation between ranks."""
+    ordered = sorted(values)
+    if len(ordered) == 1:
+        return ordered[0]
+    return statistics.quantiles(ordered, n=10, method="inclusive")[-1]
+
+
+# -----------------------------------------------------------------------------
+# Headline with confidence intervals
+# -----------------------------------------------------------------------------
+
+
+def score_grids(
+    scored: Iterable[ScoredResult], dimension: str = "overall"
+) -> dict[str, Grid]:
+    """Return each controller's score per (block label, scenario) cell.
+
+    Cells a controller label holds more than once (the vendor presets of
+    an indirect TRV) take their mean, as its matrix row does.
+    """
+    cells: dict[str, dict[tuple[str, str], list[float]]] = {}
+    for sr in scored:
+        cells.setdefault(sr.controller, {}).setdefault(
+            (sr.block_label, sr.scenario), []
+        ).append(getattr(sr.scores, dimension))
+    return {
+        controller: {cell: statistics.fmean(v) for cell, v in by_cell.items()}
+        for controller, by_cell in cells.items()
+    }
+
+
+def _percent() -> str:
+    return f"{CONFIDENCE * 100:.0f} %"
+
+
+def render_comparison(comparison: Comparison, dimension: str = "") -> str:
+    """Render one comparison as ``A − B  +d [low, high]  verdict``.
+
+    A ``dimension`` other than the overall score is named after the pair.
+    """
+    d = comparison.difference
+    label = f" ({dimension})" if dimension else ""
+    return (
+        f"  {comparison.first} − {comparison.second}{label}  "
+        f"{d.estimate:+.3f} [{d.low:+.3f}, {d.high:+.3f}]  {comparison.verdict}"
+    )
+
+
+def render_headline(
+    grids: Mapping[str, Grid],
+    bootstrap: ClusteredBootstrap,
+    *,
+    compare: Sequence[tuple[str, str]] = (),
+    dimensions: Mapping[str, Mapping[str, Grid]] | None = None,
+) -> str:
+    """Render each controller's mean with its interval and the comparisons.
+
+    The rows rank by the mean; under them each controller is compared with
+    the one ranked next below it, and then every pair in ``compare``, in
+    the overall score and in each dimension of ``dimensions`` (each
+    controller's grid per dimension name), on the same draws.
+    """
+    intervals = {name: bootstrap.interval(grid) for name, grid in grids.items()}
+    ranked = sorted(intervals, key=lambda name: -intervals[name].estimate)
+    width = max(len(name) for name in [*ranked, "controller"]) + 2
+    lines = [
+        "",
+        f"Headline: overall mean over {len(bootstrap.rooms)} rooms × "
+        f"{len(bootstrap.scenarios)} scenarios, {_percent()} interval from a "
+        f"paired bootstrap over the rooms' {bootstrap.homes} homes and the "
+        f"scenarios ({bootstrap.resamples} draws, seeds averaged in each cell)",
+        f"  {'controller':<{width}}{'overall':>8}  {_percent()} interval",
+    ]
+    for name in ranked:
+        i = intervals[name]
+        lines.append(
+            f"  {name:<{width}}{i.estimate:>8.3f}  [{i.low:.3f}, {i.high:.3f}]"
+        )
+    if len(ranked) > 1:
+        lines.append("")
+        lines.append(
+            "Adjacent ranks: difference in overall, its interval, and whether "
+            "the first is better, worse or not distinguishable"
+        )
+        lines.extend(
+            render_comparison(bootstrap.compare(first, second, grids))
+            for first, second in zip(ranked, ranked[1:], strict=False)
+        )
+    if compare:
+        lines.append("")
+        lines.append("Requested comparisons")
+        for first, second in compare:
+            lines.append(render_comparison(bootstrap.compare(first, second, grids)))
+            for dimension, by_controller in (dimensions or {}).items():
+                lines.append(
+                    render_comparison(
+                        bootstrap.compare(first, second, by_controller), dimension
+                    )
+                )
     return "\n".join(lines)

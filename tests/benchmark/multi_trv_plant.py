@@ -1,15 +1,21 @@
 """Multi-TRV plant model.
 
 N parallel radiators feed one room. Each radiator has its own valve
-position, gain and room-coupling.
+position, gain and room-coupling; each sits behind a TRV of its own
+(:class:`TrvGroup`), whose valve turns a command into its flow.
 
 The room equation is identical to :class:`TwoStatePlant` — heat in from
-all radiators, heat out to outdoor, plus an optional disturbance term.
+all radiators, heat out to outdoor (RC2) or to a wall mass that loses it
+to outdoor (RC3, ``tau_wall_min > 0``), plus an optional disturbance term.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+import math
+
+from .actuator import Actuator, ActuatorParams
+from .plant import PlantParams, wall_temperature_at_rest
 
 
 @dataclass
@@ -22,11 +28,9 @@ class MultiTrvPlantParams:
     gain_heaters: list[float] = field(default_factory=lambda: [2.0, 2.0, 2.0])
     coupling_rad_room: list[float] = field(default_factory=lambda: [1.0, 1.0, 1.0])
     T_water: float = 65.0
-    # Per-TRV deadband: commands strictly below this percent are zeroed
-    # for that TRV. Empty list = no deadband. Models heterogeneous
-    # hardware sharing one room (e.g. one Sonoff TRVZB pre-FW 1.3 with a
-    # 22 % deadband mixed with two normal TRVs).
-    deadband_pcts_per_trv: list[float] = field(default_factory=list)
+    # RC3 wall layer (opt-in via ``tau_wall_min > 0``), as in ``PlantParams``.
+    tau_wall_min: float = 0.0
+    r_room_wall: float = 1.0
 
     def __post_init__(self) -> None:
         """Reject non-physical parameters that would crash the integrator.
@@ -35,8 +39,8 @@ class MultiTrvPlantParams:
         ------
         ValueError
             If ``n_trvs`` is not positive, a time constant the integrator
-            divides by is not positive, or a deadband percent is outside
-            ``[0, 100]``.
+            divides by is not positive, or a wall layer has no positive
+            room-wall coupling.
         """
         if self.n_trvs < 1:
             raise ValueError(
@@ -47,19 +51,27 @@ class MultiTrvPlantParams:
                 "MultiTrvPlantParams tau_room_min and tau_rad_min must be > 0, got "
                 f"tau_room_min={self.tau_room_min}, tau_rad_min={self.tau_rad_min}"
             )
-        if any(not 0.0 <= d <= 100.0 for d in self.deadband_pcts_per_trv):
+        if self.tau_wall_min < 0.0 or (
+            self.tau_wall_min > 0.0 and self.r_room_wall <= 0.0
+        ):
             raise ValueError(
-                "MultiTrvPlantParams deadband_pcts_per_trv must be within [0, 100], "
-                f"got {self.deadband_pcts_per_trv}"
+                "MultiTrvPlantParams needs tau_wall_min >= 0 and, with a wall, "
+                f"r_room_wall > 0, got tau_wall_min={self.tau_wall_min}, "
+                f"r_room_wall={self.r_room_wall}"
             )
 
 
 @dataclass
 class MultiTrvPlantState:
-    """Mutable simulator state for a multi-TRV plant."""
+    """Mutable simulator state for a multi-TRV plant.
+
+    ``T_wall`` only matters with a wall layer; the plant starts it at the
+    room temperature when it is ``None``.
+    """
 
     T_room: float
     T_rads: list[float]
+    T_wall: float | None = None
 
 
 class MultiTrvPlant:
@@ -77,15 +89,11 @@ class MultiTrvPlant:
             raise ValueError("gain_heaters length must equal n_trvs")
         if len(params.coupling_rad_room) != params.n_trvs:
             raise ValueError("coupling_rad_room length must equal n_trvs")
-        if params.deadband_pcts_per_trv and (
-            len(params.deadband_pcts_per_trv) != params.n_trvs
-        ):
-            raise ValueError(
-                "deadband_pcts_per_trv must be empty or have length n_trvs"
-            )
         self.params = params
         self.state = MultiTrvPlantState(
-            T_room=initial.T_room, T_rads=list(initial.T_rads)
+            T_room=initial.T_room,
+            T_rads=list(initial.T_rads),
+            T_wall=initial.T_room if initial.T_wall is None else initial.T_wall,
         )
 
     @property
@@ -130,8 +138,6 @@ class MultiTrvPlant:
         Q_to_room = 0.0
         for i in range(p.n_trvs):
             u_i = max(0.0, min(1.0, u_per_trv[i]))
-            if p.deadband_pcts_per_trv and (u_i * 100.0) < p.deadband_pcts_per_trv[i]:
-                u_i = 0.0
             heat_in = (
                 p.gain_heaters[i] * u_i * (T_water - s.T_rads[i])
                 if heat_delivered
@@ -142,7 +148,15 @@ class MultiTrvPlant:
             dT_rads.append(dT_rad)
             Q_to_room += p.coupling_rad_room[i] * (s.T_rads[i] - s.T_room)
 
-        dT_room = (Q_to_room - (s.T_room - T_outdoor)) / p.tau_room_min
+        wall = s.T_room if s.T_wall is None else s.T_wall
+        if p.tau_wall_min > 0.0:
+            dT_room = (Q_to_room - p.r_room_wall * (s.T_room - wall)) / p.tau_room_min
+            dT_wall = (
+                p.r_room_wall * (s.T_room - wall) - (wall - T_outdoor)
+            ) / p.tau_wall_min
+            s.T_wall = wall + dT_wall * dt_min
+        else:
+            dT_room = (Q_to_room - (s.T_room - T_outdoor)) / p.tau_room_min
 
         for i in range(p.n_trvs):
             s.T_rads[i] += dT_rads[i] * dt_min
@@ -150,39 +164,179 @@ class MultiTrvPlant:
         return s
 
 
-# --- Pre-tuned multi-TRV profiles ---
+@dataclass(frozen=True)
+class TrvGroup:
+    """Radiators sharing one room, each behind a TRV with its own valve.
+
+    ``valves[i]`` turns the command TRV ``i`` receives into the flow
+    through radiator ``i``.
+    """
+
+    plant: MultiTrvPlantParams
+    valves: tuple[ActuatorParams, ...]
+
+    def __post_init__(self) -> None:
+        """Reject a group whose valves do not match its radiators.
+
+        Raises
+        ------
+        ValueError
+            If there is not one valve per radiator.
+        """
+        if len(self.valves) != self.plant.n_trvs:
+            raise ValueError(
+                f"TrvGroup has {len(self.valves)} valves for "
+                f"{self.plant.n_trvs} radiators"
+            )
 
 
-PROFILE_MULTI_SYMMETRIC = MultiTrvPlantParams(
-    n_trvs=3,
-    tau_room_min=480.0,
-    tau_rad_min=15.0,
-    gain_heaters=[2.0, 2.0, 2.0],
-    coupling_rad_room=[1.0, 1.0, 1.0],
-    T_water=65.0,
-)
+@dataclass(frozen=True)
+class TrvLayout:
+    """How a room's radiator is split over the TRVs of a group.
 
-PROFILE_MULTI_ASYMMETRIC = MultiTrvPlantParams(
-    n_trvs=3,
-    tau_room_min=480.0,
-    tau_rad_min=15.0,
-    # One smaller radiator in a cold corner, one normal, one bigger near the
-    # warmest area.
-    gain_heaters=[1.5, 2.0, 2.5],
-    coupling_rad_room=[0.8, 1.0, 1.2],
-    T_water=65.0,
-)
+    Per radiator: its share of the room's radiator-room coupling (the
+    shares sum to 1, so the group gives the room what its single radiator
+    gave), its heater gain relative to the room's, and the command below
+    which its TRV keeps the valve shut.
+    """
+
+    coupling_shares: tuple[float, ...]
+    gain_factors: tuple[float, ...]
+    deadband_percents: tuple[float, ...]
 
 
-# Heterogeneous hardware: same RC parameters as SYMMETRIC, but the
-# middle TRV is a Sonoff TRVZB pre-FW 1.3 with a 22 % internal deadband
-# — small valve commands are completely ignored by that one TRV.
-PROFILE_MULTI_HETEROGENEOUS = MultiTrvPlantParams(
-    n_trvs=3,
-    tau_room_min=480.0,
-    tau_rad_min=15.0,
-    gain_heaters=[2.0, 2.0, 2.0],
-    coupling_rad_room=[1.0, 1.0, 1.0],
-    T_water=65.0,
-    deadband_pcts_per_trv=[2.0, 22.0, 2.0],
-)
+#: The layouts a multi-TRV matrix runs, all assumed: three equal
+#: radiators; a small radiator with a weak valve in a cold corner, a
+#: middle one and a large one with a strong valve; and three equal
+#: radiators whose middle TRV ignores commands below 22 %, as a Sonoff
+#: TRVZB before firmware 1.3 does.
+TRV_LAYOUTS: dict[str, TrvLayout] = {
+    "symmetric": TrvLayout((1 / 3, 1 / 3, 1 / 3), (1.0, 1.0, 1.0), (0.0, 0.0, 0.0)),
+    "asymmetric": TrvLayout(
+        (0.8 / 3, 1 / 3, 1.2 / 3), (0.75, 1.0, 1.25), (0.0, 0.0, 0.0)
+    ),
+    "heterogeneous": TrvLayout(
+        (1 / 3, 1 / 3, 1 / 3), (1.0, 1.0, 1.0), (0.0, 22.0, 0.0)
+    ),
+}
+
+
+def trv_group(room: PlantParams, valve: ActuatorParams, layout: str) -> TrvGroup:
+    """Return the group that splits ``room``'s radiator by the named layout.
+
+    The room, its wall, the radiators' time constant and the flow
+    temperature are the room's; every TRV has the room's valve
+    characteristic plus its layout's deadband.
+
+    Raises
+    ------
+    KeyError
+        If ``layout`` names no :data:`TRV_LAYOUTS` entry.
+    """
+    shape = TRV_LAYOUTS[layout]
+    n = len(shape.coupling_shares)
+    return TrvGroup(
+        plant=MultiTrvPlantParams(
+            n_trvs=n,
+            tau_room_min=room.tau_room_min,
+            tau_rad_min=room.tau_rad_min,
+            gain_heaters=[room.gain_heater * f for f in shape.gain_factors],
+            coupling_rad_room=[
+                room.coupling_rad_room * share for share in shape.coupling_shares
+            ],
+            T_water=room.T_water,
+            tau_wall_min=room.tau_wall_min,
+            r_room_wall=room.r_room_wall,
+        ),
+        valves=tuple(
+            replace(valve, deadband_percent=max(valve.deadband_percent, deadband))
+            for deadband in shape.deadband_percents
+        ),
+    )
+
+
+def group_holding_state(
+    group: TrvGroup,
+    T_room: float,
+    T_outdoor: float,
+    flow_temperature: float | None = None,
+    Q_K_per_min: float = 0.0,
+) -> tuple[MultiTrvPlantState, tuple[float, ...]]:
+    """Return the steady state that holds the room at ``T_room``, and each TRV's command.
+
+    Every TRV gets the same command, as Better Thermostat sends a group's
+    command to each of its TRVs, found by bisection. Where a deadband makes
+    the heat jump past what the room needs as its TRV opens, the TRVs with
+    a deadband stay shut and the others hold the room alone. Where no
+    command holds ``T_room``, the state is where the fully open or the
+    closed valves leave the room, as :func:`plant.holding_state` does for
+    one radiator.
+    """
+    p = group.plant
+    T_water = p.T_water if flow_temperature is None else flow_temperature
+    rc3 = p.tau_wall_min > 0.0
+    loss_share = p.r_room_wall / (1.0 + p.r_room_wall) if rc3 else 1.0
+    needed = loss_share * (T_room - T_outdoor) - Q_K_per_min * p.tau_room_min
+    actuators = [Actuator(valve) for valve in group.valves]
+    with_deadband = [valve.deadband_percent > 0.0 for valve in group.valves]
+
+    def _commands(command: float, shut: bool) -> list[float]:
+        return [0.0 if shut and deadband else command for deadband in with_deadband]
+
+    def _transfer(commands: list[float]) -> float:
+        # Each radiator passes on k of the water's excess over the room in
+        # steady state; the room takes the coupling-weighted sum.
+        total = 0.0
+        for c, gain, actuator, command in zip(
+            p.coupling_rad_room, p.gain_heaters, actuators, commands, strict=True
+        ):
+            g = gain * actuator.flow_for(command)
+            total += c * g / (1.0 + g)
+        return total
+
+    def _holding(shut: bool) -> list[float]:
+        # The least command whose heat covers what the room needs.
+        low, high = 0.0, 100.0
+        for _ in range(60):
+            mid = (low + high) / 2.0
+            if _transfer(_commands(mid, shut)) * (T_water - T_room) < needed:
+                low = mid
+            else:
+                high = mid
+        return _commands(high, shut)
+
+    def _held(commands: list[float]) -> float:
+        transfer = _transfer(commands)
+        return (
+            transfer * T_water + loss_share * T_outdoor + Q_K_per_min * p.tau_room_min
+        ) / (transfer + loss_share)
+
+    if needed <= 0.0:
+        commands = _commands(0.0, shut=False)
+    elif (
+        T_water <= T_room
+        or _transfer(_commands(100.0, False)) * (T_water - T_room) < needed
+    ):
+        commands = _commands(100.0, shut=False)
+    else:
+        commands = _holding(shut=False)
+        if (
+            any(with_deadband)
+            and not math.isclose(_held(commands), T_room, abs_tol=1e-6)
+            and _transfer(_commands(100.0, True)) * (T_water - T_room) >= needed
+        ):
+            commands = _holding(shut=True)
+    held = _held(commands)
+    if math.isclose(held, T_room, abs_tol=1e-6):
+        held = T_room
+    T_wall = wall_temperature_at_rest(p.r_room_wall, held, T_outdoor) if rc3 else held
+    T_rads = []
+    for gain, actuator, command in zip(
+        p.gain_heaters, actuators, commands, strict=True
+    ):
+        g = gain * actuator.flow_for(command)
+        T_rads.append(held + g / (1.0 + g) * (T_water - held))
+    return (
+        MultiTrvPlantState(T_room=held, T_rads=T_rads, T_wall=T_wall),
+        tuple(commands),
+    )

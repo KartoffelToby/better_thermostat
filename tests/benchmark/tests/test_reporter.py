@@ -17,12 +17,18 @@ from tests.benchmark.reporter import (
     render_per_scenario,
     render_plant_sweep,
     render_score_matrix,
+    render_valve_writes,
     score_results,
 )
 from tests.benchmark.scoring import PROFILES, DimensionScores
 
 
-def _m(rmse: float = 0.1, integral: float = 100.0, cycles: int = 10) -> MetricValues:
+def _m(
+    rmse: float = 0.1,
+    integral: float = 100.0,
+    cycles: int = 10,
+    writes_per_day: float = 0.0,
+) -> MetricValues:
     return MetricValues(
         max_overshoot_K=0.2,
         max_undershoot_K=0.1,
@@ -32,12 +38,20 @@ def _m(rmse: float = 0.1, integral: float = 100.0, cycles: int = 10) -> MetricVa
         valve_cycle_count=cycles,
         integral_valve_percent_minutes=integral,
         delivered_heat_K=integral / 1000.0,
+        heat_per_kelvin_K=1.0,
         total_valve_travel_percent=500.0,
+        valve_write_count=0,
+        valve_writes_per_day=writes_per_day,
         time_above_setpoint_K_h=0.1,
         time_below_setpoint_K_h=0.1,
         valve_sweet_spot_residency_percent=50.0,
+        settling_scored=True,
+        settling_window_min=24.0 * 60.0,
+        settling_error_K_h=0.0,
+        held_offset_K=0.0,
         discomfort_K_h=0.0,
         transient_duration_h=2.0,
+        run_duration_h=3.0,
     )
 
 
@@ -49,11 +63,12 @@ def _scored(
     actuator: float = 0.7,
     energy: float = 0.85,
     block_label: str = "",
+    writes_per_day: float = 0.0,
 ) -> ScoredResult:
     return ScoredResult(
         controller=controller,
         scenario=scenario,
-        metrics=_m(),
+        metrics=_m(writes_per_day=writes_per_day),
         scores=DimensionScores(
             overall=overall, comfort=comfort, actuator=actuator, energy=energy
         ),
@@ -262,3 +277,66 @@ def test_average_over_seeds_keeps_plant_blocks_apart():
     means, _ = average_over_seeds([seed0])
     by_block = {sr.block_label: sr.scores.overall for sr in means}
     assert by_block == {"plant=a": pytest.approx(0.8), "plant=b": pytest.approx(0.4)}
+
+
+def test_average_over_seeds_keeps_cells_with_the_same_label_apart():
+    """Two vendor presets share a controller label and stay two cells."""
+    seed0 = [
+        _scored("tpi+indirect_trv", "S01", 0.9),
+        _scored("tpi+indirect_trv", "S01", 0.7),
+    ]
+    seed1 = [
+        _scored("tpi+indirect_trv", "S01", 0.7),
+        _scored("tpi+indirect_trv", "S01", 0.7),
+    ]
+    means, spreads = average_over_seeds([seed0, seed1])
+    assert [sr.scores.overall for sr in means] == pytest.approx([0.8, 0.7])
+    assert [sr.scores.overall for sr in spreads] == pytest.approx([0.2, 0.0])
+
+
+def test_average_over_seeds_rejects_seeds_that_list_different_cells():
+    with pytest.raises(ValueError, match="different cells"):
+        average_over_seeds([[_scored("pid", "S01", 0.8)], [_scored("tpi", "S01", 0.8)]])
+
+
+def test_an_assumed_plant_matrix_marks_no_best_row():
+    out = render_score_matrix(
+        [_scored("pid", "S01", 0.8), _scored("tpi", "S01", 0.6)],
+        PROFILES["balanced"],
+        ranks=False,
+    )
+    assert " *pid" not in out
+    assert "rank no controller" in out
+
+
+def test_average_over_seeds_takes_the_mean_of_the_valve_writes():
+    """Writes per day are a per-seed count, so the cell carries their mean."""
+    seed0 = [_scored("pid", "S01", 0.8, writes_per_day=100.0)]
+    seed1 = [_scored("pid", "S01", 0.8, writes_per_day=50.0)]
+    means, _ = average_over_seeds([seed0, seed1])
+    assert means[0].metrics.valve_writes_per_day == pytest.approx(75.0)
+
+
+def test_render_valve_writes_lists_cells_and_summary_rows():
+    """Each scenario row holds writes per day; median, p90 and max summarise."""
+    scored = [
+        _scored("pid", f"S{i:02d}", 0.5, writes_per_day=float(10 * i))
+        for i in range(1, 11)
+    ] + [_scored("tpi", "S01", 0.5, writes_per_day=4.0)]
+    out = render_valve_writes(scored)
+    lines = out.splitlines()
+    assert "Valve writes per day per TRV" in out
+    header = next(line for line in lines if line.strip().startswith("scenario"))
+    assert header.split()[1:] == ["pid", "tpi"]
+    assert (
+        next(line for line in lines if line.strip().startswith("S10 ")).split()[1]
+        == "100.0"
+    )
+    summary = {
+        line.split()[0]: line.split()[1:]
+        for line in lines
+        if line.strip().split()[:1] in (["median"], ["p90"], ["max"])
+    }
+    assert summary["median"] == ["55.0", "4.0"]
+    assert summary["p90"] == ["91.0", "4.0"]
+    assert summary["max"] == ["100.0", "4.0"]

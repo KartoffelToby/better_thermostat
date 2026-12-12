@@ -7,12 +7,22 @@ from dataclasses import replace
 import pytest
 
 from tests.benchmark.plant import (
-    PROFILE_STANDARD,
+    PROFILE_MEASURED_P50,
+    PROFILE_PIPE_DELAY,
     PlantParams,
     PlantState,
     TwoStatePlant,
 )
 from tests.benchmark.sensor import Sensor, SensorParams
+
+# An RC2 room of 480 min with a panel radiator.
+_RC2_ROOM = PlantParams(
+    tau_room_min=480.0,
+    tau_rad_min=15.0,
+    gain_heater=2.0,
+    coupling_rad_room=1.0,
+    T_water=65.0,
+)
 
 
 def _observed(sensor: Sensor, t_s: float, true_temperature: float) -> float:
@@ -69,7 +79,7 @@ def test_sensor_thermal_lag_lags_step():
 
 def test_pipe_delay_zero_disables_buffer():
     """With valve_command_delay_s = 0 the delay buffer is never engaged."""
-    plant = TwoStatePlant(PROFILE_STANDARD, PlantState(T_room=18.0, T_rad=18.0))
+    plant = TwoStatePlant(_RC2_ROOM, PlantState(T_room=18.0, T_rad=18.0))
     for _ in range(60):
         plant.step(30.0, 1.0, 5.0)
     assert len(plant._u_delay_buffer) == 0
@@ -108,17 +118,17 @@ def test_pipe_delay_buffer_serves_old_value():
     assert plant_a.state.T_rad > plant_b.state.T_rad
 
 
-def test_realistic_profile_has_both_features():
-    """PROFILE_REALISTIC ships with RC3 wall + pipe delay enabled."""
-    from tests.benchmark.plant import PROFILE_REALISTIC
-
-    assert PROFILE_REALISTIC.tau_wall_min > 0.0
-    assert PROFILE_REALISTIC.valve_command_delay_s > 0.0
+def test_pipe_delay_profile_is_the_median_room_with_a_delay():
+    """The pipe-fill plant keeps the median measured room and only adds the delay."""
+    assert PROFILE_PIPE_DELAY.valve_command_delay_s > 0.0
+    assert replace(PROFILE_PIPE_DELAY, valve_command_delay_s=0.0) == (
+        PROFILE_MEASURED_P50
+    )
 
 
 def test_pipe_delay_rejects_changed_dt_s():
     """Changing dt_s after the delay buffer is sized fails fast."""
-    params = replace(PROFILE_STANDARD, valve_command_delay_s=60.0)
+    params = replace(_RC2_ROOM, valve_command_delay_s=60.0)
     plant = TwoStatePlant(params, PlantState(T_room=20.0, T_rad=20.0))
     plant.step(30.0, 1.0, 5.0)  # sizes the buffer for dt_s=30
     with pytest.raises(ValueError):

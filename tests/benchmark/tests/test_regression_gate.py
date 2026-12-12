@@ -3,29 +3,39 @@
 The benchmark's headline output is a 0..1 score matrix. Beyond the unit
 tests of individual components, this test turns the matrix itself into a
 guard: it runs the production controllers over a representative
-scenario set, each with its seeded sensor noise, and asserts the invariants that must always hold
-if the plant, metrics, scoring and controllers are wired up correctly.
+scenario set in five training rooms, one from each fifth of the split
+rooms by ``t50`` (``rooms.GATE_ROOMS``), each with its seeded sensor
+noise, and asserts the invariants that must always hold if the plant,
+metrics, scoring and controllers are wired up correctly. A controller's
+score is the mean over the rooms of its mean over the scenarios, as in
+the default matrix. The gate never runs a holdout room: its floors are
+what a change is held to, and a change held to a room has been tuned
+against it.
 
 Each controller holds a recorded floor per dimension, about 0.02 below
 its current mean, so a controller change that costs a few hundredths of
 comfort, valve travel or energy fails the build. The floors ratchet: a
 floor more than 0.04 below the measured mean fails too, so an
 improvement has to be recorded before the margin it opened can be spent
-again. A scoring bug that lets a candidate beat the oracle fails the
-ceiling check.
+again. A candidate that beats the reference in a comfort component fails
+the ceiling check: the reference is a bound, so that is a reference or
+scoring bug.
 
-Scenarios here carry no sensor noise/jitter, so the per-scenario sensor
-seed does not affect the numbers — the gate stays stable run to run.
+The sensor noise of every scenario is seeded, so the gate stays stable
+run to run.
 """
 
 from __future__ import annotations
 
 import math
+import os
 import statistics
 
 import pytest
 
-from tests.benchmark.runner import run_scenario
+from tests.benchmark import runner
+from tests.benchmark.metrics import MetricValues
+from tests.benchmark.runner import ORACLE_RUNS, ROOM_SETS, reference_metrics
 from tests.benchmark.scenarios import (
     S01_SETPOINT_STEP_SMALL,
     S02_SETPOINT_STEP_LARGE,
@@ -33,7 +43,14 @@ from tests.benchmark.scenarios import (
     S07_OUTDOOR_STEP_COLD,
     S08_OUTDOOR_RAMP_WARM,
 )
-from tests.benchmark.scoring import PROFILES, DimensionScores, compute_scores
+from tests.benchmark.scoring import (
+    PROFILES,
+    DimensionScores,
+    beaten_components,
+    compute_scores,
+    reference_settling_is_scored,
+    settling_penalty,
+)
 
 _SCENARIOS = [
     S01_SETPOINT_STEP_SMALL,
@@ -45,14 +62,17 @@ _SCENARIOS = [
 
 _DIMENSIONS = ("overall", "comfort", "actuator", "energy")
 
-# Mean balanced score per dimension over _SCENARIOS, recorded about 0.02
-# below the measured value and rounded down to the hundredth.
+_ROOMS = ROOM_SETS["gate"]
+
+# Mean balanced score per dimension over _SCENARIOS and _ROOMS,
+# recorded about 0.02 below the measured value and rounded down to the
+# hundredth.
 _FLOORS: dict[str, dict[str, float]] = {
-    "mpc": {"overall": 0.68, "comfort": 0.83, "actuator": 0.25, "energy": 0.98},
-    "mpc_v2": {"overall": 0.89, "comfort": 0.97, "actuator": 0.72, "energy": 0.97},
-    "pid": {"overall": 0.77, "comfort": 0.77, "actuator": 0.63, "energy": 0.97},
-    "tpi": {"overall": 0.76, "comfort": 0.65, "actuator": 0.79, "energy": 0.98},
-    "default": {"overall": 0.59, "comfort": 0.25, "actuator": 0.91, "energy": 0.98},
+    "mpc": {"overall": 0.61, "comfort": 0.86, "actuator": 0.00, "energy": 0.95},
+    "mpc_v2": {"overall": 0.78, "comfort": 0.90, "actuator": 0.48, "energy": 0.94},
+    "pid": {"overall": 0.82, "comfort": 0.91, "actuator": 0.65, "energy": 0.88},
+    "tpi": {"overall": 0.64, "comfort": 0.69, "actuator": 0.36, "energy": 0.94},
+    "default": {"overall": 0.58, "comfort": 0.35, "actuator": 0.69, "energy": 0.98},
 }
 
 # A floor further than this below the measured mean is stale and has to
@@ -60,90 +80,100 @@ _FLOORS: dict[str, dict[str, float]] = {
 _MAX_FLOOR_SLACK = 0.04
 
 
-def _make_adapter(name: str):
-    """Build a fresh adapter by registry name (deferred imports keep it cheap)."""
-    from tests.benchmark.adapters.baselines import IdealOracleAdapter
-    from tests.benchmark.adapters.mpc_adapter import MpcAdapter
-    from tests.benchmark.adapters.mpc_v2_adapter import MpcV2Adapter
-    from tests.benchmark.adapters.passive_modes import DefaultCalibrationAdapter
-    from tests.benchmark.adapters.pid_adapter import PidAdapter
-    from tests.benchmark.adapters.tpi_adapter import TpiAdapter
+_Run = tuple[str, str]
 
-    factories = {
-        "ideal_oracle": IdealOracleAdapter,
-        "mpc": MpcAdapter,
-        "mpc_v2": MpcV2Adapter,
-        "pid": PidAdapter,
-        "tpi": TpiAdapter,
-        "default": DefaultCalibrationAdapter,
-    }
-    return factories[name]()
+
+def _cell(controller: str, room: str, scenario: str) -> runner._Cell:
+    """Return the runner's cell of one gate run: default sensor, seed 0."""
+    return runner._Cell(
+        controller=controller,
+        scenario=scenario,
+        plant=room,
+        realisation=0,
+        overlay=False,
+        sensor_overrides=(),
+        step_s=30.0,
+        learned_sensor=False,
+    )
 
 
 @pytest.fixture(scope="module")
-def scenario_scores() -> dict[str, dict[str, DimensionScores]]:
-    """Per-(controller, scenario) balanced scores; oracle normalises to itself.
+def run_metrics() -> dict[str, dict[_Run, MetricValues]]:
+    """Per-(controller, room, scenario) metrics, the reference's under ``reference``.
 
-    Retained per scenario (not just the mean) so the ceiling check can catch a
-    controller that beats the oracle on an individual scenario while losing on
-    average.
+    The runs go through the runner's cells, spread over one worker process
+    per CPU as the default matrix is.
     """
-    profile = PROFILES["balanced"]
-    controllers = ["ideal_oracle", "mpc", "mpc_v2", "pid", "tpi", "default"]
-
-    # Oracle metrics per scenario are the normalisation baseline.
-    oracle_metrics = {
-        s.name: run_scenario(_make_adapter("ideal_oracle"), s).metrics
-        for s in _SCENARIOS
+    runs = [(room, s.name) for room in _ROOMS for s in _SCENARIOS]
+    labels = [*ORACLE_RUNS.values(), *_FLOORS]
+    cells = {
+        (label, room, s): _cell(label, room, s) for label in labels for room, s in runs
     }
-
-    out: dict[str, dict[str, DimensionScores]] = {}
-    for name in controllers:
-        out[name] = {
-            s.name: compute_scores(
-                run_scenario(_make_adapter(name), s).metrics,
-                oracle_metrics[s.name],
-                profile,
+    results = runner._run_cells(list(cells.values()), os.cpu_count() or 1)
+    metrics = {key: results[cell].metrics for key, cell in cells.items()}
+    out: dict[str, dict[_Run, MetricValues]] = {
+        "reference": {
+            run: reference_metrics(
+                metrics[(label, *run)] for label in ORACLE_RUNS.values()
             )
-            for s in _SCENARIOS
+            for run in runs
         }
+    }
+    for name in ["ideal_oracle", *_FLOORS]:
+        out[name] = {run: metrics[(name, *run)] for run in runs}
     return out
 
 
+@pytest.fixture(scope="module")
+def scenario_scores(
+    run_metrics: dict[str, dict[_Run, MetricValues]],
+) -> dict[str, dict[_Run, DimensionScores]]:
+    """Per-(controller, room, scenario) balanced scores against the reference.
+
+    Retained per run (not just the mean) so the checks can catch a
+    controller that beats the reference in an individual run while losing
+    on average.
+    """
+    profile = PROFILES["balanced"]
+    reference = run_metrics["reference"]
+    return {
+        name: {
+            run: compute_scores(metrics, reference[run], profile)
+            for run, metrics in per_run.items()
+        }
+        for name, per_run in run_metrics.items()
+        if name != "reference"
+    }
+
+
 def _mean(
-    scores: dict[str, dict[str, DimensionScores]], name: str, dimension: str
+    scores: dict[str, dict[_Run, DimensionScores]], name: str, dimension: str
 ) -> float:
     return statistics.mean(getattr(s, dimension) for s in scores[name].values())
 
 
-def test_oracle_is_the_ceiling(
-    scenario_scores: dict[str, dict[str, DimensionScores]],
+@pytest.mark.parametrize("name", ["ideal_oracle", *_FLOORS])
+def test_the_reference_is_the_ceiling(
+    name: str, run_metrics: dict[str, dict[_Run, MetricValues]]
 ) -> None:
-    """No controller may out-score the IdealOracle on ANY scenario."""
-    for s in _SCENARIOS:
-        oracle = scenario_scores["ideal_oracle"][s.name].overall
-        for name, per in scenario_scores.items():
-            if name == "ideal_oracle":
-                continue
-            assert per[s.name].overall <= oracle + 1e-9, (
-                f"{name} on {s.name} ({per[s.name].overall:.3f}) out-scored the "
-                f"oracle ({oracle:.3f}) — a scoring or normalisation regression."
-            )
+    """No controller beats the reference's comfort in any room and scenario."""
+    for run, reference in run_metrics["reference"].items():
+        assert beaten_components(run_metrics[name][run], reference) == [], (
+            f"{name} beat the reference on {run}"
+        )
 
 
-def test_oracle_scores_near_one(
-    scenario_scores: dict[str, dict[str, DimensionScores]],
+def test_the_tracking_run_sets_the_actuator_and_energy_yardsticks(
+    scenario_scores: dict[str, dict[_Run, DimensionScores]],
 ) -> None:
-    """The oracle normalises against itself, so it must sit near 1.0.
+    """The run without foresight scores 1.0 on the dimensions it is the yardstick of.
 
-    A symmetric tolerance band catches normalisation drift in either direction
-    (a score above 1.0 would let a candidate "beat" the oracle; below would
-    mean the oracle failed to normalise to itself).
+    The gate's scenarios keep its valve travel below the actuator ceiling,
+    above which the ceiling is the yardstick instead.
     """
-    oracle = _mean(scenario_scores, "ideal_oracle", "overall")
-    assert oracle == pytest.approx(1.0, abs=1e-3), (
-        f"oracle normalised to {oracle:.3f}, expected ~1.0 — plant/metric regression."
-    )
+    for scores in scenario_scores["ideal_oracle"].values():
+        assert scores.actuator == pytest.approx(1.0)
+        assert scores.energy == pytest.approx(1.0)
 
 
 _GATED = [(name, dimension) for name in _FLOORS for dimension in _DIMENSIONS]
@@ -151,7 +181,7 @@ _GATED = [(name, dimension) for name in _FLOORS for dimension in _DIMENSIONS]
 
 @pytest.mark.parametrize(("name", "dimension"), _GATED)
 def test_controller_holds_its_floor(
-    name: str, dimension: str, scenario_scores: dict[str, dict[str, DimensionScores]]
+    name: str, dimension: str, scenario_scores: dict[str, dict[_Run, DimensionScores]]
 ) -> None:
     """Each gated controller stays at or above its recorded floor."""
     score = _mean(scenario_scores, name, dimension)
@@ -164,7 +194,7 @@ def test_controller_holds_its_floor(
 
 @pytest.mark.parametrize(("name", "dimension"), _GATED)
 def test_floor_follows_the_controller(
-    name: str, dimension: str, scenario_scores: dict[str, dict[str, DimensionScores]]
+    name: str, dimension: str, scenario_scores: dict[str, dict[_Run, DimensionScores]]
 ) -> None:
     """A floor that trails the measured mean by too much has to be raised."""
     score = _mean(scenario_scores, name, dimension)
@@ -174,3 +204,60 @@ def test_floor_follows_the_controller(
         f"{name} {dimension} now scores {score:.4f}; raise its floor in "
         f"_FLOORS from {floor:.2f} to {raised:.2f}."
     )
+
+
+#: Gated controllers that bring the room into the band; ``default`` leaves
+#: it cold and fails comfort outright.
+_SETTLING_CONTROLLERS = [name for name in _FLOORS if name != "default"]
+
+
+def test_settling_keeps_a_slope_in_every_gate_run(
+    run_metrics: dict[str, dict[_Run, MetricValues]],
+) -> None:
+    """Settling neither saturates nor ties the reference where a controller settles.
+
+    Settling scored as the time until the room enters the band to stay
+    reached its failure in most of these runs; scored as a deviation it
+    stays inside the scale, so a change to the controller moves it.
+    """
+    scored = 0
+    for name in _SETTLING_CONTROLLERS:
+        for run, reference in run_metrics["reference"].items():
+            if not reference_settling_is_scored(reference):
+                continue
+            scored += 1
+            penalty = settling_penalty(run_metrics[name][run], reference)
+            assert 0.0 < penalty < 1.0, f"{name} settling {penalty} on {run}"
+    assert scored >= len(_SETTLING_CONTROLLERS) * len(_ROOMS) * 3
+
+
+def test_settling_saturates_only_where_discomfort_has_failed(
+    run_metrics: dict[str, dict[_Run, MetricValues]],
+) -> None:
+    """A run that saturates settling has left the room far off the setpoint."""
+    for name in _FLOORS:
+        for run, reference in run_metrics["reference"].items():
+            metrics = run_metrics[name][run]
+            if (
+                not reference_settling_is_scored(reference)
+                or settling_penalty(metrics, reference) < 1.0
+            ):
+                continue
+            duration_h = max(metrics.transient_duration_h, 4.0)
+            excess = metrics.discomfort_K_h - reference.discomfort_K_h
+            assert excess / duration_h >= 0.25, f"{name} on {run}"
+
+
+def test_energy_separates_the_controllers_that_over_heat(
+    scenario_scores: dict[str, dict[_Run, DimensionScores]],
+) -> None:
+    """Energy spreads the gated controllers without pinning them at its floor.
+
+    The spread is at least twice the slack a floor may keep, so energy
+    tells the gated controllers apart by more than the gate lets one of
+    them drift.
+    """
+    means = [_mean(scenario_scores, name, "energy") for name in _FLOORS]
+    assert max(means) - min(means) >= 2.0 * _MAX_FLOOR_SLACK
+    runs = [s.energy for name in _FLOORS for s in scenario_scores[name].values()]
+    assert sum(1 for energy in runs if energy <= 0.0) <= 0.05 * len(runs)
