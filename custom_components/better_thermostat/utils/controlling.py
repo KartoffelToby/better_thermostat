@@ -2865,9 +2865,15 @@ async def control_cooler(
         # device holds COOL, that mode can no longer land late, and a report
         # of it is a press. A refused command leaves the device in its old
         # mode, and the cache with it, so that mode's next report is not read
-        # as a press either.
+        # as a press either. The device's report is read again after the
+        # write: a COOL report that arrived during it has already ended the
+        # withdrawn record, and no later report would end it again.
         _shared_trv = self.real_trvs[_shared_entity_id]
-        if current_hvac_mode == HVACMode.COOL:
+        _reported_after_write = self.hass.states.get(cooler_entity_id)
+        if current_hvac_mode == HVACMode.COOL or (
+            _reported_after_write is not None
+            and _reported_after_write.state == HVACMode.COOL
+        ):
             _shared_trv.last_hvac_mode = HVACMode.COOL
             _shared_trv.withdrawn_hvac_mode = None
         elif _mode_written:

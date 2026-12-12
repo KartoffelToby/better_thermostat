@@ -2922,6 +2922,32 @@ class TestControlCoolerOnADualRoleEntity:
         assert shared_trv.withdrawn_hvac_mode.mode == HVACMode.OFF
 
     @pytest.mark.asyncio
+    async def test_a_cool_report_during_the_write_withdraws_nothing(self):
+        """A device that reports COOL while the command is out holds COOL.
+
+        That report has already ended any withdrawn record, and no report
+        after the write would end one recorded from the mode read before it:
+        a press of OFF would then be read as that command landing late.
+        """
+        mock_self, mock_hass, cooler_state = self._make_shared_setup(
+            cooler_state=HVACMode.OFF, cooler_temperature_attr=30.0
+        )
+        mock_self.real_trvs[self.SHARED_ID].last_hvac_mode = HVACMode.OFF
+
+        async def report_cool_while_writing(domain, service, data, **kwargs):
+            if service == "set_hvac_mode":
+                cooler_state.state = HVACMode.COOL
+
+        mock_hass.services.async_call.side_effect = report_cool_while_writing
+
+        await control_cooler(mock_self, self._cooling_snapshot())
+
+        shared_trv = mock_self.real_trvs[self.SHARED_ID]
+        assert _service_calls(mock_hass, "set_hvac_mode") != []
+        assert shared_trv.last_hvac_mode == HVACMode.COOL
+        assert shared_trv.withdrawn_hvac_mode is None
+
+    @pytest.mark.asyncio
     async def test_a_refused_cool_command_keeps_the_mode_the_device_holds(self):
         """A device that refused COOL stays in its mode, and so does its cache.
 
