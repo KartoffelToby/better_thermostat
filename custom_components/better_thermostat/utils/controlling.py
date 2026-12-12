@@ -2871,7 +2871,12 @@ async def control_cooler(
         # press of the mode the device left after that is a press. A failed
         # command leaves the device in its old mode, so the cache and the
         # record go back to what they were, unless a report has ended the
-        # record meanwhile.
+        # record meanwhile. The device's mode is read again here: the
+        # setpoint write above awaits, and a COOL reported during it needs
+        # no command.
+        _reported_now = self.hass.states.get(cooler_entity_id)
+        if _reported_now is not None and state_is_live(_reported_now):
+            current_hvac_mode = _reported_now.state
         _shared_trv = self.real_trvs[_shared_entity_id]
         _mode_before_send = _shared_trv.last_hvac_mode
         _withdrawn_before_send = _shared_trv.withdrawn_hvac_mode
