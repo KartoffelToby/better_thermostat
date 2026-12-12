@@ -468,9 +468,14 @@ def _heating_rests_dual_role_device(self: BetterThermostat, entity_id: str) -> b
     missing width from above the target, so a device whose own thermostat
     holds the room at the target is not switched off and on with every
     reading there. A room without a usable temperature keeps the heating
-    mode, as the heating channel's other devices do.
+    mode, as the heating channel's other devices do. A device that cannot be
+    switched off keeps its heating mode as well: in place of OFF it would
+    receive its lowest setpoint without a mode, and a device the cooling
+    channel left in COOL would keep cooling at that setpoint.
     """
     if entity_id != dual_role_entity_id(self):
+        return False
+    if _no_off_system_mode(self.real_trvs[entity_id]):
         return False
     room_temperature = self.room_temperature
     if room_temperature is None:

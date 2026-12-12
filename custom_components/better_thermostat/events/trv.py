@@ -50,6 +50,7 @@ from custom_components.better_thermostat.utils.helpers import (
     configured_calibration_output,
     convert_to_float,
     cooler_send_cache,
+    cooling_owns_dual_role_device,
     cooling_owns_dual_role_report,
     defers_to_bound_sensor,
     device_offers_mode,
@@ -780,12 +781,17 @@ async def trigger_trv_change(
             self.bt_max_temp,
             self.heat_target_temperature,
         )
-    # A device carrying both roles that reports COOL has taken the cooling
-    # channel's command, which supersedes every heating command still on the
-    # wire, so the mode it left is no longer one that can land late: a report
-    # of it from now on is a press. The device's own echo of that command
-    # says so as well, and no cycle follows it to say it instead.
-    if _org_trv_state.state == HVACMode.COOL and entity_id == dual_role_entity_id(self):
+    # A device carrying both roles that reports COOL while the cooling channel
+    # owns it has taken that channel's command, which supersedes every heating
+    # command still on the wire, so the mode it left is no longer one that
+    # can land late: a report of it from now on is a press. The device's own
+    # echo of that command says so as well, and no cycle follows it to say it
+    # instead. A COOL report while the heating channel owns the device is the
+    # mode a heating command is moving it out of, and that command can still
+    # land late.
+    if _org_trv_state.state == HVACMode.COOL and cooling_owns_dual_role_device(
+        self, entity_id
+    ):
         trv.withdrawn_hvac_mode = None
     if is_own_context(self, event.context) and _reports_only_own_writes(
         self, trv, entity_id, old_state, new_state

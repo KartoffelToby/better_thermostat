@@ -3815,6 +3815,59 @@ class TestControlTrvOnADualRoleEntity:
             HVACMode.HEAT
         )
 
+    _CANNOT_SWITCH_OFF = pytest.mark.parametrize(
+        ("no_off_system_mode", "device_modes"),
+        [
+            (True, [HVACMode.OFF, HVACMode.HEAT, HVACMode.COOL, HVACMode.HEAT_COOL]),
+            (False, [HVACMode.HEAT, HVACMode.COOL]),
+            (False, None),
+        ],
+        ids=["declared_no_off", "off_not_offered", "modes_unreported"],
+    )
+
+    def _make_cooled_room_without_off(self, no_off_system_mode, device_modes):
+        """Build the resting room whose AC cannot switch off and has been cooling."""
+        mock_self = self._make_resting_room(
+            HVACMode.COOL, room=17.6, last_hvac_mode=HVACMode.COOL
+        )
+        trv = mock_self.real_trvs[self.SHARED_ID]
+        trv.advanced["no_off_system_mode"] = no_off_system_mode
+        trv.hvac_modes = device_modes
+        return mock_self
+
+    @_CANNOT_SWITCH_OFF
+    def test_an_ac_that_cannot_switch_off_is_not_rested(
+        self, no_off_system_mode, device_modes
+    ):
+        """An AC without OFF keeps its heating mode between the targets.
+
+        In place of OFF such a device receives its lowest setpoint without a
+        mode, so an AC the cooling channel left in COOL would keep cooling the
+        room at that setpoint.
+        """
+        mock_self = self._make_cooled_room_without_off(no_off_system_mode, device_modes)
+
+        assert _heating_rests_dual_role_device(mock_self, self.SHARED_ID) is False
+
+    @pytest.mark.parametrize(
+        ("no_off_system_mode", "device_modes"),
+        [
+            (True, [HVACMode.OFF, HVACMode.HEAT, HVACMode.COOL, HVACMode.HEAT_COOL]),
+            (False, [HVACMode.HEAT, HVACMode.COOL]),
+        ],
+        ids=["declared_no_off", "off_not_offered"],
+    )
+    @pytest.mark.asyncio
+    async def test_an_ac_that_cannot_switch_off_is_taken_out_of_cool_into_heat(
+        self, no_off_system_mode, device_modes
+    ):
+        """An AC without OFF that has been cooling is switched to heat."""
+        mock_self = self._make_cooled_room_without_off(no_off_system_mode, device_modes)
+
+        assert await self._outbound_system_mode(mock_self, self.SHARED_ID) == (
+            HVACMode.HEAT
+        )
+
     @pytest.mark.parametrize(
         ("room", "last_hvac_mode", "tolerance", "rests"),
         [
