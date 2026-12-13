@@ -402,7 +402,7 @@ def test_the_reference_opens_a_deadband_trv_only_past_its_deadband(
     group = group_in(PROFILE_MEASURED_P50, "heterogeneous")
     run_multi_trv_scenario(
         make_multi_trv_adapter(ORACLE_RUNS["discomfort"], group),
-        ALL_SCENARIOS["S07_outdoor_step_cold"],
+        ALL_SCENARIOS["S14_nightly_setback"],
         group,
     )
     middle = [command[1] for command in commands]
@@ -444,3 +444,54 @@ def test_no_candidate_beats_the_group_reference(
 def test_trv_group_rejects_an_unknown_layout() -> None:
     with pytest.raises(KeyError):
         trv_group(PROFILE_MEASURED_P50, ActuatorParams(), "radial")
+
+
+def test_only_the_trvs_whose_deadband_overheats_the_room_stay_shut() -> None:
+    """With deadbands on every TRV, the lower ones still hold the room."""
+    room = plant_named(_STEEP_ROOM)
+    valve = valve_of(room)
+    assert valve is not None
+    group = group_in(room, "heterogeneous", replace(valve, deadband_percent=5.0))
+    assert [v.deadband_percent for v in group.valves] == [5.0, 22.0, 5.0]
+
+    state, commands = group_holding_state(group, 21.0, -5.0)
+
+    assert commands[1] == 0.0
+    assert commands[0] == commands[2] > 5.0
+    assert state.T_room == 21.0
+
+
+def test_a_layout_cell_keeps_the_scenarios_valve(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """S19's sticky valve reaches every TRV of the group, the layout's deadband on top."""
+    from tests.benchmark import multi_trv_runner, runner
+
+    seen: list[TrvGroup] = []
+
+    def _capture(
+        _adapter: object, _scenario: object, group: TrvGroup, **_kwargs: object
+    ) -> None:
+        seen.append(group)
+
+    monkeypatch.setattr(multi_trv_runner, "run_multi_trv_scenario", _capture)
+    runner._run_cell(
+        runner._Cell(
+            controller="pid",
+            scenario="S19_valve_stiction",
+            plant="measured_p50",
+            realisation=0,
+            overlay=False,
+            sensor_overrides=(),
+            step_s=30.0,
+            learned_sensor=False,
+            layout="heterogeneous",
+        )
+    )
+
+    (group,) = seen
+    stiction = ALL_SCENARIOS["S19_valve_stiction"].actuator_params
+    assert stiction is not None
+    assert [v.hysteresis_percent for v in group.valves] == [5.0, 5.0, 5.0]
+    assert [v.deadband_percent for v in group.valves] == [0.0, 22.0, 0.0]
+    assert all(v.profile == stiction.profile for v in group.valves)

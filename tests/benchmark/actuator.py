@@ -54,7 +54,9 @@ class ActuatorParams:
         ------
         ValueError
             If a parameter is not finite, a percent-domain field is
-            outside [0, 100], or the equal-percentage exponent is < 1.
+            outside [0, 100], the threshold profile's dead zone reaches
+            100 (no command would then give a flow between none and full),
+            or the equal-percentage exponent is < 1.
         """
         for name in (
             "dead_zone_percent",
@@ -77,6 +79,11 @@ class ActuatorParams:
                 raise ValueError(
                     f"ActuatorParams {name} must be in [0, 100], got {value}"
                 )
+        if self.dead_zone_percent >= 100.0:
+            raise ValueError(
+                "ActuatorParams dead_zone_percent must be below 100, got "
+                f"{self.dead_zone_percent}"
+            )
         if self.equal_percentage_exponent < 1.0:
             raise ValueError(
                 "ActuatorParams equal_percentage_exponent must be >= 1, got "
@@ -124,7 +131,19 @@ class Actuator:
         """Return the flow :meth:`apply` would give ``command_percent``, moving nothing."""
         return self._resolve(command_percent)[1]
 
-    def _resolve(self, command_percent: float) -> tuple[float, float]:
+    def hold(self, command_percent: float) -> float:
+        """Place the valve where a long time at ``command_percent`` has left it.
+
+        Hysteresis does not keep it from getting there, as it would on a
+        single :meth:`apply` from where it stands. Returns its flow.
+        """
+        percent, flow = self._resolve(command_percent, hysteresis=False)
+        self._last_applied_percent = percent
+        return flow
+
+    def _resolve(
+        self, command_percent: float, hysteresis: bool = True
+    ) -> tuple[float, float]:
         """Return the position the valve takes for a command, and its flow."""
         p = self.params
         percent = max(0.0, min(100.0, command_percent))
@@ -133,7 +152,7 @@ class Actuator:
         # holds intermediate positions only: a valve at 5 % commanded to
         # 0 % closes. The drive loop relies on this to close the valve
         # while a window is open.
-        if p.hysteresis_percent > 0.0 and percent > 0.0:
+        if hysteresis and p.hysteresis_percent > 0.0 and percent > 0.0:
             if abs(percent - self._last_applied_percent) < p.hysteresis_percent:
                 percent = self._last_applied_percent
 

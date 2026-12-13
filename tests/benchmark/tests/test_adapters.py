@@ -165,6 +165,17 @@ def test_benchmark_output_rejects_mismatched_duty_valve_mirror():
         BenchmarkOutput(valve_percent=50.0, duty_cycle_percent=30.0)
 
 
+def test_benchmark_output_checks_the_per_trv_commands():
+    """Per-TRV commands come alone with a valve output that is their mean."""
+    BenchmarkOutput(valve_percent=30.0, valve_percent_per_trv=(20.0, 40.0))
+    with pytest.raises(ValueError, match="empty"):
+        BenchmarkOutput(valve_percent=0.0, valve_percent_per_trv=())
+    with pytest.raises(ValueError, match="mean"):
+        BenchmarkOutput(valve_percent=25.0, valve_percent_per_trv=(20.0, 40.0))
+    with pytest.raises(ValueError, match="valve output alone"):
+        BenchmarkOutput(setpoint_offset_K=1.0, valve_percent_per_trv=(20.0,))
+
+
 def _ctx_at(t: float, target: float = 21.0, current: float = 20.0) -> BenchmarkContext:
     return BenchmarkContext(
         t=t,

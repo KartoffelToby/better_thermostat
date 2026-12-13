@@ -75,6 +75,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 import importlib
+import math
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
@@ -173,17 +174,17 @@ _INF = 1e30
 def _settling_end(scenario: ScenarioConfig, step_s: float) -> float:
     """Return when the setpoint first moves after the scored phase starts, in s.
 
-    The end of the run when it never does; settling is measured up to then.
+    On the run's sample grid, as the settling metric sees it: the first
+    sample whose setpoint differs from the first scored sample's, else the
+    run's last sample; settling is measured up to then.
     """
-    start = scenario.transient_start_s
-    end = scenario.duration_minutes * 60.0
-    setpoint = scenario.setpoint_schedule(start)
-    t = start + step_s
-    while t <= end:
-        if scenario.setpoint_schedule(t) != setpoint:
-            return t
-        t += step_s
-    return end
+    last = math.floor(scenario.duration_minutes * 60.0 / step_s + 1e-9)
+    k = math.ceil(scenario.transient_start_s / step_s - 1e-9)
+    setpoint = scenario.setpoint_schedule(k * step_s)
+    for k in range(k + 1, last + 1):
+        if scenario.setpoint_schedule(k * step_s) != setpoint:
+            return k * step_s
+    return last * step_s
 
 
 class ObservedRun(Protocol):
@@ -243,12 +244,22 @@ def _state_of(plant: TwoStatePlant | MultiTrvPlant) -> FloatArray:
     return np.array([*rads, state.T_room, wall], dtype=np.float64)
 
 
-def _flow_floor(actuator: Actuator) -> float:
-    """Return the least flow a valve with a deadband gives once it opens, or 0."""
-    deadband = actuator.params.deadband_percent
+def _least_opening(actuator: Actuator) -> tuple[float, float]:
+    """Return the least command a valve with a deadband opens at, and its flow.
+
+    The command is the deadband, raised to the first position quantisation
+    keeps at or above it; ``(0, 0)`` without a deadband.
+    """
+    params = actuator.params
+    deadband = params.deadband_percent
     if deadband <= 0.0:
-        return 0.0
-    return Actuator(replace(actuator.params, deadband_percent=0.0)).flow_for(deadband)
+        return 0.0, 0.0
+    command = deadband
+    if params.quantize_percent > 0.0:
+        step = params.quantize_percent
+        command = min(100.0, math.ceil(deadband / step - 1e-9) * step)
+    valve = Actuator(replace(params, hysteresis_percent=0.0))
+    return command, valve.flow_for(command)
 
 
 @dataclass(frozen=True)
@@ -341,8 +352,10 @@ class IdealOracleAdapter:
         self._plan_step = 0
         self._planned_inputs: tuple[float, ...] = ()
         self._heat_applied = np.zeros(1)
-        # The least flow each valve gives once it opens; 0 without a deadband.
+        # The least flow each valve gives once it opens, and the command it
+        # opens at; 0 without a deadband.
         self._floors = np.zeros(1)
+        self._floor_commands = np.zeros(1)
         self._settling_end_s = 0.0
         self._daqp = _load_daqp()
 
@@ -383,7 +396,9 @@ class IdealOracleAdapter:
             if isinstance(plant, TwoStatePlant)
             else 0
         )
-        self._floors = np.array([_flow_floor(actuator) for actuator in actuators])
+        openings = [_least_opening(actuator) for actuator in actuators]
+        self._floor_commands = np.array([command for command, _ in openings])
+        self._floors = np.array([flow for _, flow in openings])
         self._build_model(model, step_s)
         self._timeline = None
         self._plan = None
@@ -610,7 +625,10 @@ class IdealOracleAdapter:
             delivered=delivered,
             heat_available=available,
             free_response=free,
-            scored=t_s >= scenario.transient_start_s,
+            # The metrics see the scored phase up to the run's last sample;
+            # what the plan predicts beyond it is not scored.
+            scored=(t_s >= scenario.transient_start_s)
+            & (t_s <= scenario.duration_minutes * 60.0 + 1e-6),
             t_s=t_s,
         )
         return self._timeline
@@ -653,9 +671,10 @@ class IdealOracleAdapter:
         commands: list[float] = []
         for i, actuator in enumerate(actuators):
             if headroom[i] <= 0.0:
-                # A radiator at the flow temperature takes no heat at any
-                # opening.
-                flow = 1.0
+                # A radiator at or above the flow temperature takes no heat
+                # at any opening, and an open valve would cool it: the
+                # plan's heat is never negative, so the valve closes.
+                flow = 0.0
             else:
                 # The flow that delivers the block's heat at the radiator's
                 # present temperature: the plan's heat, step by step, up to
@@ -668,7 +687,7 @@ class IdealOracleAdapter:
                 flow = floor if flow >= floor / 2.0 else 0.0
             command = actuator.command_for_flow(flow)
             if flow > 0.0 and floor > 0.0:
-                command = max(command, actuator.params.deadband_percent)
+                command = max(command, float(self._floor_commands[i]))
             flows.append(flow)
             commands.append(command)
         return _output(
@@ -865,7 +884,9 @@ class IdealOracleAdapter:
         elapsed = (t - start) / max(self._settling_end_s - start, self._step_s)
         # A state reached as the setpoint moves is held to the new one.
         in_window = scored & (t < self._settling_end_s)
-        after = t >= self._settling_end_s
+        # Scored states after the window weigh as the unscored ones do;
+        # those already carry that weight.
+        after = scored & (t >= self._settling_end_s)
         return weights * np.where(
             in_window,
             np.maximum(W_SETTLING * elapsed, W_DISCOMFORT),

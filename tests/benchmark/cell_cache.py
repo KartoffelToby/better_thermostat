@@ -141,7 +141,13 @@ class CellCache:
         try:
             with path.open("rb") as handle:
                 return pickle.load(handle)
-        except FileNotFoundError, EOFError, pickle.UnpicklingError, AttributeError:
+        except (
+            FileNotFoundError,
+            EOFError,
+            pickle.UnpicklingError,
+            AttributeError,
+            ValueError,
+        ):
             return None
 
     def put(self, cell: object, result: object, *, reference: bool) -> None:

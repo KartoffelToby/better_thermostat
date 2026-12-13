@@ -15,6 +15,7 @@ import pytest
 
 from tests.benchmark.actuator import Actuator, ActuatorParams, ActuatorProfile
 from tests.benchmark.adapters import oracle as oracle_module
+from tests.benchmark.adapters.base import BenchmarkContext
 from tests.benchmark.adapters.oracle import OBJECTIVES, IdealOracleAdapter, Objective
 from tests.benchmark.metrics import MetricValues
 from tests.benchmark.plant import (
@@ -361,3 +362,98 @@ def test_the_reference_plans_a_room_the_sun_heats_past_the_flow() -> None:
         ALL_SCENARIOS["S11_solar_gain_morning"],
         plant_params=plant,
     )
+
+
+def test_the_settling_window_closes_on_the_runs_sample_grid() -> None:
+    """The plan's settling window ends at the first sample the metric sees move."""
+    scenario = ALL_SCENARIOS["S14_nightly_setback"]
+
+    # At 35 s the first sample after the 10 h setback is 1029 * 35 s.
+    assert oracle_module._settling_end(scenario, 35.0) == 36015.0
+    assert oracle_module._settling_end(scenario, 30.0) == 36000.0
+
+
+def test_the_plan_scores_nothing_after_the_run_ends() -> None:
+    """A setpoint that moves only after the last sample changes no scored state."""
+    scenario = ALL_SCENARIOS["S01_setpoint_step_small"]
+    end_s = scenario.duration_minutes * 60.0
+    first = scenario.setpoint_schedule
+    moved = replace(
+        scenario, setpoint_schedule=lambda t: first(t) if t <= end_s else first(t) + 3.0
+    )
+    plant = PROFILE_MEASURED_P50
+    outlooks = []
+    for run_scenario_config in (scenario, moved):
+        oracle = IdealOracleAdapter(plant_params=plant, objective="discomfort")
+        run, _valve = start_holding(run_scenario_config, plant)
+        oracle.observe_run(run, run_scenario_config, 30.0)
+        origin = round((end_s - 3600.0) / 30.0)
+        timeline = oracle._timeline_through(origin + oracle._horizon + 1)
+        assert not timeline.scored[timeline.t_s > end_s].any()
+        assert timeline.scored[timeline.t_s == end_s].all()
+        outlooks.append(
+            oracle._clairvoyant_outlook(np.array([40.0, 21.0, 14.0]), origin, timeline)
+        )
+    plain, changed = outlooks
+    np.testing.assert_array_equal(plain.scored, changed.scored)
+    np.testing.assert_array_equal(plain.step_scored, changed.step_scored)
+    assert not (plain.setpoint == changed.setpoint).all()
+
+
+@pytest.mark.parametrize(
+    ("quantize", "command", "flow"), [(0.0, 22.0, 0.22), (10.0, 30.0, 0.3)]
+)
+def test_the_least_opening_is_one_the_valve_takes(
+    quantize: float, command: float, flow: float
+) -> None:
+    """A quantised valve opens at the first position at or above its deadband."""
+    actuator = Actuator(
+        ActuatorParams(deadband_percent=22.0, quantize_percent=quantize)
+    )
+
+    least = oracle_module._least_opening(actuator)
+
+    assert least == pytest.approx((command, flow))
+    assert actuator.flow_for(least[0]) == pytest.approx(flow)
+
+
+def test_the_reference_closes_a_valve_whose_radiator_is_above_the_flow() -> None:
+    """A radiator hotter than the flow takes no heat; an open valve would cool it."""
+    scenario = ALL_SCENARIOS["S01_setpoint_step_small"]
+    plant = PROFILE_MEASURED_P50
+    oracle = IdealOracleAdapter(plant_params=plant)
+    run, _valve = start_holding(scenario, plant)
+    oracle.observe_run(run, scenario, 30.0)
+    state = run.plant.state
+    run.plant.state = replace(state, T_rad=plant.T_water + 5.0)
+
+    out = oracle.step(
+        BenchmarkContext(
+            t=0.0,
+            dt=30.0,
+            target_temperature=scenario.setpoint_schedule(0.0),
+            room_temperature=state.T_room,
+            raw_room_temperature=state.T_room,
+            trv_temperature=None,
+            outdoor_temperature=scenario.outdoor_schedule(0.0),
+        )
+    )
+
+    assert out.valve_percent == 0.0
+
+
+def test_the_settling_run_weighs_the_states_after_the_run_as_the_unscored_ones() -> (
+    None
+):
+    """Past the last sample a state breaks ties, as before the scored phase, and no less."""
+    scenario = ALL_SCENARIOS["S01_setpoint_step_small"]
+    plant = PROFILE_MEASURED_P50
+    oracle = IdealOracleAdapter(plant_params=plant, objective="settling")
+    run, _valve = start_holding(scenario, plant)
+    oracle.observe_run(run, scenario, 30.0)
+    end_s = scenario.duration_minutes * 60.0
+    t = np.array([0.0, end_s + 3600.0])
+
+    weights = oracle._band_weights(t, np.ones(2), np.array([False, False]))
+
+    np.testing.assert_allclose(weights, oracle_module.W_BEFORE_SCORED)

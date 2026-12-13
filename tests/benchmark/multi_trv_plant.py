@@ -225,8 +225,8 @@ def trv_group(room: PlantParams, valve: ActuatorParams, layout: str) -> TrvGroup
     """Return the group that splits ``room``'s radiator by the named layout.
 
     The room, its wall, the radiators' time constant and the flow
-    temperature are the room's; every TRV has the room's valve
-    characteristic plus its layout's deadband.
+    temperature are the room's; every TRV has ``valve`` plus its layout's
+    deadband.
 
     Raises
     ------
@@ -266,8 +266,10 @@ def group_holding_state(
 
     Every TRV gets the same command, as Better Thermostat sends a group's
     command to each of its TRVs, found by bisection. Where a deadband makes
-    the heat jump past what the room needs as its TRV opens, the TRVs with
-    a deadband stay shut and the others hold the room alone. Where no
+    the heat jump past what the room needs as its TRV opens, the TRVs whose
+    deadband is that high stay shut and the others hold the room alone:
+    the highest deadband first, then the next lower one with them, until
+    the open TRVs hold the room. Where no
     command holds ``T_room``, the state is where the fully open or the
     closed valves leave the room, as :func:`plant.holding_state` does for
     one radiator.
@@ -277,11 +279,15 @@ def group_holding_state(
     rc3 = p.tau_wall_min > 0.0
     loss_share = p.r_room_wall / (1.0 + p.r_room_wall) if rc3 else 1.0
     needed = loss_share * (T_room - T_outdoor) - Q_K_per_min * p.tau_room_min
-    actuators = [Actuator(valve) for valve in group.valves]
-    with_deadband = [valve.deadband_percent > 0.0 for valve in group.valves]
+    # A steady state has no history for hysteresis to hold.
+    actuators = [
+        Actuator(replace(valve, hysteresis_percent=0.0)) for valve in group.valves
+    ]
+    deadbands = [valve.deadband_percent for valve in group.valves]
+    nothing_shut = [False] * len(deadbands)
 
-    def _commands(command: float, shut: bool) -> list[float]:
-        return [0.0 if shut and deadband else command for deadband in with_deadband]
+    def _commands(command: float, shut: list[bool]) -> list[float]:
+        return [0.0 if closed else command for closed in shut]
 
     def _transfer(commands: list[float]) -> float:
         # Each radiator passes on k of the water's excess over the room in
@@ -294,7 +300,7 @@ def group_holding_state(
             total += c * g / (1.0 + g)
         return total
 
-    def _holding(shut: bool) -> list[float]:
+    def _holding(shut: list[bool]) -> list[float]:
         # The least command whose heat covers what the room needs.
         low, high = 0.0, 100.0
         for _ in range(60):
@@ -312,20 +318,21 @@ def group_holding_state(
         ) / (transfer + loss_share)
 
     if needed <= 0.0:
-        commands = _commands(0.0, shut=False)
+        commands = _commands(0.0, nothing_shut)
     elif (
         T_water <= T_room
-        or _transfer(_commands(100.0, False)) * (T_water - T_room) < needed
+        or _transfer(_commands(100.0, nothing_shut)) * (T_water - T_room) < needed
     ):
-        commands = _commands(100.0, shut=False)
+        commands = _commands(100.0, nothing_shut)
     else:
-        commands = _holding(shut=False)
-        if (
-            any(with_deadband)
-            and not math.isclose(_held(commands), T_room, abs_tol=1e-6)
-            and _transfer(_commands(100.0, True)) * (T_water - T_room) >= needed
-        ):
-            commands = _holding(shut=True)
+        commands = _holding(nothing_shut)
+        for threshold in sorted({d for d in deadbands if d > 0.0}, reverse=True):
+            if math.isclose(_held(commands), T_room, abs_tol=1e-6):
+                break
+            shut = [deadband >= threshold for deadband in deadbands]
+            if _transfer(_commands(100.0, shut)) * (T_water - T_room) < needed:
+                break
+            commands = _holding(shut)
     held = _held(commands)
     if math.isclose(held, T_room, abs_tol=1e-6):
         held = T_room

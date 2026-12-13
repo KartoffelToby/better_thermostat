@@ -394,9 +394,20 @@ def test_every_run_starts_from_the_held_room_and_records_where_its_day_left_it(
     held_offset = runner._hold_the_day_before(
         LinearPAdapter(), scenario, plant, 30.0, learned_sensor=False
     )
-    metrics = run_scenario(LinearPAdapter(), scenario, plant_params=plant).metrics
+    first_room: list[float] = []
+
+    class _Recording(LinearPAdapter):
+        @override
+        def step(self, ctx: BenchmarkContext) -> BenchmarkOutput:
+            if ctx.t >= HOLDING_DAY_S and not first_room:
+                first_room.append(ctx.raw_room_temperature)
+            return super().step(ctx)
+
+    metrics = run_scenario(_Recording(), scenario, plant_params=plant).metrics
     assert metrics.held_offset_K == pytest.approx(held_offset, abs=1e-12)
     assert metrics.held_offset_K < -0.05
+    # The day left the room cooler, and the scored run starts at the held room.
+    assert first_room == [held_room_temperature(scenario)]
     reference = run_scenario(
         IdealOracleAdapter(plant_params=plant), scenario, plant_params=plant
     ).metrics

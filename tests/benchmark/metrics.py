@@ -31,6 +31,10 @@ class TimeSeries:
     # throughout. While it is open Better Thermostat switches the TRV off
     # with a mode write, so those samples carry no valve write.
     window_open: Sequence[bool] = field(default=())
+    # Each TRV's command at each sample, where the TRVs of a group got
+    # commands of their own; ``valve_percent`` then holds their mean.
+    # Empty where every TRV got ``valve_percent``.
+    valve_percent_per_trv: Sequence[Sequence[float]] = field(default=())
 
     def __post_init__(self) -> None:
         """Validate the parallel-array invariants every metric relies on.
@@ -54,6 +58,12 @@ class TimeSeries:
             raise ValueError("TimeSeries fields must have the same length")
         if self.window_open and len(self.window_open) != len(self.t_s):
             raise ValueError("TimeSeries.window_open must be empty or as long as t_s")
+        if self.valve_percent_per_trv and len(self.valve_percent_per_trv) != len(
+            self.t_s
+        ):
+            raise ValueError(
+                "TimeSeries.valve_percent_per_trv must be empty or as long as t_s"
+            )
         for name in (
             "t_s",
             "T_room",
@@ -90,6 +100,7 @@ class TimeSeries:
             valve_percent=self.valve_percent[first:last],
             heat_to_room_K_per_min=self.heat_to_room_K_per_min[first:last],
             window_open=self.window_open[first:last],
+            valve_percent_per_trv=self.valve_percent_per_trv[first:last],
         )
 
 
@@ -414,14 +425,23 @@ def _compute_valve_sweet_spot_residency(
     return 100.0 * inside / len(series.valve_percent)
 
 
+def _travel(commands: Sequence[float]) -> float:
+    """Return Σ|Δu_pct| over a sequence of commands."""
+    return sum(abs(commands[i] - commands[i - 1]) for i in range(1, len(commands)))
+
+
 def _compute_total_valve_travel(series: TimeSeries) -> float:
-    """Σ|Δu_pct| over the whole run — actuator-wear/battery proxy."""
+    """Σ|Δu_pct| over the whole run — actuator-wear/battery proxy.
+
+    Where the TRVs of a group got commands of their own, the mean of each
+    TRV's travel, so that valves moving against each other are counted.
+    """
     if len(series.valve_percent) < 2:
         return 0.0
-    return sum(
-        abs(series.valve_percent[i] - series.valve_percent[i - 1])
-        for i in range(1, len(series.valve_percent))
-    )
+    if series.valve_percent_per_trv:
+        per_trv = list(zip(*series.valve_percent_per_trv, strict=True))
+        return sum(_travel(commands) for commands in per_trv) / len(per_trv)
+    return _travel(series.valve_percent)
 
 
 def _compute_valve_writes(series: TimeSeries) -> int:

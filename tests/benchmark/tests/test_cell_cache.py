@@ -7,6 +7,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+import pytest
+
 from tests.benchmark import cell_cache, runner
 from tests.benchmark.cell_cache import REPO_ROOT, CellCache
 
@@ -109,11 +111,14 @@ def test_a_reference_and_a_candidate_key_differ(tmp_path: Path) -> None:
     assert cache._path("cell", reference=True) != cache._path("cell", reference=False)
 
 
-def test_an_unreadable_entry_counts_as_missing(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "content", [b"not a pickle", b"\x80\xff."], ids=["garbage", "bad-protocol"]
+)
+def test_an_unreadable_entry_counts_as_missing(tmp_path: Path, content: bytes) -> None:
     cache = CellCache(tmp_path)
     path = cache._path("cell", reference=False)
     path.parent.mkdir(parents=True)
-    path.write_bytes(b"not a pickle")
+    path.write_bytes(content)
     assert cache.get("cell", reference=False) is None
 
 

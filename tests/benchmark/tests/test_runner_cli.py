@@ -10,14 +10,16 @@ from __future__ import annotations
 import contextlib
 from dataclasses import replace
 import io
+from pathlib import Path
 
 import pytest
 
-from tests.benchmark import runner
+from tests.benchmark import cell_cache, runner
+from tests.benchmark.actuator import ActuatorParams
 from tests.benchmark.adapters.base import ControllerAdapter
 from tests.benchmark.adapters.baselines import LinearPAdapter
 from tests.benchmark.metrics import MetricValues
-from tests.benchmark.plant import PlantParams
+from tests.benchmark.plant import PROFILE_MEASURED_P50, PlantParams
 from tests.benchmark.reporter import ScenarioResult
 from tests.benchmark.runner import main, run_scenario
 from tests.benchmark.scenarios import (
@@ -342,7 +344,13 @@ def test_main_seeds_prints_the_mean_and_the_spread():
 
 
 @pytest.mark.parametrize(
-    "extra", [["--seeds", "0"], ["--seeds", "2", "--plant", "measured_p50"]]
+    "extra",
+    [
+        ["--seeds", "0"],
+        ["--seeds", "2", "--plant", "measured_p50"],
+        # Realisation 1000 is the first holdout room's.
+        ["--seeds", "1001"],
+    ],
 )
 def test_main_rejects_unusable_seeds(extra: list[str]):
     rc, out = _run(["--controller", "linear_p", *extra])
@@ -507,6 +515,8 @@ def test_workers_change_nothing() -> None:
         "--rooms",
         "gate",
         "--per-room",
+        # Every run simulated, so the worker processes compute what they print.
+        "--no-cache",
     ]
     outputs = []
     for jobs in ("1", "2"):
@@ -626,3 +636,77 @@ def test_main_rejects_unusable_room_and_compare_flags(
     rc, out = _run(argv)
     assert rc == 2
     assert message in out
+
+
+def test_main_rejects_a_step_that_does_not_divide_the_day_of_holding():
+    """The scenario starts on the controller's clock where its day of holding ended."""
+    rc, out = _run(["--controller", "linear_p", "--step-s", "1000"])
+    assert rc == 2
+    assert "--step-s must divide the day of holding" in out
+
+
+def test_run_scenario_rejects_a_step_that_does_not_divide_the_day_of_holding():
+    with pytest.raises(ValueError, match="day of holding"):
+        run_scenario(LinearPAdapter(), S01_SETPOINT_STEP_SMALL, step_s=1000.0)
+
+
+def test_main_rejects_a_comparison_whose_label_another_preset_shares():
+    """Tado and Bosch both report as pid+indirect_trv, so the pair would compare their mean."""
+    rc, out = _run(
+        ["--compare", "pid+indirect_tado", "tpi", "--controller", "pid+indirect_bosch"]
+    )
+    assert rc == 2
+    assert "pid+indirect_bosch also report as pid+indirect_trv" in out
+
+
+def test_main_rejects_a_comparison_without_a_scenario_in_the_rooms():
+    rc, out = _run(["--compare", "pid", "tpi", "--scenario", "S23_boiler_limited"])
+    assert rc == 2
+    assert "--compare needs a scenario that runs in every room" in out
+
+
+def test_no_cache_leaves_the_environments_cache_alone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """--no-cache reads and stores nothing, whatever BT_BENCHMARK_CACHE names."""
+    monkeypatch.setenv(cell_cache.CACHE_DIR_ENV, str(tmp_path / "env-cache"))
+    rc, out = _run(
+        [
+            "--controller",
+            "linear_p",
+            "--scenario",
+            "S01_setpoint_step_small",
+            "--step-s",
+            "120",
+            "--no-cache",
+        ]
+    )
+    assert rc == 0
+    assert not (tmp_path / "env-cache").exists()
+    assert "runs read" not in out
+
+
+@pytest.mark.parametrize("deadband", [40.0, 90.0])
+def test_a_valve_that_cannot_give_the_holding_flow_starts_at_rest(
+    deadband: float,
+) -> None:
+    """Below its deadband the valve holds shut or its least opening, and the room rests there."""
+    scenario = replace(
+        S01_SETPOINT_STEP_SMALL,
+        actuator_params=ActuatorParams(deadband_percent=deadband),
+    )
+    plant = PROFILE_MEASURED_P50
+    _state, needed = runner.holding_start(scenario, plant)
+    assert 0.0 < needed < deadband / 100.0
+
+    facade, command = runner.start_holding(scenario, plant)
+    (actuator,) = facade.actuators
+    flow = actuator.flow_for(command)
+    assert flow in (0.0, deadband / 100.0)
+    assert actuator.applied_percent == command
+    before = facade.plant.state
+    for _ in range(20):
+        facade.apply(30.0, command, scenario.outdoor_schedule(0.0), 0.0, None, True)
+    after = facade.plant.state
+    assert after.T_room == pytest.approx(before.T_room, abs=1e-9)
+    assert after.T_rad == pytest.approx(before.T_rad, abs=1e-9)

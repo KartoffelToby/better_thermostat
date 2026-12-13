@@ -340,3 +340,18 @@ def test_render_valve_writes_lists_cells_and_summary_rows():
     assert summary["median"] == ["55.0", "4.0"]
     assert summary["p90"] == ["91.0", "4.0"]
     assert summary["max"] == ["100.0", "4.0"]
+
+
+def test_the_scenario_tables_average_the_presets_of_one_label():
+    """Two vendor presets in one cell show their mean, not the last one."""
+    scored = [
+        _scored("tpi+indirect_trv", "S01", 0.9, writes_per_day=100.0),
+        _scored("tpi+indirect_trv", "S01", 0.7, writes_per_day=50.0),
+    ]
+    writes = render_valve_writes(scored)
+    scores = render_per_scenario(scored, PROFILES["balanced"])
+
+    row = next(line for line in writes.splitlines() if line.strip().startswith("S01"))
+    assert row.split()[1] == "75.0"
+    row = next(line for line in scores.splitlines() if line.strip().startswith("S01"))
+    assert row.split()[1] == "0.800"

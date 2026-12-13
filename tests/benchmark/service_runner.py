@@ -32,7 +32,6 @@ import argparse
 from collections.abc import Callable, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, replace
-import logging
 import os
 import statistics
 import sys
@@ -48,16 +47,18 @@ from .runner import (
     DEFAULT_ROOM_SET,
     FITTED_PLANTS,
     HOLDOUT_RULE,
+    MAX_SEEDS,
     ORACLE,
     ORACLE_RUNS,
     PLANT_PROFILES,
-    REALISATION_BASE,
     ROOM_HOMES,
     ROOM_SETS,
     _drive_adapter,
+    _quiet_worker,
     is_measured,
     oracle_objective,
     plant_named,
+    realisation_base,
     reference_metrics,
     start_holding,
 )
@@ -67,6 +68,10 @@ from .service_scenarios import SECONDS_PER_DAY, SERVICE_SCENARIOS
 
 #: The simulator step, in seconds, as in the single-scenario runs.
 STEP_SECONDS = 30.0
+
+#: The controllers a sweep can request: every registered one but the
+#: reference, whose runs every sweep schedules on its own.
+_CANDIDATES = frozenset(ADAPTER_FACTORIES) - set(ORACLE_RUNS.values())
 
 #: The hours of each day the room is in use and the 10–22 h view covers.
 VIEW_START_HOUR = 10.0
@@ -333,7 +338,6 @@ class _Unit:
 
 def _run_unit(unit: _Unit) -> ServiceResult:
     """Run one unit of a sweep; module level so worker processes can run it."""
-    logging.disable(logging.CRITICAL)
     plant = plant_named(unit.plant)
     objective = oracle_objective(unit.controller)
     factory: Callable[[], ControllerAdapter] = (
@@ -648,7 +652,7 @@ def main(argv: list[str] | None = None) -> int:
         action="append",
         default=[],
         help="Controller to run; repeatable. Default: TPI and PID alone. "
-        f"Choices: {', '.join(sorted(ADAPTER_FACTORIES))}.",
+        f"Choices: {', '.join(sorted(_CANDIDATES))}.",
     )
     parser.add_argument("--seeds", type=int, default=1, help="Noise seeds per room.")
     parser.add_argument(
@@ -672,16 +676,28 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.days < 1:
         parser.error(f"--days must be at least 1, got {args.days}")
-    if args.seeds < 1:
-        parser.error(f"--seeds must be at least 1, got {args.seeds}")
+    if not 1 <= args.seeds <= MAX_SEEDS:
+        parser.error(
+            f"--seeds must be between 1 and {MAX_SEEDS}, got {args.seeds}: the "
+            "holdout rooms' realisations start above that"
+        )
     if args.jobs < 1:
         parser.error(f"--jobs must be at least 1, got {args.jobs}")
-    if args.restart_at_day is not None and not 0.0 < args.restart_at_day < args.days:
-        parser.error("--restart-at-day must fall inside the service")
+    last_step_s = args.days * SECONDS_PER_DAY - STEP_SECONDS
+    if args.restart_at_day is not None and not (
+        0.0 < args.restart_at_day * SECONDS_PER_DAY <= last_step_s
+    ):
+        parser.error(
+            "--restart-at-day must fall inside the service, at or before its "
+            f"last control step (day {last_step_s / SECONDS_PER_DAY:g})"
+        )
     compared = [name for pair in args.compare for name in pair]
-    unknown = [c for c in [*args.controller, *compared] if c not in ADAPTER_FACTORIES]
+    unknown = [c for c in [*args.controller, *compared] if c not in _CANDIDATES]
     if unknown:
-        parser.error(f"unknown controller(s): {', '.join(unknown)}")
+        parser.error(
+            f"unknown controller(s): {', '.join(unknown)}; the reference runs "
+            "(ideal_oracle) run on their own and are no candidates"
+        )
 
     requested = list(
         dict.fromkeys([*args.controller, *compared] or REFERENCE_CONTROLLERS)
@@ -691,13 +707,20 @@ def main(argv: list[str] | None = None) -> int:
     if args.rooms is not None or not rooms:
         room_set = ROOM_SETS[args.rooms or DEFAULT_ROOM_SET]
         rooms += [room for room in room_set if room not in rooms]
+    if args.compare and all(is_assumed(room) for room in rooms):
+        parser.error(
+            "--compare needs at least one measured room; the selected rooms "
+            "are all assumed"
+        )
 
     # The reference reads the true room and never the sensor, so one seed
-    # serves every seed. A room set draws its noise and events from its own
-    # realisations, so a holdout run never replays a training one.
-    base = REALISATION_BASE[args.rooms or DEFAULT_ROOM_SET]
+    # serves every seed. A holdout room draws its noise and events from the
+    # holdout rooms' realisations, so a holdout run never replays a
+    # training one.
+    set_name = args.rooms or DEFAULT_ROOM_SET
+    base = {room: realisation_base(room, set_name) for room in rooms}
     units = [
-        _Unit(controller, room, args.scenario, args.days, base, None, base)
+        _Unit(controller, room, args.scenario, args.days, base[room], None, base[room])
         for controller in ORACLE_RUNS.values()
         for room in rooms
     ] + [
@@ -706,9 +729,9 @@ def main(argv: list[str] | None = None) -> int:
             room,
             args.scenario,
             args.days,
-            base + seed,
+            base[room] + seed,
             args.restart_at_day,
-            base,
+            base[room],
         )
         for controller in [*requested, *implicit]
         for room in rooms
@@ -717,7 +740,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.jobs == 1:
         results = [_run_unit(unit) for unit in units]
     else:
-        with ProcessPoolExecutor(max_workers=args.jobs) as pool:
+        with ProcessPoolExecutor(
+            max_workers=args.jobs, initializer=_quiet_worker
+        ) as pool:
             results = list(pool.map(_run_unit, units))
 
     print(

@@ -243,19 +243,42 @@ def holding_state(
     )
     if not 0.0 <= u <= 1.0:
         u = max(0.0, min(1.0, u))
-        # The radiator passes on k of the water's excess over the room.
-        k = p.gain_heater * u / (1.0 + p.gain_heater * u)
-        transfer = p.coupling_rad_room * k
-        T_room = (
-            transfer * T_water + loss_share * T_outdoor + Q_K_per_min * p.tau_room_min
-        ) / (transfer + loss_share)
-        T_rad = T_room + k * (T_water - T_room)
+        return state_at_valve(p, u, T_outdoor, flow_temperature, Q_K_per_min), u
     T_wall = (
         wall_temperature_at_rest(p.r_room_wall, T_room, T_outdoor)
         if p.tau_wall_min > 0.0
         else T_room
     )
     return PlantState(T_room=T_room, T_rad=T_rad, T_wall=T_wall), u
+
+
+def state_at_valve(
+    params: PlantParams,
+    u: float,
+    T_outdoor: float,
+    flow_temperature: float | None = None,
+    Q_K_per_min: float = 0.0,
+) -> PlantState:
+    """Return the steady state the valve fraction ``u`` holds, the wall at rest.
+
+    ``flow_temperature`` replaces ``params.T_water``.
+    """
+    p = params
+    T_water = p.T_water if flow_temperature is None else flow_temperature
+    loss_share = p.r_room_wall / (1.0 + p.r_room_wall) if p.tau_wall_min > 0.0 else 1.0
+    # The radiator passes on k of the water's excess over the room.
+    k = p.gain_heater * u / (1.0 + p.gain_heater * u)
+    transfer = p.coupling_rad_room * k
+    T_room = (
+        transfer * T_water + loss_share * T_outdoor + Q_K_per_min * p.tau_room_min
+    ) / (transfer + loss_share)
+    T_rad = T_room + k * (T_water - T_room)
+    T_wall = (
+        wall_temperature_at_rest(p.r_room_wall, T_room, T_outdoor)
+        if p.tau_wall_min > 0.0
+        else T_room
+    )
+    return PlantState(T_room=T_room, T_rad=T_rad, T_wall=T_wall)
 
 
 # --- Room profiles ---

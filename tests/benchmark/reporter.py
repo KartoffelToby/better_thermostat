@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 import math
 import statistics
@@ -320,6 +320,31 @@ def render_plant_sweep(
     return "\n".join(lines)
 
 
+def _scenario_rows(
+    scored: list[ScoredResult], value: Callable[[ScoredResult], float]
+) -> tuple[dict[str, dict[str, float]], list[str]]:
+    """Return ``value`` per scenario row and controller, and the controllers in order.
+
+    Rows are keyed by ``scenario [block]`` where the results span more than
+    one block label. Cells a controller label holds more than once (the
+    vendor presets of an indirect TRV) take their mean, as in
+    :func:`score_grids`.
+    """
+    qualify = len({sr.block_label for sr in scored}) > 1
+    cells: dict[str, dict[str, list[float]]] = {}
+    controllers: list[str] = []
+    for sr in scored:
+        row_key = f"{sr.scenario} [{sr.block_label}]" if qualify else sr.scenario
+        cells.setdefault(row_key, {}).setdefault(sr.controller, []).append(value(sr))
+        if sr.controller not in controllers:
+            controllers.append(sr.controller)
+    rows = {
+        row: {c: statistics.fmean(v) for c, v in by_controller.items()}
+        for row, by_controller in cells.items()
+    }
+    return rows, controllers
+
+
 def render_per_scenario(
     scored: list[ScoredResult], profile: UserProfile, title: str | None = None
 ) -> str:
@@ -329,17 +354,7 @@ def render_per_scenario(
     ``scenario [block]`` so same-named scenarios from different plant
     overrides do not overwrite each other.
     """
-    labels = {sr.block_label for sr in scored}
-    qualify = len(labels) > 1
-    by_scen: dict[str, dict[str, float]] = {}
-    controllers: list[str] = []
-    seen: set[str] = set()
-    for sr in scored:
-        row_key = f"{sr.scenario} [{sr.block_label}]" if qualify else sr.scenario
-        by_scen.setdefault(row_key, {})[sr.controller] = sr.scores.overall
-        if sr.controller not in seen:
-            controllers.append(sr.controller)
-            seen.add(sr.controller)
+    by_scen, controllers = _scenario_rows(scored, lambda sr: sr.scores.overall)
 
     lines: list[str] = []
     lines.append("")
@@ -377,15 +392,9 @@ def render_valve_writes(scored: list[ScoredResult], title: str | None = None) ->
     str
         The rendered table.
     """
-    labels = {sr.block_label for sr in scored}
-    qualify = len(labels) > 1
-    by_scen: dict[str, dict[str, float]] = {}
-    controllers: list[str] = []
-    for sr in scored:
-        row_key = f"{sr.scenario} [{sr.block_label}]" if qualify else sr.scenario
-        by_scen.setdefault(row_key, {})[sr.controller] = sr.metrics.valve_writes_per_day
-        if sr.controller not in controllers:
-            controllers.append(sr.controller)
+    by_scen, controllers = _scenario_rows(
+        scored, lambda sr: sr.metrics.valve_writes_per_day
+    )
 
     lines: list[str] = ["", title or "Valve writes per day per TRV"]
     header = f"  {'scenario':<34}" + "".join(f"{c[:9]:>10}" for c in controllers)

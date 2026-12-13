@@ -75,22 +75,22 @@ except where it moves the valve more than the actuator ceiling
 
 | controller | overall, training [95 %] | comfort | actuator | energy | overall, holdout [95 %] |
 |---|---|---|---|---|---|
-| `ideal_oracle` | 0.895 [0.844, 0.941] | 0.817 | 0.956 | 1.000 | 0.907 [0.862, 0.947] |
+| `ideal_oracle` | 0.895 [0.844, 0.940] | 0.817 | 0.956 | 1.000 | 0.907 [0.861, 0.947] |
 | `mpc_v2` | 0.795 [0.743, 0.849] | 0.783 | 0.706 | 0.957 | 0.799 [0.743, 0.854] |
 | `mpc_v2+flow_temperature` | 0.791 [0.739, 0.842] | 0.782 | 0.692 | 0.959 | 0.781 [0.726, 0.836] |
 | `pid` | 0.742 [0.663, 0.824] | 0.733 | 0.679 | 0.858 | 0.741 [0.640, 0.845] |
-| `tpi` | 0.677 [0.642, 0.717] | 0.671 | 0.528 | 0.919 | 0.668 [0.619, 0.710] |
+| `tpi` | 0.677 [0.641, 0.717] | 0.670 | 0.528 | 0.919 | 0.667 [0.619, 0.710] |
 | `mpc_v2+indirect_trv` | 0.670 [0.622, 0.729] | 0.761 | 0.345 | 0.929 | 0.680 [0.616, 0.751] |
 | `no_calibration` | 0.655 [0.636, 0.683] | 0.336 | 0.957 | 1.000 | 0.666 [0.642, 0.696] |
 | `default` | 0.652 [0.617, 0.688] | 0.442 | 0.770 | 1.000 | 0.676 [0.627, 0.718] |
-| `tpi+indirect_trv` | 0.633 [0.591, 0.683] | 0.736 | 0.335 | 0.824 | 0.621 [0.561, 0.691] |
-| `mpc` | 0.632 [0.591, 0.681] | 0.723 | 0.274 | 0.943 | 0.665 [0.618, 0.710] |
-| `linear_p` | 0.631 [0.591, 0.672] | 0.498 | 0.606 | 1.000 | 0.661 [0.599, 0.710] |
+| `tpi+indirect_trv` | 0.633 [0.591, 0.683] | 0.736 | 0.335 | 0.824 | 0.621 [0.561, 0.690] |
+| `mpc` | 0.632 [0.591, 0.681] | 0.723 | 0.274 | 0.943 | 0.665 [0.618, 0.709] |
+| `linear_p` | 0.631 [0.591, 0.671] | 0.497 | 0.606 | 1.000 | 0.661 [0.599, 0.710] |
 | `heating_power` | 0.629 [0.589, 0.670] | 0.631 | 0.384 | 0.992 | 0.647 [0.590, 0.694] |
-| `heating_power+indirect_trv` | 0.627 [0.592, 0.667] | 0.738 | 0.214 | 0.971 | 0.632 [0.591, 0.677] |
-| `pid+indirect_trv` | 0.623 [0.549, 0.707] | 0.706 | 0.360 | 0.810 | 0.628 [0.528, 0.731] |
-| `mpc+indirect_trv` | 0.598 [0.552, 0.652] | 0.726 | 0.177 | 0.910 | 0.623 [0.571, 0.681] |
-| `aggressive` | 0.595 [0.545, 0.656] | 0.762 | 0.141 | 0.860 | 0.594 [0.514, 0.682] |
+| `heating_power+indirect_trv` | 0.627 [0.591, 0.667] | 0.738 | 0.214 | 0.971 | 0.632 [0.591, 0.677] |
+| `pid+indirect_trv` | 0.623 [0.549, 0.706] | 0.706 | 0.360 | 0.810 | 0.628 [0.528, 0.731] |
+| `mpc+indirect_trv` | 0.598 [0.552, 0.652] | 0.725 | 0.177 | 0.910 | 0.623 [0.571, 0.681] |
+| `aggressive` | 0.595 [0.545, 0.656] | 0.762 | 0.141 | 0.860 | 0.594 [0.513, 0.682] |
 | `bangbang` | 0.494 [0.398, 0.595] | 0.572 | 0.254 | 0.658 | 0.525 [0.404, 0.652] |
 
 The `mpc_v2` row runs MPC v2 on the benchmark's plant prior, the one
@@ -108,22 +108,23 @@ Differences between neighbours and between the production modes, with
 the interval of the difference (paired over homes and scenarios) and the
 verdict; `--compare A B` prints each, per dimension as well. The holdout
 difference is in the fourth column, and the fifth gives the verdict over
-the 17 holdout rooms no split has trained on (`--rooms holdout-clean`),
-which alone confirm a change decided before the present split. Four
+the 15 holdout rooms of the homes no split has trained on
+(`--rooms holdout-clean`), which alone confirm a change decided before
+the present split. Four
 verdicts differ in the holdout rooms, all four in the never-trained ones
 too.
 
 | comparison | training: difference [95 %] | verdict | holdout: difference, verdict | never-trained holdout |
 |---|---|---|---|---|
-| `mpc_v2` − `pid` | +0.053 [+0.001, +0.112] | better | +0.057, **not distinguishable** | +0.060, **not distinguishable** |
-| `mpc_v2` − `tpi` | +0.117 [+0.072, +0.165] | better | +0.131, better | +0.117, better |
-| `pid` − `tpi` | +0.064 [−0.011, +0.135] | not distinguishable | +0.074, not distinguishable | +0.057, not distinguishable |
-| `pid` − `default` | +0.090 [+0.011, +0.170] | better | +0.065, **not distinguishable** | +0.079, **not distinguishable** |
-| `tpi` − `default` | +0.026 [−0.006, +0.062] | not distinguishable | −0.009, not distinguishable | +0.021, not distinguishable |
-| `tpi` − `mpc` | +0.045 [+0.009, +0.088] | better | +0.003, **not distinguishable** | +0.023, **not distinguishable** |
-| `default` − `mpc` | +0.020 [−0.029, +0.068] | not distinguishable | +0.011, not distinguishable | +0.002, not distinguishable |
-| `mpc` − `heating_power` | +0.003 [−0.040, +0.045] | not distinguishable | +0.018, not distinguishable | +0.011, not distinguishable |
-| `heating_power` − `bangbang` | +0.135 [+0.040, +0.236] | better | +0.122, **not distinguishable** | +0.118, **not distinguishable** |
+| `mpc_v2` − `pid` | +0.053 [+0.001, +0.112] | better | +0.057, **not distinguishable** | +0.069, **not distinguishable** |
+| `mpc_v2` − `tpi` | +0.117 [+0.072, +0.165] | better | +0.131, better | +0.102, better |
+| `pid` − `tpi` | +0.064 [−0.011, +0.135] | not distinguishable | +0.074, not distinguishable | +0.033, not distinguishable |
+| `pid` − `default` | +0.090 [+0.011, +0.170] | better | +0.065, **not distinguishable** | +0.056, **not distinguishable** |
+| `tpi` − `default` | +0.025 [−0.006, +0.062] | not distinguishable | −0.009, not distinguishable | +0.022, not distinguishable |
+| `tpi` − `mpc` | +0.045 [+0.009, +0.088] | better | +0.003, **not distinguishable** | +0.031, **not distinguishable** |
+| `default` − `mpc` | +0.020 [−0.029, +0.068] | not distinguishable | +0.011, not distinguishable | +0.009, not distinguishable |
+| `mpc` − `heating_power` | +0.003 [−0.040, +0.045] | not distinguishable | +0.018, not distinguishable | +0.001, not distinguishable |
+| `heating_power` − `bangbang` | +0.135 [+0.040, +0.236] | better | +0.122, **not distinguishable** | +0.147, **not distinguishable** |
 
 Every verdict that differs loses its training verdict to an interval
 that reaches zero. One overall difference changes sign, `tpi` −
@@ -203,12 +204,12 @@ radiators, the excluded rooms and the split.
   run their own realisations of sensor noise, window openings and
   weather, so they confirm a change on rooms and events the training
   runs never saw.
-* **Never-trained holdout rooms** (`--rooms holdout-clean`) are the 17
-  holdout rooms no split has trained on. Nine of the 26 holdout rooms
-  were training rooms under the split before this one
-  (`rooms.TRAINED_BEFORE_THE_SPLIT`, DESIGN.md §8), so a change decided
-  before the present split may have been tuned against them; only these
-  17 confirm it.
+* **Never-trained holdout rooms** (`--rooms holdout-clean`) are the 15
+  holdout rooms of the homes no split has trained on. Nine of the 26
+  holdout rooms were training rooms under the split before this one
+  (`rooms.TRAINED_BEFORE_THE_SPLIT`, DESIGN.md §8), and two more share
+  their homes, so a change decided before the present split may have
+  been tuned against them or their homes; only these 15 confirm it.
 * **Gate rooms** (`--rooms gate`) are the regression gate's five training
   rooms, one per fifth.
 * **Quintile rooms** (`--rooms quintiles`) are the five named measured
@@ -339,7 +340,7 @@ scenarios that run in every room, in each of the 26 training rooms):
 
 | σ | threshold | mpc_v2 | mpc_v2 learned | tpi | pid | mpc | heating_power | bangbang |
 |---|---|---|---|---|---|---|---|---|
-| 0.00 K | 0.1 K | 0.800 | 0.800 | 0.758 | 0.740 | 0.631 | 0.700 | 0.495 |
+| 0.00 K | 0.1 K | 0.800 | 0.800 | 0.758 | 0.740 | 0.631 | 0.700 | 0.494 |
 | **0.02 K** | **0.1 K** | **0.795** | **0.795** | **0.677** | **0.742** | **0.632** | **0.629** | **0.494** |
 | 0.05 K | 0.1 K | 0.766 | 0.767 | 0.588 | 0.694 | 0.628 | 0.559 | 0.492 |
 | 0.00 K | 0.5 K | 0.795 | 0.797 | 0.732 | 0.590 | 0.550 | 0.668 | 0.457 |
@@ -383,7 +384,8 @@ holdout rooms as the single-TRV matrix, on the scenarios that run in
 every room, restarts included, from the same held start after the same
 day of holding, on the scenario's wall clock. The room, its wall, its
 flow temperature, its radiator time constant and its valve
-characteristic are the fitted room's. How its radiator is split over
+characteristic are the fitted room's; a scenario that names a valve of
+its own (S19, S20, S31) gives it to every TRV. How its radiator is split over
 three TRVs is assumed (`multi_trv_plant.TRV_LAYOUTS`); the three
 couplings add up to the room's, so the group gives the room what its
 radiator gave:
@@ -410,27 +412,27 @@ training rooms with its 95 % interval, and the holdout mean:
 
 | controller | symmetric [95 %] | asymmetric | heterogeneous | holdout, symmetric |
 |---|---|---|---|---|
-| `mpc_v2` | 0.789 [0.738, 0.843] | 0.790 | 0.783 | 0.792 |
-| `pid` | 0.736 [0.657, 0.820] | 0.735 | 0.730 | 0.732 |
-| `tpi` | 0.679 [0.641, 0.722] | 0.680 | 0.697 | 0.667 |
-| `default` | 0.662 [0.624, 0.699] | 0.663 | 0.638 | 0.687 |
-| `no_calibration` | 0.657 [0.638, 0.685] | 0.657 | 0.647 | 0.670 |
-| `heating_power` | 0.634 [0.592, 0.678] | 0.635 | 0.639 | 0.649 |
-| `mpc` | 0.631 [0.589, 0.682] | 0.632 | 0.631 | 0.667 |
-| `bangbang` | 0.490 [0.394, 0.593] | 0.489 | 0.492 | 0.520 |
+| `mpc_v2` | 0.791 [0.739, 0.845] | 0.791 | 0.785 | 0.795 |
+| `pid` | 0.738 [0.659, 0.821] | 0.739 | 0.733 | 0.738 |
+| `tpi` | 0.676 [0.639, 0.716] | 0.676 | 0.692 | 0.665 |
+| `no_calibration` | 0.655 [0.636, 0.683] | 0.655 | 0.646 | 0.666 |
+| `default` | 0.652 [0.617, 0.687] | 0.652 | 0.632 | 0.676 |
+| `mpc` | 0.630 [0.589, 0.679] | 0.630 | 0.629 | 0.662 |
+| `heating_power` | 0.627 [0.587, 0.669] | 0.629 | 0.632 | 0.645 |
+| `bangbang` | 0.490 [0.394, 0.592] | 0.488 | 0.492 | 0.521 |
 
 In the symmetric and asymmetric layouts every controller scores within
-0.011 of its single-TRV score. The verdicts among MPC v2, PID and TPI
+0.006 of its single-TRV score. The verdicts among MPC v2, PID and TPI
 are the single-TRV ones in the holdout rooms in every layout, and in the
 training rooms in the symmetric and asymmetric layouts: MPC v2 is ahead
-of PID in the training rooms (symmetric: +0.052 [+0.000, +0.111]) and
+of PID in the training rooms (symmetric: +0.053 [+0.001, +0.111]) and
 cannot be told apart from it in the holdout rooms, and PID against TPI
 cannot be told apart. In `heterogeneous` MPC v2 cannot be told apart
-from PID in the training rooms either (+0.053 [−0.001, +0.113]). Per
-dimension PID moves the valves less than TPI (actuator +0.145 [+0.039,
-+0.255], not distinguishable in the holdout rooms). The deadband of
-`heterogeneous` helps TPI most (+0.018 against `symmetric`) and costs
-`default` most (−0.023).
+from PID in the training rooms either (+0.052 [−0.000, +0.112]). Per
+dimension PID moves the valves less than TPI (actuator +0.151 [+0.045,
++0.260], not distinguishable in the holdout rooms). The deadband of
+`heterogeneous` helps TPI most (+0.016 against `symmetric`) and costs
+`default` most (−0.020).
 
 The room is one node, so the plant cannot show a TRV in a colder part of
 the room. BT offers a split of the opening by the TRVs' own readings as
@@ -564,9 +566,9 @@ setpoint's moves.
 
 | controller | days 8–14 [95 %] | day 1 | 10–22 h, days 8–14: mean \|error\| / swing / travel per 12 h |
 |---|---|---|---|
-| `mpc_v2` | 0.623 [0.593, 0.671] | 0.622 | 0.40 K / 0.54 K / 263 % |
-| `tpi` | 0.580 [0.557, 0.612] | 0.566 | 0.70 K / 0.40 K / 233 % |
-| `pid` | 0.446 [0.378, 0.538] | 0.597 | 0.49 K / 0.76 K / 992 % |
+| `mpc_v2` | 0.623 [0.592, 0.671] | 0.622 | 0.40 K / 0.54 K / 263 % |
+| `tpi` | 0.579 [0.557, 0.611] | 0.566 | 0.70 K / 0.40 K / 233 % |
+| `pid` | 0.445 [0.377, 0.537] | 0.597 | 0.49 K / 0.76 K / 992 % |
 
 Every adjacent pair is `better`. The service scores sit below the
 scenario matrix because each day brings two setpoint changes that the

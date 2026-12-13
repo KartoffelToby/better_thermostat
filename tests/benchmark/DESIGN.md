@@ -54,8 +54,9 @@ scenarios yet reproducible run to run. A realisation
 random events anew: S21's window openings and the weather of S37–S40
 come from seeds of their own. `--seeds N` averages every cell over N
 realisations. The training rooms run realisations 0 to N − 1, the
-holdout rooms 1000 onwards (`runner.REALISATION_BASE`), so a holdout run
-never replays the noise, windows or weather a training run has seen.
+holdout rooms 1000 onwards (`runner.REALISATION_BASE`), however they are
+selected, and `--seeds` stops at 1000 (`runner.MAX_SEEDS`), so a holdout
+run never replays the noise, windows or weather a training run has seen.
 
 ### Functional decomposition: plant / sensor / actuator / controller
 
@@ -235,13 +236,13 @@ run in every room and all 31 controllers besides the reference (23 374
 runs), no candidate beats the reference in any component beyond its
 tolerance. Within it, and counting a run as ahead where it is ahead by
 more than 1e-9 K, a rounding floor, candidates come out ahead on
-overshoot in 403 runs, by at most 0.016 K: `default`, linear P,
+overshoot in 406 runs, by at most 0.016 K: `default`, linear P,
 `no_calibration`, TPI and `heating_power` in S31's coarse valve (182
-runs), in S21 (165) and in S07 (44), a few in S03 and S25, mostly where
-they leave the room below the setpoint. On discomfort 337 runs are
-ahead, by at most 0.0025 K, and on settling 78, all of them in S13's
-cold start and most of them by the indirect-TRV wrappers. Counting any
-lead above zero, 836 runs are ahead on overshoot and 429 on discomfort.
+runs), in S21 (170) and in S07 (44), a few in S03, mostly where they
+leave the room below the setpoint. On discomfort 337 runs are ahead, by
+at most 0.0025 K, and on settling 78, all of them in S13's cold start
+and most of them by the indirect-TRV wrappers. Counting any lead above
+zero, 759 runs are ahead on overshoot and 343 on discomfort.
 In the same matrix in the holdout rooms one run beats the reference
 beyond the tolerance: `bangbang` in S21 in `ideal_169_hall1550`, ahead
 on discomfort by 0.0058 K against a tolerance of 0.005 K. Planning again
@@ -279,7 +280,9 @@ least the flow at the deadband, which no convex programme expresses.
 The plan is solved once without that floor, then again with each of
 that TRV's blocks held shut or held at least at the floor, whichever
 the first plan was nearer; at each step a flow that still falls inside
-the deadband goes to the nearer of the two. On one radiator behind one
+the deadband goes to the nearer of the two. Its valve travel, the
+actuator yardstick, is each TRV's own travel, averaged over the TRVs,
+not the travel of their mean command. On one radiator behind one
 TRV the plan is the single-TRV reference's (`test_multi_trv.py`).
 
 Over the multi-TRV training matrix, the 26 training rooms, the 29
@@ -288,7 +291,7 @@ controllers (`mpc_v2`, `pid`, `tpi`, `heating_power`, `mpc`, `default`,
 `no_calibration`, `bangbang`; 18 096 runs), no
 candidate beats the reference in any component beyond its tolerance.
 The most a candidate comes out ahead is 0.0025 K of discomfort and
-0.011 K of overshoot. In the same matrix in the holdout rooms three runs
+0.041 K of overshoot. In the same matrix in the holdout rooms three runs
 come out ahead beyond the tolerance, all `bangbang` in S21 in
 `ideal_169_hall1550`, one per layout, by 0.0058 K of discomfort against
 a tolerance of 0.005 K: the single-TRV case above, on three radiators.
@@ -535,7 +538,7 @@ says "oracle", it means that reference:
 
   | threshold | `mpc_v2` | `pid` | `tpi` | `no_calibration` | `default` | `mpc` | `heating_power` | `bangbang` |
   |---|---|---|---|---|---|---|---|---|
-  | 0.25 K | 0.753 | 0.691 | 0.607 | 0.645 | 0.623 | 0.576 | 0.555 | 0.425 |
+  | 0.25 K | 0.753 | 0.691 | 0.607 | 0.645 | 0.623 | 0.576 | 0.555 | 0.424 |
   | 1 K | 0.826 | 0.781 | 0.740 | 0.685 | 0.705 | 0.673 | 0.702 | 0.553 |
 
   Moving discomfort's threshold alone, with settling's held at 0.5 K,
@@ -599,10 +602,10 @@ says "oracle", it means that reference:
 
   | floor / ceiling % a day | `mpc_v2` | `pid` | `tpi` | `no_calibration` | `mpc` | `heating_power` | `bangbang` |
   |---|---|---|---|---|---|---|---|
-  | floor 100 | 0.761 | 0.730 | 0.635 | 0.647 | 0.624 | 0.606 | 0.492 |
-  | floor 300 | 0.816 | 0.748 | 0.717 | 0.658 | 0.641 | 0.666 | 0.499 |
+  | floor 100 | 0.761 | 0.730 | 0.634 | 0.647 | 0.624 | 0.606 | 0.492 |
+  | floor 300 | 0.815 | 0.748 | 0.717 | 0.658 | 0.641 | 0.666 | 0.499 |
   | floor 500 | 0.836 | 0.763 | 0.752 | 0.660 | 0.667 | 0.716 | 0.528 |
-  | ceiling 500 | 0.781 | 0.730 | 0.667 | 0.648 | 0.611 | 0.614 | 0.472 |
+  | ceiling 500 | 0.780 | 0.730 | 0.667 | 0.648 | 0.611 | 0.614 | 0.472 |
   | no ceiling | 0.806 | 0.753 | 0.689 | 0.660 | 0.646 | 0.641 | 0.508 |
 
   TPI moves the valve 462–804 % a day in half its runs (interquartile
@@ -672,7 +675,7 @@ says "oracle", it means that reference:
   |---|---|---|---|---|---|---|---|---|
   | 0.25 K | 0.787 | 0.723 | 0.662 | 0.655 | 0.652 | 0.627 | 0.622 | 0.458 |
   | 0.5 K | 0.795 | 0.742 | 0.677 | 0.655 | 0.652 | 0.629 | 0.632 | 0.494 |
-  | 1 K | 0.799 | 0.756 | 0.686 | 0.655 | 0.652 | 0.630 | 0.638 | 0.526 |
+  | 1 K | 0.799 | 0.756 | 0.686 | 0.655 | 0.652 | 0.630 | 0.638 | 0.525 |
 
   At 0.25 K `default` and `no_calibration`, which leave the room cold,
   rank close to TPI; at 0.5 and 1 K TPI is further ahead of both. The
@@ -1307,9 +1310,13 @@ holdout rooms were training rooms then (`rooms.TRAINED_BEFORE_THE_SPLIT`:
 tuned against them, so the full holdout set does not confirm it. Of the 260
 assignments the stratification allows, none keeps all ten homes of the
 earlier training rooms on the training side, so no split under the rule
-avoids this. `--rooms holdout-clean` runs the 17 holdout rooms no split
-has trained on, on the holdout rooms' realisations, and confirms such a
-change; the 9 others confirm only changes decided after this split. The regression gate runs five training rooms
+avoids this. Their homes hold two more holdout rooms,
+`ideal_136_kitchen1294` and `ideal_208_bedroom1936`, which share a
+building, a boiler and a household with rooms an earlier split trained
+on, for the reason the split goes by home. `--rooms holdout-clean` runs
+the 15 holdout rooms of the homes no split has trained on, on the holdout
+rooms' realisations, and confirms such a change; the 11 others confirm
+only changes decided after this split. The regression gate runs five training rooms
 (`--rooms gate`), in each fifth the training room nearest that fifth's
 median training `t50`, so its floors never hold a change to a holdout
 room.

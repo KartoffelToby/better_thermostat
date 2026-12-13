@@ -39,6 +39,7 @@ from tests.benchmark.runner import (
     DEFAULT_ROOM_SET,
     FITTED_PLANTS,
     MEASURED_ROOMS,
+    ROOM_HOMES,
     ROOM_SETS,
     is_measured,
 )
@@ -65,8 +66,8 @@ def test_a_room_answers_a_radiator_step_in_its_t50(room: FittedRoom) -> None:
 def test_a_room_has_the_radiator_its_clamps_measured(room: FittedRoom) -> None:
     """Flow temperature, heater gain and time constant follow from the clamps."""
     clamps, plant = room.clamps, room.plant
-    assert plant.T_water == clamps.supply_c
-    share = 1.0 - clamps.spread_k / (2.0 * clamps.supply_excess_k)
+    assert plant.T_water == clamps.T_supply
+    share = 1.0 - clamps.spread_K / (2.0 * clamps.supply_excess_K)
     expected_share = share if share <= MAX_FULL_FLOW_SHARE else MEDIAN_FULL_FLOW_SHARE
     assert full_flow_share(clamps) == pytest.approx(expected_share)
     # At full flow the radiator settles at the measured share of the way
@@ -102,7 +103,7 @@ def test_a_room_whose_clamps_measure_no_share_takes_the_median_of_those_that_do(
     assert MEDIAN_FULL_FLOW_SHARE == statistics.median(measured)
     assert len(measured) == 46
     for room in FITTED_ROOMS:
-        if room.clamps.spread_k < 0.0:
+        if room.clamps.spread_K < 0.0:
             assert full_flow_share(room.clamps) == MEDIAN_FULL_FLOW_SHARE
 
 
@@ -204,8 +205,9 @@ def test_the_room_sets_name_the_split() -> None:
     assert ROOM_SETS["train"] == tuple(room.name for room in rooms_of(TRAIN))
     assert ROOM_SETS["holdout"] == tuple(room.name for room in rooms_of(HOLDOUT))
     assert ROOM_SETS["gate"] == tuple(room.name for room in GATE_ROOMS)
+    trained_homes = {ROOM_HOMES[name] for name in TRAINED_BEFORE_THE_SPLIT}
     assert ROOM_SETS["holdout-clean"] == tuple(
-        name for name in ROOM_SETS["holdout"] if name not in TRAINED_BEFORE_THE_SPLIT
+        name for name in ROOM_SETS["holdout"] if ROOM_HOMES[name] not in trained_homes
     )
     assert ROOM_SETS["quintiles"] == MEASURED_ROOMS
     assert DEFAULT_ROOM_SET == "train"
@@ -298,11 +300,13 @@ def test_each_multi_trv_layout_runs_the_rooms_and_their_scenarios() -> None:
 
 
 def test_the_rooms_an_earlier_split_trained_on_are_holdout_rooms_now() -> None:
-    """The holdout rooms an earlier split trained on are named, and the clean set leaves them out."""
+    """The holdout rooms an earlier split trained on are named; the clean set leaves out their homes."""
     holdout = {room.name for room in rooms_of(HOLDOUT)}
     assert TRAINED_BEFORE_THE_SPLIT <= holdout
     assert len(TRAINED_BEFORE_THE_SPLIT) == 9
-    assert len(ROOM_SETS["holdout-clean"]) == 17
+    assert len(ROOM_SETS["holdout-clean"]) == 15
+    clean_homes = {ROOM_HOMES[name] for name in ROOM_SETS["holdout-clean"]}
+    assert clean_homes.isdisjoint(ROOM_HOMES[name] for name in TRAINED_BEFORE_THE_SPLIT)
     assert (
         runner.REALISATION_BASE["holdout-clean"] == runner.REALISATION_BASE["holdout"]
     )

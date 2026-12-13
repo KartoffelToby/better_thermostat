@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import logging
 from typing import Any, override
 
 import pytest
@@ -13,7 +14,12 @@ from tests.benchmark.adapters.pid_adapter import PidAdapter
 from tests.benchmark.adapters.tpi_adapter import TpiAdapter
 from tests.benchmark.metrics import TimeSeries
 from tests.benchmark.plant import PROFILE_MEASURED_P50, PROFILE_MEASURED_P90
-from tests.benchmark.runner import HOLDOUT_RULE, MEASURED_ROOMS, ROOM_SETS
+from tests.benchmark.runner import (
+    HOLDOUT_RULE,
+    MEASURED_ROOMS,
+    REALISATION_BASE,
+    ROOM_SETS,
+)
 from tests.benchmark.scenarios import ALL_SCENARIOS
 from tests.benchmark.service_runner import (
     STEP_SECONDS,
@@ -378,10 +384,73 @@ def test_cli_without_a_controller_runs_tpi_and_pid(
         ["--controller", "nope"],
         ["--days", "0"],
         ["--restart-at-day", "20"],
+        # After the last control step at 86 370 s: the restart never fires.
+        ["--days", "1", "--restart-at-day", "0.9999"],
         ["--jobs", "0"],
+        # Realisation 1000 is the first holdout room's.
+        ["--seeds", "1001"],
+        # The reference runs on its own and is no candidate.
+        ["--controller", "ideal_oracle"],
+        ["--compare", "ideal_oracle", "pid"],
+        # No measured room to compare over.
+        ["--days", "1", "--plant", "underfloor", "--compare", "pid", "tpi"],
     ],
 )
 def test_cli_rejects_bad_arguments(argv: list[str]) -> None:
     """Bad arguments stop before anything runs."""
     with pytest.raises(SystemExit):
         service_runner.main(argv)
+
+
+def test_a_holdout_room_runs_the_holdout_realisations_however_selected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A holdout room named with --plant draws the realisations --rooms holdout gives it."""
+    seen: list[service_runner._Unit] = []
+
+    class _UnitSeenError(Exception):
+        """Stops the sweep once its first unit is scheduled."""
+
+    def _record(unit: service_runner._Unit) -> service_runner.ServiceResult:
+        seen.append(unit)
+        raise _UnitSeenError
+
+    monkeypatch.setattr(service_runner, "_run_unit", _record)
+    holdout_room = ROOM_SETS["holdout"][0]
+    with pytest.raises(_UnitSeenError):
+        service_runner.main(
+            [
+                "--days",
+                "1",
+                "--plant",
+                holdout_room,
+                "--controller",
+                "tpi",
+                "--jobs",
+                "1",
+            ]
+        )
+    (unit,) = seen
+    assert unit.plant == holdout_room
+    assert unit.seed == unit.events == REALISATION_BASE["holdout"]
+
+
+def test_a_serial_sweep_leaves_logging_on(capsys: pytest.CaptureFixture[str]) -> None:
+    """Silencing the controllers is the worker processes' business, not the caller's."""
+    assert (
+        service_runner.main(
+            [
+                "--days",
+                "1",
+                "--plant",
+                "measured_p50",
+                "--controller",
+                "tpi",
+                "--jobs",
+                "1",
+            ]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    assert logging.root.manager.disable == logging.NOTSET

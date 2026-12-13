@@ -21,7 +21,7 @@ import math
 import os
 from pathlib import Path
 import sys
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 import zlib
 
 from custom_components.better_thermostat.core.watchdog import CONTROL_TICK_S
@@ -65,6 +65,7 @@ from .plant import (
     RoomLosses,
     TwoStatePlant,
     holding_state,
+    state_at_valve,
 )
 from .reporter import (
     ScenarioResult,
@@ -204,8 +205,8 @@ DEFAULT_ROOM_SET = "train"
 
 #: The first realisation of sensor noise and random events each room set
 #: runs; seed ``k`` of a run is realisation ``base + k``. The holdout rooms
-#: start far above any seed count, so a holdout run never replays a
-#: realisation a training run has seen.
+#: start above any seed count a run accepts (:data:`MAX_SEEDS`), so a
+#: holdout run never replays a realisation a training run has seen.
 REALISATION_BASE: dict[str, int] = {
     "train": 0,
     "holdout": 1000,
@@ -213,6 +214,23 @@ REALISATION_BASE: dict[str, int] = {
     "gate": 0,
     "quintiles": 0,
 }
+
+#: The most seeds a run takes: the realisations below the holdout rooms'.
+MAX_SEEDS = REALISATION_BASE["holdout"]
+
+_HOLDOUT_ROOMS = frozenset(ROOM_SETS["holdout"])
+
+
+def realisation_base(room: str | None, room_set: str) -> int:
+    """Return the first realisation ``room`` runs in a run over ``room_set``.
+
+    A holdout room runs the holdout rooms' realisations whichever way it
+    was selected; every other room runs its set's.
+    """
+    if room in _HOLDOUT_ROOMS:
+        return REALISATION_BASE["holdout"]
+    return REALISATION_BASE[room_set]
+
 
 #: The home of each fitted room, the cluster the bootstrap draws.
 ROOM_HOMES: dict[str, int] = {room.name: room.home for room in FITTED_ROOMS}
@@ -317,18 +335,27 @@ def holding_start(
     plant that cannot hold that temperature starts where its fully open
     valve leaves the room.
     """
+    T_outdoor, flow_temperature, Q_solar = _initial_inputs(scenario)
+    return holding_state(
+        plant,
+        held_room_temperature(scenario),
+        T_outdoor,
+        flow_temperature=flow_temperature,
+        Q_K_per_min=Q_solar,
+    )
+
+
+def _initial_inputs(scenario: ScenarioConfig) -> tuple[float, float | None, float]:
+    """Return the scenario's outdoor temperature, flow temperature and sun at the start.
+
+    The sun as the heat it adds to the room, in K/min.
+    """
     Q_solar = (
         scenario.solar_intensity_schedule(0.0) * scenario.solar_max_K_per_min
         if scenario.solar_intensity_schedule is not None
         else 0.0
     )
-    return holding_state(
-        plant,
-        held_room_temperature(scenario),
-        scenario.outdoor_schedule(0.0),
-        flow_temperature=flow_temperature_at(scenario, 0.0),
-        Q_K_per_min=Q_solar,
-    )
+    return (scenario.outdoor_schedule(0.0), flow_temperature_at(scenario, 0.0), Q_solar)
 
 
 class PlantFacade(Protocol):
@@ -437,10 +464,22 @@ def start_holding(
     (``rooms.valve_of``), else a linear valve.
     """
     initial_state, holding_u = holding_start(scenario, plant)
-    simulated = TwoStatePlant(plant, initial_state, initial_u=holding_u)
     actuator = Actuator(scenario.actuator_params or valve_of(plant) or ActuatorParams())
     holding_valve_percent = actuator.command_for_flow(holding_u)
-    actuator.apply(holding_valve_percent)
+    delivered = actuator.hold(holding_valve_percent)
+    if not math.isclose(delivered, holding_u, rel_tol=1e-9, abs_tol=1e-12):
+        # Below its deadband the valve gives no flow: it holds the nearer
+        # of shut and its least opening, and the room starts where that
+        # flow keeps it.
+        deadband = actuator.params.deadband_percent
+        opened = actuator.hold(deadband)
+        if abs(opened - holding_u) < abs(delivered - holding_u):
+            holding_valve_percent, delivered = deadband, opened
+        else:
+            actuator.hold(holding_valve_percent)
+        initial_state = state_at_valve(plant, delivered, *_initial_inputs(scenario))
+        holding_u = delivered
+    simulated = TwoStatePlant(plant, initial_state, initial_u=holding_u)
     return _SingleTrvFacade(simulated, actuator), holding_valve_percent
 
 
@@ -448,6 +487,16 @@ def start_holding(
 #: seconds. A whole day keeps the controller's time of day on the
 #: scenario's.
 HOLDING_DAY_S = 24 * 3600.0
+
+
+def _divides_the_holding_day(step_s: float) -> bool:
+    """Return whether a whole number of ``step_s`` steps makes the day of holding.
+
+    Only then does the scenario start on the controller's clock where its
+    day of holding ended.
+    """
+    steps = round(HOLDING_DAY_S / step_s)
+    return steps >= 1 and math.isclose(steps * step_s, HOLDING_DAY_S, abs_tol=1e-6)
 
 
 def _held_inputs(scenario: ScenarioConfig) -> ScenarioConfig:
@@ -626,6 +675,7 @@ def _drive_adapter(
     T_room_list: list[float] = []
     T_setpoint_list: list[float] = []
     valve_percent_list: list[float] = []
+    per_trv_list: list[tuple[float, ...]] = []
     window_open_list: list[bool] = []
     heat_to_room_list: list[float] = []
 
@@ -752,6 +802,8 @@ def _drive_adapter(
         T_room_list.append(facade.T_room)
         T_setpoint_list.append(target)
         valve_percent_list.append(valve_percent)
+        if per_trv is not None:
+            per_trv_list.append(tuple(per_trv))
         window_open_list.append(window_open)
         heat_to_room_list.append(facade.heat_to_room_K_per_min)
 
@@ -775,6 +827,7 @@ def _drive_adapter(
         valve_percent=valve_percent_list,
         heat_to_room_K_per_min=heat_to_room_list,
         window_open=window_open_list,
+        valve_percent_per_trv=per_trv_list,
     )
 
 
@@ -849,12 +902,15 @@ def run_from_holding(
     Raises
     ------
     ValueError
-        If ``step_s`` is not positive.
+        If ``step_s`` is not positive, or the scenario starts with a day of
+        holding that ``step_s`` does not divide.
     """
     if step_s <= 0.0:
         raise ValueError("step_s must be > 0")
     clock_offset_s = 0.0
     holds = starts_holding(scenario) and not observes_the_run(adapter)
+    if holds and not _divides_the_holding_day(step_s):
+        raise ValueError(f"step_s must divide the day of holding, got {step_s}")
     held_offset_K = 0.0
     if holds:
         held_offset_K = hold_a_day(
@@ -1025,7 +1081,7 @@ def _run_cell(cell: _Cell) -> ScenarioResult:
             run_multi_trv_scenario,
         )
 
-        group = group_in(plant, cell.layout)
+        group = group_in(plant, cell.layout, scenario.actuator_params)
         return run_multi_trv_scenario(
             make_multi_trv_adapter(cell.controller, group),
             scenario,
@@ -1062,15 +1118,19 @@ def _compute_cells(cells: list[_Cell], jobs: int) -> dict[_Cell, ScenarioResult]
 
 
 def _run_cells(
-    cells: list[_Cell], jobs: int, cache: CellCache | None = None
+    cells: list[_Cell],
+    jobs: int,
+    cache: CellCache | Literal["environment"] | None = "environment",
 ) -> dict[_Cell, ScenarioResult]:
     """Run every distinct cell once, in ``jobs`` worker processes.
 
-    With a ``cache``, or one named by ``BT_BENCHMARK_CACHE``, a cell whose
-    result is stored for the current code is read instead of run.
+    With a ``cache``, a cell whose result is stored for the current code is
+    read instead of run. ``"environment"`` uses the cache
+    ``BT_BENCHMARK_CACHE`` names, if any; ``None`` uses none.
     """
     unique = list(dict.fromkeys(cells))
-    cache = cache if cache is not None else cache_from_env()
+    if cache == "environment":
+        cache = cache_from_env()
     if cache is None:
         return _compute_cells(unique, jobs)
     return cache.run(
@@ -1143,12 +1203,12 @@ def _block_cell(
 ) -> _Cell:
     """Return the cell ``controller`` runs ``scenario`` in within ``block``.
 
-    Seed ``seed`` runs realisation ``REALISATION_BASE[args.rooms] + seed``.
+    Seed ``seed`` runs realisation :func:`realisation_base` ``+ seed``.
     A reference run reads the true room and never the sensor, so its cell
     is the same for every seed and sensor setting and runs once, unless the
     realisation draws the scenario's events.
     """
-    realisation = REALISATION_BASE[args.rooms] + seed
+    realisation = realisation_base(block.plant, args.rooms) + seed
     reference = oracle_objective(controller) is not None
     if reference and not draws_events(ALL_SCENARIOS[scenario]):
         realisation = 0
@@ -1389,8 +1449,18 @@ def main(argv: list[str] | None = None) -> int:
     if args.step_s <= 0.0:
         print("--step-s must be > 0", file=sys.stderr)
         return 2
-    if args.seeds < 1:
-        print("--seeds must be >= 1", file=sys.stderr)
+    if not 1 <= args.seeds <= MAX_SEEDS:
+        print(
+            f"--seeds must be between 1 and {MAX_SEEDS}: the holdout rooms' "
+            "realisations start above that",
+            file=sys.stderr,
+        )
+        return 2
+    if not _divides_the_holding_day(args.step_s):
+        print(
+            f"--step-s must divide the day of holding ({HOLDING_DAY_S:.0f} s)",
+            file=sys.stderr,
+        )
         return 2
     if args.jobs < 1:
         print("--jobs must be >= 1", file=sys.stderr)
@@ -1470,10 +1540,34 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 2
         labelled_pairs.append(labels)
+    row_labels = {name: _row_label(name) for name in controllers}
+    for name in compared:
+        sharing = [
+            other
+            for other in controllers
+            if other != name and row_labels[other] == row_labels[name]
+        ]
+        if sharing:
+            print(
+                f"--compare {name}: {', '.join(sharing)} also report as "
+                f"{row_labels[name]}, and the comparison would take their mean; "
+                "run one of them",
+                file=sys.stderr,
+            )
+            return 2
     for s in scenarios:
         if s not in ALL_SCENARIOS:
             print(f"Unknown scenario: {s}", file=sys.stderr)
             return 2
+    if args.compare and not any(
+        runs_in_every_room(ALL_SCENARIOS[s]) for s in scenarios
+    ):
+        print(
+            "--compare needs a scenario that runs in every room of the set; "
+            "the selected ones run only on plants of their own",
+            file=sys.stderr,
+        )
+        return 2
 
     if args.plant_sweep:
         # Scenarios that pin their own plant carry that plant's intent.

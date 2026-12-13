@@ -6,7 +6,11 @@ import math
 
 import pytest
 
-from tests.benchmark.metrics import TimeSeries, compute_metrics
+from tests.benchmark.metrics import (
+    TimeSeries,
+    _compute_total_valve_travel,
+    compute_metrics,
+)
 
 
 def _flat_series(
@@ -390,3 +394,18 @@ def test_a_window_slice_keeps_its_window_flags():
         [30.0, 30.0, 0.0, 0.0, 35.0, 35.0], [False, False, True, True, False, False]
     )
     assert list(series.window(120.0, 300.0).window_open) == [True, True, False]
+
+
+def test_valve_travel_counts_each_trv_of_a_group() -> None:
+    """Two TRVs swapping 20 % and 40 % travel 20 points each, their mean not at all."""
+    series = TimeSeries(
+        t_s=[0.0, 30.0],
+        T_room=[21.0, 21.0],
+        T_setpoint=[21.0, 21.0],
+        valve_percent=[30.0, 30.0],
+        heat_to_room_K_per_min=[0.0, 0.0],
+        valve_percent_per_trv=[(20.0, 40.0), (40.0, 20.0)],
+    )
+
+    assert _compute_total_valve_travel(series) == pytest.approx(20.0)
+    assert _compute_total_valve_travel(series.window(0.0, 60.0)) == pytest.approx(20.0)

@@ -35,12 +35,16 @@ from .runner import (
 from .scenarios import ScenarioConfig
 
 
-def group_in(room: PlantParams, layout: str) -> TrvGroup:
-    """Return the group of ``layout`` in ``room``, with the room's valve.
+def group_in(
+    room: PlantParams, layout: str, valve: ActuatorParams | None = None
+) -> TrvGroup:
+    """Return the group of ``layout`` in ``room``.
 
-    The valve is the fitted room's (``rooms.valve_of``), else linear.
+    Every TRV has ``valve``, the scenario's valve where it names one, else
+    the fitted room's (``rooms.valve_of``), else a linear one; the layout
+    adds its deadbands on top.
     """
-    return trv_group(room, valve_of(room) or ActuatorParams(), layout)
+    return trv_group(room, valve or valve_of(room) or ActuatorParams(), layout)
 
 
 def make_multi_trv_adapter(name: str, group: TrvGroup) -> ControllerAdapter:
@@ -147,7 +151,7 @@ def start_group_holding(
     )
     actuators = [Actuator(valve) for valve in group.valves]
     for actuator, command in zip(actuators, commands, strict=True):
-        actuator.apply(command)
+        actuator.hold(command)
     # A controller of the group has been sending the command the open TRVs hold.
     return TrvGroupRun(MultiTrvPlant(group.plant, state), actuators), max(commands)
 

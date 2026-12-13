@@ -93,8 +93,8 @@ EQUAL_PERCENTAGE_EXPONENT = 3.0
 
 #: The steady state a room's headroom is taken at: the coldest one the
 #: scenarios that run in every room hold, 21 °C at -5 °C outdoor.
-HEADROOM_ROOM_C = 21.0
-HEADROOM_OUTDOOR_C = -5.0
+HEADROOM_T_ROOM = 21.0
+HEADROOM_T_OUTDOOR = -5.0
 
 
 @dataclass(frozen=True)
@@ -103,15 +103,15 @@ class RadiatorClamps:
 
     Attributes
     ----------
-    supply_c : float
+    T_supply : float
         The 95th percentile of the flow pipe clamp while it is more than
         20 K above the room, in °C: the flow temperature the boiler
         delivers to this radiator.
-    spread_k : float
+    spread_K : float
         The median flow-minus-return difference while the supply is within
-        5 K of ``supply_c`` and steady, less the two clamps' difference at
+        5 K of ``T_supply`` and steady, less the two clamps' difference at
         rest, in K.
-    supply_excess_k : float
+    supply_excess_K : float
         The median of the flow clamp's excess over the room in the same
         minutes, in K.
     cool_down_min : float | None
@@ -120,9 +120,9 @@ class RadiatorClamps:
         :data:`MIN_COOL_DOWNS` cool-downs were found.
     """
 
-    supply_c: float
-    spread_k: float
-    supply_excess_k: float
+    T_supply: float
+    spread_K: float
+    supply_excess_K: float
     cool_down_min: float | None
 
 
@@ -170,7 +170,7 @@ def measured_full_flow_share(clamps: RadiatorClamps) -> float:
     it sits half the spread below the flow:
     ``1 - spread / (2 * supply excess)``.
     """
-    return 1.0 - clamps.spread_k / (2.0 * clamps.supply_excess_k)
+    return 1.0 - clamps.spread_K / (2.0 * clamps.supply_excess_K)
 
 
 def full_flow_share(clamps: RadiatorClamps) -> float:
@@ -221,15 +221,15 @@ def valve_params(profile: ActuatorProfile) -> ActuatorParams:
 def headroom(room: FittedRoom) -> float:
     """Return the radiator's full-flow heat over the heat the room needs at the headroom point.
 
-    Both in the plant's units at :data:`HEADROOM_ROOM_C` and
-    :data:`HEADROOM_OUTDOOR_C`, the wall at rest. Below 1 the radiator
+    Both in the plant's units at :data:`HEADROOM_T_ROOM` and
+    :data:`HEADROOM_T_OUTDOOR`, the wall at rest. Below 1 the radiator
     cannot hold that room temperature at that outdoor temperature.
     """
     p = room.plant
     share = p.gain_heater / (1.0 + p.gain_heater)
-    delivered = p.coupling_rad_room * share * (p.T_water - HEADROOM_ROOM_C)
+    delivered = p.coupling_rad_room * share * (p.T_water - HEADROOM_T_ROOM)
     needed = (
-        p.r_room_wall / (1.0 + p.r_room_wall) * (HEADROOM_ROOM_C - HEADROOM_OUTDOOR_C)
+        p.r_room_wall / (1.0 + p.r_room_wall) * (HEADROOM_T_ROOM - HEADROOM_T_OUTDOOR)
     )
     return delivered / needed
 
@@ -1106,9 +1106,9 @@ MEDIAN_FULL_FLOW_SHARE: float = statistics.median(
     for share in (
         measured_full_flow_share(
             RadiatorClamps(
-                supply_c=supply,
-                spread_k=spread,
-                supply_excess_k=excess,
+                T_supply=supply,
+                spread_K=spread,
+                supply_excess_K=excess,
                 cool_down_min=cool_down,
             )
         )
@@ -1126,17 +1126,17 @@ def _room(
     r_room_wall: float,
     tau_wall_min: float,
     t50_min: float,
-    supply_c: float,
-    spread_k: float,
-    supply_excess_k: float,
+    T_supply: float,
+    spread_K: float,
+    supply_excess_K: float,
     cool_down_min: float | None,
     valve: ActuatorProfile,
     room_set: RoomSet,
 ) -> FittedRoom:
     clamps = RadiatorClamps(
-        supply_c=supply_c,
-        spread_k=spread_k,
-        supply_excess_k=supply_excess_k,
+        T_supply=T_supply,
+        spread_K=spread_K,
+        supply_excess_K=supply_excess_K,
         cool_down_min=cool_down_min,
     )
     return FittedRoom(
@@ -1147,7 +1147,7 @@ def _room(
             tau_rad_min=radiator_time_constant_min(clamps),
             gain_heater=heater_gain(clamps),
             coupling_rad_room=coupling_rad_room,
-            T_water=supply_c,
+            T_water=T_supply,
             tau_wall_min=tau_wall_min,
             r_room_wall=r_room_wall,
         ),
@@ -1198,7 +1198,7 @@ def rooms_of(room_set: RoomSet) -> tuple[FittedRoom, ...]:
 #: The holdout rooms that were training rooms under the split before this
 #: one, which held 18 training and 18 holdout rooms of the same homes'
 #: fits and excluded 20. A change decided before this split may have been
-#: tuned against them, so only the other holdout rooms confirm it
+#: tuned against them, so only the holdout rooms of other homes confirm it
 #: (:func:`never_trained_holdout_rooms`, DESIGN.md §8).
 TRAINED_BEFORE_THE_SPLIT: frozenset[str] = frozenset(
     {
@@ -1216,10 +1216,16 @@ TRAINED_BEFORE_THE_SPLIT: frozenset[str] = frozenset(
 
 
 def never_trained_holdout_rooms() -> tuple[FittedRoom, ...]:
-    """Return the holdout rooms no split has trained on, from the fastest to the slowest."""
-    return tuple(
-        room for room in rooms_of(HOLDOUT) if room.name not in TRAINED_BEFORE_THE_SPLIT
-    )
+    """Return the holdout rooms of homes no split has trained on, fastest first.
+
+    A home whose rooms an earlier split trained on is left out whole: its
+    other rooms share its building, boiler and household, so they would
+    repeat what the trained ones showed, as the split by home assumes.
+    """
+    trained_homes = {
+        room.home for room in FITTED_ROOMS if room.name in TRAINED_BEFORE_THE_SPLIT
+    }
+    return tuple(room for room in rooms_of(HOLDOUT) if room.home not in trained_homes)
 
 
 #: The rooms that run: both sides of the split, from the fastest to the slowest.
