@@ -13,7 +13,12 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from tests.benchmark.actuator import Actuator, ActuatorParams, ActuatorProfile
+from tests.benchmark.actuator import (
+    Actuator,
+    ActuatorParams,
+    ActuatorProfile,
+    least_opening,
+)
 from tests.benchmark.adapters import oracle as oracle_module
 from tests.benchmark.adapters.base import BenchmarkContext
 from tests.benchmark.adapters.oracle import OBJECTIVES, IdealOracleAdapter, Objective
@@ -411,7 +416,7 @@ def test_the_least_opening_is_one_the_valve_takes(
         ActuatorParams(deadband_percent=22.0, quantize_percent=quantize)
     )
 
-    least = oracle_module._least_opening(actuator)
+    least = least_opening(actuator)
 
     assert least == pytest.approx((command, flow))
     assert actuator.flow_for(least[0]) == pytest.approx(flow)

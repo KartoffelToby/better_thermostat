@@ -17,7 +17,7 @@ LINEAR is the simplest reference profile and the default.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 import math
 
@@ -181,3 +181,21 @@ class Actuator:
             flow = percent / 100.0
 
         return percent, max(0.0, min(1.0, flow))
+
+
+def least_opening(actuator: Actuator) -> tuple[float, float]:
+    """Return the least command a valve with a deadband opens at, and its flow.
+
+    The command is the deadband, raised to the first position quantisation
+    keeps at or above it; ``(0, 0)`` without a deadband.
+    """
+    params = actuator.params
+    deadband = params.deadband_percent
+    if deadband <= 0.0:
+        return 0.0, 0.0
+    command = deadband
+    if params.quantize_percent > 0.0:
+        step = params.quantize_percent
+        command = min(100.0, math.ceil(deadband / step - 1e-9) * step)
+    valve = Actuator(replace(params, hysteresis_percent=0.0))
+    return command, valve.flow_for(command)

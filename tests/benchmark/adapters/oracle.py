@@ -73,7 +73,7 @@ closes, and a peak between two block ends would otherwise go unseen.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 import importlib
 import math
 from types import ModuleType
@@ -82,7 +82,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol
 import numpy as np
 from numpy.typing import NDArray
 
-from ..actuator import Actuator
+from ..actuator import Actuator, least_opening
 from ..metrics import COMFORT_BAND_K
 from ..multi_trv_plant import MultiTrvPlant, MultiTrvPlantParams
 from ..plant import PlantParams, PlantState, TwoStatePlant
@@ -244,24 +244,6 @@ def _state_of(plant: TwoStatePlant | MultiTrvPlant) -> FloatArray:
     return np.array([*rads, state.T_room, wall], dtype=np.float64)
 
 
-def _least_opening(actuator: Actuator) -> tuple[float, float]:
-    """Return the least command a valve with a deadband opens at, and its flow.
-
-    The command is the deadband, raised to the first position quantisation
-    keeps at or above it; ``(0, 0)`` without a deadband.
-    """
-    params = actuator.params
-    deadband = params.deadband_percent
-    if deadband <= 0.0:
-        return 0.0, 0.0
-    command = deadband
-    if params.quantize_percent > 0.0:
-        step = params.quantize_percent
-        command = min(100.0, math.ceil(deadband / step - 1e-9) * step)
-    valve = Actuator(replace(params, hysteresis_percent=0.0))
-    return command, valve.flow_for(command)
-
-
 @dataclass(frozen=True)
 class _Timeline:
     """Every input of the run, step by step."""
@@ -396,7 +378,7 @@ class IdealOracleAdapter:
             if isinstance(plant, TwoStatePlant)
             else 0
         )
-        openings = [_least_opening(actuator) for actuator in actuators]
+        openings = [least_opening(actuator) for actuator in actuators]
         self._floor_commands = np.array([command for command, _ in openings])
         self._floors = np.array([flow for _, flow in openings])
         self._build_model(model, step_s)

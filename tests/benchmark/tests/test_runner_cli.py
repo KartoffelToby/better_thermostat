@@ -710,3 +710,21 @@ def test_a_valve_that_cannot_give_the_holding_flow_starts_at_rest(
     after = facade.plant.state
     assert after.T_room == pytest.approx(before.T_room, abs=1e-9)
     assert after.T_rad == pytest.approx(before.T_rad, abs=1e-9)
+
+
+def test_a_quantised_valve_starts_at_its_least_kept_opening_when_that_is_nearer() -> (
+    None
+):
+    """The deadband rounds down to a closed position; the first kept one above it holds."""
+    scenario = replace(
+        S01_SETPOINT_STEP_SMALL,
+        actuator_params=ActuatorParams(deadband_percent=16.0, quantize_percent=15.0),
+    )
+    plant = PROFILE_MEASURED_P50
+    _state, needed = runner.holding_start(scenario, plant)
+    assert 0.15 < needed < 0.225
+
+    facade, command = runner.start_holding(scenario, plant)
+    (actuator,) = facade.actuators
+    assert command == 30.0
+    assert actuator.flow_for(command) == pytest.approx(0.3)

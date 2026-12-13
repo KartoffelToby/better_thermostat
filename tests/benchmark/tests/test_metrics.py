@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import math
 
 import pytest
@@ -373,6 +374,21 @@ def test_valve_writes_skip_the_window_and_compare_against_the_value_before_it():
     )
     assert same.valve_write_count == 0
     assert moved.valve_write_count == 1
+
+
+def test_valve_writes_count_each_trv_of_a_group_on_its_own():
+    """Commands that swap between TRVs leave the mean alone but are written."""
+    series = _valve_series([30.0, 30.0, 30.0])
+    series = replace(
+        series,
+        valve_percent_per_trv=[
+            (20.0, 40.0, 30.0),
+            (40.0, 20.0, 30.0),
+            (40.0, 20.0, 30.0),
+        ],
+    )
+    m = compute_metrics(series, transient_start_s=0.0)
+    assert m.valve_write_count == pytest.approx(2 / 3)
 
 
 def test_valve_writes_per_day_scale_the_count_to_the_run_length():

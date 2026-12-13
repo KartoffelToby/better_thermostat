@@ -455,7 +455,8 @@ All metrics are computed from a `TimeSeries` (`metrics.py`) of
   ignore micro-noise). Reported as diagnostics, *not* scored.
 * **valve_write_count**, **valve_writes_per_day** — how often the
   whole-percent command changes, i.e. how many valve writes one TRV
-  receives. Travel prices the motor; this prices the radio: a battery TRV
+  receives; where a group's TRVs get commands of their own, each TRV's
+  writes averaged over the group. Travel prices the motor; this prices the radio: a battery TRV
   pays for every command it receives (radio, often a wake-up) whatever
   distance the command moves it, so twelve 1 % steps cost twelve times
   one 12 % step here, and the same under travel. While a window is open

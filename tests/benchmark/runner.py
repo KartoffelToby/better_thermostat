@@ -27,7 +27,7 @@ import zlib
 from custom_components.better_thermostat.core.watchdog import CONTROL_TICK_S
 
 from . import schedules
-from .actuator import Actuator, ActuatorParams, ActuatorProfile
+from .actuator import Actuator, ActuatorParams, ActuatorProfile, least_opening
 from .adapters.base import BenchmarkContext, ControlCycleGate, ControllerAdapter
 from .adapters.baselines import BangBangAdapter, LinearPAdapter
 from .adapters.heating_power_adapter import HeatingPowerAdapter
@@ -471,10 +471,10 @@ def start_holding(
         # Below its deadband the valve gives no flow: it holds the nearer
         # of shut and its least opening, and the room starts where that
         # flow keeps it.
-        deadband = actuator.params.deadband_percent
-        opened = actuator.hold(deadband)
+        least, _ = least_opening(actuator)
+        opened = actuator.hold(least)
         if abs(opened - holding_u) < abs(delivered - holding_u):
-            holding_valve_percent, delivered = deadband, opened
+            holding_valve_percent, delivered = least, opened
         else:
             actuator.hold(holding_valve_percent)
         initial_state = state_at_valve(plant, delivered, *_initial_inputs(scenario))

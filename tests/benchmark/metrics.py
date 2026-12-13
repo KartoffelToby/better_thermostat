@@ -147,7 +147,7 @@ class MetricValues:
     # Radio-traffic proxy: how often the whole-percent valve command
     # changes, i.e. how many valve writes one TRV receives. Reported, not
     # scored.
-    valve_write_count: int
+    valve_write_count: float
     valve_writes_per_day: float
     # Time the whole-run metrics (valve travel, delivered heat) span, from
     # the first sample to the last, in hours.
@@ -444,31 +444,11 @@ def _compute_total_valve_travel(series: TimeSeries) -> float:
     return _travel(series.valve_percent)
 
 
-def _compute_valve_writes(series: TimeSeries) -> int:
-    """Count the valve writes one TRV receives over the run.
-
-    Better Thermostat writes a direct-valve command as a whole percent and
-    only when it differs from the value it last sent, so a write is a
-    sample whose rounded command differs from the last one sent. The first
-    sample sets the reference and is not counted. Samples with an open
-    window are skipped: the TRV is switched off by a mode write, and the
-    valve still holds the last value sent, against which the first sample
-    after the window is compared.
-
-    Parameters
-    ----------
-    series : TimeSeries
-        Recorded run.
-
-    Returns
-    -------
-    int
-        Number of valve writes.
-    """
-    window = series.window_open or [False] * len(series.valve_percent)
+def _writes(commands: Sequence[float], window: Sequence[bool]) -> int:
+    """Count the samples whose rounded command differs from the last one sent."""
     last_sent: int | None = None
     writes = 0
-    for percent, window_open in zip(series.valve_percent, window, strict=True):
+    for percent, window_open in zip(commands, window, strict=True):
         if window_open:
             continue
         command = round(percent)
@@ -478,7 +458,36 @@ def _compute_valve_writes(series: TimeSeries) -> int:
     return writes
 
 
-def _per_day(count: int, series: TimeSeries) -> float:
+def _compute_valve_writes(series: TimeSeries) -> float:
+    """Count the valve writes one TRV receives over the run.
+
+    Better Thermostat writes a direct-valve command as a whole percent and
+    only when it differs from the value it last sent, so a write is a
+    sample whose rounded command differs from the last one sent. The first
+    sample sets the reference and is not counted. Samples with an open
+    window are skipped: the TRV is switched off by a mode write, and the
+    valve still holds the last value sent, against which the first sample
+    after the window is compared. Where the TRVs of a group got commands
+    of their own, each TRV's writes are counted and averaged.
+
+    Parameters
+    ----------
+    series : TimeSeries
+        Recorded run.
+
+    Returns
+    -------
+    float
+        Number of valve writes per TRV.
+    """
+    window = series.window_open or [False] * len(series.valve_percent)
+    if series.valve_percent_per_trv:
+        per_trv = list(zip(*series.valve_percent_per_trv, strict=True))
+        return sum(_writes(commands, window) for commands in per_trv) / len(per_trv)
+    return float(_writes(series.valve_percent, window))
+
+
+def _per_day(count: float, series: TimeSeries) -> float:
     """Scale ``count`` from the run's length to one day."""
     if len(series.t_s) < 2:
         return 0.0
