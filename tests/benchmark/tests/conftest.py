@@ -15,13 +15,14 @@ def pytest_collection_modifyitems(
 ) -> None:
     """Skip the tests marked slow unless ``--run-slow`` is given.
 
-    They simulate whole scenarios, many against the clairvoyant reference,
-    and take minutes together. The benchmark serves the development of the
+    Each runs longer than a second, simulating many or long scenarios,
+    most against the clairvoyant reference, and together they take about
+    40 CPU minutes. The benchmark serves the development of the
     control algorithms, so they run there, not with every change.
     """
     if config.getoption("--run-slow"):
         return
-    skip = pytest.mark.skip(reason="simulates whole scenarios; run with --run-slow")
+    skip = pytest.mark.skip(reason="a long simulation check; run with --run-slow")
     for item in items:
         if "slow" in item.keywords:
             item.add_marker(skip)

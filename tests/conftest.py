@@ -80,12 +80,12 @@ def mock_async_get_translations():
 
 
 def pytest_addoption(parser):
-    """Add ``--run-slow``, which runs the benchmark's simulation checks."""
+    """Add ``--run-slow``, which runs the benchmark's long simulation checks."""
     parser.addoption(
         "--run-slow",
         action="store_true",
         default=False,
-        help="also run the tests marked slow: the benchmark's simulation checks",
+        help="also run the tests marked slow: the benchmark's long simulation checks",
     )
 
 
@@ -97,7 +97,7 @@ def pytest_configure(config):
     )
     config.addinivalue_line(
         "markers",
-        "slow: a benchmark check that simulates whole scenarios; runs with --run-slow",
+        "slow: a benchmark check that runs longer than a second; runs with --run-slow",
     )
 
 

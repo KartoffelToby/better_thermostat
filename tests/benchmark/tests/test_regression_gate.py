@@ -79,7 +79,7 @@ _FLOORS: dict[str, dict[str, float]] = {
 # be raised, so the gate keeps following the controllers upward.
 _MAX_FLOOR_SLACK = 0.04
 
-# Every test here reads the score matrices, which simulate whole scenarios.
+# Every test here reads the score matrices, which take about a minute to simulate.
 pytestmark = pytest.mark.slow
 
 

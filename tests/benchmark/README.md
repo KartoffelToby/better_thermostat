@@ -773,9 +773,10 @@ uv run pytest tests/benchmark/tests              # unit tests, about 30 s
 uv run pytest tests/benchmark/tests --run-slow -n auto
 ```
 
-Tests that simulate whole scenarios, most of them against the
-clairvoyant reference, are marked `slow` and run only with `--run-slow`;
-together they take about 40 CPU minutes. The regular test run and CI skip
+Tests that run longer than a second, simulating many or long
+scenarios, most of them against the clairvoyant reference, are marked
+`slow` and run only with `--run-slow`; together they take about 40 CPU
+minutes. A test that runs one scenario once stays in the regular run. The regular test run and CI skip
 them, so run them when changing a controller, the plant, the reference or
 the scoring.
 
