@@ -422,6 +422,16 @@ def test_the_least_opening_is_one_the_valve_takes(
     assert actuator.flow_for(least[0]) == pytest.approx(flow)
 
 
+def test_the_least_opening_steps_past_a_product_rounded_below_the_deadband() -> None:
+    """Three steps of 0.3 % give 0.8999… %, below a 0.9 % deadband; the next step opens."""
+    actuator = Actuator(ActuatorParams(deadband_percent=0.9, quantize_percent=0.3))
+
+    command, flow = least_opening(actuator)
+
+    assert flow > 0.0
+    assert actuator.flow_for(command) == flow
+
+
 def test_the_reference_closes_a_valve_whose_radiator_is_above_the_flow() -> None:
     """A radiator hotter than the flow takes no heat; an open valve would cool it."""
     scenario = ALL_SCENARIOS["S01_setpoint_step_small"]

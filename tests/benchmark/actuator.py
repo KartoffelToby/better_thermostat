@@ -196,6 +196,12 @@ def least_opening(actuator: Actuator) -> tuple[float, float]:
     command = deadband
     if params.quantize_percent > 0.0:
         step = params.quantize_percent
-        command = min(100.0, math.ceil(deadband / step - 1e-9) * step)
+        position = math.ceil(deadband / step - 1e-9)
+        command = min(100.0, position * step)
+        # Floating-point rounding can leave the product a hair below the
+        # deadband, where the valve stays shut: take the next position.
+        while command < deadband and command < 100.0:
+            position += 1
+            command = min(100.0, position * step)
     valve = Actuator(replace(params, hysteresis_percent=0.0))
     return command, valve.flow_for(command)
