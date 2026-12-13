@@ -354,6 +354,7 @@ def test_the_group_plan_sees_the_room_at_every_step_it_constrains() -> None:
     np.testing.assert_allclose(predicted, expected, atol=1e-9)
 
 
+@pytest.mark.slow
 def test_a_group_of_one_trv_has_the_single_radiators_reference() -> None:
     """On one radiator behind one TRV the group's reference is the room's own."""
     room = PROFILE_MEASURED_P50
@@ -385,6 +386,7 @@ def test_a_group_of_one_trv_has_the_single_radiators_reference() -> None:
         ), name
 
 
+@pytest.mark.slow
 def test_the_reference_opens_a_deadband_trv_only_past_its_deadband(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -423,6 +425,7 @@ _BOUND_SCENARIOS = (
 )
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("room", ["measured_p50", _STEEP_ROOM])
 @pytest.mark.parametrize("layout", list(TRV_LAYOUTS))
 @pytest.mark.parametrize("name", _BOUND_SCENARIOS)

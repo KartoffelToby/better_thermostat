@@ -239,6 +239,7 @@ def test_measured_rooms_are_measured_and_the_rest_assumed() -> None:
     assert service_runner.is_assumed("underfloor")
 
 
+@pytest.mark.slow
 def test_cli_gives_the_room_set_an_interval_and_compares(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -257,6 +258,7 @@ def test_cli_gives_the_room_set_an_interval_and_compares(
     assert requested[0].startswith("pid − tpi")
 
 
+@pytest.mark.slow
 def test_cli_reminds_a_holdout_run_of_its_rule(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -280,6 +282,7 @@ def test_cli_reminds_a_holdout_run_of_its_rule(
     assert HOLDOUT_RULE in capsys.readouterr().out
 
 
+@pytest.mark.slow
 def test_cli_runs_references_and_splits_assumed_rooms(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -317,6 +320,7 @@ def _headline_controllers(out: str, title: str) -> list[str]:
     return [line.split()[0] for line in block[2:]]
 
 
+@pytest.mark.slow
 def test_assumed_rooms_alone_keep_the_requested_order(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -336,6 +340,7 @@ def test_assumed_rooms_alone_keep_the_requested_order(
     assert _headline_controllers(out, title) == ["pid", "tpi"]
 
 
+@pytest.mark.slow
 def test_cli_with_seeds_and_restart_matches_across_workers(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -366,6 +371,7 @@ def test_cli_with_seeds_and_restart_matches_across_workers(
     assert set(rows) == {"linear_p", "tpi", "pid"}
 
 
+@pytest.mark.slow
 def test_cli_without_a_controller_runs_tpi_and_pid(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -435,6 +441,7 @@ def test_a_holdout_room_runs_the_holdout_realisations_however_selected(
     assert unit.seed == unit.events == REALISATION_BASE["holdout"]
 
 
+@pytest.mark.slow
 def test_a_serial_sweep_leaves_logging_on(capsys: pytest.CaptureFixture[str]) -> None:
     """Silencing the controllers is the worker processes' business, not the caller's."""
     assert (

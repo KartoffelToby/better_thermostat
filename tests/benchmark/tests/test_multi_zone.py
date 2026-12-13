@@ -441,6 +441,7 @@ def test_the_split_narrows_a_cold_corner_when_the_readings_show_it():
     assert split.spread_K < even.spread_K
 
 
+@pytest.mark.slow
 def test_a_run_is_reproducible():
     """The same room and noise give the same result."""
     case = _case()
@@ -450,6 +451,7 @@ def test_a_run_is_reproducible():
     )
 
 
+@pytest.mark.slow
 def test_a_pair_runs_the_even_command_against_the_split():
     """The two halves of a pair differ in the split and nothing else."""
     case = _case()

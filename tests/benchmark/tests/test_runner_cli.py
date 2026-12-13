@@ -66,6 +66,7 @@ def _run(argv: list[str]) -> tuple[int, str]:
     return rc, buf_out.getvalue() + buf_err.getvalue()
 
 
+@pytest.mark.slow
 def test_main_single_controller_single_scenario():
     """Main single controller single scenario."""
     rc, out = _run(
@@ -113,6 +114,7 @@ def test_main_unknown_plant_exits_with_code_2():
     assert "Unknown plant" in out
 
 
+@pytest.mark.slow
 def test_main_per_scenario_flag_prints_detail_table():
     """Main per scenario flag prints detail table."""
     rc, out = _run(
@@ -135,6 +137,7 @@ def test_main_per_scenario_flag_prints_detail_table():
     assert "Valve writes per day per TRV" in out
 
 
+@pytest.mark.slow
 def test_main_plant_override_runs_against_named_plant():
     """Main plant override runs against named plant."""
     rc, _out = _run(
@@ -174,6 +177,7 @@ def test_main_labels_a_measured_plant_measured_and_ranks_it():
     assert " *linear_p" in out
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     "profile_name", ["balanced", "comfort_first", "longevity_first", "energy_first"]
 )
@@ -195,6 +199,7 @@ def test_main_accepts_each_user_profile(profile_name):
     assert profile_name in out
 
 
+@pytest.mark.slow
 def test_main_multi_trv_block_runs(monkeypatch: pytest.MonkeyPatch):
     """--multi-trv prints a matrix and a headline per layout over the room set."""
     monkeypatch.setitem(runner.ROOM_SETS, "gate", runner.ROOM_SETS["gate"][:1])
@@ -216,6 +221,7 @@ def test_main_multi_trv_block_runs(monkeypatch: pytest.MonkeyPatch):
     assert runner.MULTI_TRV_NOTE in out
 
 
+@pytest.mark.slow
 def test_main_plant_sweep_prints_cross_plant_summary():
     """Main plant sweep prints cross plant summary."""
     rc, out = _run(
@@ -236,6 +242,7 @@ def test_main_plant_sweep_prints_cross_plant_summary():
         assert f"[{room}]" in out
 
 
+@pytest.mark.slow
 def test_main_plant_all_keyword_runs_full_sweep():
     """Main plant all keyword runs full sweep."""
     rc, out = _run(
@@ -295,6 +302,7 @@ def test_run_scenario_rejects_non_positive_step_s():
         run_scenario(LinearPAdapter(), S01_SETPOINT_STEP_SMALL, step_s=0.0)
 
 
+@pytest.mark.slow
 def test_main_multi_trv_runs_restart_scenarios(monkeypatch: pytest.MonkeyPatch):
     """A restart scenario runs on a TRV group as on a single radiator."""
     monkeypatch.setitem(runner.ROOM_SETS, "gate", runner.ROOM_SETS["gate"][:1])
@@ -323,6 +331,7 @@ def test_main_multi_trv_needs_a_room_set(extra: list[str]):
     assert "--multi-trv needs a room set" in out
 
 
+@pytest.mark.slow
 def test_main_seeds_prints_the_mean_and_the_spread():
     rc, out = _run(
         [
@@ -411,6 +420,7 @@ def test_a_realisation_draws_its_own_windows_and_weather():
     assert [flow(t) for t in hours] != [own_flow(t) for t in hours]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("seeds", ["1", "2"])
 def test_main_hands_the_sensor_flags_to_every_run(
     monkeypatch: pytest.MonkeyPatch, seeds: str
@@ -501,6 +511,7 @@ def test_main_rejects_no_workers() -> None:
     assert "--jobs" in buf.getvalue()
 
 
+@pytest.mark.slow
 def test_workers_change_nothing() -> None:
     """The default matrix in worker processes prints what one process prints."""
     argv = [
@@ -562,6 +573,7 @@ def test_main_runs_the_training_rooms_by_default(
     assert "mean over the 26 training rooms" in buf.getvalue()
 
 
+@pytest.mark.slow
 def test_main_reminds_a_holdout_run_of_its_rule() -> None:
     rc, out = _run(
         [
@@ -580,6 +592,7 @@ def test_main_reminds_a_holdout_run_of_its_rule() -> None:
     assert "mean over the 26 holdout rooms" in out
 
 
+@pytest.mark.slow
 def test_main_compares_two_controllers() -> None:
     """--compare alone runs the pair and prints its difference and verdict."""
     rc, out = _run(
@@ -665,6 +678,7 @@ def test_main_rejects_a_comparison_without_a_scenario_in_the_rooms():
     assert "--compare needs a scenario that runs in every room" in out
 
 
+@pytest.mark.slow
 def test_no_cache_leaves_the_environments_cache_alone(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

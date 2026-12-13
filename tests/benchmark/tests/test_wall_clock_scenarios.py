@@ -285,6 +285,7 @@ def test_settling_is_scored_in_three_rooms_of_four() -> None:
         assert 4 * len(unscored) <= len(split)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     ("name", "room"),
     [
@@ -301,6 +302,7 @@ def test_a_room_the_reference_settles_late_in_scores_no_settling(
     assert not reference_settling_is_scored(reference)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     ("name", "room"),
     [(name, room) for name, room in _RUNS if name in _SETTLING - _SCHEDULED]

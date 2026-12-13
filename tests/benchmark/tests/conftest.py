@@ -10,6 +10,23 @@ import pytest
 from tests.benchmark import cell_cache, runner
 
 
+def pytest_collection_modifyitems(
+    config: pytest.Config, items: list[pytest.Item]
+) -> None:
+    """Skip the tests marked slow unless ``--run-slow`` is given.
+
+    They simulate whole scenarios, many against the clairvoyant reference,
+    and take minutes together. The benchmark serves the development of the
+    control algorithms, so they run there, not with every change.
+    """
+    if config.getoption("--run-slow"):
+        return
+    skip = pytest.mark.skip(reason="simulates whole scenarios; run with --run-slow")
+    for item in items:
+        if "slow" in item.keywords:
+            item.add_marker(skip)
+
+
 @pytest.fixture(autouse=True, scope="session")
 def _no_environment_run_cache() -> Iterator[None]:
     """Ignore a cache the environment names, before any module-scoped fixture runs."""

@@ -769,10 +769,17 @@ inspect what shape `fit_plant` expects.
 ## Tests
 
 ```sh
-uv run pytest tests/benchmark/tests
+uv run pytest tests/benchmark/tests              # unit tests, about 30 s
+uv run pytest tests/benchmark/tests --run-slow -n auto
 ```
 
-`tests/test_regression_gate.py` runs `mpc`, `mpc_v2`, `pid`, `tpi` and
+Tests that simulate whole scenarios, most of them against the
+clairvoyant reference, are marked `slow` and run only with `--run-slow`;
+together they take about 40 CPU minutes. The regular test run and CI skip
+them, so run them when changing a controller, the plant, the reference or
+the scoring.
+
+`tests/test_regression_gate.py` (slow) runs `mpc`, `mpc_v2`, `pid`, `tpi` and
 `default` over five scenarios in each of the five gate
 rooms (about a minute) and holds each controller's mean score per
 dimension above a floor recorded in `_FLOORS`, about 0.02 below the

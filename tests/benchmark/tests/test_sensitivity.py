@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from tests.benchmark.adapters.oracle import IdealOracleAdapter
 from tests.benchmark.plant import (
     PROFILE_MEASURED_P10,
@@ -17,6 +19,7 @@ def test_plant_profiles_registry_holds_the_rooms():
     assert set(PLANT_PROFILES) == {*MEASURED_ROOMS, "underfloor"}
 
 
+@pytest.mark.slow
 def test_plant_override_changes_dynamics():
     """Two plant overrides yield measurably different valve usage.
 

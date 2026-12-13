@@ -321,6 +321,7 @@ def test_the_radiator_rooms_are_the_hard_ones() -> None:
     assert cool.plant.T_water < 45.0
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("room", ["measured_p10", "measured_p90", *_RADIATOR_ROOMS])
 @pytest.mark.parametrize("name", _BOUND_SCENARIOS)
 def test_no_candidate_beats_the_reference(name: str, room: str) -> None:
@@ -335,6 +336,7 @@ def test_no_candidate_beats_the_reference(name: str, room: str) -> None:
         assert beaten_components(metrics, reference) == [], controller
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("room", ["measured_p10", "measured_p50"])
 def test_the_reference_heats_ahead_of_the_scored_phase(
     room: str, monkeypatch: pytest.MonkeyPatch
@@ -353,6 +355,7 @@ def test_the_reference_heats_ahead_of_the_scored_phase(
     assert reference.discomfort_K_h < 0.8 * held_back.discomfort_K_h
 
 
+@pytest.mark.slow
 def test_the_reference_plans_a_room_the_sun_heats_past_the_flow() -> None:
     """Under a sun held for its whole horizon the radiator outruns the flow.
 
