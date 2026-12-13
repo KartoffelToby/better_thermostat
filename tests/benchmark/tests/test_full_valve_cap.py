@@ -77,6 +77,7 @@ _MODULES = {
 }
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("scenario", [S02_SETPOINT_STEP_LARGE, S03_FROST_TO_COMFORT])
 @pytest.mark.parametrize(("adapter_cls", "name", "capped"), _CASES)
 def test_full_cap_matches_the_default_cap(
