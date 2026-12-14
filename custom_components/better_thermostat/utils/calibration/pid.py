@@ -61,7 +61,6 @@ class PIDDebugInfo(TypedDict, total=False):
     ki: float | None
     kd: float | None
     anti_windup_blocked: bool
-    i_relief: bool
     slope_in: float | None
     slope_ema: float | None
     meas_current_used: float | None
@@ -100,6 +99,8 @@ class PIDState:
     # Auto-Tuning State
     last_tune_ts: float = 0.0
     last_delta_sign: int | None = None
+    # Written every cycle and stored, so the stored format other releases
+    # read keeps its key; no calculation reads it.
     last_error_sign: int | None = None
     previous_abs_error: float | None = None
     last_abs_error: float | None = None
@@ -279,8 +280,7 @@ def _forget_stamps_from_a_previous_uptime(state: PIDState, now: float) -> None:
     interval would not elapse until the new uptime passes the old one.
     How long the host was down is unknown, so the stamps and the
     measurements they belong to restart as on a first cycle, the error
-    and its sign that auto-tune and the integrator relief compare between
-    consecutive cycles among them. The integral
+    and its sign from the last cycle among them. The integral
     and the learned gains are kept.
     """
     latest = max(state.pid_last_time, state.last_output_change_ts, state.last_tune_ts)
@@ -469,7 +469,6 @@ def compute_pid(
 
     # Conditional anti-windup: only integrate when not saturated
     aw_blocked = False
-    i_relief = False
     i_prev = st.pid_integral
     # Proposed integrator update (tentative)
     i_prop = i_prev + ki * e * dt
@@ -489,29 +488,12 @@ def compute_pid(
     else:
         i_term = i_prop
 
-    # Integrator relief near setpoint: when the error changes sign and we are
-    # within the near band, reduce the integrator slightly so the valve opens
-    # or closes earlier.
-    cur_sign = 1 if e > 0 else (-1 if e < 0 else 0)
-    if (
-        not learning_paused
-        and st.last_error_sign is not None
-        and st.last_error_sign != 0
-        and cur_sign not in (0, st.last_error_sign)
-        and abs(delta_kelvin) <= params.steady_state_band_K
-    ):
-        decay = 0.8  # 20% relief
-        i_term *= decay
-        i_relief = True
-
-    # Final control output
+    # Final control output. Crossing the target leaves the integral to the
+    # integration: in steady state it carries the heat the room needs to hold
+    # its target.
     u = p_term + i_term + d_term  # PID
     # Commit the integrator state when integration was not anti-windup blocked.
-    # Integrator relief only moves the value toward zero (de-saturating), so a
-    # relief adjustment must still be persisted even when anti-windup blocked
-    # this cycle's growth; otherwise the relief is applied to the output but
-    # silently forgotten for the next cycle.
-    if not aw_blocked or i_relief:
+    if not aw_blocked:
         st.pid_integral = i_term
 
     # --- Slew-Rate & Hold-Time Logic ---
@@ -611,7 +593,6 @@ def compute_pid(
             "kd": st.pid_kd,
             # Anti-windup indicator
             "anti_windup_blocked": aw_blocked,
-            "i_relief": i_relief,
             # Slope (input and EMA)
             "slope_in": _r(inp_temperature_slope_K_per_min, 3),
             "slope_ema": _r(st.ema_slope, 3),

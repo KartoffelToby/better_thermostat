@@ -16,6 +16,11 @@ the offset calibration for the LILJEBAGGE nor writes an offset to it.
 The Kasa KE100 behind the Kasa hub is a bridged Matter device without a
 product id, registered by its model. Over Matter it applies no offset either;
 through the TP-Link integration it does, so its quirk answers by platform.
+
+The Tink Basics TRV (product id 38) reports a temperature without its offset
+and takes a negative offset as a positive one. Product id 38 is not unique
+across vendors, so its quirk answers by the manufacturer the device registry
+names.
 """
 
 from __future__ import annotations
@@ -25,7 +30,7 @@ import importlib
 from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from homeassistant.const import UnitOfTemperature
+from homeassistant.const import STATE_UNAVAILABLE, UnitOfTemperature
 from homeassistant.core import State
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 import pytest
@@ -49,6 +54,7 @@ from custom_components.better_thermostat.model_fixes.types import (
     ModelQuirks,
     OffsetConventionHost,
     OffsetRangeQuirk,
+    OffsetResetNotSentError,
 )
 from custom_components.better_thermostat.utils.const import (
     CalibrationMode,
@@ -78,6 +84,7 @@ def _quirk_module(model: str) -> ModelQuirks:
 W600 = _quirk_module("18437")
 LILJEBAGGE = _quirk_module("20480")
 KE100 = _quirk_module("KE100")
+TINK = _quirk_module("38")
 
 ENTITY_ID = "climate.radiator_thermostat"
 OFFSET_ENTITY_ID = "number.radiator_thermostat_temperature_offset"
@@ -276,6 +283,7 @@ class TestTheModelIsTheMatterProductId:
         [
             ("Aqara", "Radiator Thermostat W600", "18437"),
             ("IKEA of Sweden", "LILJEBAGGE radiator thermostat", "20480"),
+            ("Tink GmbH", "TRV", "38"),
         ],
     )
     @pytest.mark.asyncio
@@ -297,7 +305,7 @@ class TestTheModelIsTheMatterProductId:
             assert await get_device_model(bt, ENTITY_ID) == product_id
 
     @pytest.mark.parametrize(
-        ("model", "module"), [("18437", W600), ("20480", LILJEBAGGE)]
+        ("model", "module"), [("18437", W600), ("20480", LILJEBAGGE), ("38", TINK)]
     )
     @pytest.mark.asyncio
     async def test_the_loader_imports_the_module_of_the_product_id(self, model, module):
@@ -768,3 +776,208 @@ class TestTheKe100IsNotCalibratedByOffsetOverMatterOnly:
         quirks: object = KE100
         assert isinstance(quirks, InitialTweakQuirk)
         assert quirks.initial_tweak is default.initial_tweak
+
+
+TINK_MANUFACTURER = "Tink GmbH"
+
+
+def _with_device(monkeypatch: pytest.MonkeyPatch, manufacturer: str | None) -> None:
+    """Register the TRV's device as a Matter device with product id 38."""
+    device_registry = MagicMock(spec=dr.DeviceRegistry)
+    devices = (
+        {}
+        if manufacturer is None
+        else {DEFAULT_DEVICE_ID: _matter_device(manufacturer, "TRV", "38")}
+    )
+    device_registry.async_get.side_effect = devices.get
+    monkeypatch.setattr(dr, "async_get", lambda _hass: device_registry)
+
+
+class TestTheTinkTrvIsNotCalibratedByOffset:
+    """Product id 38 ignores its offset only on a device Tink made."""
+
+    @pytest.mark.parametrize(
+        ("manufacturer", "ignored"),
+        [(TINK_MANUFACTURER, True), ("Other Vendor", False), (None, False)],
+        ids=["tink", "other_vendor", "no_device"],
+    )
+    def test_the_answer_follows_the_manufacturer(
+        self, monkeypatch, manufacturer, ignored
+    ):
+        quirks: object = TINK
+        assert isinstance(quirks, IgnoredOffsetQuirk)
+        _with_device(monkeypatch, manufacturer)
+        bt = _host(monkeypatch, _w600(), TINK, model="38")
+
+        assert (
+            model_quirks.quirk_ignores_calibration_offset(TINK, bt, ENTITY_ID)
+            is ignored
+        )
+
+    def test_an_entity_the_registry_does_not_know_applies_the_offset(self, monkeypatch):
+        _with_device(monkeypatch, TINK_MANUFACTURER)
+        bt = _host(monkeypatch, _w600(), TINK, model="38")
+
+        assert (
+            model_quirks.quirk_ignores_calibration_offset(
+                TINK, bt, "climate.not_registered"
+            )
+            is False
+        )
+
+    def test_an_entity_without_a_device_applies_the_offset(self, monkeypatch):
+        _with_device(monkeypatch, TINK_MANUFACTURER)
+        bt = _host(monkeypatch, _w600(), TINK, model="38")
+        entity_registry = make_entity_registry(
+            make_registry_entry(ENTITY_ID, platform="matter", device_id=None)
+        )
+        monkeypatch.setattr(er, "async_get", lambda _hass: entity_registry)
+
+        assert (
+            model_quirks.quirk_ignores_calibration_offset(TINK, bt, ENTITY_ID) is False
+        )
+
+    @pytest.mark.asyncio
+    async def test_no_offset_is_written_to_it(self, monkeypatch):
+        _with_device(monkeypatch, TINK_MANUFACTURER)
+        head = SimulatedMatterHead(lowest_applied=1.0, highest_applied=-1.0)
+        bt = _host(monkeypatch, head, TINK, model="38")
+
+        assert await delegate.set_calibration_offset(bt, ENTITY_ID, -3.0) is False
+
+        assert head.written == []
+        assert bt.real_trvs[ENTITY_ID].last_calibration_requested is None
+
+    @pytest.mark.asyncio
+    async def test_the_offset_does_not_run_away_over_cycles(self, monkeypatch):
+        _with_device(monkeypatch, TINK_MANUFACTURER)
+        head = SimulatedMatterHead(lowest_applied=1.0, highest_applied=-1.0)
+        bt = _host(monkeypatch, head, TINK, model="38")
+        await _start(bt)
+
+        for _cycle in range(5):
+            await _control_cycle(bt, head)
+
+        assert head.calibration_offset == 0.0
+        assert head.written == []
+
+    @pytest.mark.asyncio
+    async def test_another_vendors_device_takes_the_offset(self, monkeypatch):
+        _with_device(monkeypatch, "Other Vendor")
+        head = SimulatedMatterHead(lowest_applied=-12.7, highest_applied=12.7)
+        bt = _host(monkeypatch, head, TINK, model="38")
+
+        assert await delegate.set_calibration_offset(bt, ENTITY_ID, 2.0) is True
+
+        assert head.written == [2.0]
+
+    @pytest.mark.parametrize(
+        ("manufacturer", "offered"),
+        [(TINK_MANUFACTURER, False), ("Other Vendor", True)],
+        ids=["tink", "other_vendor"],
+    )
+    @pytest.mark.asyncio
+    async def test_the_setup_form_offers_the_offset_calibration_off_tink_only(
+        self, monkeypatch, manufacturer, offered
+    ):
+        _with_device(monkeypatch, manufacturer)
+        adapter = MagicMock(spec=TrvAdapter)
+        adapter.get_info = AsyncMock(
+            return_value=DeviceChannels(offset_write=True, valve_write=False)
+        )
+        entity_registry = make_entity_registry(
+            make_registry_entry(ENTITY_ID, platform="matter")
+        )
+        flow = config_flow.ConfigFlow()
+        flow.hass = MagicMock()
+
+        with (
+            patch.object(er, "async_get", return_value=entity_registry),
+            patch.object(
+                config_flow, "get_device_model", autospec=True, return_value="38"
+            ),
+            patch.object(
+                config_flow, "load_model_quirks", autospec=True, return_value=TINK
+            ),
+        ):
+            _adapter, channels = await config_flow._load_adapter_info(
+                flow, "matter", ENTITY_ID, existing_adapter=adapter
+            )
+
+        assert channels.offset_write is offered
+        assert (
+            config_flow._default_calibration_for(channels)
+            is CalibrationOutput.LOCAL_BASED
+        ) is offered
+
+    def test_the_default_initialisation_runs(self):
+        quirks: object = TINK
+        assert isinstance(quirks, InitialTweakQuirk)
+        assert quirks.initial_tweak is default.initial_tweak
+
+
+class TestTheInitialisationResetsAnIgnoredMatterOffset:
+    """An offset left on a head that ignores it is set back to 0 at startup.
+
+    Home Assistant's Matter integration names the offset number by its
+    translation key ``temperature_offset`` and gives it the unique id
+    ``<device>-<endpoint>-TemperatureOffset-513-16``; neither, nor an entity
+    id in another language, carries the word calibration.
+    """
+
+    @pytest.mark.parametrize(
+        ("quirks", "model", "manufacturer"),
+        [(LILJEBAGGE, "20480", "IKEA of Sweden"), (TINK, "38", TINK_MANUFACTURER)],
+        ids=["liljebagge", "tink"],
+    )
+    @pytest.mark.asyncio
+    async def test_a_nonzero_offset_is_written_back_to_zero(
+        self, monkeypatch, quirks, model, manufacturer
+    ):
+        _with_device(monkeypatch, manufacturer)
+        head = SimulatedMatterHead(lowest_applied=1.0, highest_applied=-1.0)
+        head.calibration_offset = -3.0
+        bt = _host(monkeypatch, head, quirks, model=model)
+        entity_registry = make_entity_registry(
+            make_registry_entry(ENTITY_ID, platform="matter"),
+            make_registry_entry(
+                OFFSET_ENTITY_ID,
+                unique_id="0000000000000001-0000000000000026-MatterNodeDevice-1-TemperatureOffset-513-16",
+                platform="matter",
+                translation_key="temperature_offset",
+            ),
+        )
+        monkeypatch.setattr(er, "async_get", lambda _hass: entity_registry)
+        bt.window_sensor_entity_id = None
+        bt.door_sensor_entity_id = None
+        assert bt.real_trvs[ENTITY_ID].calibration_offset_ignored is True
+
+        await quirks.initial_tweak(bt, ENTITY_ID)
+
+        assert head.written == [0.0]
+        assert head.calibration_offset == 0.0
+        assert await delegate.set_calibration_offset(bt, ENTITY_ID, -3.0) is False
+        assert head.written == [0.0]
+
+    @pytest.mark.asyncio
+    async def test_an_unavailable_offset_keeps_the_reset_for_later(self, monkeypatch):
+        """Home Assistant would drop the reset; it is raised, not lost."""
+        _with_device(monkeypatch, TINK_MANUFACTURER)
+        head = SimulatedMatterHead(lowest_applied=1.0, highest_applied=-1.0)
+        head.calibration_offset = -3.0
+        bt = _host(monkeypatch, head, TINK, model="38")
+        bt.hass.states.get = lambda requested: (
+            State(OFFSET_ENTITY_ID, STATE_UNAVAILABLE)
+            if requested == OFFSET_ENTITY_ID
+            else None
+        )
+        bt.window_sensor_entity_id = None
+        bt.door_sensor_entity_id = None
+
+        quirks: object = TINK
+        assert isinstance(quirks, InitialTweakQuirk)
+
+        with pytest.raises(OffsetResetNotSentError):
+            await quirks.initial_tweak(bt, ENTITY_ID)
+
+        assert head.written == []

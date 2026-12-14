@@ -23,6 +23,11 @@ _LOGGER = logging.getLogger(__name__)
 
 
 DOMAIN: Final = "better_thermostat"
+# Fired on the bus whenever the thermostat records a change of its target.
+# The name and the data are a public contract: automations trigger on them.
+EVENT_TARGET_CHANGED: Final = "better_thermostat_target_changed"
+# Fired whenever the thermostat records a change of its HVAC mode or preset.
+EVENT_MODE_CHANGED: Final = "better_thermostat_mode_changed"
 
 # The oldest Home Assistant release the integration runs on. ``hacs.json``,
 # the README and the docs state the same release.
@@ -44,6 +49,11 @@ NORMALIZED_ID_NAMES: Final = f"{DOMAIN}_normalized_id_names"
 # when a calibration algorithm of that entry changed, so the sensor platform
 # adds and removes the entities the algorithms bring.
 SIGNAL_CONFIG_CHANGED: Final = SignalTypeFormat[()]("bt_config_changed_{}")
+
+# Dispatcher signal, formatted with a thermostat's unique id, sent whenever
+# the thermostat records a change of its target; its published state need
+# not change with it.
+SIGNAL_TARGET_CHANGED: Final = SignalTypeFormat[()]("bt_target_changed_{}")
 
 
 class _Manifest(TypedDict):

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from homeassistant.components.climate.const import HVACMode
 from homeassistant.core import State
 
+from custom_components.better_thermostat.core.target_change import ChangeCause
 from custom_components.better_thermostat.utils.helpers import (
     COOLER_SETPOINT_KEYS,
     SentCommand,
@@ -19,6 +20,7 @@ from custom_components.better_thermostat.utils.helpers import (
     cooler_send_cache,
     device_setpoint_step,
     dual_role_entity_id,
+    is_own_context,
     last_sent_cooler_temperature,
     on_cooler_grid,
     read_setpoint_celsius,
@@ -29,6 +31,7 @@ from custom_components.better_thermostat.utils.helpers import (
     state_says_nothing,
 )
 from custom_components.better_thermostat.utils.scheduler import request_control_cycle
+from custom_components.better_thermostat.utils.target_changes import change_cause
 
 if TYPE_CHECKING:
     from homeassistant.core import Event, EventStateChangedData
@@ -114,7 +117,7 @@ async def trigger_cooler_change(
     if self.startup_running:
         return
 
-    if event.context == self.context:
+    if is_own_context(self, event.context):
         settle_on_own_write_report(self, event)
     resolved_event = resolve_state_change_event(self, event, "Cooler")
     if resolved_event is None:
@@ -220,12 +223,17 @@ async def trigger_cooler_change(
             _new_cooling_setpoint.raw - _settled
         ) < setpoint_echo_window(_step)
     if self.cool_target_temperature is None and not _cooling_report:
-        if (
-            self._seed_cool_target_from_preset(
+        with change_cause(
+            self,
+            ChangeCause.COOLER,
+            origin=event.context,
+            device_report=True,
+            entity_id=entity_id,
+        ):
+            _seeded = self._seed_cool_target_from_preset(
                 entity_id, f"reports mode {new_state.state}"
             )
-            and self.bt_hvac_mode != HVACMode.OFF
-        ):
+        if _seeded and self.bt_hvac_mode != HVACMode.OFF:
             _main_change = True
     elif _new_cooling_setpoint is not None and self.cool_target_temperature is None:
         # An unknown cool target holds the cooler OFF on every control cycle,
@@ -236,7 +244,14 @@ async def trigger_cooler_change(
         # there is; taking it loses no user intent because the field carries
         # none, and it cannot be an echo either, because no setpoint is written
         # to the cooler while the target is unknown.
-        self._seed_cool_target(_new_cooling_setpoint, entity_id)
+        with change_cause(
+            self,
+            ChangeCause.COOLER,
+            origin=event.context,
+            device_report=True,
+            entity_id=entity_id,
+        ):
+            self._seed_cool_target(_new_cooling_setpoint, entity_id)
         if self.bt_hvac_mode != HVACMode.OFF:
             _main_change = True
     elif (
@@ -312,31 +327,40 @@ async def trigger_cooler_change(
                     self.heat_target_temperature,
                     _adopted_cooling_setpoint,
                 )
-            _heating_target_before = self.heat_target_temperature
-            self.cool_target_temperature = _adopted_cooling_setpoint
-            # The press takes the place of BT's last write as what the device
-            # holds, and the reading is the device's answer to it: a later
-            # press back to the answer of the replaced write is a press again,
-            # and the next one near this reading is not taken for its answer.
-            # The press was not sent, so it carries no send time for the
-            # resend throttle.
-            _cooler_sent = cooler_send_cache(self)
-            _cooler_sent["temperature"] = SentCommand(_new_cooling_setpoint.raw, None)
-            _cooler_sent["temperature_settled"] = _new_cooling_setpoint.raw
-            # The clamp leaves the heating target alone, so this only settles
-            # the degenerate case where no cooling value above the heating
-            # target exists inside the range: at a heating target resting on
-            # the cooling maximum it drops that target by one step, and a range
-            # the children narrowed below a target already in place is what
-            # moves it further — that move is what brings it back inside the
-            # range.
-            self._enforce_heat_below_cool()
-            # A press on the cooler is a manual target like one set through
-            # the entity: it leaves a preset it does not match.
-            self._record_manual_targets(
-                heating=self.heat_target_temperature != _heating_target_before,
-                cooling=True,
-            )
+            with change_cause(
+                self,
+                ChangeCause.COOLER,
+                origin=event.context,
+                device_report=True,
+                entity_id=entity_id,
+            ):
+                _heating_target_before = self.heat_target_temperature
+                self.cool_target_temperature = _adopted_cooling_setpoint
+                # The press takes the place of BT's last write as what the device
+                # holds, and the reading is the device's answer to it: a later
+                # press back to the answer of the replaced write is a press again,
+                # and the next one near this reading is not taken for its answer.
+                # The press was not sent, so it carries no send time for the
+                # resend throttle.
+                _cooler_sent = cooler_send_cache(self)
+                _cooler_sent["temperature"] = SentCommand(
+                    _new_cooling_setpoint.raw, None
+                )
+                _cooler_sent["temperature_settled"] = _new_cooling_setpoint.raw
+                # The clamp leaves the heating target alone, so this only settles
+                # the degenerate case where no cooling value above the heating
+                # target exists inside the range: at a heating target resting on
+                # the cooling maximum it drops that target by one step, and a range
+                # the children narrowed below a target already in place is what
+                # moves it further — that move is what brings it back inside the
+                # range.
+                self._enforce_heat_below_cool()
+                # A press on the cooler is a manual target like one set through
+                # the entity: it leaves a preset it does not match.
+                self._record_manual_targets(
+                    heating=self.heat_target_temperature != _heating_target_before,
+                    cooling=True,
+                )
             _main_change = True
         elif _reported_moved:
             # A setpoint change arrived from the cooler but was not adopted as
@@ -376,6 +400,6 @@ async def trigger_cooler_change(
 
     if _main_change is True:
         self.async_write_ha_state()
-        return request_control_cycle(self)
+        return request_control_cycle(self, origin=event.context)
     self.async_write_ha_state()
     return

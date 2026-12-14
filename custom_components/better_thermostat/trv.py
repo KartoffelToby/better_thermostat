@@ -17,7 +17,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Literal
 
 from homeassistant.components.climate.const import HVACAction, HVACMode
-from homeassistant.core import State
+from homeassistant.core import Context, State
 
 from custom_components.better_thermostat.core.calibrator import CalibratorHealth
 from custom_components.better_thermostat.core.offset_limit import OffsetAtLimit
@@ -109,10 +109,14 @@ class BudgetRetry:
         Monotonic time the cycle is due at
     task : asyncio.Task[None]
         The task sleeping until then
+    origin : Context | None
+        The context of the latest cycle whose write waits for it; the
+        follow-up cycle answers that cycle's cause.
     """
 
     due_at: float
     task: asyncio.Task[None] = field(repr=False, compare=False)
+    origin: Context | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -224,6 +228,15 @@ class Trv:
     # bounds how long it is kept out before it is driven on defaults the way
     # startup drives a TRV whose step failed.
     failed_initialization_attempts: int = 0
+    # When the TRV, and the offset entity whose reset could not be sent,
+    # last updated their states as of the attempt that left the TRV
+    # awaiting: (entity id, last updated) per entity, None for an entity
+    # without a state. Empty unless the last attempt was held back that
+    # way. The TRV is not tried again while all of them are unchanged.
+    initialization_held_back_on: tuple[tuple[str, datetime | None], ...] = ()
+    # Stops the listener that looks for the TRV again once that offset
+    # entity is available; None while no such listener runs.
+    stop_offset_return_watch: Callable[[], None] | None = None
 
     # -- Write tracking ----------------------------------------------------
     ignore_trv_states: bool = False
