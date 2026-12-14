@@ -18,10 +18,11 @@ FACT_NAMES = (
     "external_offset",
     "homematic",
     "offers_off_mode",
+    "heats_only_in_auto",
 )
 
 
-def test_the_facts_name_channels_valve_only_bound_sensor_offset_homematic_and_off():
+def test_the_facts_name_channels_valve_only_bound_sensor_offset_homematic_off_and_auto():
     assert tuple(field.name for field in fields(TrvFacts)) == FACT_NAMES
 
 

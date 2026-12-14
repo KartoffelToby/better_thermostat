@@ -1555,6 +1555,7 @@ async def _detected_channels_and_facts(
         ),
         homematic=bool(trv.integration and "homematic" in trv.integration.lower()),
         offers_off_mode=_offers_off_mode(flow.hass, trv.entity_id),
+        heats_only_in_auto=_heats_only_in_auto(flow.hass, trv.entity_id),
     )
     return channels, facts
 
@@ -1576,6 +1577,16 @@ def _offers_off_mode(hass: HomeAssistant, entity_id: str) -> bool:
     state = hass.states.get(entity_id)
     hvac_modes = (state.attributes.get("hvac_modes") or []) if state else []
     return device_offers_mode(hvac_modes, HVACMode.OFF)
+
+
+def _heats_only_in_auto(hass: HomeAssistant, entity_id: str) -> bool:
+    """Tell whether AUTO is a TRV's only heating mode; a TRV without a state has none."""
+    state = hass.states.get(entity_id)
+    hvac_modes = (state.attributes.get("hvac_modes") or []) if state else []
+    return device_offers_mode(hvac_modes, HVACMode.AUTO) and not any(
+        device_offers_mode(hvac_modes, mode)
+        for mode in (HVACMode.HEAT, HVACMode.HEAT_COOL)
+    )
 
 
 async def _prepare_advanced_context(

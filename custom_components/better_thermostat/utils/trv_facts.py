@@ -15,7 +15,8 @@ class TrvFacts:
     sensor bound to it. ``external_offset`` is a Spirit/ZWA021 whose offset
     already selects its external sensor. ``homematic`` is a TRV of a
     HomematicIP integration. ``offers_off_mode`` is a TRV that offers the off
-    mode. A TRV nothing was detected on has every fact ``False``.
+    mode. ``heats_only_in_auto`` is a TRV that offers AUTO but neither HEAT
+    nor HEAT_COOL, so AUTO is its heating mode. A TRV nothing was detected on has every fact ``False``.
     """
 
     offset_write: bool = False
@@ -25,3 +26,4 @@ class TrvFacts:
     external_offset: bool = False
     homematic: bool = False
     offers_off_mode: bool = False
+    heats_only_in_auto: bool = False

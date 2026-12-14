@@ -3,7 +3,7 @@
 The advanced step offers and defaults its settings from what the TRV can do:
 its writable channels, a valve as its sole actuator, a bound sensor, a
 Spirit offset that selects its external sensor, a HomematicIP integration
-and an off mode. A second setup step reads the same value, so each device
+an off mode, and AUTO as the only heating mode. A second setup step reads the same value, so each device
 form here must come out with the facts the advanced step acts on.
 """
 
@@ -55,11 +55,12 @@ SETPOINT_ONLY = TrvFacts(offers_off_mode=True)
 OFFSET = TrvFacts(offset_write=True, offers_off_mode=True)
 VALVE = TrvFacts(valve_write=True, offers_off_mode=True)
 OFFSET_AND_VALVE = TrvFacts(offset_write=True, valve_write=True, offers_off_mode=True)
+AUTO_HEATING = replace(SETPOINT_ONLY, heats_only_in_auto=True)
 
 EXPECTED_FACTS: dict[DeviceProfile, TrvFacts] = {
     GENERIC_HEAT_TRV: SETPOINT_ONLY,
-    AUTO_COOL_AC: SETPOINT_ONLY,
-    AUTO_ONLY_TRV: SETPOINT_ONLY,
+    AUTO_COOL_AC: AUTO_HEATING,
+    AUTO_ONLY_TRV: AUTO_HEATING,
     HEAT_COOL_TRV: SETPOINT_ONLY,
     INTEGER_GRID_TRV: SETPOINT_ONLY,
     FAHRENHEIT_TRV: SETPOINT_ONLY,

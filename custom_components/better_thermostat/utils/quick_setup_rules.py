@@ -164,7 +164,7 @@ def trv_settings(room: QuickRoom, facts: TrvFacts) -> QuickTrvSettings:
         mpc_v2_plant_preset=plant_preset,
         protect_overheating=True,
         no_off_system_mode=not facts.offers_off_mode,
-        heat_auto_swapped=False,
+        heat_auto_swapped=facts.heats_only_in_auto,
         valve_maintenance=True,
         child_lock=False,
         homematicip=facts.homematic,
