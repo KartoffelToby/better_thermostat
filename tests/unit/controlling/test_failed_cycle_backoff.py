@@ -122,6 +122,9 @@ class _Queue:
         self._task: asyncio.Task[None] | None = None
         self._patches = ExitStack()
 
+    async def _timer(self, _hass, seconds):
+        await self.sleep(seconds)
+
     async def _control_trv(self, _entity, _entity_id, cycle=None):
         outcome = self.outcomes(self.calls)
         self.calls += 1
@@ -138,6 +141,9 @@ class _Queue:
             patch(f"{_CTRL}.compute_control_cycle", side_effect=self._compute_cycle)
         )
         self._patches.enter_context(patch("asyncio.sleep", new=self.sleep))
+        self._patches.enter_context(
+            patch(f"{_CTRL}.wait_for_ha_timer", new=self._timer)
+        )
         self._task = asyncio.create_task(control_queue(self.entity))
         self.entity.control_queue_task.put_nowait(self.entity)
         return self

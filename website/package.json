@@ -20,5 +20,8 @@
     "mermaid": "^12.4.1",
     "starlight-links-validator": "^0.27.1",
     "starlight-theme-flexoki": "^0.3.0"
+  },
+  "overrides": {
+    "css-what": "^8.1.0"
   }
 }
