@@ -2,6 +2,62 @@
   "title": "Better Thermostat",
   "config": {
     "step": {
+      "menu": {
+        "title": "Skonfiguruj Better Thermostat",
+        "description": "**Prosta** pyta o urządzenia i pomieszczenie, a pozostałe ustawienia wybiera za Ciebie. **Zaawansowana** pyta o każde ustawienie. Każde ustawienie można później zmienić w „Konfiguruj”.",
+        "menu_options": {
+          "quick": "Prosta (zalecana)",
+          "full": "Zaawansowana"
+        }
+      },
+      "quick": {
+        "title": "Prosta konfiguracja",
+        "description": "Wybierz urządzenia w tym pomieszczeniu i opisz pomieszczenie. Better Thermostat dobiera kalibrację do możliwości każdego termostatu. Każde ustawienie można później zmienić w „Konfiguruj”.\n\n**Szczegółowe informacje:** {docs_url}",
+        "data": {
+          "name": "Nazwa",
+          "thermostat": "Twój termostat",
+          "cooler": "Urządzenie chłodzące (opcjonalnie)",
+          "temperature_sensor": "Czujnik temperatury pomieszczenia",
+          "room_type": "Typ pomieszczenia",
+          "room_size": "Wielkość pomieszczenia"
+        },
+        "data_description": {
+          "name": "Nazwa tego termostatu i jego urządzenia w Home Assistant.",
+          "thermostat": "Głowice termostatyczne (TRV) w tym pomieszczeniu. Better Thermostat steruje nimi razem.",
+          "cooler": "Opcjonalne. Klimatyzator lub inna encja klimatu, która chłodzi to pomieszczenie razem z termostatami.",
+          "temperature_sensor": "Czujnik temperatury pomieszczenia, według którego reguluje Better Thermostat. Umieść go z dala od grzejnika.",
+          "room_type": "Do czego służy pomieszczenie.\n***Salon lub biuro***: Pomieszczenie, w którym spędzasz dzień.\n***Sypialnia lub pokój dziecięcy***: Pomieszczenie, w którym śpisz.\n***Łazienka***: Pomieszczenie, które po wietrzeniu musi szybko się nagrzać.\n***Kuchnia***: Pomieszczenie, które ogrzewa także gotowanie.\n***Korytarz lub inne***: Każde inne pomieszczenie.",
+          "room_size": "Przybliżona powierzchnia. Określa model pomieszczenia, od którego startuje kalibracja MPC v2.\n***Małe (poniżej 12 m²)***: Pomieszczenie, które szybko się nagrzewa.\n***Średnie (12–25 m²)***: Przeciętne pomieszczenie.\n***Duże (powyżej 25 m²)***: Pomieszczenie, które wolno się nagrzewa.\n***Ucz się automatycznie***: Better Thermostat uczy się, jak nagrzewa się pomieszczenie. Wybierz, jeśli nie masz pewności."
+        },
+        "sections": {
+          "sensors": {
+            "name": "Czujniki opcjonalne",
+            "description": "Czujniki okna, drzwi, wilgotności i zewnętrzny dopracowują ustawienia. Każde pole może pozostać puste.",
+            "data": {
+              "humidity_sensor": "Sensor wilgotności",
+              "window_sensors": "Sensor okna",
+              "door_sensors": "Sensor drzwi",
+              "outdoor_sensor": "Czujnik temperatury zewnętrznej",
+              "weather": "Twoja jednostka pogodowa, aby uzyskać temperaturę zewnętrzną"
+            },
+            "data_description": {
+              "humidity_sensor": "Opcjonalne. Odczyt jest pokazywany na termostacie i używany przez wyzwalacze wilgotności.",
+              "window_sensors": "Opcjonalne. Czujnik lub grupa zgłaszająca otwarte okno; dopóki to zgłasza, ogrzewanie jest wstrzymane.",
+              "door_sensors": "Opcjonalne. Działa jak czujnik okna, z własnymi opóźnieniami.",
+              "outdoor_sensor": "Opcjonalne. Dostarcza temperaturę zewnętrzną dla progu zewnętrznego i ma pierwszeństwo przed encją pogody.",
+              "weather": "Opcjonalne. Dostarcza temperaturę zewnętrzną, gdy nie wybrano czujnika zewnętrznego."
+            }
+          }
+        }
+      },
+      "quick_confirm": {
+        "title": "Potwierdź prostą konfigurację",
+        "description": "Zamierzasz dodać `{name}` do Home Assistant.\n\nBetter Thermostat wybrał te ustawienia.\n\nTermostaty (rodzaj kalibracji · tryb kalibracji · MPC v2 wielkość pomieszczenia):\n{trvs}\n\nPomieszczenie:\n- Tolerancja: {tolerance}\n- Okno: termostat wyłącza się po {window_open_delay} i włącza ponownie po {window_close_delay} (minuty:sekundy)\n- Drzwi: termostat wyłącza się po {door_open_delay} i włącza ponownie po {door_close_delay} (minuty:sekundy)\n- Wyłączenie letnie: {summer_cutoff}\n\nKażdą wartość można później zmienić w „Konfiguruj”."
+      },
+      "quick_confirm_no_off_mode": {
+        "title": "Potwierdź prostą konfigurację",
+        "description": "Zamierzasz dodać `{name}` do Home Assistant.\n\nBetter Thermostat wybrał te ustawienia.\n\nTermostaty (rodzaj kalibracji · tryb kalibracji · MPC v2 wielkość pomieszczenia):\n{trvs}\n\nPomieszczenie:\n- Tolerancja: {tolerance}\n- Okno: termostat wyłącza się po {window_open_delay} i włącza ponownie po {window_close_delay} (minuty:sekundy)\n- Drzwi: termostat wyłącza się po {door_open_delay} i włącza ponownie po {door_close_delay} (minuty:sekundy)\n- Wyłączenie letnie: {summer_cutoff}\n\nTe termostaty nie mają trybu wyłączenia: {trv_without_off_mode}. Better Thermostat używa dla nich temperatury minimalnej zamiast wyłączenia.\n\nKażdą wartość można później zmienić w „Konfiguruj”."
+      },
       "user": {
         "description": "Skonfiguruj swój Better Thermostat do integracji z Home Assistant\n\n**Szczegółowe informacje:** {docs_url}",
         "data": {
@@ -410,6 +466,23 @@
         "small_room": "Małe pomieszczenie (~10 m², szybka reakcja)",
         "medium_room": "Średnie pomieszczenie (~20 m², standard)",
         "large_room": "Duże pomieszczenie (~40 m², wolna przegroda)"
+      }
+    },
+    "room_type": {
+      "options": {
+        "living": "Salon lub biuro",
+        "bedroom": "Sypialnia lub pokój dziecięcy",
+        "bathroom": "Łazienka",
+        "kitchen": "Kuchnia",
+        "other": "Korytarz lub inne"
+      }
+    },
+    "room_size": {
+      "options": {
+        "small": "Małe (poniżej 12 m²)",
+        "medium": "Średnie (12–25 m²)",
+        "large": "Duże (powyżej 25 m²)",
+        "auto": "Ucz się automatycznie"
       }
     }
   },
