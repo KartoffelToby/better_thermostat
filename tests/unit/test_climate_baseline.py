@@ -81,6 +81,7 @@ def mock_bt():
     bt.old_attr_hvac_action = None
     bt.attr_hvac_action = None
     bt.outdoor_sensor_entity_id = None
+    bt.weather_entity_id = None
     # Cooling channel: off unless a test configures one
     bt.cooler_entity_id = None
     bt._preset_cool_temperature = None
@@ -558,6 +559,39 @@ class TestCalculateHeatingPower:
         assert mock_bt.heating_power_normalized is not None
         stats = mock_bt.last_heating_power_stats[-1]
         assert stats["norm"] is not None
+
+    @pytest.mark.asyncio
+    async def test_weather_entity_stands_in_for_a_missing_outdoor_sensor(self, mock_bt):
+        """Without an outdoor sensor, learning weighs a cycle by the weather's temperature."""
+        base = datetime(2025, 1, 1, 12, 0, 0, tzinfo=UTC)
+        mock_bt.room_temperature = 21.8
+        mock_bt.heat_target_temperature = 22.0
+        mock_bt.tolerance = 0.5
+        mock_bt._hysteresis.last_action = HVACAction.IDLE
+        mock_bt.old_attr_hvac_action = HVACAction.IDLE
+        mock_bt._heating_tracker._prev_action = HVACAction.IDLE
+        mock_bt._heating_tracker.start = Reading(20.0, base - timedelta(minutes=10))
+        mock_bt._heating_tracker.end = Reading(22.0, base - timedelta(minutes=2))
+        mock_bt.weather_entity_id = "weather.home"
+        mock_bt.hass.states.get.side_effect = {
+            "weather.home": State(
+                "weather.home",
+                "cloudy",
+                {"temperature": -10.0, "temperature_unit": "°C"},
+            )
+        }.get
+        mock_bt._should_heat_with_tolerance = lambda prev, tol: (
+            BetterThermostat._should_heat_with_tolerance(mock_bt, prev, tol)
+        )
+
+        mock_bt.clock = FakeClock(now_value=base)
+        await self._call(mock_bt)
+
+        cycle = mock_bt.heating_cycles[-1]
+        assert cycle["outdoor"] == -10.0
+        assert cycle["norm_power"] is not None
+        # 32 K between target and outdoors is past 26 K, so the factor is at its cap.
+        assert mock_bt.last_heating_power_stats[-1]["envf"] == 1.3
 
     @pytest.mark.asyncio
     async def test_min_max_clamping(self, mock_bt):
