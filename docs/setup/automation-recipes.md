@@ -19,6 +19,10 @@ When the room warms or cools for a reason Better Thermostat cannot see, turn **P
 - **When a fireplace or stove warms the room**, pause learning in that room and the ones next to it: [A fireplace is lit](/setup/pause-learning/#a-fireplace-is-lit), or the *Pause learning while the fireplace burns* [blueprint](/setup/automation-blueprints/), which can also set a preset while the fire burns.
 - **When a holiday home sits at frost protection for weeks**, pause learning while it does: [Away or frost protection for weeks](/setup/pause-learning/#away-or-frost-protection-for-weeks).
 
+## Find out who changed the heating
+
+When the target or the mode moves and you do not know why, the **Last target change** and **Last mode change** sensors name the cause and who stood behind it, and Better Thermostat fires an event for each change. [Why the target changed](/setup/entities/#why-the-target-changed) has a recipe that notifies you when a TRV moves the target on its own. When you want to hear about a TRV that stops following, [Whether the TRVs follow](/setup/entities/#whether-the-trvs-follow) has one for the **TRV status** sensor.
+
 ## Heat less while nobody is in the room
 
 When the house or a single room is empty, set the Away preset and go back to your normal preset when someone is there again. The *Away preset when nobody is home* [blueprint](/setup/automation-blueprints/) does this. It takes `person` and `device_tracker` entities for the whole house, or a room's occupancy `binary_sensor` for one room, and waits a delay you choose before it lowers the temperature. Set the Away temperature on the device; see [Presets](/setup/presets/). Window and door sensors keep working alongside it.

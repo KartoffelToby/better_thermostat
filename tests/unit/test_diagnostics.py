@@ -125,7 +125,7 @@ async def test_diagnostics_exports_the_flight_recorder():
     desired, _ = decide(_snapshot(), running_kernel_state())
     recorder.record(_snapshot(), running_kernel_state(), desired)
 
-    bt = ThermostatStandIn()
+    bt = ThermostatStandIn(real_trvs={})
     bt.flight_recorder = recorder
 
     diagnostics = await async_get_config_entry_diagnostics(_hass(), _config_entry(bt))
@@ -141,7 +141,7 @@ async def test_diagnostics_exports_the_flight_recorder():
 @pytest.mark.parametrize("source", [CONF_OUTDOOR_SENSOR, CONF_WEATHER])
 async def test_an_outdoor_source_adds_the_summer_mode_section(source):
     """With an outdoor sensor or weather entity the download explains summer mode."""
-    bt = ThermostatStandIn()
+    bt = ThermostatStandIn(real_trvs={})
     entry = _config_entry(bt)
     entry.data = {**entry.data, source: "sensor.outdoor"}
     with patch(
@@ -157,7 +157,7 @@ async def test_an_outdoor_source_adds_the_summer_mode_section(source):
 async def test_a_room_without_an_outdoor_source_has_no_summer_mode_section():
     """Without an outdoor source there is no summer mode to explain."""
     diagnostics = await async_get_config_entry_diagnostics(
-        _hass(), _config_entry(ThermostatStandIn())
+        _hass(), _config_entry(ThermostatStandIn(real_trvs={}))
     )
     assert "summer_mode" not in diagnostics
 
@@ -214,7 +214,7 @@ async def test_no_state_in_the_download_carries_its_context():
     from custom_components.better_thermostat.utils.const import CONF_WINDOW_SENSORS
 
     context = Context(user_id="user-4711", parent_id="parent-4711", id="context-4711")
-    bt = ThermostatStandIn()
+    bt = ThermostatStandIn(real_trvs={})
     bt.entity_id = "climate.bt"
     entry = _config_entry(bt)
     entry.data[CONF_WINDOW_SENSORS] = "binary_sensor.window"

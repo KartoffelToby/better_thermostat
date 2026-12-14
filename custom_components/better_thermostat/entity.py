@@ -38,6 +38,9 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 LEARNED_STATE_SIGNAL = f"{DOMAIN}_learned_state_{{}}"
+# Sent with the thermostat's unique id at the end of each control cycle,
+# which is where the state of the thermostat's writes to its TRVs settles.
+CYCLE_DONE_SIGNAL = f"{DOMAIN}_cycle_done_{{}}"
 
 # The key the last state an entity published while available is saved under.
 LAST_AVAILABLE_STATE = "last_available_state"
@@ -68,6 +71,15 @@ def announce_learned_state(hass: HomeAssistant, bt_unique_id: str) -> None:
     the entities showing them could follow.
     """
     async_dispatcher_send(hass, LEARNED_STATE_SIGNAL.format(bt_unique_id))
+
+
+def announce_cycle_done(hass: HomeAssistant, bt_unique_id: str) -> None:
+    """Tell the thermostat's entities that a control cycle has ended.
+
+    A cycle can change how the thermostat's writes to its TRVs stand
+    without changing the thermostat's own state.
+    """
+    async_dispatcher_send(hass, CYCLE_DONE_SIGNAL.format(bt_unique_id))
 
 
 def remove_unclaimed_registry_entries(

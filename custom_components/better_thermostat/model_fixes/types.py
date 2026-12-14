@@ -33,9 +33,12 @@ from typing import (
 )
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from homeassistant.core import Context, HomeAssistant, State
 
     from custom_components.better_thermostat.core.decide import KernelState
+    from custom_components.better_thermostat.utils.const import CalibrationOutput
 
 
 class QuirkScratchpad(TypedDict, total=False):
@@ -106,6 +109,16 @@ class ModelFixTrv(Protocol):
     @property
     def model(self) -> str:
         """Device model string."""
+        ...
+
+    @property
+    def calibration(self) -> CalibrationOutput | None:
+        """What Better Thermostat writes to calibrate the TRV, if anything."""
+        ...
+
+    @property
+    def calibration_offset_ignored(self) -> bool:
+        """Whether the model's quirk says the TRV ignores its offset."""
         ...
 
     @property
@@ -328,12 +341,40 @@ class ModelQuirks(Protocol):
         ...
 
 
+class OffsetResetNotSentError(Exception):
+    """The reset of a TRV's calibration offset to 0 could not be sent.
+
+    Home Assistant drops an unavailable entity from a service call and
+    returns as if the call went out, so a reset aimed at an unavailable
+    offset entity changes nothing on the device. An initial tweak raises
+    this instead; the TRV is then initialised again once it reports.
+
+    Parameters
+    ----------
+    entity_id : str
+        The offset entity the reset was meant for.
+    observed_at : datetime | None
+        When the unavailable state the reset was dropped for was last
+        updated; None when it is not known.
+    """
+
+    def __init__(self, entity_id: str, observed_at: datetime | None = None) -> None:
+        super().__init__(entity_id)
+        self.entity_id = entity_id
+        self.observed_at = observed_at
+
+
 @runtime_checkable
 class InitialTweakQuirk(Protocol):
     """A quirk that prepares its device once the TRV is set up."""
 
     async def initial_tweak(self, host: ModelFixHost, entity_id: str, /) -> None:
-        """Bring the device's own settings in line with Better Thermostat."""
+        """Bring the device's own settings in line with Better Thermostat.
+
+        Raises :class:`OffsetResetNotSentError` when the offset to reset is
+        unavailable on a TRV that is calibrated through its offset or
+        ignores it.
+        """
         ...
 
 

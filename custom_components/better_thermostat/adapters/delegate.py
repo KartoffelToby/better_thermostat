@@ -771,7 +771,7 @@ type ValveWrite = Callable[[BetterThermostat, str, int], Awaitable[bool | None]]
 # Who writes a valve position: the model quirk's override or the adapter.
 type ValveMethod = Literal["override", "adapter"]
 
-_VALVE_WRITE_PATHS: Final[Mapping[ValveMethod, WritePath]] = {
+VALVE_WRITE_PATHS: Final[Mapping[ValveMethod, WritePath]] = {
     "override": "valve override",
     "adapter": "valve adapter",
 }
@@ -919,7 +919,7 @@ async def set_valve(self: BetterThermostat, entity_id: str, valve: float) -> boo
             answer = await _write_on_channel(
                 self,
                 entity_id,
-                _VALVE_WRITE_PATHS[channel.method],
+                VALVE_WRITE_PATHS[channel.method],
                 f"valve position {target_percent}% through the {channel.method} "
                 "channel",
                 channel.write,

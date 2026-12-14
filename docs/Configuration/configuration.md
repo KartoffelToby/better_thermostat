@@ -39,6 +39,7 @@ Screen 1 configures the room, its sensors, its comfort deadband (`Tolerance`), a
   - Better Thermostat coordinates heating and cooling from one card so the radiator and AC never run against each other.
   - Enabled presets switch from a single temperature slider to a **`Min` (heating)** and **`Max` (cooling)** pair ([Presets](/setup/presets/)).
   - Includes a built-in **4-minute (240 s) compressor anti-short-cycling guard** between cooling runs.
+- **A reversible AC as heater and cooler:** Select the same `climate` entity here and under the TRVs. Better Thermostat switches it to `cool` when the room is too warm, to `heat` when it is too cold, and `off` while the room sits between the heating and the cooling target.
 
 #### `Humidity sensor` *(Optional)*
 - **What it does:** Shows current ambient humidity on the Better Thermostat entity and powers the `humidity_high` and `current_humidity_changed` device triggers (used by the [High Humidity Alert blueprint](/setup/automation-blueprints/)). It does not alter target temperatures.
@@ -111,7 +112,7 @@ For the full explanation of 24-hour exponential smoothing and hysteresis, read *
   - **Sonoff `TRVZB` / `TRV-ZBT`:** When regulating on the external room temperature that Better Thermostat writes to them, all TRVs report the same room temperature and therefore receive the same base opening. To compare their own radiator readings instead, select the TRV's internal sensor on the device and turn on **`Keep the TRV's sensor selection`** in the second step.
   - **`Offset Based` TRVs:** Take no part in the split and receive the room's base opening, because the calibration offset written by Better Thermostat shifts their reported temperature reading along with the valve command.
   - **Unavailable or [released](/setup/releasing-devices/) TRVs:** Take no part either.
-  - *(In Better Thermostat's single-temperature room benchmark, the even split scored as well or better; use this option specifically for multi-radiator rooms with a distinct warm and cold side.)*
+  - *(In Better Thermostat's valve split sweep on simulated two-zone rooms, the split cost comfort where the two sides of the room differed by less than about 0.6 °C and helped from about 1 °C; use this option specifically for multi-radiator rooms with a distinct warm and cold side.)*
 
 ---
 
