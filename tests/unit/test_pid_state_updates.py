@@ -1,10 +1,8 @@
 """Per-cycle state updates inside compute_pid.
 
-Three writes happen alongside the control output: the slope EMA, the
-integrator relief on a sign flip, and the error sign kept for the next cycle.
-The first two are arithmetic on caller-owned state, so a non-numeric value
-skips that single update and is recorded; the error sign is written on every
-cycle.
+Two writes happen alongside the control output: the slope EMA and the
+error sign kept for the next cycle. The integral crosses the target by
+integration alone, without a cut at the crossing.
 """
 
 from __future__ import annotations
@@ -64,35 +62,41 @@ class TestSlopeEma:
             _compute(_PARAMS, _RefusesSlopeWrite())
 
 
-class TestIntegratorRelief:
-    """A sign flip inside the steady-state band relieves the integrator."""
+class TestTargetCrossing:
+    """Crossing the target leaves the integral to the integration."""
 
-    @staticmethod
-    def _flipped_state() -> PIDState:
-        """State whose previous error had the opposite sign."""
-        return PIDState(last_error_sign=1, pid_integral=40.0, pid_last_time=990.0)
+    _INTEGRAL = 40.0
 
-    def _flip_cycle(self, params: PIDParams, state: PIDState, **overrides):
-        """Run a cycle whose error is small and negative."""
+    def _crossing_cycle(self, previous_sign: int, room: float):
+        """Run a cycle 10 s after one whose error had ``previous_sign``."""
+        state = PIDState(
+            last_error_sign=previous_sign,
+            pid_integral=self._INTEGRAL,
+            pid_last_time=990.0,
+        )
         return _compute(
-            params,
-            state,
-            inp_target_temperature=20.0,
-            inp_room_temperature=20.05,
-            **overrides,
+            _PARAMS, state, inp_target_temperature=20.0, inp_room_temperature=room
         )
 
-    def test_relief_applies_on_a_sign_flip(self):
-        """The relief flag is reported and the integrator shrinks."""
-        _, debug, state = self._flip_cycle(_PARAMS, self._flipped_state())
-        assert debug["i_relief"] is True
-        assert state.pid_integral < 40.0
+    @pytest.mark.parametrize(
+        ("previous_sign", "room"),
+        [(1, 20.05), (-1, 19.95)],
+        ids=["overshoot", "drop_below"],
+    )
+    def test_a_crossing_integrates_like_any_cycle(self, previous_sign, room):
+        """A crossing in the steady-state band moves the integral by ki * e * dt."""
+        _, debug, state = self._crossing_cycle(previous_sign, room)
+        error = 20.0 - room
+        expected = self._INTEGRAL + _PARAMS.ki * error * 10.0
+        assert debug["anti_windup_blocked"] is False
+        assert state.pid_integral == pytest.approx(expected)
 
-    def test_no_relief_without_a_sign_flip(self):
-        """A same-sign error leaves the integrator alone."""
-        state = PIDState(last_error_sign=-1, pid_integral=40.0, pid_last_time=990.0)
-        _, debug, _ = self._flip_cycle(_PARAMS, state)
-        assert debug["i_relief"] is False
+    def test_a_crossing_matches_a_cycle_without_a_previous_sign(self):
+        """The output after an overshoot equals the one with no sign on record."""
+        _, crossed, _ = self._crossing_cycle(1, 20.05)
+        _, fresh, _ = self._crossing_cycle(0, 20.05)
+        assert crossed["i"] == fresh["i"]
+        assert crossed["u"] == fresh["u"]
 
 
 class TestErrorSign:

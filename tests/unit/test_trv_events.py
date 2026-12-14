@@ -210,18 +210,17 @@ async def test_valve_only_temperature_report_preserves_room_settings(
     mock_bt.devices_released = devices_released
     state = _make_state("off", {"current_temperature": 20.5, "temperature": 15.0})
     mock_bt.hass.states.get.return_value = state
+    event = _make_event(mock_bt, new_state=state)
     with patch(
         "custom_components.better_thermostat.events.trv.request_control_cycle"
     ) as schedule:
-        await trigger_trv_change(
-            mock_bt, _make_event(mock_bt, new_state=state), request_cycle=request_cycle
-        )
+        await trigger_trv_change(mock_bt, event, request_cycle=request_cycle)
     assert trv.current_temperature == 20.5
     assert trv.hvac_mode == HVACMode.OFF
     assert mock_bt.heat_target_temperature == 19.0
     assert mock_bt.bt_hvac_mode == HVACMode.HEAT
     if request_cycle and not devices_released:
-        schedule.assert_called_once_with(mock_bt)
+        schedule.assert_called_once_with(mock_bt, origin=event.context)
     else:
         schedule.assert_not_called()
 
@@ -387,6 +386,47 @@ class TestTriggerTrvChangeGuards:
         await trigger_trv_change(mock_bt, event)
         mock_bt.async_write_ha_state.assert_not_called()
         mock_bt.control_queue_task.put_nowait.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_skips_its_own_write_confirmed_after_its_cycle_ended(self, mock_bt):
+        """A report under an earlier cycle's context that carries BT's write is not read.
+
+        A device confirms a write a few seconds after the cycle that sent it
+        has ended, under that cycle's context, by which time BT's context has
+        moved on.
+        """
+        earlier_cycle = mock_bt.command_contexts.open()
+        mock_bt.context = mock_bt.command_contexts.open_unrelated()
+        new_state = _make_state(attributes={"temperature": 19.0})
+        mock_bt.hass.states.get.return_value = new_state
+        event = _make_event(
+            mock_bt,
+            new_state=new_state,
+            old_state=_make_state(attributes={"temperature": 18.0}),
+        )
+        event.context = earlier_cycle
+        await trigger_trv_change(mock_bt, event)
+        mock_bt.async_write_ha_state.assert_not_called()
+        mock_bt.control_queue_task.put_nowait.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_a_turn_names_the_report_as_the_cycles_cause(self, mock_bt):
+        """The cycle a turn at the TRV asks for answers the TRV's report."""
+        new_state = _make_state(attributes={"temperature": 23.0})
+        mock_bt.hass.states.get.return_value = new_state
+        event = _make_event(mock_bt, new_state=new_state)
+        with (
+            patch(
+                "custom_components.better_thermostat.events.trv.convert_inbound_states",
+                return_value=HVACMode.HEAT,
+            ),
+            patch(
+                "custom_components.better_thermostat.events.trv.request_control_cycle"
+            ) as request,
+        ):
+            await trigger_trv_change(mock_bt, event)
+        assert mock_bt.heat_target_temperature == 23.0
+        request.assert_called_once_with(mock_bt, origin=event.context)
 
     @pytest.mark.asyncio
     async def test_reads_a_turn_under_its_own_context(self, mock_bt):
@@ -5687,17 +5727,16 @@ class TestHeadsThatStayOffTheAir:
         unavailable = _make_state("unavailable", {"current_temperature": 18.0})
         mock_bt.hass.states.get.return_value = unavailable
 
+        event = _make_event(mock_bt, new_state=unavailable)
         with patch(
             "custom_components.better_thermostat.events.trv.request_control_cycle"
         ) as request:
-            await trigger_trv_change(
-                mock_bt, _make_event(mock_bt, new_state=unavailable)
-            )
+            await trigger_trv_change(mock_bt, event)
 
         trv = mock_bt.real_trvs[ENTITY_ID]
         assert trv.current_temperature is None
         assert trv.accept_next_internal_temperature is True
-        request.assert_called_once_with(mock_bt)
+        request.assert_called_once_with(mock_bt, origin=event.context)
         mock_bt.async_write_ha_state.assert_called_once()
 
     @pytest.mark.asyncio

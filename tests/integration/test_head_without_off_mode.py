@@ -16,6 +16,11 @@ from homeassistant.const import UnitOfTemperature
 from homeassistant.core import Context
 import pytest
 
+from custom_components.better_thermostat.core.target_change import (
+    ChangeActor,
+    ChangeCause,
+)
+
 from .conftest import (
     OUTDOOR_ID,
     WINDOW_ID,
@@ -359,3 +364,21 @@ async def test_a_report_after_the_restore_write_timed_out_keeps_the_room_heating
         "the head reporting the minimum written for the open window "
         f"switched the room to {bt.bt_hvac_mode}"
     )
+
+
+async def test_a_turn_to_the_minimum_is_recorded_as_the_heads_mode_change(hass):
+    """The room switched off at the head names the head as the cause."""
+    bt, device = await _room(hass, outdoor_celsius=0.0, room_celsius=19.0)
+    assert await wait_for(
+        hass, lambda: _settled(bt) and (device.native_target_temperature or 0.0) > 5.0
+    )
+
+    _publish(device, target_temperature=5.0)
+    assert await wait_for(hass, lambda: bt.bt_hvac_mode == HVACMode.OFF)
+
+    change = bt.target_changes.latest_mode
+    assert change is not None
+    assert change.cause is ChangeCause.TRV
+    assert change.actor is ChangeActor.DEVICE
+    assert change.entity_id == device.entity_id
+    assert (change.hvac_mode_before, change.hvac_mode_after) == ("heat", "off")

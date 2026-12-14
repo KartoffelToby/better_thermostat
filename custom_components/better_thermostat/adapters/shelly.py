@@ -1,13 +1,14 @@
 """Shelly adapter for TRV devices.
 
 A strict superset of the generic adapter: it adds a valve channel for the
-Shelly BLU TRV. Once the TRV's own thermostat is switched off, the Shelly
-integration publishes the valve opening as a writable number entity, and
-Better Thermostat writes its valve percentage there.
+Shelly BLU TRV and the Shelly TRV (Gen1, SHTRV-01), and Better Thermostat
+writes its valve percentage to their valve position number.
 
-Only a BLU TRV valve is adopted. The Shelly TRV (Gen1) publishes a valve
-position number as well, but that one sits next to a thermostat that keeps
-running, and Better Thermostat has not been tried against it.
+The Shelly integration publishes a BLU TRV's valve number only once the
+TRV's own thermostat is switched off. A Gen1 TRV publishes its valve number
+all the time; a position written there switches the TRV's automatic
+temperature control off until a target temperature is set again, which
+Better Thermostat does not do while it drives the valve.
 """
 
 from __future__ import annotations
@@ -50,7 +51,7 @@ __all__ = (
 _LOGGER = logging.getLogger(__name__)
 
 # Shelly: the offset rides on a discovered calibration entity as on any
-# climate entity, the valve on the BLU TRV's valve number entity.
+# climate entity, the valve on the TRV's valve number entity.
 CAPABILITIES = AdapterCapabilities(
     offset_write=True,
     valve_write=True,
@@ -62,9 +63,38 @@ CAPABILITIES = AdapterCapabilities(
 # component, so the unique ID of its valve number carries that key.
 _BLU_TRV_KEY = "-blutrv:"
 
+# The Shelly integration keys a Gen1 TRV's valve number on the ``valvePos``
+# attribute of the device block: ``<mac>-device_<channel>-valvePos``. No other
+# Gen1 device publishes that attribute.
+_GEN1_VALVE_BLOCK = "device"
+_GEN1_VALVE_ATTRIBUTE = "valvepos"
 
-def _is_blu_trv_entity(self: AdapterProbeHost, entity_id: str) -> bool:
-    """Whether the entity belongs to a Shelly BLU TRV.
+
+def _is_gen1_trv_valve(unique_id: str) -> bool:
+    """Whether a unique ID names the valve number of a Shelly TRV (Gen1).
+
+    Parameters
+    ----------
+    unique_id : str
+        Lower-cased unique ID of the registry entry.
+
+    Returns
+    -------
+    bool
+        True when the ID ends in the device block's ``valvePos`` attribute.
+    """
+    parts = unique_id.rsplit("-", 2)
+    if len(parts) != 3:
+        return False
+    _mac, block, attribute = parts
+    return (
+        attribute == _GEN1_VALVE_ATTRIBUTE
+        and block.split("_", 1)[0] == _GEN1_VALVE_BLOCK
+    )
+
+
+def _is_trv_valve_entity(self: AdapterProbeHost, entity_id: str) -> bool:
+    """Whether the entity is the valve number of a Shelly BLU or Gen1 TRV.
 
     Parameters
     ----------
@@ -76,20 +106,23 @@ def _is_blu_trv_entity(self: AdapterProbeHost, entity_id: str) -> bool:
     Returns
     -------
     bool
-        True when the registry entry's unique ID names a BLU TRV component.
+        True when the registry entry's unique ID names a BLU TRV component
+        or the valve attribute of a Gen1 TRV.
     """
     entry = er.async_get(self.hass).async_get(entity_id)
     if entry is None:
         return False
-    return _BLU_TRV_KEY in (entry.unique_id or "").lower()
+    unique_id = (entry.unique_id or "").lower()
+    return _BLU_TRV_KEY in unique_id or _is_gen1_trv_valve(unique_id)
 
 
 async def get_info(self: AdapterProbeHost, entity_id: str) -> DeviceChannels:
     """Report offset and valve capabilities of the TRV.
 
     The offset follows the generic adapter. The valve is offered once the
-    TRV publishes a writable BLU TRV valve number, which the Shelly
-    integration only does while the TRV's own thermostat is switched off.
+    TRV publishes a writable BLU TRV or Gen1 TRV valve number. The Shelly
+    integration publishes a BLU TRV's only while the TRV's own thermostat is
+    switched off.
     """
     channels = await generic_get_info(self, entity_id)
     valve = await find_valve_entity(self, entity_id)
@@ -98,7 +131,7 @@ async def get_info(self: AdapterProbeHost, entity_id: str) -> DeviceChannels:
         valve is not None
         and valve_entity
         and valve.get("writable", False)
-        and _is_blu_trv_entity(self, valve_entity)
+        and _is_trv_valve_entity(self, valve_entity)
     )
     return replace(channels, valve_write=support_valve)
 
@@ -106,18 +139,18 @@ async def get_info(self: AdapterProbeHost, entity_id: str) -> DeviceChannels:
 async def init(self: AdapterHost, entity_id: str) -> None:
     """Initialize the Shelly adapter for a TRV entity.
 
-    Adopts the valve number of a BLU TRV and the local calibration entity.
-    A valve number of any other Shelly TRV is let go again, so no valve
-    channel exists for it.
+    Adopts the valve number of a BLU TRV or a Gen1 TRV and the local
+    calibration entity. Any other valve entity discovery finds is let go
+    again, so no valve channel exists for it.
     """
     await discover_valve_entity(self, entity_id)
     trv = self.real_trvs[entity_id]
-    if trv.valve_position_entity and not _is_blu_trv_entity(
+    if trv.valve_position_entity and not _is_trv_valve_entity(
         self, trv.valve_position_entity
     ):
         _LOGGER.debug(
-            "better_thermostat %s: valve entity %s of %s is no BLU TRV valve, "
-            "not adopted",
+            "better_thermostat %s: valve entity %s of %s is no Shelly TRV "
+            "valve, not adopted",
             self.device_name,
             trv.valve_position_entity,
             entity_id,
@@ -153,5 +186,5 @@ async def set_calibration_offset(
 
 
 async def set_valve(self: AdapterHost, entity_id: str, valve: float) -> None:
-    """Write a valve position (0-100 %) to the BLU TRV's valve number entity."""
+    """Write a valve position (0-100 %) to the TRV's valve number entity."""
     await write_valve_percent(self, entity_id, valve)

@@ -115,6 +115,36 @@ def test_an_outdoor_sensor_that_is_not_there_leaves_the_weather_to_say():
 
 
 @pytest.mark.parametrize(
+    "sensor_state",
+    [
+        pytest.param("unavailable", id="unavailable"),
+        pytest.param("unknown", id="unknown"),
+        pytest.param("not-a-number", id="unparseable"),
+    ],
+)
+def test_an_outdoor_sensor_without_a_number_leaves_the_weather_to_say(sensor_state):
+    bt = _bt(
+        State(
+            OUTDOOR, sensor_state, {"unit_of_measurement": UnitOfTemperature.CELSIUS}
+        ),
+        State(WEATHER, "sunny", {"temperature": 2.0, "temperature_unit": "°C"}),
+        outdoor=OUTDOOR,
+    )
+
+    assert _get_current_outdoor_temperature(bt) == 2.0
+
+
+def test_an_outdoor_sensor_without_a_number_and_no_weather_gives_no_temperature():
+    bt = _bt(
+        State(OUTDOOR, "unavailable", {"unit_of_measurement": "°C"}),
+        weather=None,
+        outdoor=OUTDOOR,
+    )
+
+    assert _get_current_outdoor_temperature(bt) is None
+
+
+@pytest.mark.parametrize(
     "bt",
     [
         pytest.param(_bt(weather=None), id="nothing-configured"),

@@ -7,7 +7,7 @@ maintenance defer that must not enqueue a control action mid-exercise.
 from unittest.mock import MagicMock, patch
 
 from homeassistant.components.climate.const import HVACMode
-from homeassistant.core import State
+from homeassistant.core import Context, State
 from homeassistant.exceptions import ServiceValidationError
 import pytest
 
@@ -83,6 +83,19 @@ async def test_maintenance_defers_control(bt):
         await BetterThermostat.async_set_hvac_mode(bt, HVACMode.HEAT)
     assert bt._control_needed_after_maintenance is True
     bt.control_queue_task.put_nowait.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_the_call_deferred_by_maintenance_is_the_next_cycles_cause(bt):
+    """The cycle after maintenance writes under the call it answers."""
+    bt.in_maintenance = True
+    call = Context(user_id="a-user")
+    with (
+        patch(f"{_CLIMATE}.get_hvac_bt_mode", _identity_mode()),
+        patch(f"{_CLIMATE}.call_context", return_value=call),
+    ):
+        await BetterThermostat.async_set_hvac_mode(bt, HVACMode.HEAT)
+    assert bt.command_contexts.open().parent_id == call.id
 
 
 @pytest.mark.asyncio

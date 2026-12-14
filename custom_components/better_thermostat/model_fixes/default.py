@@ -7,9 +7,10 @@ require specific quirks.
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 
 from homeassistant.components.lock import LockState
-from homeassistant.const import STATE_OFF, STATE_ON
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.better_thermostat.model_fixes.types import (
@@ -19,19 +20,24 @@ from custom_components.better_thermostat.model_fixes.types import (
     MaintenanceIntervalQuirk,
     ModelFixHost,
     ModelQuirks,
+    OffsetResetNotSentError,
     RegistryHost,
     UnknownStateQuirk,
 )
 
 from ..adapters.base import offset_scale, offset_to_published
 from ..utils.advanced_flags import as_bool
-from ..utils.const import CONF_CHILD_LOCK
+from ..utils.const import CONF_CHILD_LOCK, CalibrationOutput
 from ..utils.helpers import (
     defers_to_bound_sensor,
     device_released,
     find_child_lock_entity,
     find_device_entity,
+    is_sibling_entry,
 )
+
+if TYPE_CHECKING:
+    from homeassistant.core import State
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -104,11 +110,98 @@ async def override_set_temperature(
     return False
 
 
+def _adopted_offset_number(
+    entity_registry: er.EntityRegistry, adopted: str | None, device_id: str
+) -> str | None:
+    """Return the offset entity the adapter adopted, if a reset can write it.
+
+    The adapter's discovery matches the offset entity by its translation key
+    as well as by its ids, so it finds an offset that carries no
+    calibration keyword in any id, as Home Assistant's Matter integration
+    publishes it. The reset writes through ``number.set_value``, so only an
+    enabled number entity of the TRV's own device qualifies.
+
+    Parameters
+    ----------
+    entity_registry : er.EntityRegistry
+        The registry to look the adopted entity up in.
+    adopted : str | None
+        Entity id of the offset entity the adapter adopted; None when it
+        adopted none.
+    device_id : str
+        The TRV's device.
+
+    Returns
+    -------
+    str | None
+        The adopted entity id, or None when it is no enabled number entity
+        of the device.
+    """
+    if adopted is None:
+        return None
+    entry = entity_registry.async_get(adopted)
+    if entry is None or entry.domain != "number":
+        return None
+    return adopted if is_sibling_entry(entry, device_id) else None
+
+
+async def _reset_offset(
+    self: ModelFixHost, cal_entity: str, cal_state: State | None
+) -> bool:
+    """Write 0 to the TRV's offset entity; a device failure is logged.
+
+    Parameters
+    ----------
+    self : ModelFixHost
+        The thermostat.
+    cal_entity : str
+        The offset entity.
+    cal_state : State | None
+        Its current state, which carries the scale the value is published in.
+
+    Returns
+    -------
+    bool
+        Whether the device took the write.
+    """
+    try:
+        _LOGGER.debug(
+            "better_thermostat %s: Resetting local calibration for %s to 0",
+            self.device_name,
+            cal_entity,
+        )
+        zero = offset_to_published(offset_scale(cal_state), 0.0)
+        await self.hass.services.async_call(
+            "number",
+            "set_value",
+            {"entity_id": cal_entity, "value": zero},
+            blocking=True,
+            context=self.context,
+        )
+    except Exception as e:  # noqa: BLE001 - a device failure arrives as any exception type
+        _LOGGER.warning(
+            "better_thermostat %s: Failed to reset calibration for %s: %s",
+            self.device_name,
+            cal_entity,
+            e,
+        )
+        return False
+    return True
+
+
 async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
     """Run initial tweaks for the device.
 
     Each tweak is a write of its own. The device can be released while an
     earlier one is under way, and the tweaks after it are not sent then.
+
+    Raises
+    ------
+    OffsetResetNotSentError
+        When the offset reset is not taken, because the offset entity is
+        unavailable or the device refuses the write, and the TRV is
+        calibrated through its offset or ignores it, after the other tweaks
+        have run.
     """
     entity_registry = er.async_get(self.hass)
     reg_entity = entity_registry.async_get(entity_id)
@@ -123,11 +216,31 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
 
         # 1. Local calibration -> 0, unless the TRV regulates on a remote
         # sensor bound to it: that offset is the user's, for the TRV's own
-        # sensor it falls back to.
-        cal_entity = find_entity(
+        # sensor it falls back to. The entity the offset writes go to is the
+        # one reset; a TRV without one adopted resets a number of its device
+        # whose ids name a calibration.
+        cal_entity = _adopted_offset_number(
+            entity_registry,
+            self.real_trvs[entity_id].local_temperature_calibration_entity,
+            device_id,
+        ) or find_entity(
             ["number"],
             ["local_temperature_calibration", "local_calibration", "calibration"],
         )
+        cal_state = self.hass.states.get(cal_entity) if cal_entity else None
+        # Home Assistant drops a call to an unavailable entity, so such a
+        # reset is not sent, and a device can refuse one that is. Where the
+        # offset counts, the tweaks after it still run and the reset is sent
+        # again, and raised if it fails again, once they have: on a TRV
+        # calibrated through its offset, and on one whose quirk says it
+        # ignores the offset, whose valve still takes a stale one. Any other
+        # TRV is driven without regard to its offset.
+        trv = self.real_trvs[entity_id]
+        offset_counts = (
+            trv.calibration is CalibrationOutput.LOCAL_BASED
+            or trv.calibration_offset_ignored
+        )
+        unsent_offset_reset: str | None = None
         if cal_entity and defers_to_bound_sensor(self.hass, entity_id):
             _LOGGER.info(
                 "better_thermostat %s: %s regulates on a remote sensor, its "
@@ -136,30 +249,28 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
                 entity_id,
                 cal_entity,
             )
-        elif cal_entity:
-            try:
+        elif (
+            cal_entity
+            and cal_state is not None
+            and cal_state.state == STATE_UNAVAILABLE
+        ):
+            if offset_counts:
+                unsent_offset_reset = cal_entity
+            else:
                 _LOGGER.debug(
-                    "better_thermostat %s: Resetting local calibration for %s to 0",
+                    "better_thermostat %s: calibration offset %s of %s is "
+                    "unavailable and not used to calibrate it; its reset is "
+                    "skipped",
                     self.device_name,
                     cal_entity,
+                    entity_id,
                 )
-                zero = offset_to_published(
-                    offset_scale(self.hass.states.get(cal_entity)), 0.0
-                )
-                await self.hass.services.async_call(
-                    "number",
-                    "set_value",
-                    {"entity_id": cal_entity, "value": zero},
-                    blocking=True,
-                    context=self.context,
-                )
-            except Exception as e:  # noqa: BLE001 - a device failure arrives as any exception type
-                _LOGGER.warning(
-                    "better_thermostat %s: Failed to reset calibration for %s: %s",
-                    self.device_name,
-                    cal_entity,
-                    e,
-                )
+        elif (
+            cal_entity
+            and not await _reset_offset(self, cal_entity, cal_state)
+            and offset_counts
+        ):
+            unsent_offset_reset = cal_entity
 
         # 2. Child lock sync setting
         if device_released(self, entity_id):
@@ -288,6 +399,26 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
                     self.device_name,
                     away_entity,
                     e,
+                )
+
+        if unsent_offset_reset is not None:
+            # The offset entity may have come back, or the device may take
+            # the write by now; the reset is sent again, and raised while the
+            # entity is still unavailable or the device refuses the write. A remote
+            # sensor bound in the meantime owns the offset, so it is left.
+            cal_state = self.hass.states.get(unsent_offset_reset)
+            if cal_state is None or cal_state.state == STATE_UNAVAILABLE:
+                raise OffsetResetNotSentError(
+                    unsent_offset_reset,
+                    None if cal_state is None else cal_state.last_updated,
+                )
+            if device_released(self, entity_id):
+                return
+            if defers_to_bound_sensor(self.hass, entity_id):
+                return
+            if not await _reset_offset(self, unsent_offset_reset, cal_state):
+                raise OffsetResetNotSentError(
+                    unsent_offset_reset, cal_state.last_updated
                 )
 
 

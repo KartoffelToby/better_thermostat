@@ -133,7 +133,7 @@ warmup bootstrapping), and capability/health reporting is annunciation.
 
 Calibration is the most behavior-sensitive code in the project. Two
 nets pin it: the per-mode unit suites, and the seeded calibration
-benchmark, a pure thermal simulation across all controllers and ~37
+benchmark, a pure thermal simulation across all controllers and 38
 scenarios whose output is deterministic and therefore diffable. A
 refactoring of this code is proven by a byte-identical benchmark before
 and after.
