@@ -82,6 +82,7 @@ from .device_profiles import (
     OffsetChannel,
     ValveChannel,
 )
+from .setup_mode import open_full_user_form
 
 ENTRY_NAME = "BT Test"
 OUTDOOR_ID = "sensor.outdoor_temperature"
@@ -153,9 +154,7 @@ async def _run_create_flow(hass, user_input, advanced=None):
     the entry. Every step submits through Home Assistant, so a field the step
     did not publish is rejected here rather than silently stored.
     """
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": "user"}
-    )
+    result = await open_full_user_form(hass)
     assert result["step_id"] == "user"
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], user_input
@@ -731,9 +730,7 @@ async def test_a_minimum_above_the_maximum_is_sent_back_to_the_user(
     )
 
     if flow == "create":
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": "user"}
-        )
+        result = await open_full_user_form(hass)
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], inverted
         )
@@ -769,9 +766,7 @@ async def test_a_submission_without_a_thermostat_is_sent_back_to_the_user(
     without_a_thermostat = _user_step_input(TRV_ID) | {CONF_THERMOSTAT: []}
 
     if flow == "create":
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": "user"}
-        )
+        result = await open_full_user_form(hass)
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], without_a_thermostat
         )
@@ -820,9 +815,7 @@ async def test_a_registered_thermostat_that_has_not_reported_yet_is_accepted(has
         "climate", "generic_thermostat", "late_trv", suggested_object_id="late_trv"
     )
 
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": "user"}
-    )
+    result = await open_full_user_form(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], _user_step_input("climate.late_trv")
     )
@@ -866,9 +859,7 @@ async def test_the_climate_selectors_leave_out_every_better_thermostat(hass):
     await wait_for_startup(hass, entry)
     own_climate = _bt_climate(hass, entry)
 
-    create_form = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": "user"}
-    )
+    create_form = await open_full_user_form(hass)
     options_form = await hass.config_entries.options.async_init(entry.entry_id)
 
     for form in (create_form, options_form):
@@ -900,9 +891,7 @@ async def test_the_flow_refuses_a_better_thermostat_set_up_while_its_form_was_op
     """
     await build_devices(hass, GENERIC_HEAT_TRV, SPARE_HEAT_TRV)
     set_room_sensor(hass, 19.0)
-    open_form = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": "user"}
-    )
+    open_form = await open_full_user_form(hass)
     await _run_create_flow(hass, _user_step_input(TRV_ID))
     bt_climate = _bt_climate(hass, _only_entry(hass))
     submission = (
@@ -1007,9 +996,7 @@ async def test_the_flow_refuses_a_climate_that_takes_no_target_temperature(
         else _user_step_input(TRV_ID, **{CONF_COOLER: FAN_ONLY_ID})
     )
 
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": "user"}
-    )
+    result = await open_full_user_form(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], submission
     )
@@ -1072,9 +1059,7 @@ async def test_a_climate_with_either_setpoint_feature_is_accepted(hass, fake_trv
     """A single setpoint and a range both carry the target Better Thermostat sends."""
     set_room_sensor(hass, 19.0)
 
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": "user"}
-    )
+    result = await open_full_user_form(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], _user_step_input(fake_trv.entity_id)
     )
@@ -1089,9 +1074,7 @@ async def test_a_cooler_that_takes_a_band_is_accepted(hass):
     await build_devices(hass, GENERIC_HEAT_TRV, RANGED_AC_COOLER)
     set_room_sensor(hass, 19.0)
 
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": "user"}
-    )
+    result = await open_full_user_form(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], _user_step_input(TRV_ID, **{CONF_COOLER: COOLER_ID})
     )
@@ -1106,9 +1089,7 @@ async def test_an_unavailable_climate_is_not_judged_by_its_features(hass, fake_t
     set_room_sensor(hass, 19.0)
     hass.states.async_set(FAN_ONLY_ID, STATE_UNAVAILABLE, {"supported_features": 0})
 
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": "user"}
-    )
+    result = await open_full_user_form(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], _user_step_input(TRV_ID, **{CONF_COOLER: FAN_ONLY_ID})
     )
@@ -1158,9 +1139,7 @@ async def test_the_settings_flow_stores_what_it_changes_as_options(hass, fake_tr
 async def test_a_submission_without_a_name_is_sent_back_to_the_user(hass, fake_trv):
     set_room_sensor(hass, 19.0)
 
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": "user"}
-    )
+    result = await open_full_user_form(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], _user_step_input(TRV_ID, name="")
     )
@@ -1171,9 +1150,7 @@ async def test_a_submission_without_a_name_is_sent_back_to_the_user(hass, fake_t
 
 async def _advance_to_confirm(hass, user_input, advanced_steps=1):
     """Run the user and the advanced steps and return the confirm form."""
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": "user"}
-    )
+    result = await open_full_user_form(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], user_input
     )

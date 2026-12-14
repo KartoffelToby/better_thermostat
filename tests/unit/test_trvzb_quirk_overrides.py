@@ -19,9 +19,16 @@ from tests.factories import (
     make_registry_entry,
     release_device,
     trv_record,
+    wall_clock_wait,
 )
 
 quirk = importlib.import_module("custom_components.better_thermostat.model_fixes.TRVZB")
+
+
+@pytest.fixture(autouse=True)
+def _bump_delay_on_the_wall_clock(monkeypatch):
+    """Run the bump delay on the event loop; the mocked hass runs no timer."""
+    monkeypatch.setattr(quirk, "wait_for_ha_timer", wall_clock_wait)
 
 
 def _make_self():

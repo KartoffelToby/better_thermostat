@@ -2,6 +2,62 @@
   "title": "Better Thermostat",
   "config": {
     "step": {
+      "menu": {
+        "title": "Nastaviť Better Thermostat",
+        "description": "**Jednoduché** sa pýta na zariadenia a miestnosť a ostatné nastavenia zvolí za vás. **Rozšírené** sa pýta na každé nastavenie. Každé nastavenie možno neskôr zmeniť v časti „Konfigurovať“.",
+        "menu_options": {
+          "quick": "Jednoduché (odporúčané)",
+          "full": "Rozšírené"
+        }
+      },
+      "quick": {
+        "title": "Jednoduché nastavenie",
+        "description": "Vyberte zariadenia tejto miestnosti a opíšte miestnosť. Better Thermostat zvolí kalibráciu podľa toho, čo každý termostat dokáže. Každé nastavenie možno neskôr zmeniť v časti „Konfigurovať“.\n\n**Podrobné informácie:** {docs_url}",
+        "data": {
+          "name": "Názov",
+          "thermostat": "Skutočný termostat",
+          "cooler": "Chladiace zariadenie (voliteľné)",
+          "temperature_sensor": "Snímač izbovej teploty",
+          "room_type": "Typ miestnosti",
+          "room_size": "Veľkosť miestnosti"
+        },
+        "data_description": {
+          "name": "Názov tohto termostatu a jeho zariadenia v Home Assistant.",
+          "thermostat": "Radiátorové termostaty (TRV) tejto miestnosti. Better Thermostat ich ovláda spoločne.",
+          "cooler": "Voliteľné. Klimatizácia alebo iná klimatizačná entita, ktorá chladí túto miestnosť spolu s termostatmi.",
+          "temperature_sensor": "Snímač teploty v miestnosti, podľa ktorého Better Thermostat reguluje. Umiestnite ho ďalej od radiátora.",
+          "room_type": "Na čo sa miestnosť používa.\n***Obývačka alebo kancelária***: Miestnosť, v ktorej trávite deň.\n***Spálňa alebo detská izba***: Miestnosť, v ktorej spíte.\n***Kúpeľňa***: Miestnosť, ktorá sa musí po vetraní rýchlo zohriať.\n***Kuchyňa***: Miestnosť, ktorú ohrieva aj varenie.\n***Chodba alebo iné***: Každá iná miestnosť.",
+          "room_size": "Približná podlahová plocha. Určuje model miestnosti, s ktorým začína kalibrácia MPC v2.\n***Malá (pod 12 m²)***: Miestnosť, ktorá sa rýchlo zohreje.\n***Stredná (12–25 m²)***: Priemerná miestnosť.\n***Veľká (nad 25 m²)***: Miestnosť, ktorá sa zohrieva pomaly.\n***Učiť sa automaticky***: Better Thermostat sa naučí, ako sa miestnosť zohrieva. Zvoľte, ak si nie ste istí."
+        },
+        "sections": {
+          "sensors": {
+            "name": "Voliteľné senzory",
+            "description": "Senzory okna, dverí, vlhkosti a vonkajšej teploty spresňujú nastavenia. Každé pole môže zostať prázdne.",
+            "data": {
+              "humidity_sensor": "Snímač vlhkosti",
+              "window_sensors": "Snímač okna",
+              "door_sensors": "Snímač dverí",
+              "outdoor_sensor": "Snímač vonkajšej teploty",
+              "weather": "Váš meteorologický subjekt na zistenie vonkajšej teploty"
+            },
+            "data_description": {
+              "humidity_sensor": "Voliteľné. Hodnota sa zobrazuje na termostate a používajú ju spúšťače vlhkosti.",
+              "window_sensors": "Voliteľné. Snímač alebo skupina, ktorá hlási otvorené okno; kým to hlási, kúrenie je pozastavené.",
+              "door_sensors": "Voliteľné. Funguje ako snímač okna, s vlastnými oneskoreniami.",
+              "outdoor_sensor": "Voliteľné. Dodáva vonkajšiu teplotu pre vonkajší prah a má prednosť pred entitou počasia.",
+              "weather": "Voliteľné. Dodáva vonkajšiu teplotu, keď nie je zvolený vonkajší snímač."
+            }
+          }
+        }
+      },
+      "quick_confirm": {
+        "title": "Potvrdenie jednoduchého nastavenia",
+        "description": "Chystáte sa pridať `{name}` do Home Assistant.\n\nBetter Thermostat zvolil tieto nastavenia.\n\nTermostaty (typ kalibrácie · režim kalibrácie · MPC v2 veľkosť miestnosti):\n{trvs}\n\nMiestnosť:\n- Tolerancia: {tolerance}\n- Okno: termostat sa vypne po {window_open_delay} a znova zapne po {window_close_delay} (minúty:sekundy)\n- Dvere: termostat sa vypne po {door_open_delay} a znova zapne po {door_close_delay} (minúty:sekundy)\n- Letné vypnutie: {summer_cutoff}\n\nKaždú hodnotu možno neskôr zmeniť v časti „Konfigurovať“."
+      },
+      "quick_confirm_no_off_mode": {
+        "title": "Potvrdenie jednoduchého nastavenia",
+        "description": "Chystáte sa pridať `{name}` do Home Assistant.\n\nBetter Thermostat zvolil tieto nastavenia.\n\nTermostaty (typ kalibrácie · režim kalibrácie · MPC v2 veľkosť miestnosti):\n{trvs}\n\nMiestnosť:\n- Tolerancia: {tolerance}\n- Okno: termostat sa vypne po {window_open_delay} a znova zapne po {window_close_delay} (minúty:sekundy)\n- Dvere: termostat sa vypne po {door_open_delay} a znova zapne po {door_close_delay} (minúty:sekundy)\n- Letné vypnutie: {summer_cutoff}\n\nTieto termostaty nemajú režim vypnutia: {trv_without_off_mode}. Better Thermostat pre ne použije minimálnu teplotu namiesto vypnutia.\n\nKaždú hodnotu možno neskôr zmeniť v časti „Konfigurovať“."
+      },
       "user": {
         "description": "Nastavenie lepšieho termostatu na integráciu s aplikáciou Home Assistant\n\n**Podrobné informácie:** {docs_url}",
         "data": {
@@ -410,6 +466,23 @@
         "small_room": "Malá miestnosť (~10 m², rýchla odozva)",
         "medium_room": "Stredná miestnosť (~20 m², štandard)",
         "large_room": "Veľká miestnosť (~40 m², pomalý obvodový plášť)"
+      }
+    },
+    "room_type": {
+      "options": {
+        "living": "Obývačka alebo kancelária",
+        "bedroom": "Spálňa alebo detská izba",
+        "bathroom": "Kúpeľňa",
+        "kitchen": "Kuchyňa",
+        "other": "Chodba alebo iné"
+      }
+    },
+    "room_size": {
+      "options": {
+        "small": "Malá (pod 12 m²)",
+        "medium": "Stredná (12–25 m²)",
+        "large": "Veľká (nad 25 m²)",
+        "auto": "Učiť sa automaticky"
       }
     }
   },

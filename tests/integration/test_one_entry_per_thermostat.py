@@ -36,6 +36,7 @@ from .conftest import (
     wait_for_startup,
 )
 from .device_profiles import GENERIC_HEAT_TRV, SPARE_HEAT_TRV
+from .setup_mode import open_full_user_form
 
 TRV_ID = GENERIC_HEAT_TRV.entity_id
 SPARE_ID = SPARE_HEAT_TRV.entity_id
@@ -119,9 +120,7 @@ async def test_a_new_entry_cannot_take_a_thermostat_another_entry_controls(
     """The create flow stops with a translated reason, under any name."""
     await _set_up(hass, _entry("Room A", TRV_ID))
 
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": "user"}
-    )
+    result = await open_full_user_form(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], _user_step(name, SPARE_ID, TRV_ID)
     )
@@ -283,9 +282,9 @@ def _record_config_changes(hass, entry: MockConfigEntry) -> list[str]:
 async def test_two_create_flows_cannot_both_take_one_thermostat(hass, devices):
     """The flow that finishes second is refused, although both passed the check."""
     flows = hass.config_entries.flow
-    first = await flows.async_init(DOMAIN, context={"source": "user"})
+    first = await open_full_user_form(hass)
     first = await flows.async_configure(first["flow_id"], _user_step("Room A", TRV_ID))
-    second = await flows.async_init(DOMAIN, context={"source": "user"})
+    second = await open_full_user_form(hass)
     second = await flows.async_configure(
         second["flow_id"], _user_step("Room B", TRV_ID)
     )
@@ -318,7 +317,7 @@ async def test_the_settings_cannot_save_a_thermostat_taken_while_they_were_open(
     assert result["step_id"] == "advanced"
 
     flows = hass.config_entries.flow
-    other = await flows.async_init(DOMAIN, context={"source": "user"})
+    other = await open_full_user_form(hass)
     other = await flows.async_configure(other["flow_id"], _user_step("Room C", TRV_ID))
     other = await _finish(hass, flows, other["flow_id"])
     assert other["type"] is FlowResultType.CREATE_ENTRY

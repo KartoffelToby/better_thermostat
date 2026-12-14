@@ -29,7 +29,6 @@ from custom_components.better_thermostat.utils.controlling import (
 
 from .conftest import (
     BT_ENTITY,
-    DOMAIN,
     SENSOR_ID,
     WINDOW_ID,
     WRITE_BUDGET,
@@ -42,6 +41,7 @@ from .conftest import (
     wait_for_startup,
 )
 from .device_profiles import SHELLY_BLU_VALVE_TRV, TRV_ID, VALVE_TRV, OffsetChannel
+from .setup_mode import open_full_user_form
 
 
 @pytest.fixture(autouse=True)
@@ -327,7 +327,7 @@ async def test_flow_requires_an_algorithm_with_valve_output(
         result = await manager.async_init(entry.entry_id)
     else:
         manager = hass.config_entries.flow
-        result = await manager.async_init(DOMAIN, context={"source": "user"})
+        result = await open_full_user_form(hass)
     # The harness registers devices under its simulated integration. Discovery
     # selects Shelly here; probing and writing still use the real adapter.
     with patch(
