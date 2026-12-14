@@ -278,6 +278,11 @@ class _MultiZoneFacade:
     def heat_to_room_K_per_min(self) -> float:
         return self._plant.heat_to_room_K_per_min
 
+    @property
+    def actuators(self) -> tuple[Actuator, ...]:
+        """The simulated valves, one per zone."""
+        return tuple(self._actuators)
+
     def trv_readings(self) -> dict[str, float]:
         """Return what each TRV last reported, keyed by zone index.
 

@@ -34,7 +34,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from .base import BenchmarkContext, BenchmarkOutput, ControllerFamily
+from .base import BenchmarkContext, BenchmarkOutput, ControllerFamily, RadioChannel
+from .trv_motor import MOTOR_DEADBAND_PERCENT, TrvMotor
 
 # Production constants from ``utils/calibration.py``.
 _AGGRESSIVE_BOOST_K: float = 2.5
@@ -50,6 +51,47 @@ class PassiveModeParams:
     p_gain: float = _DEFAULT_TRV_P_GAIN
     clamp_min_percent: float = 0.0
     clamp_max_percent: float = 100.0
+    # How far the opening the TRV's loop wants must move before its motor
+    # starts, in percent (``trv_motor.TrvMotor``); the value every indirect
+    # TRV family shares.
+    motor_deadband_percent: float = MOTOR_DEADBAND_PERCENT
+
+
+class _SelfRegulatingTrv:
+    """The TRV's loop and motor that every offset mode ends in.
+
+    BT writes these modes' calibration offset and target, not the valve;
+    the benchmark models the TRV's resulting loop, not the offset writes,
+    so their radio commands go unrecorded (``radio_channel``).
+    """
+
+    family: ControllerFamily = "valve"
+    radio_channel: RadioChannel = "offset"
+
+    def __init__(self, params: PassiveModeParams | None = None) -> None:
+        self._params = params if params is not None else PassiveModeParams()
+        self._motor = TrvMotor(self._params.motor_deadband_percent)
+
+    def reset(self, prior: dict[str, Any] | None = None) -> None:
+        """Take where the valve stands from ``prior``, or forget it."""
+        self._motor.restore(prior)
+
+    def export_state(self) -> dict[str, Any]:
+        """Return where the valve stands; the loop itself keeps no state."""
+        return self._motor.export_state()
+
+    def _output(
+        self, ctx: BenchmarkContext, wanted_percent: float, diagnostics: dict[str, Any]
+    ) -> BenchmarkOutput:
+        """Return the opening the motor holds for ``wanted_percent``.
+
+        An open window switches the TRV off, which closes the valve.
+        """
+        wanted = 0.0 if ctx.window_open else wanted_percent
+        return BenchmarkOutput(
+            valve_percent=self._motor.drive(wanted, ctx.last_valve_percent),
+            diagnostics=diagnostics,
+        )
 
 
 def _proportional(error_K: float, params: PassiveModeParams) -> float:
@@ -59,34 +101,21 @@ def _proportional(error_K: float, params: PassiveModeParams) -> float:
     )
 
 
-class DefaultCalibrationAdapter:
+class DefaultCalibrationAdapter(_SelfRegulatingTrv):
     """``CalibrationMode.DEFAULT`` — TRV tracks external sensor via offset calibration."""
 
     name: str = "default"
-    family: ControllerFamily = "valve"
-
-    def __init__(self, params: PassiveModeParams | None = None) -> None:
-        self._params = params if params is not None else PassiveModeParams()
-
-    def reset(self, prior: dict[str, Any] | None = None) -> None:
-        """Stateless — nothing to reset."""
-        _ = prior
 
     def step(self, ctx: BenchmarkContext) -> BenchmarkOutput:
         """Output ``p_gain · (target - external)`` clamped to [0, 100] %."""
         error_K = ctx.target_temperature - ctx.room_temperature
         valve = _proportional(error_K, self._params)
-        return BenchmarkOutput(
-            valve_percent=valve,
-            diagnostics={"error_K": round(error_K, 3), "p_gain": self._params.p_gain},
+        return self._output(
+            ctx, valve, {"error_K": round(error_K, 3), "p_gain": self._params.p_gain}
         )
 
-    def export_state(self) -> dict[str, Any]:
-        """Return an empty state (stateless)."""
-        return {}
 
-
-class AggressiveCalibrationAdapter:
+class AggressiveCalibrationAdapter(_SelfRegulatingTrv):
     """``CalibrationMode.AGGRESSIVE_CALIBRATION`` — DEFAULT + −2.5 K boost while heating.
 
     The boost adds ``p_gain · 2.5`` to the proportional valve command on
@@ -96,14 +125,6 @@ class AggressiveCalibrationAdapter:
     """
 
     name: str = "aggressive"
-    family: ControllerFamily = "valve"
-
-    def __init__(self, params: PassiveModeParams | None = None) -> None:
-        self._params = params if params is not None else PassiveModeParams()
-
-    def reset(self, prior: dict[str, Any] | None = None) -> None:
-        """No state to reset."""
-        _ = prior
 
     def step(self, ctx: BenchmarkContext) -> BenchmarkOutput:
         """Add ``p_gain · 2.5`` to the proportional output while heating."""
@@ -117,17 +138,12 @@ class AggressiveCalibrationAdapter:
             self._params.clamp_min_percent,
             min(self._params.clamp_max_percent, raw_percent),
         )
-        return BenchmarkOutput(
-            valve_percent=valve,
-            diagnostics={"error_K": round(error_K, 3), "boost_pct": round(boost, 2)},
+        return self._output(
+            ctx, valve, {"error_K": round(error_K, 3), "boost_pct": round(boost, 2)}
         )
 
-    def export_state(self) -> dict[str, Any]:
-        """Stateless adapter: nothing to export."""
-        return {}
 
-
-class NoCalibrationAdapter:
+class NoCalibrationAdapter(_SelfRegulatingTrv):
     """``CalibrationMode.NO_CALIBRATION`` — TRV tracks its own internal sensor.
 
     BT pushes ``bt_target`` straight through with no offset. The TRV's
@@ -137,14 +153,6 @@ class NoCalibrationAdapter:
     """
 
     name: str = "no_calibration"
-    family: ControllerFamily = "valve"
-
-    def __init__(self, params: PassiveModeParams | None = None) -> None:
-        self._params = params if params is not None else PassiveModeParams()
-
-    def reset(self, prior: dict[str, Any] | None = None) -> None:
-        """Stateless — nothing to reset."""
-        _ = prior
 
     def step(self, ctx: BenchmarkContext) -> BenchmarkOutput:
         """Output ``p_gain · (target - trv_internal)``, clamped."""
@@ -161,14 +169,8 @@ class NoCalibrationAdapter:
         )
         error_K = ctx.target_temperature - trv_T
         valve = _proportional(error_K, self._params)
-        return BenchmarkOutput(
-            valve_percent=valve,
-            diagnostics={
-                "error_K": round(error_K, 3),
-                "trv_temperature_used": round(trv_T, 3),
-            },
+        return self._output(
+            ctx,
+            valve,
+            {"error_K": round(error_K, 3), "trv_temperature_used": round(trv_T, 3)},
         )
-
-    def export_state(self) -> dict[str, Any]:
-        """Return an empty state (stateless)."""
-        return {}

@@ -28,7 +28,12 @@ from custom_components.better_thermostat.core.watchdog import CONTROL_TICK_S
 
 from . import schedules
 from .actuator import Actuator, ActuatorParams, ActuatorProfile, least_opening
-from .adapters.base import BenchmarkContext, ControlCycleGate, ControllerAdapter
+from .adapters.base import (
+    BenchmarkContext,
+    ControlCycleGate,
+    ControllerAdapter,
+    radio_channel_of,
+)
 from .adapters.baselines import BangBangAdapter, LinearPAdapter
 from .adapters.heating_power_adapter import HeatingPowerAdapter
 from .adapters.indirect_trv import (
@@ -68,14 +73,15 @@ from .plant import (
     state_at_valve,
 )
 from .reporter import (
+    DAILY_COUNTS,
     ScenarioResult,
     ScoredResult,
     average_over_seeds,
+    render_daily_counts,
     render_headline,
     render_per_scenario,
     render_plant_sweep,
     render_score_matrix,
-    render_valve_writes,
     score_grids,
     score_results,
 )
@@ -383,6 +389,11 @@ class PlantFacade(Protocol):
         """Heat all radiators currently deliver to the room, in room-K/min."""
         ...
 
+    @property
+    def actuators(self) -> Sequence[Actuator]:
+        """The simulated valves, one per TRV, which hold their last position."""
+        ...
+
     def apply(
         self,
         dt_s: float,
@@ -676,6 +687,10 @@ def _drive_adapter(
     T_setpoint_list: list[float] = []
     valve_percent_list: list[float] = []
     per_trv_list: list[tuple[float, ...]] = []
+    held_list: list[tuple[float, ...]] = []
+    radio_list: list[float | None] = []
+    radio_channel = radio_channel_of(adapter)
+    last_radio_command: float | None = None
     window_open_list: list[bool] = []
     heat_to_room_list: list[float] = []
 
@@ -797,6 +812,10 @@ def _drive_adapter(
             per_trv = [0.0 if window_open else v for v in per_trv]
             valve_percent = sum(per_trv) / len(per_trv)
         last_valve_percent = valve_percent
+        if radio_channel == "valve":
+            last_radio_command = float(round(valve_percent))
+        elif radio_channel == "setpoint" and out.sent_setpoint is not None:
+            last_radio_command = out.sent_setpoint
 
         t_s_list.append(t)
         T_room_list.append(facade.T_room)
@@ -818,6 +837,8 @@ def _drive_adapter(
             heat_delivered=heat_delivered,
             valve_percent_per_trv=per_trv,
         )
+        held_list.append(tuple(a.applied_percent for a in facade.actuators))
+        radio_list.append(last_radio_command)
         t += step_s
 
     return TimeSeries(
@@ -828,7 +849,22 @@ def _drive_adapter(
         heat_to_room_K_per_min=heat_to_room_list,
         window_open=window_open_list,
         valve_percent_per_trv=per_trv_list,
+        held_valve_percent_per_trv=held_list,
+        radio_command=_sent_throughout(radio_list),
     )
+
+
+def _sent_throughout(commands: Sequence[float | None]) -> list[float]:
+    """Return what the TRV holds as sent at each sample, from BT's commands.
+
+    ``None`` marks a sample before the first command, as while a window is
+    open from the start; the TRV holds there what the first command then
+    confirms, so it counts no write. Empty where nothing was sent.
+    """
+    first = next((c for c in commands if c is not None), None)
+    if first is None:
+        return []
+    return [first if c is None else c for c in commands]
 
 
 def run_scenario(
@@ -1604,7 +1640,7 @@ def main(argv: list[str] | None = None) -> int:
             print(render_score_matrix(items, profile, ranks=ranks))
             if args.per_scenario:
                 print(render_per_scenario(items, profile))
-                print(render_valve_writes(items, title=_valve_writes_title(args)))
+                _print_daily_counts(items, args)
     else:
         single = [block for block in blocks if block.layout is None]
         labels = {block.label for block in single}
@@ -1679,7 +1715,7 @@ def _render_room_set(
         print(render_score_matrix(by_block[OWN_PLANTS], profile, ranks=False))
     if args.per_scenario:
         print(render_per_scenario(scored, profile))
-        print(render_valve_writes(scored, title=_valve_writes_title(args)))
+        _print_daily_counts(scored, args)
         if args.seeds > 1:
             print(
                 render_per_scenario(
@@ -1749,14 +1785,20 @@ def _render_multi_trv(
         if args.per_scenario:
             print(render_per_scenario(items, profile))
             # Every TRV of the group receives the group command, so the
-            # count is each TRV's own.
-            print(render_valve_writes(items, title=_valve_writes_title(args)))
+            # radio writes are each TRV's own; the motor starts are each
+            # TRV's, averaged over the group.
+            _print_daily_counts(items, args)
 
 
-def _valve_writes_title(args: argparse.Namespace) -> str:
-    """Return the valve-writes table's heading, naming the seeds it averages."""
-    title = "Valve writes per day per TRV"
-    return title if args.seeds == 1 else f"{title}, mean of {args.seeds} noise seeds"
+def _print_daily_counts(scored: list[ScoredResult], args: argparse.Namespace) -> None:
+    """Print the motor starts and radio writes per day, naming the seeds they average."""
+    for count, heading in DAILY_COUNTS.items():
+        title = (
+            heading
+            if args.seeds == 1
+            else f"{heading}, mean of {args.seeds} noise seeds"
+        )
+        print(render_daily_counts(scored, count, title=title))
 
 
 if __name__ == "__main__":

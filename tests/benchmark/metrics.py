@@ -35,6 +35,17 @@ class TimeSeries:
     # commands of their own; ``valve_percent`` then holds their mean.
     # Empty where every TRV got ``valve_percent``.
     valve_percent_per_trv: Sequence[Sequence[float]] = field(default=())
+    # The position each TRV's valve holds over each sample's step, after
+    # its actuator's deadband, hysteresis and quantisation: one entry per
+    # TRV, a single one for a single TRV. Its changes are the motor's
+    # starts. Empty where the run recorded no valve, and the command is
+    # taken as the position.
+    held_valve_percent_per_trv: Sequence[Sequence[float]] = field(default=())
+    # What Better Thermostat sends one TRV at each sample: the whole-percent
+    # valve command, or the setpoint it pushes to a TRV that regulates
+    # itself. Its changes are the radio writes. Empty where the run does
+    # not model what BT sends, as for the offset modes.
+    radio_command: Sequence[float] = field(default=())
 
     def __post_init__(self) -> None:
         """Validate the parallel-array invariants every metric relies on.
@@ -43,9 +54,10 @@ class TimeSeries:
         ------
         ValueError
             If the five numeric sequences differ in length, ``window_open``
-            is neither empty nor of their length, a numeric sequence
-            contains non-finite values, or ``t_s`` is not strictly
-            increasing.
+            or a per-sample sequence of their own (each TRV's command or
+            held position, the radio command) is neither empty nor of
+            their length, a numeric sequence contains non-finite values,
+            or ``t_s`` is not strictly increasing.
         """
         lengths = {
             len(self.t_s),
@@ -58,18 +70,21 @@ class TimeSeries:
             raise ValueError("TimeSeries fields must have the same length")
         if self.window_open and len(self.window_open) != len(self.t_s):
             raise ValueError("TimeSeries.window_open must be empty or as long as t_s")
-        if self.valve_percent_per_trv and len(self.valve_percent_per_trv) != len(
-            self.t_s
+        for name in (
+            "valve_percent_per_trv",
+            "held_valve_percent_per_trv",
+            "radio_command",
         ):
-            raise ValueError(
-                "TimeSeries.valve_percent_per_trv must be empty or as long as t_s"
-            )
+            values = getattr(self, name)
+            if values and len(values) != len(self.t_s):
+                raise ValueError(f"TimeSeries.{name} must be empty or as long as t_s")
         for name in (
             "t_s",
             "T_room",
             "T_setpoint",
             "valve_percent",
             "heat_to_room_K_per_min",
+            "radio_command",
         ):
             if any(not math.isfinite(v) for v in getattr(self, name)):
                 raise ValueError(f"TimeSeries.{name} must contain only finite values")
@@ -101,6 +116,8 @@ class TimeSeries:
             heat_to_room_K_per_min=self.heat_to_room_K_per_min[first:last],
             window_open=self.window_open[first:last],
             valve_percent_per_trv=self.valve_percent_per_trv[first:last],
+            held_valve_percent_per_trv=self.held_valve_percent_per_trv[first:last],
+            radio_command=self.radio_command[first:last],
         )
 
 
@@ -116,8 +133,9 @@ class MetricValues:
       (scored, the last only where ``settling_scored``); settling_time_min,
       max_undershoot_K, rmse_tracking_K, steady_state_error_K,
       held_offset_K (diagnostics)
-    * **Actuator longevity**: valve_cycle_count, total_valve_travel_percent;
-      valve_write_count and valve_writes_per_day for radio traffic
+    * **Actuator longevity**: total_valve_travel_percent and
+      motor_start_count (scored, per day of the run); valve_cycle_count,
+      radio_write_count and radio_writes_per_day (diagnostics)
     * **Energy**: delivered_heat_K (integral_valve_percent_minutes is
       the commanded-valve diagnostic)
     * **Resilience**: implicit in failure-mode metrics (settling=inf etc.)
@@ -144,11 +162,19 @@ class MetricValues:
     # Actuator-longevity proxy: Σ|Δu_pct| across the whole run, so small
     # wiggles add up even if they never reverse direction.
     total_valve_travel_percent: float
-    # Radio-traffic proxy: how often the whole-percent valve command
-    # changes, i.e. how many valve writes one TRV receives. Reported, not
+    # How often the position the valve holds changes, per TRV: the
+    # motor's starts. Each start costs the motor its inrush, the gear's
+    # backlash and the end-stop or position check, whatever distance it
+    # then moves. Scored with the travel (scoring.actuator_score).
+    motor_start_count: float
+    motor_starts_per_day: float
+    # How often Better Thermostat sends one TRV a changed command: the
+    # whole-percent valve command, or the setpoint pushed to a TRV that
+    # regulates itself. A battery TRV pays for each one in radio time.
+    # NaN where the run does not model what BT sends. Reported, not
     # scored.
-    valve_write_count: float
-    valve_writes_per_day: float
+    radio_write_count: float
+    radio_writes_per_day: float
     # Time the whole-run metrics (valve travel, delivered heat) span, from
     # the first sample to the last, in hours.
     run_duration_h: float
@@ -445,30 +471,27 @@ def _compute_total_valve_travel(series: TimeSeries) -> float:
 
 
 def _writes(commands: Sequence[float], window: Sequence[bool]) -> int:
-    """Count the samples whose rounded command differs from the last one sent."""
-    last_sent: int | None = None
+    """Count the samples whose command differs from the last one sent."""
+    last_sent: float | None = None
     writes = 0
-    for percent, window_open in zip(commands, window, strict=True):
+    for command, window_open in zip(commands, window, strict=True):
         if window_open:
             continue
-        command = round(percent)
         if last_sent is not None and command != last_sent:
             writes += 1
         last_sent = command
     return writes
 
 
-def _compute_valve_writes(series: TimeSeries) -> float:
-    """Count the valve writes one TRV receives over the run.
+def _compute_radio_writes(series: TimeSeries) -> float:
+    """Count the commands Better Thermostat sends one TRV over the run.
 
-    Better Thermostat writes a direct-valve command as a whole percent and
-    only when it differs from the value it last sent, so a write is a
-    sample whose rounded command differs from the last one sent. The first
-    sample sets the reference and is not counted. Samples with an open
-    window are skipped: the TRV is switched off by a mode write, and the
-    valve still holds the last value sent, against which the first sample
-    after the window is compared. Where the TRVs of a group got commands
-    of their own, each TRV's writes are counted and averaged.
+    BT sends a command only when it differs from the one it last sent, so
+    a write is a sample whose radio command differs from the last one
+    sent. The first sample sets the reference and is not counted. Samples
+    with an open window are skipped: the TRV is switched off by a mode
+    write whatever the controller does, and the first command after the
+    window is compared with the one sent before it.
 
     Parameters
     ----------
@@ -478,17 +501,65 @@ def _compute_valve_writes(series: TimeSeries) -> float:
     Returns
     -------
     float
-        Number of valve writes per TRV.
+        Number of commands one TRV receives; NaN where the run does not
+        record what BT sends.
     """
-    window = series.window_open or [False] * len(series.valve_percent)
-    if series.valve_percent_per_trv:
+    if not series.radio_command:
+        return math.nan
+    window = series.window_open or [False] * len(series.radio_command)
+    return float(_writes(series.radio_command, window))
+
+
+#: The grid a TRV's motor positions its valve on, in percent: the whole
+#: percent Better Thermostat writes and a TRV reports. A move within one
+#: step of it is not a start.
+MOTOR_STEP_PERCENT = 1.0
+
+
+def _starts(positions: Sequence[float]) -> int:
+    """Count the samples whose held position, on the motor's grid, differs from the one before."""
+    steps = [round(p / MOTOR_STEP_PERCENT) for p in positions]
+    return sum(1 for i in range(1, len(steps)) if steps[i] != steps[i - 1])
+
+
+def _compute_motor_starts(series: TimeSeries) -> float:
+    """Count the motor starts of one TRV over the run.
+
+    A start is a change of the position the valve holds
+    (``held_valve_percent_per_trv``) on the motor's whole-percent grid
+    (:data:`MOTOR_STEP_PERCENT`), counted for every mode alike: a command
+    the actuator's deadband, hysteresis or quantisation swallows starts
+    nothing, a drift within one percent starts nothing, and a close for an
+    open window starts the motor as any other move. The first sample sets the reference and is not
+    counted. Each TRV of a group is counted on its own and the counts
+    averaged. Where the run recorded no held position, each TRV's command
+    is taken as its position.
+
+    Parameters
+    ----------
+    series : TimeSeries
+        Recorded run.
+
+    Returns
+    -------
+    float
+        Number of motor starts per TRV.
+    """
+    if series.held_valve_percent_per_trv:
+        per_trv = list(zip(*series.held_valve_percent_per_trv, strict=True))
+    elif series.valve_percent_per_trv:
         per_trv = list(zip(*series.valve_percent_per_trv, strict=True))
-        return sum(_writes(commands, window) for commands in per_trv) / len(per_trv)
-    return float(_writes(series.valve_percent, window))
+    else:
+        per_trv = [tuple(series.valve_percent)]
+    if not per_trv:
+        return 0.0
+    return sum(_starts(positions) for positions in per_trv) / len(per_trv)
 
 
 def _per_day(count: float, series: TimeSeries) -> float:
-    """Scale ``count`` from the run's length to one day."""
+    """Scale ``count`` from the run's length to one day; NaN stays NaN."""
+    if math.isnan(count):
+        return math.nan
     if len(series.t_s) < 2:
         return 0.0
     return count * 86400.0 / (series.t_s[-1] - series.t_s[0])
@@ -509,7 +580,8 @@ def compute_metrics(
     """
     over, under = _compute_overshoot(series, transient_start_s)
     above_K_h, below_K_h = _compute_setpoint_imbalance_K_h(series, transient_start_s)
-    writes = _compute_valve_writes(series)
+    starts = _compute_motor_starts(series)
+    writes = _compute_radio_writes(series)
     return MetricValues(
         max_overshoot_K=over,
         max_undershoot_K=under,
@@ -525,8 +597,10 @@ def compute_metrics(
             else 0.0
         ),
         total_valve_travel_percent=_compute_total_valve_travel(series),
-        valve_write_count=writes,
-        valve_writes_per_day=_per_day(writes, series),
+        motor_start_count=starts,
+        motor_starts_per_day=_per_day(starts, series),
+        radio_write_count=writes,
+        radio_writes_per_day=_per_day(writes, series),
         run_duration_h=(
             (series.t_s[-1] - series.t_s[0]) / 3600.0 if series.t_s else 0.0
         ),

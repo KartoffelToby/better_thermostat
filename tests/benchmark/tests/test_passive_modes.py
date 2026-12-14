@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
-from tests.benchmark.adapters.base import BenchmarkContext
+from tests.benchmark.adapters.base import BenchmarkContext, radio_channel_of
 from tests.benchmark.adapters.passive_modes import (
     AggressiveCalibrationAdapter,
     DefaultCalibrationAdapter,
@@ -103,13 +105,16 @@ def test_aggressive_diagnostics_expose_boost_amount():
     assert out_off.diagnostics["boost_pct"] == 0.0
 
 
-def test_aggressive_is_stateless():
-    """The adapter carries no state across steps or resets."""
+def test_aggressive_keeps_only_where_its_valve_stands():
+    """The loop keeps no state; the motor's position survives a restart."""
     adapter = AggressiveCalibrationAdapter()
-    adapter.step(_ctx(target=21.0, current=20.0))
-    assert adapter.export_state() == {}
+    out = adapter.step(_ctx(target=21.0, current=20.0))
+    snapshot = adapter.export_state()
+    assert snapshot == {"motor_position": out.valve_percent}
     adapter.reset()
-    assert adapter.export_state() == {}
+    assert adapter.export_state() == {"motor_position": None}
+    adapter.reset(prior=snapshot)
+    assert adapter.export_state() == snapshot
 
 
 # -- NoCalibrationAdapter ----------------------------------------------------
@@ -175,3 +180,38 @@ def test_export_state_is_dict(adapter_cls):
     adapter = adapter_cls()
     adapter.step(_ctx())
     assert isinstance(adapter.export_state(), dict)
+
+
+@pytest.mark.parametrize(
+    "adapter_cls",
+    [DefaultCalibrationAdapter, AggressiveCalibrationAdapter, NoCalibrationAdapter],
+)
+def test_the_trv_motor_holds_the_valve_inside_its_deadband(adapter_cls):
+    """An opening the loop wants within the deadband leaves the valve where it is."""
+    adapter = adapter_cls(PassiveModeParams(motor_deadband_percent=5.0))
+    first = adapter.step(_ctx(target=21.0, current=20.5, trv=20.5)).valve_percent
+    # 0.1 K less error is 3 % less opening at 30 %/K: inside the deadband.
+    held = adapter.step(_ctx(target=21.0, current=20.6, trv=20.6)).valve_percent
+    # 0.3 K more is 9 % more: outside it.
+    moved = adapter.step(_ctx(target=21.0, current=20.2, trv=20.2)).valve_percent
+    assert held == first
+    assert moved is not None and first is not None
+    assert moved > first
+
+
+def test_an_open_window_closes_the_passive_trv_at_once():
+    """The TRV switched off by a window drives its valve shut, deadband or not."""
+    adapter = DefaultCalibrationAdapter(PassiveModeParams(motor_deadband_percent=50.0))
+    adapter.step(_ctx(target=21.0, current=20.9))
+    out = adapter.step(replace(_ctx(target=21.0, current=20.9), window_open=True))
+    assert out.valve_percent == 0.0
+
+
+def test_the_offset_modes_record_no_radio_command():
+    """BT's offset writes are not simulated, so the runner records none."""
+    for adapter in (
+        DefaultCalibrationAdapter(),
+        AggressiveCalibrationAdapter(),
+        NoCalibrationAdapter(),
+    ):
+        assert radio_channel_of(adapter) == "offset"

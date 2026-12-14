@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 
 import pytest
@@ -14,10 +15,10 @@ from tests.benchmark.reporter import (
     _stdev,
     average_over_seeds,
     format_metric,
+    render_daily_counts,
     render_per_scenario,
     render_plant_sweep,
     render_score_matrix,
-    render_valve_writes,
     score_results,
 )
 from tests.benchmark.scoring import PROFILES, DimensionScores
@@ -28,6 +29,7 @@ def _m(
     integral: float = 100.0,
     cycles: int = 10,
     writes_per_day: float = 0.0,
+    starts_per_day: float = 0.0,
 ) -> MetricValues:
     return MetricValues(
         max_overshoot_K=0.2,
@@ -40,8 +42,10 @@ def _m(
         delivered_heat_K=integral / 1000.0,
         heat_per_kelvin_K=1.0,
         total_valve_travel_percent=500.0,
-        valve_write_count=0,
-        valve_writes_per_day=writes_per_day,
+        motor_start_count=0.0,
+        motor_starts_per_day=starts_per_day,
+        radio_write_count=0,
+        radio_writes_per_day=writes_per_day,
         time_above_setpoint_K_h=0.1,
         time_below_setpoint_K_h=0.1,
         valve_sweet_spot_residency_percent=50.0,
@@ -64,11 +68,12 @@ def _scored(
     energy: float = 0.85,
     block_label: str = "",
     writes_per_day: float = 0.0,
+    starts_per_day: float = 0.0,
 ) -> ScoredResult:
     return ScoredResult(
         controller=controller,
         scenario=scenario,
-        metrics=_m(writes_per_day=writes_per_day),
+        metrics=_m(writes_per_day=writes_per_day, starts_per_day=starts_per_day),
         scores=DimensionScores(
             overall=overall, comfort=comfort, actuator=actuator, energy=energy
         ),
@@ -309,23 +314,24 @@ def test_an_assumed_plant_matrix_marks_no_best_row():
     assert "rank no controller" in out
 
 
-def test_average_over_seeds_takes_the_mean_of_the_valve_writes():
-    """Writes per day are a per-seed count, so the cell carries their mean."""
-    seed0 = [_scored("pid", "S01", 0.8, writes_per_day=100.0)]
-    seed1 = [_scored("pid", "S01", 0.8, writes_per_day=50.0)]
+def test_average_over_seeds_takes_the_mean_of_the_daily_counts():
+    """Starts and writes per day are per-seed counts, so the cell carries their mean."""
+    seed0 = [_scored("pid", "S01", 0.8, writes_per_day=100.0, starts_per_day=10.0)]
+    seed1 = [_scored("pid", "S01", 0.8, writes_per_day=50.0, starts_per_day=30.0)]
     means, _ = average_over_seeds([seed0, seed1])
-    assert means[0].metrics.valve_writes_per_day == pytest.approx(75.0)
+    assert means[0].metrics.radio_writes_per_day == pytest.approx(75.0)
+    assert means[0].metrics.motor_starts_per_day == pytest.approx(20.0)
 
 
-def test_render_valve_writes_lists_cells_and_summary_rows():
+def test_render_daily_counts_lists_cells_and_summary_rows():
     """Each scenario row holds writes per day; median, p90 and max summarise."""
     scored = [
         _scored("pid", f"S{i:02d}", 0.5, writes_per_day=float(10 * i))
         for i in range(1, 11)
     ] + [_scored("tpi", "S01", 0.5, writes_per_day=4.0)]
-    out = render_valve_writes(scored)
+    out = render_daily_counts(scored, "radio_writes_per_day")
     lines = out.splitlines()
-    assert "Valve writes per day per TRV" in out
+    assert "Radio writes per day per TRV" in out
     header = next(line for line in lines if line.strip().startswith("scenario"))
     assert header.split()[1:] == ["pid", "tpi"]
     assert (
@@ -342,13 +348,35 @@ def test_render_valve_writes_lists_cells_and_summary_rows():
     assert summary["max"] == ["100.0", "4.0"]
 
 
+def test_render_daily_counts_summarises_only_the_recorded_cells():
+    """A mode without recorded radio writes shows NaN, and its summary too."""
+    scored = [
+        _scored("default", "S01", 0.5, writes_per_day=math.nan),
+        _scored("pid", "S01", 0.5, writes_per_day=8.0),
+        _scored("pid", "S02", 0.5, writes_per_day=math.nan),
+    ]
+    out = render_daily_counts(scored, "radio_writes_per_day")
+    summary = {
+        line.split()[0]: line.split()[1:]
+        for line in out.splitlines()
+        if line.strip().split()[:1] in (["median"], ["max"])
+    }
+    assert summary["median"] == ["nan", "8.0"]
+    assert summary["max"] == ["nan", "8.0"]
+
+
+def test_render_daily_counts_rejects_an_unknown_count():
+    with pytest.raises(ValueError, match="unknown count"):
+        render_daily_counts([_scored("pid", "S01", 0.5)], "valve_cycle_count")
+
+
 def test_the_scenario_tables_average_the_presets_of_one_label():
     """Two vendor presets in one cell show their mean, not the last one."""
     scored = [
         _scored("tpi+indirect_trv", "S01", 0.9, writes_per_day=100.0),
         _scored("tpi+indirect_trv", "S01", 0.7, writes_per_day=50.0),
     ]
-    writes = render_valve_writes(scored)
+    writes = render_daily_counts(scored, "radio_writes_per_day")
     scores = render_per_scenario(scored, PROFILES["balanced"])
 
     row = next(line for line in writes.splitlines() if line.strip().startswith("S01"))

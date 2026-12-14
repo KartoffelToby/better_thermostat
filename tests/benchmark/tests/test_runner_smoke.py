@@ -21,6 +21,7 @@ from tests.benchmark.multi_trv_runner import (
     group_in,
     make_multi_trv_adapter,
     run_multi_trv_scenario,
+    start_group_holding,
 )
 from tests.benchmark.plant import PlantState, TwoStatePlant
 from tests.benchmark.runner import (
@@ -170,7 +171,7 @@ def test_a_constant_command_through_a_window_writes_the_valve_never():
     )
 
     assert list(series.window_open) == [False] * 5 + [True] * 5 + [False] * 6
-    assert compute_metrics(series, transient_start_s=0.0).valve_write_count == 0
+    assert compute_metrics(series, transient_start_s=0.0).radio_write_count == 0
 
 
 class _RecordingActuator(Actuator):
@@ -359,3 +360,107 @@ def test_a_learned_sensor_is_handed_to_the_adapter_before_the_first_step(
     run_scenario(adapter, scenario, learned_sensor=learned_sensor)
 
     assert adapter.adopted == ([sensor] if learned_sensor else [])
+
+
+class _RampAdapter:
+    """Commands a valve that climbs by ``step_percent`` at every step."""
+
+    name: str = "ramp"
+    family: ControllerFamily = "valve"
+
+    def __init__(self, start: float, step_percent: float) -> None:
+        self._start = start
+        self._step = step_percent
+        self._next = start
+
+    def reset(self, prior: dict[str, Any] | None = None) -> None:
+        _ = prior
+        self._next = self._start
+
+    def step(self, ctx: BenchmarkContext) -> BenchmarkOutput:
+        _ = ctx
+        valve = self._next
+        self._next += self._step
+        return BenchmarkOutput(valve_percent=valve)
+
+    def export_state(self) -> dict[str, Any]:
+        return {}
+
+
+_HELD_ROOM = replace(_COLD_ROOM_WINDOW_OPEN, window_open_schedule=None)
+
+
+def _ramp_series(actuator: ActuatorParams, step_percent: float = 1.0):
+    plant = TwoStatePlant(_HELD_ROOM.plant, PlantState(T_room=20.0, T_rad=20.0))
+    facade = _SingleTrvFacade(plant, Actuator(actuator))
+    return _drive_adapter(
+        _RampAdapter(30.0, step_percent),
+        facade,
+        _HELD_ROOM,
+        60.0,
+        20 * 60.0,
+        handle_controller_restart=False,
+    )
+
+
+def test_the_series_records_the_position_a_quantised_valve_holds():
+    """A valve that positions in 5 % steps starts once per step, not per command."""
+    series = _ramp_series(ActuatorParams(quantize_percent=5.0))
+    held = [p for (p,) in series.held_valve_percent_per_trv]
+    assert all(p % 5.0 == 0.0 for p in held)
+    m = compute_metrics(series, transient_start_s=0.0)
+    # Commands 30 … 50 % in 1 % steps; the valve holds 30, 35, …, 50.
+    assert m.radio_write_count == 20
+    assert m.motor_start_count == 4
+
+
+def test_a_valve_with_hysteresis_starts_only_when_the_command_leaves_it():
+    """Commands inside the hysteresis band move nothing."""
+    series = _ramp_series(ActuatorParams(hysteresis_percent=4.0))
+    m = compute_metrics(series, transient_start_s=0.0)
+    assert m.radio_write_count == 20
+    assert m.motor_start_count == 5
+
+
+def test_a_continuous_valve_starts_once_per_whole_percent():
+    """Commands drifting by tenths of a percent move the motor once per percent."""
+    series = _ramp_series(ActuatorParams(), step_percent=0.25)
+    m = compute_metrics(series, transient_start_s=0.0)
+    # 30 → 35 % in quarter-percent steps: five whole percents crossed.
+    assert m.motor_start_count == 5
+
+
+def test_a_multi_trv_series_records_each_valve_on_its_own():
+    """Each TRV of a group holds its own position; the starts are their mean."""
+    group = group_in(_HELD_ROOM.plant, "heterogeneous")
+    facade, _ = start_group_holding(_HELD_ROOM, group)
+    series = _drive_adapter(
+        _RampAdapter(30.0, 1.0),
+        facade,
+        _HELD_ROOM,
+        60.0,
+        20 * 60.0,
+        handle_controller_restart=False,
+    )
+    held = series.held_valve_percent_per_trv
+    assert {len(sample) for sample in held} == {3}
+    per_trv = [
+        sum(1 for a, b in zip(trv, trv[1:]) if round(a) != round(b))
+        for trv in zip(*held)
+    ]
+    m = compute_metrics(series, transient_start_s=0.0)
+    assert m.motor_start_count == pytest.approx(sum(per_trv) / 3)
+
+
+def test_the_radio_command_follows_the_adapter_channel():
+    """A valve mode sends its whole-percent command, an offset mode nothing."""
+    pid = run_scenario(ADAPTER_FACTORIES["pid"](), S01_SETPOINT_STEP_SMALL).metrics
+    default = run_scenario(
+        ADAPTER_FACTORIES["default"](), S01_SETPOINT_STEP_SMALL
+    ).metrics
+    tado = run_scenario(
+        ADAPTER_FACTORIES["pid+indirect_tado"](), S01_SETPOINT_STEP_SMALL
+    ).metrics
+    assert pid.radio_write_count == pid.motor_start_count
+    assert math.isnan(default.radio_write_count)
+    assert math.isfinite(tado.radio_write_count)
