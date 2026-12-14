@@ -1235,9 +1235,7 @@ async def test_ramses_non_zone_entity_rejected_in_configuration(
     )
 
     if flow_kind == "create":
-        form = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": "user"}
-        )
+        form = await open_full_user_form(hass)
         result = await hass.config_entries.flow.async_configure(
             form["flow_id"], _user_step_input(controller_id)
         )
@@ -1282,7 +1280,7 @@ async def test_ramses_heating_zone_is_accepted_in_configuration(hass):
             "current_temperature": 17.0,
         },
     )
-    form = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    form = await open_full_user_form(hass)
     result = await hass.config_entries.flow.async_configure(
         form["flow_id"], _user_step_input(zone_id)
     )
@@ -1303,7 +1301,7 @@ async def test_unavailable_ramses_zone_is_not_mistaken_for_controller(hass):
     )
     assert registry_entry.entity_id == zone_id
     hass.states.async_set(zone_id, STATE_UNAVAILABLE)
-    form = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    form = await open_full_user_form(hass)
     result = await hass.config_entries.flow.async_configure(
         form["flow_id"], _user_step_input(zone_id)
     )
