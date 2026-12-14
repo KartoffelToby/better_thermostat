@@ -5547,6 +5547,25 @@ class TestModeWritePacing:
     @pytest.mark.asyncio
     async def test_a_mode_the_device_took_and_left_goes_out_at_once(self):
         """A device seen holding the mode sent diverges anew when it leaves it."""
+        mock_self, trv = self._room(homematicip=False)
+
+        assert await self._cycle(mock_self, HVACMode.HEAT, accepted=True) == [
+            HVACMode.HEAT
+        ]
+        trv.last_hvac_mode_sent = None
+        trv.system_mode_received = True
+        mock_self.clock.advance(1.0)
+        assert await self._cycle(mock_self, HVACMode.HEAT) == [HVACMode.HEAT]
+
+    @pytest.mark.asyncio
+    async def test_a_homematicip_head_that_took_and_left_the_mode_waits_its_interval(
+        self,
+    ):
+        """On a HomematicIP head the mode it took and left is a repeat (#2968).
+
+        The head's interval holds the write, and the retry queued for it
+        wakes when the interval opens.
+        """
         mock_self, trv = self._room(homematicip=True)
 
         assert await self._cycle(mock_self, HVACMode.HEAT, accepted=True) == [
@@ -5555,6 +5574,12 @@ class TestModeWritePacing:
         trv.last_hvac_mode_sent = None
         trv.system_mode_received = True
         mock_self.clock.advance(1.0)
+        assert await self._cycle(mock_self, HVACMode.HEAT) == []
+        assert await self._retry_delays() == [
+            pytest.approx(HOMEMATICIP_MIN_WRITE_INTERVAL_S - 1.0)
+        ]
+
+        mock_self.clock.advance(HOMEMATICIP_MIN_WRITE_INTERVAL_S - 1.0)
         assert await self._cycle(mock_self, HVACMode.HEAT) == [HVACMode.HEAT]
 
     @pytest.mark.asyncio
