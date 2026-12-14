@@ -918,7 +918,11 @@ class TestTheTinkTrvIsNotCalibratedByOffset:
 
         assert channels.offset_write is offered
         assert (
-            config_flow._default_calibration_for(channels)
+            detected_calibration_output(
+                TrvFacts(
+                    offset_write=channels.offset_write, valve_write=channels.valve_write
+                )
+            )
             is CalibrationOutput.LOCAL_BASED
         ) is offered
 

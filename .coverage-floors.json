@@ -131,6 +131,7 @@
   "custom_components/better_thermostat/utils/target_changes.py": 100.0,
   "custom_components/better_thermostat/utils/telemetry.py": 97.1,
   "custom_components/better_thermostat/utils/thermal_learning.py": 98.4,
+  "custom_components/better_thermostat/utils/trv_facts.py": 100.0,
   "custom_components/better_thermostat/utils/trv_status.py": 100.0,
   "custom_components/better_thermostat/utils/valve_maintenance.py": 98.6,
   "custom_components/better_thermostat/utils/watcher.py": 99.0,
