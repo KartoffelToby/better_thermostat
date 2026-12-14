@@ -198,10 +198,12 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
     Raises
     ------
     OffsetResetNotSentError
-        When the offset reset is not taken, because the offset entity is
-        unavailable or the device refuses the write, and the TRV is
-        calibrated through its offset or ignores it, after the other tweaks
-        have run.
+        When the offset reset is not taken and the offset counts, raised
+        after the other tweaks have run. The reset is not taken while the
+        offset entity is unavailable or carries no state, or when the
+        device refuses the write. The offset counts on a TRV that is
+        calibrated through it or ignores it, as long as the device is
+        still controlled and regulates on its own sensor.
     """
     entity_registry = er.async_get(self.hass)
     reg_entity = entity_registry.async_get(entity_id)
@@ -228,8 +230,9 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
             ["local_temperature_calibration", "local_calibration", "calibration"],
         )
         cal_state = self.hass.states.get(cal_entity) if cal_entity else None
-        # Home Assistant drops a call to an unavailable entity, so such a
-        # reset is not sent, and a device can refuse one that is. Where the
+        # Home Assistant drops a call to an unavailable entity, and to one
+        # that carries no state because it has not loaded, so such a reset
+        # is not sent, and a device can refuse one that is. Where the
         # offset counts, the tweaks after it still run and the reset is sent
         # again, and raised if it fails again, once they have: on a TRV
         # calibrated through its offset, and on one whose quirk says it
@@ -249,6 +252,8 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
                 entity_id,
                 cal_entity,
             )
+        elif cal_entity and offset_counts and cal_state is None:
+            unsent_offset_reset = cal_entity
         elif (
             cal_entity
             and cal_state is not None
@@ -402,20 +407,22 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
                 )
 
         if unsent_offset_reset is not None:
-            # The offset entity may have come back, or the device may take
-            # the write by now; the reset is sent again, and raised while the
-            # entity is still unavailable or the device refuses the write. A remote
-            # sensor bound in the meantime owns the offset, so it is left.
+            # A device released in the meantime is the user's, and a remote
+            # sensor bound in the meantime owns the offset, so either leaves
+            # it, whether its entity is back or not. Otherwise the offset
+            # entity may have come back, or the device may take the write by
+            # now; the reset is sent again, and raised while the entity is
+            # still unavailable or the device refuses the write.
+            if device_released(self, entity_id):
+                return
+            if defers_to_bound_sensor(self.hass, entity_id):
+                return
             cal_state = self.hass.states.get(unsent_offset_reset)
             if cal_state is None or cal_state.state == STATE_UNAVAILABLE:
                 raise OffsetResetNotSentError(
                     unsent_offset_reset,
                     None if cal_state is None else cal_state.last_updated,
                 )
-            if device_released(self, entity_id):
-                return
-            if defers_to_bound_sensor(self.hass, entity_id):
-                return
             if not await _reset_offset(self, unsent_offset_reset, cal_state):
                 raise OffsetResetNotSentError(
                     unsent_offset_reset, cal_state.last_updated

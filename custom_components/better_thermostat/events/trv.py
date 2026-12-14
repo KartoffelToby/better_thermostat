@@ -775,7 +775,15 @@ async def trigger_trv_change(
             self.bt_max_temp,
             self.heat_target_temperature,
         )
-        self._refresh_heating_range()
+        # A target the new range moves is the range's doing, and traces
+        # back to this report.
+        with change_cause(
+            self,
+            ChangeCause.RANGE,
+            origin=_report_origin(self, report_context or event.context),
+            entity_id=entity_id,
+        ):
+            self._refresh_heating_range()
         _range_changed = _range_changed or _room_before != (
             self.bt_min_temp,
             self.bt_max_temp,
@@ -788,10 +796,13 @@ async def trigger_trv_change(
     # echo of that command says so as well, and no cycle follows it to say it
     # instead. A COOL report while the heating channel owns the device is the
     # mode a heating command is moving it out of, and that command can still
-    # land late.
-    if _org_trv_state.state == HVACMode.COOL and cooling_owns_dual_role_device(
-        self, entity_id
-    ):
+    # land late. The report itself counts as well as the registry: the
+    # registry may already hold a later report, and the device had taken the
+    # cooling command when it reported COOL all the same.
+    if HVACMode.COOL in (
+        _org_trv_state.state,
+        new_state.state,
+    ) and cooling_owns_dual_role_device(self, entity_id):
         trv.withdrawn_hvac_mode = None
     if is_own_context(self, event.context) and _reports_only_own_writes(
         self, trv, entity_id, old_state, new_state

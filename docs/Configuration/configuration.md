@@ -40,6 +40,8 @@ Screen 1 configures the room, its sensors, its comfort deadband (`Tolerance`), a
   - Enabled presets switch from a single temperature slider to a **`Min` (heating)** and **`Max` (cooling)** pair ([Presets](/setup/presets/)).
   - Includes a built-in **4-minute (240 s) compressor anti-short-cycling guard** between cooling runs.
 - **A reversible AC as heater and cooler:** Select the same `climate` entity here and under the TRVs. Better Thermostat switches it to `cool` when the room is too warm, to `heat` when it is too cold, and `off` while the room sits between the heating and the cooling target.
+  - Heating starts once the room falls below the heating target by more than the `Tolerance`. The AC then stays in `heat` until the room is back at the heating target, and with a tolerance under `0.2 °C` until the room is `0.2 °C` minus the tolerance above it: with a `16 °C` heating target and no tolerance, the AC still heats at `16.1 °C` and switches off at `16.2 °C`.
+  - An AC that offers no `off` mode, or one with `Use the minimum temperature instead of 'off'` enabled, cannot be switched off between the targets. It stays in `heat` there.
 
 #### `Humidity sensor` *(Optional)*
 - **What it does:** Shows current ambient humidity on the Better Thermostat entity and powers the `humidity_high` and `current_humidity_changed` device triggers (used by the [High Humidity Alert blueprint](/setup/automation-blueprints/)). It does not alter target temperatures.

@@ -872,8 +872,8 @@ valve keeps it, the pipe's delay line full of that valve and the
 actuator at the holding command, which its hysteresis remembers. No
 warm-up of a slow room is scored. The one exception is S13: its room is
 held at 15 °C and the setpoint is 20 °C from the start. A plant that
-cannot hold its first setpoint starts where the fully open valve leaves
-the room; no scenario in the library reaches that, a service run on an
+cannot hold its first setpoint starts where the fully open or the closed
+valve leaves the room, whichever is nearer the setpoint; no scenario in the library reaches that, a service run on an
 assumed plant can.
 
 Every controller starts as one that has held the room. It is handed the

@@ -496,8 +496,11 @@ def _heating_rests_dual_role_device(self: BetterThermostat, entity_id: str) -> b
     target; a tolerance narrower than COOLER_MODE_HYSTERESIS_K takes the
     missing width from above the target, so a device whose own thermostat
     holds the room at the target is not switched off and on with every
-    reading there. A room without a usable temperature keeps the heating
-    mode, as the heating channel's other devices do. A device that cannot be
+    reading there. The room's temperature is the one the heating law reads:
+    under SENSOR_FALLBACK the TRV readings, since the value the failed room
+    sensor last sent stays on the entity. A room without a usable
+    temperature, which HOLD is, keeps the heating mode, as the heating
+    channel's other devices do. A device that cannot be
     switched off keeps its heating mode as well: in place of OFF it would
     receive its lowest setpoint without a mode, and a device the cooling
     channel left in COOL would keep cooling at that setpoint.
@@ -506,7 +509,9 @@ def _heating_rests_dual_role_device(self: BetterThermostat, entity_id: str) -> b
         return False
     if _no_off_system_mode(self.real_trvs[entity_id]):
         return False
-    room_temperature = self.room_temperature
+    if self.kernel_state.control_mode.mode == ControlMode.HOLD:
+        return False
+    room_temperature = effective_room_temperature(self)
     if room_temperature is None:
         return False
     heat_target_temperature = self.heat_target_temperature
@@ -536,15 +541,21 @@ def _schedule_budget_retry(
     trv = self.real_trvs[entity_id]
     delay = max(retry_in_seconds, 0.0)
     due_at = self.clock.monotonic() + delay
-    # The deferred write answers the cause of the cycle that deferred it.
-    origin = self.context
+    # The deferred write answers the cause of the cycle that deferred it,
+    # not that cycle's own context: the logbook reads the user behind a
+    # write from the parent of its context alone.
+    origin = self.command_contexts.cause_of(self.context)
     scheduled = trv.budget_retry
     if scheduled is not None:
         if scheduled.due_at <= due_at:
             # The retry already pending carries this cycle's write as well,
-            # so it answers this cycle's cause.
-            trv.budget_retry = replace(scheduled, origin=origin)
+            # so it answers this cycle's cause. A cycle nothing asked for
+            # leaves the retry the cause it has.
+            if origin is not None:
+                trv.budget_retry = replace(scheduled, origin=origin)
             return
+        if origin is None:
+            origin = scheduled.origin
         scheduled.task.cancel()
         trv.budget_retry = None
 
@@ -1540,7 +1551,9 @@ def _pace_failed_cycle(
     if at_ceiling and warn_again:
         warned_at = now
     retry = asyncio.create_task(
-        _requeue_failed_cycle(self, delay_seconds, self.context),
+        _requeue_failed_cycle(
+            self, delay_seconds, self.command_contexts.cause_of(self.context)
+        ),
         name=f"bt_failed_cycle_retry_{self.device_name}",
     )
     return _FailedCycleRun(
@@ -1724,6 +1737,14 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
         shows_held_turn = not turn_hidden and _state_shows_held_turn(
             self, held_turn, state
         )
+        # A state that still shows the held turn moves the target for the
+        # turn, whatever report replaced it since.
+        last_report_context = state.context if state is not None else None
+        report_context = (
+            held_turn[1].context
+            if shows_held_turn and held_turn is not None
+            else last_report_context
+        )
         try:
             if held_turn is not None and turn_hidden:
                 turned_from, turned_to = held_turn
@@ -1754,15 +1775,7 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
                 earlier_turn=shows_held_turn,
                 handovers=handovers,
                 held_state=unread.held_state,
-                # A state that still shows the held turn moves the target for
-                # the turn, whatever report replaced it since.
-                report_context=(
-                    held_turn[1].context
-                    if shows_held_turn and held_turn is not None
-                    else state.context
-                    if state is not None
-                    else None
-                ),
+                report_context=report_context,
             )
         except Exception:
             _LOGGER.exception(
@@ -1780,14 +1793,20 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
             and state is not None
             and state.state != HVACMode.OFF
         )
+        inputs_moved = _held_report_control_inputs(self, trv) != acted_on_before
         if (
             temperature_moved
             or switched_on
-            or _held_report_control_inputs(self, trv) != acted_on_before
+            or inputs_moved
             or _locked_device_moved(self, entity_id, trv, state)
         ):
+            # The cycle answers what moved its inputs: the held turn where
+            # the state read above still showed it, so a later report that
+            # repeats the turn's values does not take the cycle from the
+            # turn's cause. A cycle only the last report asks for, with a
+            # new reading or a device switched on, answers that report.
             request_control_cycle(
-                self, origin=state.context if state is not None else None
+                self, origin=report_context if inputs_moved else last_report_context
             )
 
 

@@ -110,8 +110,8 @@ class BudgetRetry:
     task : asyncio.Task[None]
         The task sleeping until then
     origin : Context | None
-        The context of the latest cycle whose write waits for it; the
-        follow-up cycle answers that cycle's cause.
+        The cause of the latest cycle whose write waits for it and that
+        answered one; the follow-up cycle answers that cause.
     """
 
     due_at: float

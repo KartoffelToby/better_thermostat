@@ -1563,8 +1563,12 @@ async def _detected_channels_and_facts(
 async def _quick_trv_facts(flow: ConfigFlow, trv: _TrvDraft) -> TrvFacts:
     """Return the facts the quick setup derives a new TRV's settings from.
 
-    A TRV without a state has unknown modes, so it counts as offering the
-    off mode and gets no minimum-temperature switch.
+    A TRV without a state has reported no modes. It counts as offering the
+    off mode and gets no minimum-temperature switch, since a running
+    thermostat sends the minimum temperature to a TRV without that mode
+    anyway. Whether AUTO is its only heating mode is read from the modes
+    the entity registry keeps for it: nothing makes up for a missing swap
+    later.
     """
     _channels, facts = await _detected_channels_and_facts(flow, trv, new_entry=True)
     if flow.hass.states.get(trv.entity_id) is None:
@@ -1579,10 +1583,28 @@ def _offers_off_mode(hass: HomeAssistant, entity_id: str) -> bool:
     return device_offers_mode(hvac_modes, HVACMode.OFF)
 
 
-def _heats_only_in_auto(hass: HomeAssistant, entity_id: str) -> bool:
-    """Tell whether AUTO is a TRV's only heating mode; a TRV without a state has none."""
+def _known_hvac_modes(hass: HomeAssistant, entity_id: str) -> list[str]:
+    """Return the modes a TRV offers, as reported or as the entity registry keeps them.
+
+    A registered TRV that carries no state has reported no mode list, and
+    Home Assistant keeps the list its entity last published in the registry.
+    A TRV with neither has no known mode.
+    """
     state = hass.states.get(entity_id)
-    hvac_modes = (state.attributes.get("hvac_modes") or []) if state else []
+    if state is not None:
+        published: object = state.attributes.get("hvac_modes")
+    else:
+        registry_entry = er.async_get(hass).async_get(entity_id)
+        capabilities = None if registry_entry is None else registry_entry.capabilities
+        published = None if capabilities is None else capabilities.get("hvac_modes")
+    if not isinstance(published, (list, tuple)):
+        return []
+    return [str(mode) for mode in published]
+
+
+def _heats_only_in_auto(hass: HomeAssistant, entity_id: str) -> bool:
+    """Tell whether AUTO is a TRV's only heating mode; a TRV with no known mode has none."""
+    hvac_modes = _known_hvac_modes(hass, entity_id)
     return device_offers_mode(hvac_modes, HVACMode.AUTO) and not any(
         device_offers_mode(hvac_modes, mode)
         for mode in (HVACMode.HEAT, HVACMode.HEAT_COOL)

@@ -73,11 +73,18 @@ def pass_call_context(source: Entity, target: Entity) -> None:
     """Hand the call ``source`` is answering on to ``target``.
 
     An entity of BT's that acts through the thermostat makes the call it
-    answers the cause of what the thermostat does with it.
+    answers the cause of what the thermostat does with it. When ``source``
+    answers no call, ``target`` answers none either: the call ``target``
+    itself answered a moment ago did not cause what ``source`` asks of it,
+    so it is dropped the way Home Assistant drops a call that is no longer
+    recent.
     """
     context = call_context(source)
     if context is not None:
         target.async_set_context(context)
+    elif call_context(target) is not None:
+        target._context = None
+        target._context_set = None
 
 
 # The leading characters of a ULID, which encode its creation time in
@@ -96,6 +103,7 @@ class CommandContexts:
     def __init__(self) -> None:
         """Start with no cause pending and no context of BT's own."""
         self._pending_origin: Context | None = None
+        self._answered: Context | None = None
         self._own_ids: deque[str] = deque(maxlen=OWN_CONTEXT_MEMORY)
 
     def note_origin(self, origin: Context | None) -> None:
@@ -118,9 +126,11 @@ class CommandContexts:
     def open(self) -> Context:
         """Return the context for the cycle that starts now, and keep it.
 
-        The context is derived from the pending cause, which it consumes.
+        The context is derived from the pending cause, which it consumes
+        and keeps as the cause the cycle answers.
         """
-        context = derive_context(self._pending_origin)
+        self._answered = self._pending_origin
+        context = derive_context(self._answered)
         self._pending_origin = None
         self._own_ids.append(context.id)
         return context
@@ -130,9 +140,31 @@ class CommandContexts:
 
         A pending cause stays pending for the next cycle.
         """
+        self._answered = None
         context = Context()
         self._own_ids.append(context.id)
         return context
+
+    def cause_of(self, context: Context | None) -> Context | None:
+        """Return the cause a write under ``context`` answers, if it answers one.
+
+        A cycle that has to run again, because the write budget deferred a
+        write or a device refused one, hands this cause to its retry. The
+        retry's context then names the cause as its parent, as the cycle's
+        own context does. Home Assistant's logbook reads the user behind a
+        write from that parent alone, so a retry that named the cycle's
+        context instead would no longer lead back to the user.
+
+        The context opened last answers the cause it was derived from, and
+        none when nothing asked for it. An earlier context of BT's own
+        answers none any more. Any other context is a call's or a report's,
+        and so a cause itself.
+        """
+        if context is None:
+            return None
+        if context.id not in self._own_ids:
+            return context
+        return self._answered if context.id == self._own_ids[-1] else None
 
     def __contains__(self, context: object) -> bool:
         """Return whether ``context`` is one BT wrote under."""
