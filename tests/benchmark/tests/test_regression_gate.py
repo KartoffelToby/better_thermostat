@@ -14,7 +14,7 @@ against it.
 
 Each controller holds a recorded floor per dimension, about 0.02 below
 its current mean, so a controller change that costs a few hundredths of
-comfort, valve travel or energy fails the build. The floors ratchet: a
+comfort, actuator wear or energy fails the build. The floors ratchet: a
 floor more than 0.04 below the measured mean fails too, so an
 improvement has to be recorded before the margin it opened can be spent
 again. A candidate that beats the reference in a comfort component fails
@@ -68,11 +68,11 @@ _ROOMS = ROOM_SETS["gate"]
 # recorded about 0.02 below the measured value and rounded down to the
 # hundredth.
 _FLOORS: dict[str, dict[str, float]] = {
-    "mpc": {"overall": 0.61, "comfort": 0.86, "actuator": 0.00, "energy": 0.95},
-    "mpc_v2": {"overall": 0.78, "comfort": 0.90, "actuator": 0.48, "energy": 0.94},
-    "pid": {"overall": 0.82, "comfort": 0.91, "actuator": 0.65, "energy": 0.88},
-    "tpi": {"overall": 0.64, "comfort": 0.69, "actuator": 0.36, "energy": 0.94},
-    "default": {"overall": 0.58, "comfort": 0.35, "actuator": 0.69, "energy": 0.98},
+    "mpc": {"overall": 0.72, "comfort": 0.86, "actuator": 0.33, "energy": 0.95},
+    "mpc_v2": {"overall": 0.84, "comfort": 0.90, "actuator": 0.67, "energy": 0.94},
+    "pid": {"overall": 0.85, "comfort": 0.91, "actuator": 0.75, "energy": 0.88},
+    "tpi": {"overall": 0.73, "comfort": 0.69, "actuator": 0.65, "energy": 0.94},
+    "default": {"overall": 0.64, "comfort": 0.35, "actuator": 0.91, "energy": 0.98},
 }
 
 # A floor further than this below the measured mean is stale and has to
@@ -264,3 +264,16 @@ def test_energy_separates_the_controllers_that_over_heat(
     assert max(means) - min(means) >= 2.0 * _MAX_FLOOR_SLACK
     runs = [s.energy for name in _FLOORS for s in scenario_scores[name].values()]
     assert sum(1 for energy in runs if energy <= 0.0) <= 0.05 * len(runs)
+
+
+def test_the_actuator_score_keeps_a_slope_for_the_controllers_that_move_most(
+    scenario_scores: dict[str, dict[_Run, DimensionScores]],
+) -> None:
+    """MPC and TPI move the valve most; their actuator score still has room both ways.
+
+    A score pinned at 0 would hide a controller that halves its wear.
+    """
+    for name in ("mpc", "tpi"):
+        assert 0.1 < _mean(scenario_scores, name, "actuator") < 0.9, name
+    runs = [s.actuator for name in _FLOORS for s in scenario_scores[name].values()]
+    assert sum(1 for actuator in runs if actuator <= 0.0) <= 0.05 * len(runs)
