@@ -1434,6 +1434,7 @@ def _pace_failed_cycle(
     failures: list[tuple[str, BaseException | bool]],
     dispatched: list[str],
     desired: DesiredState | None,
+    retried: bool,
 ) -> _FailedCycleRun | None:
     """Report a cycle's failures and schedule its retry; return the run.
 
@@ -1449,17 +1450,19 @@ def _pace_failed_cycle(
 
     A clean cycle ends the run once the retry has fired and it controlled
     every TRV that failed in the run, or once the user has set new targets.
-    A clean cycle before the retry fired, one the write budget deferred for
-    instance, never tried the refused write again and keeps the run, and so
-    does one whose decision left a failing TRV unaddressed or left it to the
-    cooling channel. ``desired`` is the decision the cycle ran on, None when
-    the cycle had no shared one.
+    A clean cycle that started before the retry fired, one the write budget
+    deferred for instance, never tried the refused write again and keeps the
+    run, even when the retry fires while it runs, and so does one whose
+    decision left a failing TRV unaddressed or left it to the cooling
+    channel. ``desired`` is the decision the cycle ran on, None when the
+    cycle had no shared one. ``retried`` tells whether the run's retry had
+    fired when the cycle started.
     """
     if not failures:
         if run is None:
             return None
         if run.intent == _user_intent(self) and (
-            not run.retry.done()
+            not retried
             or not all(
                 _controlled_cleanly(self, entity_id, dispatched, desired)
                 for entity_id in run.failing
@@ -1966,6 +1969,7 @@ async def control_queue(self: BetterThermostat) -> None:
                 continue
             else:
                 await self.control_queue_task.get()
+                retried = failed_run is None or failed_run.retry.done()
                 try:
                     self.ignore_states = True
                     self.context = self.command_contexts.open()
@@ -2128,6 +2132,7 @@ async def control_queue(self: BetterThermostat) -> None:
                         failures,
                         controlled_trvs,
                         cycle[1] if cycle is not None else None,
+                        retried,
                     )
 
                     announce_learned_state(self.hass, resolve_unique_id(self))
