@@ -106,7 +106,6 @@ _HELD_VALUE_TOLERANCE_KELVIN: Final = 0.05
 # answer to it.
 _WRITE_ECHO_GRACE_SECONDS: Final = 60
 
-
 def _published_unit(state: State | None) -> str:
     """Return the temperature unit the number publishes, Celsius when it names none."""
     attributes: Mapping[str, object] = state.attributes if state is not None else {}
@@ -193,6 +192,12 @@ def _report_missing_number(
         self.device_name,
         entity_id,
     )
+
+
+def requires_valve_only(adapter: object, /) -> bool:
+    """A Zigbee2MQTT heat command takes this TRV out of manual valve mode."""
+    from ..adapters import mqtt
+    return adapter == mqtt
 
 
 async def maybe_set_external_temperature(
@@ -354,7 +359,6 @@ async def maybe_set_external_temperature(
             ex,
         )
         return False
-
 
 class _Surface:
     """Quirk surface of the module, bound below to each Protocol it implements."""
