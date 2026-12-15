@@ -136,7 +136,8 @@ def test_main_per_scenario_flag_prints_detail_table():
     assert "Per-scenario" in out
     assert "S01_setpoint_step_small" in out
     assert "S02_setpoint_step_large" in out
-    assert "Valve writes per day per TRV" in out
+    assert "Motor starts per day per TRV" in out
+    assert "Radio writes per day per TRV" in out
 
 
 @pytest.mark.slow
@@ -351,7 +352,8 @@ def test_main_seeds_prints_the_mean_and_the_spread():
     assert rc == 0
     assert "mean of 2 noise seeds" in out
     assert "Per-scenario spread (max − min) over 2 seeds" in out
-    assert "Valve writes per day per TRV, mean of 2 noise seeds" in out
+    assert "Motor starts per day per TRV, mean of 2 noise seeds" in out
+    assert "Radio writes per day per TRV, mean of 2 noise seeds" in out
 
 
 @pytest.mark.parametrize(
