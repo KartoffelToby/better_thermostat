@@ -221,19 +221,23 @@ class VirtualClock(Protocol):
 
 @contextlib.contextmanager
 def advance_on_timers(clock: VirtualClock):
-    """Advance ``clock`` by every Home Assistant timer wait as it fires.
+    """Advance ``clock`` to the deadline of every Home Assistant timer wait as it fires.
 
     A test running the entity on virtual time advances the clock by each
     ``asyncio.sleep``. A wait on Home Assistant's timer fires compressed,
-    so the clock moves on by the full delay when the wait fires.
+    so the clock moves on to the wait's deadline when the wait fires: the
+    time it was started at plus its full delay. Waits that overlap, such as
+    a cycle's settle inside a write watchdog's window, are counted once that
+    way, and a clock already past the deadline stays where it is.
     """
     compressed_call_later = clock_module.async_call_later
 
     def virtual_call_later(hass, delay, action):
+        due = clock.t + max(delay or 0, 0)
+
         @callback
         def _fire(now):
-            if delay and delay > 0:
-                clock.t += delay
+            clock.t = max(clock.t, due)
             action(now)
 
         return compressed_call_later(hass, delay, _fire)
@@ -965,6 +969,27 @@ async def wait_for(hass, predicate, timeout_seconds=10.0) -> bool:
         await asyncio.sleep(0)
         await hass.async_block_till_done()
     return predicate()
+
+
+async def writes_confirmed(hass, bt: BetterThermostat) -> bool:
+    """Wait until the room is at rest and every TRV has confirmed its writes.
+
+    A setpoint or mode a device reports before then counts as Better
+    Thermostat's own write coming back, not as a turn at the device. The
+    confirmation ends a settle window after the device's report, which a
+    slow runner can still find open once the control cycle has ended, so a
+    test that lets a device report a turn waits for this first.
+    """
+    return await wait_for(
+        hass,
+        lambda: (
+            not bt.ignore_states
+            and all(
+                trv.system_mode_received and trv.target_temperature_received
+                for trv in bt.real_trvs.values()
+            )
+        ),
+    )
 
 
 async def wait_for_startup(

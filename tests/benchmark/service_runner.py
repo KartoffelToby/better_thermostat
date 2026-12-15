@@ -39,7 +39,7 @@ import sys
 from .adapters.base import ControllerAdapter
 from .adapters.oracle import IdealOracleAdapter
 from .bootstrap import CONFIDENCE, ClusteredBootstrap
-from .metrics import MetricValues, TimeSeries, compute_metrics
+from .metrics import MetricValues, TimeSeries, ValveState, compute_metrics, valve_state
 from .plant import PlantParams
 from .reporter import render_comparison
 from .runner import (
@@ -172,18 +172,28 @@ def day_metrics(
 
     A day opens at midnight, between the setpoint's moves, so it scores no
     settling. ``plant`` gives the room the energy score's yardstick needs.
+
+    A day runs to the next midnight: the step its last sample starts is
+    its own. Its valve starts where the day before left it, so a move at
+    midnight is travel and a write of the day it happens on.
     """
     out: list[MetricValues] = []
+    valves: ValveState | None = None
     for day in range(days):
         start = day * SECONDS_PER_DAY
+        end = start + SECONDS_PER_DAY
+        hours = series.window(start, end)
         out.append(
             compute_metrics(
-                series.window(start, start + SECONDS_PER_DAY),
+                hours,
                 start,
                 scores_settling=False,
                 losses=plant,
+                end_s=end,
+                before=valves,
             )
         )
+        valves = valve_state(hours, valves)
     return out
 
 

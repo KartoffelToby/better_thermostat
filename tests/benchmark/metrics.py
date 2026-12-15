@@ -43,9 +43,10 @@ class TimeSeries:
         ------
         ValueError
             If the five numeric sequences differ in length, ``window_open``
-            is neither empty nor of their length, a numeric sequence
-            contains non-finite values, or ``t_s`` is not strictly
-            increasing.
+            is neither empty nor of their length, the rows of
+            ``valve_percent_per_trv`` do not hold one command for each of
+            the same valves, a numeric sequence contains non-finite values,
+            or ``t_s`` is not strictly increasing.
         """
         lengths = {
             len(self.t_s),
@@ -63,6 +64,12 @@ class TimeSeries:
         ):
             raise ValueError(
                 "TimeSeries.valve_percent_per_trv must be empty or as long as t_s"
+            )
+        widths = {len(row) for row in self.valve_percent_per_trv}
+        if len(widths) > 1 or 0 in widths:
+            raise ValueError(
+                "TimeSeries.valve_percent_per_trv rows must hold one command "
+                "for each of the same valves"
             )
         for name in (
             "t_s",
@@ -181,6 +188,35 @@ class MetricValues:
     held_offset_K: float
 
 
+@dataclass(frozen=True)
+class ValveState:
+    """Where a run's valves stand after a stretch of it (:func:`valve_state`).
+
+    A span cut out of a longer run, such as a day of service, starts its
+    valve travel, writes and cycles from the state the samples before it
+    left.
+
+    Attributes
+    ----------
+    valve_percent : float
+        The last sample's command, the mean where the TRVs got their own.
+    per_trv : tuple[float, ...]
+        The last sample's command per TRV; one entry where they shared it.
+    last_sent : tuple[int | None, ...]
+        The whole percent each TRV last received in a valve write, which
+        an open window at the last sample leaves further back; ``None``
+        before a TRV's first.
+    direction : int
+        The direction ``valve_percent`` last moved in: 1 up, -1 down, 0
+        before its first move.
+    """
+
+    valve_percent: float
+    per_trv: tuple[float, ...]
+    last_sent: tuple[int | None, ...]
+    direction: int
+
+
 def _compute_overshoot(
     series: TimeSeries, transient_start_s: float
 ) -> tuple[float, float]:
@@ -249,7 +285,8 @@ def _compute_settling_error_K_h(
     the window opened and ``W`` its length: a deviation as the setpoint
     moves weighs nothing, one at the window's close weighs fully. Each
     sample holds for the interval it starts, as in the discomfort
-    integral, and is weighted at that interval's middle.
+    integral, and is weighted at that interval's middle. Where the window
+    opens between two samples, the earlier one holds from the opening on.
     """
     first, end = _settling_window(series, transient_start_s)
     if first >= len(series.t_s):
@@ -258,8 +295,10 @@ def _compute_settling_error_K_h(
     window_s = close - transient_start_s
     if window_s <= 0.0:
         return 0.0
+    opens_between_samples = first > 0 and series.t_s[first] > transient_start_s
+    held_from = first - 1 if opens_between_samples else first
     total = 0.0
-    for i in range(first, min(end, len(series.t_s) - 1)):
+    for i in range(held_from, min(end, len(series.t_s) - 1)):
         beyond = abs(series.T_room[i] - series.T_setpoint[i]) - band_K
         if beyond <= 0.0:
             continue
@@ -310,18 +349,33 @@ def _compute_rmse(series: TimeSeries, transient_start_s: float) -> float:
     return math.sqrt(sum(errs) / len(errs))
 
 
-def _compute_valve_cycles(series: TimeSeries) -> int:
-    """Count valve-direction reversals across the run."""
+def _cycles(commands: Sequence[float], direction: int = 0) -> tuple[int, int]:
+    """Count the direction reversals over ``commands``; return the last direction too.
+
+    ``direction`` is the direction the valve last moved in before them.
+    """
     cycles = 0
-    last_direction = 0
-    for i in range(1, len(series.valve_percent)):
-        delta = series.valve_percent[i] - series.valve_percent[i - 1]
-        direction = 1 if delta > 0.5 else (-1 if delta < -0.5 else 0)
-        if direction != 0 and last_direction not in (0, direction):
+    for i in range(1, len(commands)):
+        delta = commands[i] - commands[i - 1]
+        move = 1 if delta > 0.5 else (-1 if delta < -0.5 else 0)
+        if move != 0 and direction not in (0, move):
             cycles += 1
-        if direction != 0:
-            last_direction = direction
-    return cycles
+        if move != 0:
+            direction = move
+    return cycles, direction
+
+
+def _shared_commands(series: TimeSeries, before: ValveState | None) -> Sequence[float]:
+    """Return the run's commands, after the last one of ``before``."""
+    if before is None:
+        return series.valve_percent
+    return [before.valve_percent, *series.valve_percent]
+
+
+def _compute_valve_cycles(series: TimeSeries, before: ValveState | None = None) -> int:
+    """Count valve-direction reversals across the run, which follows ``before``."""
+    direction = 0 if before is None else before.direction
+    return _cycles(_shared_commands(series, before), direction)[0]
 
 
 def _compute_integral_valve(series: TimeSeries) -> float:
@@ -336,7 +390,17 @@ def _compute_integral_valve(series: TimeSeries) -> float:
     return total
 
 
-def _compute_delivered_heat(series: TimeSeries) -> float:
+def _interval_ends(series: TimeSeries, end_s: float | None) -> Sequence[float]:
+    """Return the end of the interval each sample starts, in seconds.
+
+    A sample holds until the next one. The last one holds until ``end_s``;
+    with ``None`` the run ends on it and it starts no interval.
+    """
+    ends = series.t_s[1:]
+    return ends if end_s is None else [*ends, end_s]
+
+
+def _compute_delivered_heat(series: TimeSeries, end_s: float | None = None) -> float:
     """Left-endpoint integral of heat_to_room_K_per_min over time (units: K).
 
     Each sample holds the rate at the start of its step, which is the rate
@@ -347,6 +411,8 @@ def _compute_delivered_heat(series: TimeSeries) -> float:
     ----------
     series : TimeSeries
         Recorded run whose ``heat_to_room_K_per_min`` samples are summed.
+    end_s : float | None
+        End of the step the last sample starts (:func:`_interval_ends`).
 
     Returns
     -------
@@ -354,12 +420,10 @@ def _compute_delivered_heat(series: TimeSeries) -> float:
         Heat delivered to the room over the run, as the room-air
         temperature rise it would cause without losses, in K.
     """
-    if len(series.t_s) < 2:
-        return 0.0
     total = 0.0
-    for i in range(1, len(series.t_s)):
-        dt_min = (series.t_s[i] - series.t_s[i - 1]) / 60.0
-        total += series.heat_to_room_K_per_min[i - 1] * dt_min
+    for i, seg_end in enumerate(_interval_ends(series, end_s)):
+        dt_min = (seg_end - series.t_s[i]) / 60.0
+        total += series.heat_to_room_K_per_min[i] * dt_min
     return total
 
 
@@ -386,7 +450,9 @@ def _compute_setpoint_imbalance_K_h(
     return above_K_h, below_K_h
 
 
-def _compute_discomfort_K_h(series: TimeSeries, transient_start_s: float) -> float:
+def _compute_discomfort_K_h(
+    series: TimeSeries, transient_start_s: float, end_s: float | None = None
+) -> float:
     """Return ∫max(|T − SP| − COMFORT_BAND_K, 0) dt in K·h over the transient phase.
 
     Parameters
@@ -395,6 +461,8 @@ def _compute_discomfort_K_h(series: TimeSeries, transient_start_s: float) -> flo
         Recorded run.
     transient_start_s : float
         Start of the scored phase in seconds.
+    end_s : float | None
+        End of the step the last sample starts (:func:`_interval_ends`).
 
     Returns
     -------
@@ -402,14 +470,13 @@ def _compute_discomfort_K_h(series: TimeSeries, transient_start_s: float) -> flo
         Deviation beyond the comfort band, integrated in K·h.
     """
     total = 0.0
-    for i in range(1, len(series.t_s)):
-        seg_end = series.t_s[i]
+    for i, seg_end in enumerate(_interval_ends(series, end_s)):
         if seg_end <= transient_start_s:
             continue
-        seg_start = max(series.t_s[i - 1], transient_start_s)
+        seg_start = max(series.t_s[i], transient_start_s)
         # Each sample is recorded before the plant advances, so it holds
         # for the interval it starts, as in the delivered-heat integral.
-        beyond = abs(series.T_room[i - 1] - series.T_setpoint[i - 1]) - COMFORT_BAND_K
+        beyond = abs(series.T_room[i] - series.T_setpoint[i]) - COMFORT_BAND_K
         if beyond > 0.0:
             total += beyond * (seg_end - seg_start) / 3600.0
     return total
@@ -430,23 +497,46 @@ def _travel(commands: Sequence[float]) -> float:
     return sum(abs(commands[i] - commands[i - 1]) for i in range(1, len(commands)))
 
 
-def _compute_total_valve_travel(series: TimeSeries) -> float:
+def _commands_per_trv(
+    series: TimeSeries, before: ValveState | None = None
+) -> list[tuple[float, ...]]:
+    """Return each TRV's commands over the run, after its last one of ``before``.
+
+    The shared commands where the TRVs got no commands of their own.
+    """
+    if series.valve_percent_per_trv:
+        per_trv = list(zip(*series.valve_percent_per_trv, strict=True))
+    else:
+        per_trv = [tuple(series.valve_percent)]
+    if before is None:
+        return per_trv
+    return [
+        (last, *commands)
+        for last, commands in zip(before.per_trv, per_trv, strict=True)
+    ]
+
+
+def _compute_total_valve_travel(
+    series: TimeSeries, before: ValveState | None = None
+) -> float:
     """Σ|Δu_pct| over the whole run — actuator-wear/battery proxy.
 
     Where the TRVs of a group got commands of their own, the mean of each
     TRV's travel, so that valves moving against each other are counted.
+    With ``before``, each valve starts from its last command there.
     """
-    if len(series.valve_percent) < 2:
-        return 0.0
-    if series.valve_percent_per_trv:
-        per_trv = list(zip(*series.valve_percent_per_trv, strict=True))
-        return sum(_travel(commands) for commands in per_trv) / len(per_trv)
-    return _travel(series.valve_percent)
+    per_trv = _commands_per_trv(series, before)
+    return sum(_travel(commands) for commands in per_trv) / len(per_trv)
 
 
-def _writes(commands: Sequence[float], window: Sequence[bool]) -> int:
-    """Count the samples whose rounded command differs from the last one sent."""
-    last_sent: int | None = None
+def _writes(
+    commands: Sequence[float], window: Sequence[bool], last_sent: int | None = None
+) -> tuple[int, int | None]:
+    """Count the samples whose rounded command differs from the last one sent.
+
+    ``last_sent`` is the command sent last before them. Returns the count
+    and the command sent last after them.
+    """
     writes = 0
     for percent, window_open in zip(commands, window, strict=True):
         if window_open:
@@ -455,10 +545,25 @@ def _writes(commands: Sequence[float], window: Sequence[bool]) -> int:
         if last_sent is not None and command != last_sent:
             writes += 1
         last_sent = command
-    return writes
+    return writes, last_sent
 
 
-def _compute_valve_writes(series: TimeSeries) -> float:
+def _writes_per_trv(
+    series: TimeSeries, before: ValveState | None
+) -> list[tuple[int, int | None]]:
+    """Return :func:`_writes` of each TRV over the run, which follows ``before``."""
+    window = series.window_open or [False] * len(series.valve_percent)
+    per_trv = _commands_per_trv(series)
+    sent = [None] * len(per_trv) if before is None else before.last_sent
+    return [
+        _writes(commands, window, last_sent)
+        for commands, last_sent in zip(per_trv, sent, strict=True)
+    ]
+
+
+def _compute_valve_writes(
+    series: TimeSeries, before: ValveState | None = None
+) -> float:
     """Count the valve writes one TRV receives over the run.
 
     Better Thermostat writes a direct-valve command as a whole percent and
@@ -474,24 +579,35 @@ def _compute_valve_writes(series: TimeSeries) -> float:
     ----------
     series : TimeSeries
         Recorded run.
+    before : ValveState | None
+        Where the valves stood before the run. The reference is then the
+        command last sent there, and the first sample counts.
 
     Returns
     -------
     float
         Number of valve writes per TRV.
     """
-    window = series.window_open or [False] * len(series.valve_percent)
-    if series.valve_percent_per_trv:
-        per_trv = list(zip(*series.valve_percent_per_trv, strict=True))
-        return sum(_writes(commands, window) for commands in per_trv) / len(per_trv)
-    return float(_writes(series.valve_percent, window))
+    per_trv = _writes_per_trv(series, before)
+    return sum(writes for writes, _ in per_trv) / len(per_trv)
 
 
-def _per_day(count: float, series: TimeSeries) -> float:
+def valve_state(series: TimeSeries, before: ValveState | None = None) -> ValveState:
+    """Return where the valves stand after ``series``, which follows ``before`` in its run."""
+    direction = 0 if before is None else before.direction
+    return ValveState(
+        valve_percent=series.valve_percent[-1],
+        per_trv=tuple(commands[-1] for commands in _commands_per_trv(series)),
+        last_sent=tuple(sent for _, sent in _writes_per_trv(series, before)),
+        direction=_cycles(_shared_commands(series, before), direction)[1],
+    )
+
+
+def _per_day(count: float, duration_s: float) -> float:
     """Scale ``count`` from the run's length to one day."""
-    if len(series.t_s) < 2:
+    if duration_s <= 0.0:
         return 0.0
-    return count * 86400.0 / (series.t_s[-1] - series.t_s[0])
+    return count * 86400.0 / duration_s
 
 
 def compute_metrics(
@@ -499,6 +615,9 @@ def compute_metrics(
     transient_start_s: float,
     scores_settling: bool = True,
     losses: RoomLosses | None = None,
+    *,
+    end_s: float | None = None,
+    before: ValveState | None = None,
 ) -> MetricValues:
     """Compute all defined metrics for a single time-series.
 
@@ -506,35 +625,51 @@ def compute_metrics(
     move of the setpoint, so that its settling is scored. ``losses`` is the
     room the run heated; the energy score's yardstick
     (:func:`plant.heat_to_hold_warmer_K`) needs it.
+
+    ``end_s`` and ``before`` score a span cut out of a longer run, such as
+    a day of service. ``end_s`` is the end of the step the span's last
+    sample starts: delivered heat and discomfort count that step, and the
+    durations run to it. ``before`` is where the valves stood when the
+    span opened (:func:`valve_state`): valve travel, writes and cycles
+    start from it, and nothing else reads it.
+
+    Raises
+    ------
+    ValueError
+        If ``end_s`` lies before the last sample.
     """
+    if end_s is not None and series.t_s and end_s < series.t_s[-1]:
+        raise ValueError(
+            f"end_s must not lie before the last sample, got {end_s} < {series.t_s[-1]}"
+        )
+    end = (series.t_s[-1] if end_s is None else end_s) if series.t_s else 0.0
+    duration_s = end - series.t_s[0] if series.t_s else 0.0
     over, under = _compute_overshoot(series, transient_start_s)
     above_K_h, below_K_h = _compute_setpoint_imbalance_K_h(series, transient_start_s)
-    writes = _compute_valve_writes(series)
+    writes = _compute_valve_writes(series, before)
     return MetricValues(
         max_overshoot_K=over,
         max_undershoot_K=under,
         settling_time_min=_compute_settling(series, transient_start_s),
         steady_state_error_K=_compute_steady_state(series, transient_start_s),
         rmse_tracking_K=_compute_rmse(series, transient_start_s),
-        valve_cycle_count=_compute_valve_cycles(series),
+        valve_cycle_count=_compute_valve_cycles(series, before),
         integral_valve_percent_minutes=_compute_integral_valve(series),
-        delivered_heat_K=_compute_delivered_heat(series),
+        delivered_heat_K=_compute_delivered_heat(series, end_s),
         heat_per_kelvin_K=(
-            heat_to_hold_warmer_K(losses, (series.t_s[-1] - series.t_s[0]) / 60.0)
+            heat_to_hold_warmer_K(losses, duration_s / 60.0)
             if series.t_s and losses is not None
             else 0.0
         ),
-        total_valve_travel_percent=_compute_total_valve_travel(series),
+        total_valve_travel_percent=_compute_total_valve_travel(series, before),
         valve_write_count=writes,
-        valve_writes_per_day=_per_day(writes, series),
-        run_duration_h=(
-            (series.t_s[-1] - series.t_s[0]) / 3600.0 if series.t_s else 0.0
-        ),
+        valve_writes_per_day=_per_day(writes, duration_s),
+        run_duration_h=duration_s / 3600.0,
         time_above_setpoint_K_h=above_K_h,
         time_below_setpoint_K_h=below_K_h,
-        discomfort_K_h=_compute_discomfort_K_h(series, transient_start_s),
+        discomfort_K_h=_compute_discomfort_K_h(series, transient_start_s, end_s),
         transient_duration_h=(
-            max(0.0, series.t_s[-1] - transient_start_s) / 3600.0 if series.t_s else 0.0
+            max(0.0, end - transient_start_s) / 3600.0 if series.t_s else 0.0
         ),
         valve_sweet_spot_residency_percent=_compute_valve_sweet_spot_residency(series),
         settling_scored=scores_settling,

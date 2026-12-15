@@ -269,11 +269,49 @@ def group_holding_state(
     the heat jump past what the room needs as its TRV opens, the TRVs whose
     deadband is that high stay shut and the others hold the room alone:
     the highest deadband first, then the next lower one with them, until
-    the open TRVs hold the room. Where no
-    command holds ``T_room``, the state is where the fully open or the
-    closed valves leave the room, as :func:`plant.holding_state` does for
-    one radiator.
+    the open TRVs hold the room. Water colder than the room takes heat out
+    of it, so opening the TRVs also holds a room that gains more than it
+    loses. Where no command holds ``T_room``, the state is where the fully
+    open or the closed valves leave the room, whichever is nearer, as
+    :func:`plant.holding_state` does for one radiator.
     """
+    return _holding_state(
+        group, T_room, T_outdoor, flow_temperature, Q_K_per_min, one_command=False
+    )
+
+
+def shared_holding_state(
+    group: TrvGroup,
+    T_room: float,
+    T_outdoor: float,
+    flow_temperature: float | None = None,
+    Q_K_per_min: float = 0.0,
+) -> tuple[MultiTrvPlantState, float]:
+    """Return the steady state one command to every TRV holds, and that command.
+
+    The state a controller of the group can keep, which sends its one
+    command to each TRV: :func:`group_holding_state` where that leaves no
+    TRV shut on its own. Where a deadband makes the heat jump past what
+    the room needs as its TRV opens, no command holds ``T_room``: the
+    state is the one the last command below that deadband holds or the
+    one the deadband itself holds, whichever leaves the room nearer
+    ``T_room``.
+    """
+    state, commands = _holding_state(
+        group, T_room, T_outdoor, flow_temperature, Q_K_per_min, one_command=True
+    )
+    return state, commands[0]
+
+
+def _holding_state(
+    group: TrvGroup,
+    T_room: float,
+    T_outdoor: float,
+    flow_temperature: float | None,
+    Q_K_per_min: float,
+    one_command: bool,
+) -> tuple[MultiTrvPlantState, tuple[float, ...]]:
+    """Return :func:`group_holding_state`, or with ``one_command`` :func:`shared_holding_state`."""
     p = group.plant
     T_water = p.T_water if flow_temperature is None else flow_temperature
     rc3 = p.tau_wall_min > 0.0
@@ -300,39 +338,57 @@ def group_holding_state(
             total += c * g / (1.0 + g)
         return total
 
-    def _holding(shut: list[bool]) -> list[float]:
-        # The least command whose heat covers what the room needs.
-        low, high = 0.0, 100.0
-        for _ in range(60):
-            mid = (low + high) / 2.0
-            if _transfer(_commands(mid, shut)) * (T_water - T_room) < needed:
-                low = mid
-            else:
-                high = mid
-        return _commands(high, shut)
-
     def _held(commands: list[float]) -> float:
         transfer = _transfer(commands)
         return (
             transfer * T_water + loss_share * T_outdoor + Q_K_per_min * p.tau_room_min
         ) / (transfer + loss_share)
 
-    if needed <= 0.0:
-        commands = _commands(0.0, nothing_shut)
-    elif (
-        T_water <= T_room
-        or _transfer(_commands(100.0, nothing_shut)) * (T_water - T_room) < needed
-    ):
-        commands = _commands(100.0, nothing_shut)
+    closed = _commands(0.0, nothing_shut)
+    opened = _commands(100.0, nothing_shut)
+    # Water colder than the room at rest takes heat out of it: opening a
+    # valve then cools the room, and the room needs less than no heat.
+    cools = _held(opened) < _held(closed)
+
+    def _short(commands: list[float]) -> bool:
+        # Whether the valves have to open further to bring the room to T_room.
+        surplus = _transfer(commands) * (T_water - T_room) - needed
+        return surplus > 0.0 if cools else surplus < 0.0
+
+    def _around(shut: list[bool]) -> tuple[list[float], list[float]]:
+        # The last command that leaves the room short of T_room, and the
+        # least that brings it there.
+        low, high = 0.0, 100.0
+        for _ in range(60):
+            mid = (low + high) / 2.0
+            if _short(_commands(mid, shut)):
+                low = mid
+            else:
+                high = mid
+        return _commands(low, shut), _commands(high, shut)
+
+    def _holds(commands: list[float]) -> bool:
+        return math.isclose(_held(commands), T_room, abs_tol=1e-6)
+
+    if not _short(closed):
+        commands = closed
+    elif _short(opened):
+        commands = opened
     else:
-        commands = _holding(nothing_shut)
-        for threshold in sorted({d for d in deadbands if d > 0.0}, reverse=True):
-            if math.isclose(_held(commands), T_room, abs_tol=1e-6):
-                break
-            shut = [deadband >= threshold for deadband in deadbands]
-            if _transfer(_commands(100.0, shut)) * (T_water - T_room) < needed:
-                break
-            commands = _holding(shut)
+        below, commands = _around(nothing_shut)
+        if one_command:
+            if not _holds(commands) and abs(_held(below) - T_room) < abs(
+                _held(commands) - T_room
+            ):
+                commands = below
+        else:
+            for threshold in sorted({d for d in deadbands if d > 0.0}, reverse=True):
+                if _holds(commands):
+                    break
+                shut = [deadband >= threshold for deadband in deadbands]
+                if _short(_commands(100.0, shut)):
+                    break
+                _, commands = _around(shut)
     held = _held(commands)
     if math.isclose(held, T_room, abs_tol=1e-6):
         held = T_room

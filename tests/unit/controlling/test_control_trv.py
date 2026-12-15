@@ -2729,10 +2729,14 @@ class TestValveWriteResult:
 
         assert calls == 0
         assert "bt_budget_retry_climate.trv1" not in task_names
+        # Only the integration's own warnings count: asyncio's warning about
+        # a slow step names this test, whose name carries the word as well.
         warnings = [
             r
             for r in caplog.records
-            if r.levelname == "WARNING" and "disabled" in r.getMessage()
+            if r.levelname == "WARNING"
+            and r.name.startswith("custom_components.better_thermostat")
+            and "disabled" in r.getMessage()
         ]
         assert len(warnings) == 1
         assert self.OPENING in warnings[0].getMessage()

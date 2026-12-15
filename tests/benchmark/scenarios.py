@@ -64,8 +64,9 @@ class ScenarioConfig:
     # The temperature the room has been held at before the run. The run
     # starts from the steady state that holds it at the initial outdoor
     # temperature. ``None`` holds the initial setpoint, and the controller
-    # starts as one that has held it; a room held elsewhere starts the
-    # controller cold.
+    # starts as one that has held it for a day. Any temperature named here
+    # starts the controller cold, the initial setpoint's own value too
+    # (``runner.starts_holding``): omit the field to get the day of holding.
     initial_room_temperature: float | None = None
 
     # --- Optional disturbance and sensor schedules ---

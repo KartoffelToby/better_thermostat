@@ -318,8 +318,10 @@ def held_room_temperature(scenario: ScenarioConfig) -> float:
 def starts_holding(scenario: ScenarioConfig) -> bool:
     """Return whether the controller starts as one that has held the room.
 
-    It has when the room starts at the initial setpoint; a room held at
-    another temperature (a cold start) starts the controller cold.
+    It has when the scenario names no ``initial_room_temperature``: the
+    room then starts at the initial setpoint. A scenario that names one
+    starts the controller cold, also where it names the setpoint itself;
+    a scenario author omits the field to get the day of holding.
     """
     return scenario.initial_room_temperature is None
 
@@ -489,14 +491,28 @@ def start_holding(
 HOLDING_DAY_S = 24 * 3600.0
 
 
-def _divides_the_holding_day(step_s: float) -> bool:
-    """Return whether a whole number of ``step_s`` steps makes the day of holding.
+def _holding_steps(step_s: float) -> int | None:
+    """Return how many ``step_s`` steps make the day of holding, or ``None``.
 
-    Only then does the scenario start on the controller's clock where its
-    day of holding ended.
+    ``None`` where no whole number of steps does, which includes a step
+    that is not finite or too small to count the day in. Only a whole
+    number lets the scenario start on the controller's clock where its day
+    of holding ended.
     """
-    steps = round(HOLDING_DAY_S / step_s)
-    return steps >= 1 and math.isclose(steps * step_s, HOLDING_DAY_S, abs_tol=1e-6)
+    if not math.isfinite(step_s) or step_s <= 0.0:
+        return None
+    quotient = HOLDING_DAY_S / step_s
+    if not math.isfinite(quotient):
+        return None
+    steps = round(quotient)
+    if steps >= 1 and math.isclose(steps * step_s, HOLDING_DAY_S, abs_tol=1e-6):
+        return steps
+    return None
+
+
+def _divides_the_holding_day(step_s: float) -> bool:
+    """Return whether a whole number of ``step_s`` steps makes the day of holding."""
+    return _holding_steps(step_s) is not None
 
 
 def _held_inputs(scenario: ScenarioConfig) -> ScenarioConfig:
@@ -591,7 +607,15 @@ def hold_a_day(
 
     Returns how far the room is from the setpoint when the day ends, in K:
     the offset the controller's own equilibrium has after a day.
+
+    Raises
+    ------
+    ValueError
+        If ``step_s`` does not divide the day of holding.
     """
+    steps = _holding_steps(step_s)
+    if steps is None:
+        raise ValueError(f"step_s must divide the day of holding, got {step_s}")
     held = _held_inputs(scenario)
     facade, holding_valve_percent = start(held)
     _drive_adapter(
@@ -599,7 +623,10 @@ def hold_a_day(
         facade,
         held,
         step_s,
-        HOLDING_DAY_S - step_s,
+        # The last of the day's steps starts one step before its end. The
+        # count, not the day's length, sets it: a step a rounding error
+        # longer than a whole part of the day would lose the last one.
+        (steps - 1) * step_s,
         handle_controller_restart=False,
         learned_sensor=learned_sensor,
         nominal_flow_temperature=nominal_flow_temperature,
@@ -675,7 +702,7 @@ def _drive_adapter(
     T_room_list: list[float] = []
     T_setpoint_list: list[float] = []
     valve_percent_list: list[float] = []
-    per_trv_list: list[tuple[float, ...]] = []
+    per_trv_list: list[tuple[float, ...] | None] = []
     window_open_list: list[bool] = []
     heat_to_room_list: list[float] = []
 
@@ -802,8 +829,7 @@ def _drive_adapter(
         T_room_list.append(facade.T_room)
         T_setpoint_list.append(target)
         valve_percent_list.append(valve_percent)
-        if per_trv is not None:
-            per_trv_list.append(tuple(per_trv))
+        per_trv_list.append(None if per_trv is None else tuple(per_trv))
         window_open_list.append(window_open)
         heat_to_room_list.append(facade.heat_to_room_K_per_min)
 
@@ -827,8 +853,25 @@ def _drive_adapter(
         valve_percent=valve_percent_list,
         heat_to_room_K_per_min=heat_to_room_list,
         window_open=window_open_list,
-        valve_percent_per_trv=per_trv_list,
+        valve_percent_per_trv=_rows_per_trv(valve_percent_list, per_trv_list),
     )
+
+
+def _rows_per_trv(
+    shared: Sequence[float], individual: Sequence[tuple[float, ...] | None]
+) -> list[tuple[float, ...]]:
+    """Return each step's command per TRV, or no rows for a run of shared commands.
+
+    ``individual`` holds a step's commands where the TRVs got their own,
+    else ``None``: every TRV then got the step's ``shared`` command.
+    """
+    n_trvs = next((len(row) for row in individual if row is not None), None)
+    if n_trvs is None:
+        return []
+    return [
+        (command,) * n_trvs if row is None else row
+        for command, row in zip(shared, individual, strict=True)
+    ]
 
 
 def run_scenario(
@@ -902,21 +945,23 @@ def run_from_holding(
     Raises
     ------
     ValueError
-        If ``step_s`` is not positive, or the scenario starts with a day of
-        holding that ``step_s`` does not divide.
+        If ``step_s`` is not finite and positive, or the scenario starts
+        with a day of holding that ``step_s`` does not divide.
     """
-    if step_s <= 0.0:
-        raise ValueError("step_s must be > 0")
+    if not math.isfinite(step_s) or step_s <= 0.0:
+        raise ValueError(f"step_s must be finite and > 0, got {step_s}")
     clock_offset_s = 0.0
     holds = starts_holding(scenario) and not observes_the_run(adapter)
-    if holds and not _divides_the_holding_day(step_s):
-        raise ValueError(f"step_s must divide the day of holding, got {step_s}")
     held_offset_K = 0.0
     if holds:
+        steps = _holding_steps(step_s)
+        if steps is None:
+            raise ValueError(f"step_s must divide the day of holding, got {step_s}")
         held_offset_K = hold_a_day(
             adapter, scenario, start, nominal_flow_temperature, step_s, learned_sensor
         )
-        clock_offset_s = HOLDING_DAY_S
+        # One step after the last call of the day of holding.
+        clock_offset_s = steps * step_s
     facade, holding_valve_percent = start(scenario)
     series = _drive_adapter(
         adapter,
@@ -1137,6 +1182,7 @@ def _run_cells(
         unique,
         lambda missing: _compute_cells(missing, jobs),
         lambda cell: oracle_objective(cell.controller) is not None,
+        result_type=ScenarioResult,
     )
 
 
@@ -1446,8 +1492,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     profile = PROFILES[args.profile]
-    if args.step_s <= 0.0:
-        print("--step-s must be > 0", file=sys.stderr)
+    if not math.isfinite(args.step_s) or args.step_s <= 0.0:
+        print("--step-s must be finite and > 0", file=sys.stderr)
         return 2
     if not 1 <= args.seeds <= MAX_SEEDS:
         print(
@@ -1523,7 +1569,9 @@ def main(argv: list[str] | None = None) -> int:
             else ADAPTER_FACTORIES.keys()
         )
     )
-    scenarios = args.scenario or list(ALL_SCENARIOS.keys())
+    # A scenario named twice is one scenario: a second column of the same
+    # runs would weigh it double and narrow the interval without evidence.
+    scenarios = list(dict.fromkeys(args.scenario)) or list(ALL_SCENARIOS.keys())
 
     # Validate names before any filtering indexes into the registries.
     for c in controllers:

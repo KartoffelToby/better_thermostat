@@ -39,6 +39,7 @@ from .conftest import (
     setup_entry,
     wait_for,
     wait_for_startup,
+    writes_confirmed,
 )
 from .device_profiles import SHELLY_BLU_VALVE_TRV, TRV_ID, VALVE_TRV, OffsetChannel
 from .setup_mode import open_full_user_form
@@ -216,14 +217,14 @@ async def test_blu_thermostat_control_keeps_commands_and_device_reports(hass, fa
         assert await wait_for(hass, lambda: fake_trv.hvac_mode == mode)
         assert fake_trv.set_hvac_mode_calls[-1] == mode
         await hass.async_block_till_done()
-        assert await wait_for(hass, lambda: not bt.ignore_states)
+        assert await writes_confirmed(hass, bt)
 
     fake_trv._attr_native_target_temperature = 25.0
     fake_trv.async_set_context(Context())
     fake_trv.async_write_ha_state()
     assert await wait_for(hass, lambda: bt.heat_target_temperature == 25.0)
     await hass.async_block_till_done()
-    assert await wait_for(hass, lambda: not bt.ignore_states)
+    assert await writes_confirmed(hass, bt)
     fake_trv._attr_hvac_mode = HVACMode.OFF
     fake_trv.async_set_context(Context())
     fake_trv.async_write_ha_state()

@@ -34,9 +34,12 @@ from ..utils.helpers import (
     find_child_lock_entity,
     find_device_entity,
     is_sibling_entry,
+    remote_sensing_entity,
 )
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from homeassistant.core import State
 
 _LOGGER = logging.getLogger(__name__)
@@ -189,6 +192,31 @@ async def _reset_offset(
     return True
 
 
+def _remote_sensing_read(
+    self: ModelFixHost, entity_id: str
+) -> tuple[str, datetime | None] | None:
+    """Return a TRV's remote-sensing sensor and when its state last updated.
+
+    Parameters
+    ----------
+    self : ModelFixHost
+        The thermostat.
+    entity_id : str
+        The TRV.
+
+    Returns
+    -------
+    tuple[str, datetime | None] | None
+        The sensor and the last update of its state, None for a sensor
+        without a state. None for a TRV without such a sensor.
+    """
+    sensor = remote_sensing_entity(self.hass, entity_id)
+    if sensor is None:
+        return None
+    state = self.hass.states.get(sensor)
+    return sensor, None if state is None else state.last_updated
+
+
 async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
     """Run initial tweaks for the device.
 
@@ -198,10 +226,12 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
     Raises
     ------
     OffsetResetNotSentError
-        When the offset reset is not taken, because the offset entity is
-        unavailable or the device refuses the write, and the TRV is
-        calibrated through its offset or ignores it, after the other tweaks
-        have run.
+        When the offset reset is not taken and the offset counts, raised
+        after the other tweaks have run. The reset is not taken while the
+        offset entity is unavailable or carries no state, or when the
+        device refuses the write. The offset counts on a TRV that is
+        calibrated through it or ignores it, as long as the device is
+        still controlled and regulates on its own sensor.
     """
     entity_registry = er.async_get(self.hass)
     reg_entity = entity_registry.async_get(entity_id)
@@ -228,8 +258,9 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
             ["local_temperature_calibration", "local_calibration", "calibration"],
         )
         cal_state = self.hass.states.get(cal_entity) if cal_entity else None
-        # Home Assistant drops a call to an unavailable entity, so such a
-        # reset is not sent, and a device can refuse one that is. Where the
+        # Home Assistant drops a call to an unavailable entity, and to one
+        # that carries no state because it has not loaded, so such a reset
+        # is not sent, and a device can refuse one that is. Where the
         # offset counts, the tweaks after it still run and the reset is sent
         # again, and raised if it fails again, once they have: on a TRV
         # calibrated through its offset, and on one whose quirk says it
@@ -249,6 +280,8 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
                 entity_id,
                 cal_entity,
             )
+        elif cal_entity and offset_counts and cal_state is None:
+            unsent_offset_reset = cal_entity
         elif (
             cal_entity
             and cal_state is not None
@@ -402,23 +435,30 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
                 )
 
         if unsent_offset_reset is not None:
-            # The offset entity may have come back, or the device may take
-            # the write by now; the reset is sent again, and raised while the
-            # entity is still unavailable or the device refuses the write. A remote
-            # sensor bound in the meantime owns the offset, so it is left.
+            # A device released in the meantime is the user's, and a remote
+            # sensor bound in the meantime owns the offset, so either leaves
+            # it, whether its entity is back or not. Otherwise the offset
+            # entity may have come back, or the device may take the write by
+            # now; the reset is sent again, and raised while the entity is
+            # still unavailable or the device refuses the write.
+            if device_released(self, entity_id):
+                return
+            if defers_to_bound_sensor(self.hass, entity_id):
+                return
+            # The sensor as the check above read it. It can change while
+            # the reset is on its way, which the caller then counts as a
+            # change since this attempt.
+            remote_sensing_read = _remote_sensing_read(self, entity_id)
             cal_state = self.hass.states.get(unsent_offset_reset)
             if cal_state is None or cal_state.state == STATE_UNAVAILABLE:
                 raise OffsetResetNotSentError(
                     unsent_offset_reset,
                     None if cal_state is None else cal_state.last_updated,
+                    remote_sensing_read,
                 )
-            if device_released(self, entity_id):
-                return
-            if defers_to_bound_sensor(self.hass, entity_id):
-                return
             if not await _reset_offset(self, unsent_offset_reset, cal_state):
                 raise OffsetResetNotSentError(
-                    unsent_offset_reset, cal_state.last_updated
+                    unsent_offset_reset, cal_state.last_updated, remote_sensing_read
                 )
 
 

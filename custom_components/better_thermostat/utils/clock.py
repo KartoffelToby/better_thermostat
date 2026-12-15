@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Iterable
+import contextlib
 from datetime import datetime
 import time
 
@@ -119,7 +120,8 @@ async def wait_for_change(
     Assistant's timer, or a deadline the caller shares across its waits. A
     report or notification arriving after the deadline has passed reports
     the deadline. A deadline the wait made for itself ends with the wait; a
-    shared one stays armed.
+    shared one stays armed. Ending one subscription that raises still ends
+    the others and that deadline, and the wait raises the error.
     """
     deadline = until if isinstance(until, HaDeadline) else HaDeadline(hass, until)
     outcome: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
@@ -137,21 +139,17 @@ async def wait_for_change(
         if accept(event.data["new_state"]):
             _resolve_change()
 
-    unsubscribes: list[Callable[[], None]] = []
-    try:
+    # Every subscription is ended and the wait's own deadline closed last,
+    # whichever of them raises.
+    with contextlib.ExitStack() as cleanup:
+        if deadline is not until:
+            cleanup.callback(deadline.close)
         if deadline.passed:
             return False
-        unsubscribes.append(deadline.on_expiry(_resolve_deadline))
+        cleanup.callback(deadline.on_expiry(_resolve_deadline))
         watched = list(dict.fromkeys(entity_ids))
         if watched:
-            unsubscribes.append(
-                async_track_state_change_event(hass, watched, _reported)
-            )
+            cleanup.callback(async_track_state_change_event(hass, watched, _reported))
         if subscribe is not None:
-            unsubscribes.append(subscribe(_resolve_change))
+            cleanup.callback(subscribe(_resolve_change))
         return await outcome
-    finally:
-        for unsubscribe in unsubscribes:
-            unsubscribe()
-        if deadline is not until:
-            deadline.close()

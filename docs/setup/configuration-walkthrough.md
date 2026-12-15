@@ -51,7 +51,8 @@ These flags apply to every thermostat:
 | `If your thermostat has no own maintenance mode, you can use this one` | On |
 | `If you use HomematicIP, you should enable this to slow down the requests to prevent the duty cycle` | On for a HomematicIP thermostat, else Off |
 | `Use the minimum temperature instead of 'off'` | On when the thermostat has no off mode, else Off. The confirm step names such a thermostat as information. |
-| `Ignore all inputs on the TRV like a child lock`, `If 'auto' means 'heat' for your TRV and you want to swap it`, `Keep the TRV's sensor selection` | Off |
+| `If 'auto' means 'heat' for your TRV and you want to swap it` | On when `auto` is the thermostat's only heating mode: it offers `auto`, but neither `heat` nor `heat_cool`. Else Off. A thermostat that has no state during setup is judged by the modes Home Assistant last saw for it. |
+| `Ignore all inputs on the TRV like a child lock`, `Keep the TRV's sensor selection` | Off |
 
 ### What Easy chooses for the room
 

@@ -1196,7 +1196,12 @@ class TestTheDeferredValveWrite:
 
         assert trv_state.last_valve_percent is None
         assert controlling._valve_repeat_readback(mock_self, ENTITY, 5) is None
-        warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+        # The quirk's own warnings: asyncio adds one for a slow step.
+        warnings = [
+            r
+            for r in caplog.records
+            if r.levelname == "WARNING" and r.name == quirk.__name__
+        ]
         assert len(warnings) == 1
         assert "did not reach" in warnings[0].getMessage()
 

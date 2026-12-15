@@ -79,7 +79,10 @@ class ActuatorParams:
                 raise ValueError(
                     f"ActuatorParams {name} must be in [0, 100], got {value}"
                 )
-        if self.dead_zone_percent >= 100.0:
+        if (
+            self.profile == ActuatorProfile.THRESHOLD
+            and self.dead_zone_percent >= 100.0
+        ):
             raise ValueError(
                 "ActuatorParams dead_zone_percent must be below 100, got "
                 f"{self.dead_zone_percent}"
@@ -187,7 +190,8 @@ def least_opening(actuator: Actuator) -> tuple[float, float]:
     """Return the least command a valve with a deadband opens at, and its flow.
 
     The command is the deadband, raised to the first position quantisation
-    keeps at or above it; ``(0, 0)`` without a deadband.
+    keeps at or above it and, on a threshold valve, above the dead zone
+    that passes no water; ``(0, 0)`` without a deadband.
     """
     params = actuator.params
     deadband = params.deadband_percent
@@ -196,11 +200,16 @@ def least_opening(actuator: Actuator) -> tuple[float, float]:
     command = deadband
     if params.quantize_percent > 0.0:
         step = params.quantize_percent
+        shut_through = (
+            params.dead_zone_percent
+            if params.profile == ActuatorProfile.THRESHOLD
+            else -math.inf
+        )
         position = math.ceil(deadband / step - 1e-9)
         command = min(100.0, position * step)
         # Floating-point rounding can leave the product a hair below the
         # deadband, where the valve stays shut: take the next position.
-        while command < deadband and command < 100.0:
+        while (command < deadband or command <= shut_through) and command < 100.0:
             position += 1
             command = min(100.0, position * step)
     valve = Actuator(replace(params, hysteresis_percent=0.0))
