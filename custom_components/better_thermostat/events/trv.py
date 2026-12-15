@@ -663,6 +663,44 @@ def _report_origin(self: BetterThermostat, context: Context) -> Context | None:
     return None if is_own_context(self, context) else context
 
 
+def end_withdrawn_mode_on_cool_report(
+    self: BetterThermostat, entity_id: str, reported: State | None
+) -> None:
+    """Forget a withdrawn mode command once the device reports COOL after it.
+
+    A device carrying both roles that reports COOL while the cooling channel
+    owns it has taken that channel's command, which supersedes every heating
+    command still on the wire, so the mode it left is no longer one that
+    can land late: a report of it from now on is a press. The device's own
+    echo of that command says so as well, and no cycle follows it to say it
+    instead. A COOL report while the heating channel owns the device is the
+    mode a heating command is moving it out of, and that command can still
+    land late.
+
+    This holds for a report as it arrives and for the state Home Assistant
+    holds, which is the newest report. A report read later than it arrived
+    says nothing about a command withdrawn in between: the device had not
+    taken the command that replaced it when it reported.
+
+    Parameters
+    ----------
+    self : BetterThermostat
+        The thermostat the TRV belongs to.
+    entity_id : str
+        The reporting device.
+    reported : State | None
+        The report as it arrives, or the state Home Assistant holds.
+    """
+    trv = self.real_trvs.get(entity_id)
+    if (
+        trv is not None
+        and reported is not None
+        and reported.state == HVACMode.COOL
+        and cooling_owns_dual_role_device(self, entity_id)
+    ):
+        trv.withdrawn_hvac_mode = None
+
+
 async def trigger_trv_change(
     self: BetterThermostat,
     event: Event[EventStateChangedData],
@@ -789,21 +827,9 @@ async def trigger_trv_change(
             self.bt_max_temp,
             self.heat_target_temperature,
         )
-    # A device carrying both roles that reports COOL while the cooling channel
-    # owns it has taken that channel's command, which supersedes every heating
-    # command still on the wire, so the mode it left is no longer one that
-    # can land late: a report of it from now on is a press. The device's own
-    # echo of that command says so as well, and no cycle follows it to say it
-    # instead. A COOL report while the heating channel owns the device is the
-    # mode a heating command is moving it out of, and that command can still
-    # land late. The report itself counts as well as the registry: the
-    # registry may already hold a later report, and the device had taken the
-    # cooling command when it reported COOL all the same.
-    if HVACMode.COOL in (
-        _org_trv_state.state,
-        new_state.state,
-    ) and cooling_owns_dual_role_device(self, entity_id):
-        trv.withdrawn_hvac_mode = None
+    # The state Home Assistant holds is the device's newest report, so a
+    # COOL there follows any withdrawn mode on record.
+    end_withdrawn_mode_on_cool_report(self, entity_id, _org_trv_state)
     if is_own_context(self, event.context) and _reports_only_own_writes(
         self, trv, entity_id, old_state, new_state
     ):

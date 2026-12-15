@@ -228,14 +228,16 @@ class Trv:
     # bounds how long it is kept out before it is driven on defaults the way
     # startup drives a TRV whose step failed.
     failed_initialization_attempts: int = 0
-    # When the TRV, and the offset entity whose reset could not be sent,
-    # last updated their states as of the attempt that left the TRV
-    # awaiting: (entity id, last updated) per entity, None for an entity
-    # without a state. Empty unless the last attempt was held back that
-    # way. The TRV is not tried again while all of them are unchanged.
+    # When the TRV, and the offset entity whose reset could not be sent with
+    # the TRV's remote-sensing sensor, last updated their states as of the
+    # attempt that left the TRV awaiting: (entity id, last updated) per
+    # entity, None for an entity without a state. Empty unless the last
+    # attempt was held back that way, and emptied when the TRV is taken
+    # back. The TRV is not tried again while all of them are unchanged.
     initialization_held_back_on: tuple[tuple[str, datetime | None], ...] = ()
     # Stops the listener that looks for the TRV again once that offset
-    # entity is available; None while no such listener runs.
+    # entity is available or that sensor changes; None while no such
+    # listener runs.
     stop_offset_return_watch: Callable[[], None] | None = None
 
     # -- Write tracking ----------------------------------------------------

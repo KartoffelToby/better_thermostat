@@ -221,19 +221,23 @@ class VirtualClock(Protocol):
 
 @contextlib.contextmanager
 def advance_on_timers(clock: VirtualClock):
-    """Advance ``clock`` by every Home Assistant timer wait as it fires.
+    """Advance ``clock`` to the deadline of every Home Assistant timer wait as it fires.
 
     A test running the entity on virtual time advances the clock by each
     ``asyncio.sleep``. A wait on Home Assistant's timer fires compressed,
-    so the clock moves on by the full delay when the wait fires.
+    so the clock moves on to the wait's deadline when the wait fires: the
+    time it was started at plus its full delay. Waits that overlap, such as
+    a cycle's settle inside a write watchdog's window, are counted once that
+    way, and a clock already past the deadline stays where it is.
     """
     compressed_call_later = clock_module.async_call_later
 
     def virtual_call_later(hass, delay, action):
+        due = clock.t + max(delay or 0, 0)
+
         @callback
         def _fire(now):
-            if delay and delay > 0:
-                clock.t += delay
+            clock.t = max(clock.t, due)
             action(now)
 
         return compressed_call_later(hass, delay, _fire)

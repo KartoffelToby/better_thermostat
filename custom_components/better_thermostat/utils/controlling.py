@@ -102,6 +102,7 @@ from custom_components.better_thermostat.utils.clock import (
     wait_for_change,
     wait_for_ha_timer,
 )
+from custom_components.better_thermostat.utils.command_context import newer_cause
 from custom_components.better_thermostat.utils.const import (
     CONF_CHILD_LOCK,
     CONF_HOMEMATICIP,
@@ -549,7 +550,10 @@ def _schedule_budget_retry(
 
     A retry already due no later than this one covers it. A retry due
     later, such as one waiting out a HomematicIP head's interval when a
-    user change has since shortened it, is cancelled and replaced.
+    user change has since shortened it, is cancelled and replaced. Whichever
+    timer stays, the retry answers the newer of the two causes: a room's
+    cycle covers every TRV, so a cycle answering an older call can defer a
+    write that a newer call asked for.
     """
     trv = self.real_trvs[entity_id]
     delay = max(retry_in_seconds, 0.0)
@@ -560,15 +564,14 @@ def _schedule_budget_retry(
     origin = self.command_contexts.cause_of(self.context)
     scheduled = trv.budget_retry
     if scheduled is not None:
+        # A cycle nothing asked for, or one that answers an older cause,
+        # leaves the retry the cause it has.
+        origin = newer_cause(scheduled.origin, origin)
         if scheduled.due_at <= due_at:
-            # The retry already pending carries this cycle's write as well,
-            # so it answers this cycle's cause. A cycle nothing asked for
-            # leaves the retry the cause it has.
-            if origin is not None:
+            # The retry already pending carries this cycle's write as well.
+            if origin is not scheduled.origin:
                 trv.budget_retry = replace(scheduled, origin=origin)
             return
-        if origin is None:
-            origin = scheduled.origin
         scheduled.task.cancel()
         trv.budget_retry = None
 
@@ -1000,18 +1003,24 @@ def _valve_readback(self: BetterThermostat, trv: Trv, percent: int) -> ValveRead
     divergence. That holds for an assumed state too: it repeats the last
     command, so a different value means a later command replaced this one.
     An assumed state that matches only repeats the write and confirms
-    nothing. An entity without a usable range is not read.
+    nothing. An entity without a usable range is not read. The write is
+    held only when every entity it set reports its value: one entity that
+    cannot be read leaves a write the others match unreadable, since the
+    device may never have taken that part of it.
     """
     if not trv.capabilities().supports_valve_write:
         return ValveReadback.UNREADABLE
     verdict = ValveReadback.UNREADABLE
+    every_entity_read = True
     for reading in _valve_readings(self, trv, percent):
         state = reading.state
         if not state_is_live(state):
+            every_entity_read = False
             continue
         reported = finite_or_none(state.state)
         band = _valve_band(state)
         if reported is None or band is None:
+            every_entity_read = False
             continue
         below, above = band
         if not -below <= reported - reading.expected_value <= above:
@@ -1020,6 +1029,8 @@ def _valve_readback(self: BetterThermostat, trv: Trv, percent: int) -> ValveRead
             verdict = ValveReadback.UNCONFIRMED
         elif verdict is ValveReadback.UNREADABLE:
             verdict = ValveReadback.HOLDS
+    if verdict is ValveReadback.HOLDS and not every_entity_read:
+        return ValveReadback.UNREADABLE
     return verdict
 
 
@@ -4065,7 +4076,9 @@ async def check_target_temperature(
     write. The id that command went out under is fixed with it, so the
     confirmation retires that write and the ones before it and leaves
     anything written while the wait ran. An unreadable setpoint ends the
-    wait without confirming one.
+    wait without confirming one. A device that goes unreadable while a match
+    settles has not held the match for that window: the window starts again
+    once the device can be read.
 
     Each control write starts a watchdog of its own. Once a newer write has
     gone out, this one no longer speaks for the channel: it still records a
@@ -4115,6 +4128,13 @@ async def check_target_temperature(
             as_published_setpoint(_expected_setpoint(), state, _unit),
             get_current_set_temperatures(self, state, "check_target_temperature()"),
         )
+
+    def _ends_settling(state: State | None) -> bool:
+        # An unavailable entity can keep the setpoint it last reported, which
+        # says nothing about what the device holds meanwhile.
+        return _watchdog_state_unreadable(
+            state, state_unknown_as_available=state_unknown_as_available
+        ) or not _holds_awaited(state)
 
     with HaDeadline(self.hass, WRITE_CONFIRM_TIMEOUT_S) as _deadline:
         while True:
@@ -4167,7 +4187,7 @@ async def check_target_temperature(
                     self.hass,
                     (entity_id,),
                     WRITE_CONFIRM_SETTLE_SECONDS,
-                    accept=lambda state: not _holds_awaited(state),
+                    accept=_ends_settling,
                 )
                 continue
             _was_confirming = _confirming

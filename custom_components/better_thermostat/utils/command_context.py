@@ -97,6 +97,21 @@ def _created_at(context: Context) -> str:
     return context.id[:_ULID_TIME_CHARS]
 
 
+def newer_cause(pending: Context | None, named: Context | None) -> Context | None:
+    """Return the newer of the cause already ``pending`` and the one now ``named``.
+
+    Newer is the moment a cause was created, which the leading time part of
+    a Home Assistant context id carries to the millisecond. Of two causes
+    from the same millisecond the one named now wins. Naming no cause leaves
+    the pending one.
+    """
+    if named is None:
+        return pending
+    if pending is None or _created_at(named) >= _created_at(pending):
+        return named
+    return pending
+
+
 class CommandContexts:
     """The contexts of BT's own writes, and the cause of the next cycle."""
 
@@ -110,18 +125,13 @@ class CommandContexts:
         """Name what the next cycle answers; the newest cause wins.
 
         Requests coalesce into one cycle, so the cycle answers the newest of
-        the calls and reports that asked for it. Newest is the moment a cause
-        was created, which the leading time part of a Home Assistant context
-        id carries to the millisecond: a retry or a follow-up that names an
-        older cause leaves a newer one in place, and of two causes from the
-        same millisecond the one noted last wins. A request without a cause
-        leaves the pending one alone.
+        the calls and reports that asked for it (:func:`newer_cause`): a
+        retry or a follow-up that names an older cause leaves a newer one in
+        place. A request without a cause leaves the pending one alone.
         """
         if not isinstance(origin, Context):
             return
-        pending = self._pending_origin
-        if pending is None or _created_at(origin) >= _created_at(pending):
-            self._pending_origin = origin
+        self._pending_origin = newer_cause(self._pending_origin, origin)
 
     def open(self) -> Context:
         """Return the context for the cycle that starts now, and keep it.
