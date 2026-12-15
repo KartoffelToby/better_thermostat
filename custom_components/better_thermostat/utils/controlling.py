@@ -3969,7 +3969,8 @@ async def check_system_mode(self: BetterThermostat, entity_id: str) -> bool:
 
     Re-reads the TRV's live entity state on every report it sends until it
     matches last_hvac_mode or timeout is reached. A match counts once no
-    contradicting report arrives within the settle window. Sets
+    contradicting report arrives within the settle window, and no window
+    starts once the timeout has passed. Sets
     system_mode_received flag when complete. Reading the live state directly
     avoids depending on the
     internal hvac_mode cache, which is not refreshed while state events are
@@ -4026,6 +4027,20 @@ async def check_system_mode(self: BetterThermostat, entity_id: str) -> bool:
                         trv.last_hvac_mode_sent = None
                     _settled = True
                     break
+                if _deadline.passed:
+                    # A device that keeps leaving the mode and returning
+                    # gets no settle window after the watchdog's deadline.
+                    _LOGGER.warning(
+                        "better_thermostat %s: TRV %s did not hold the system mode "
+                        "%s for %ss within %ss of the write; the write stays "
+                        "unconfirmed",
+                        self.device_name,
+                        entity_id,
+                        trv.last_hvac_mode,
+                        WRITE_CONFIRM_SETTLE_SECONDS,
+                        WRITE_CONFIRM_TIMEOUT_S,
+                    )
+                    break
                 _confirming = not await wait_for_change(
                     self.hass,
                     (entity_id,),
@@ -4078,7 +4093,8 @@ async def check_target_temperature(
     anything written while the wait ran. An unreadable setpoint ends the
     wait without confirming one. A device that goes unreadable while a match
     settles has not held the match for that window: the window starts again
-    once the device can be read.
+    once the device can be read. No window starts once the timeout has
+    passed, so a match interrupted then ends the wait unconfirmed.
 
     Each control write starts a watchdog of its own. Once a newer write has
     gone out, this one no longer speaks for the channel: it still records a
@@ -4182,6 +4198,22 @@ async def check_target_temperature(
                     if trv.last_setpoint_write_id == _awaited_write_id:
                         clear_unapplied_setpoint(self, entity_id)
                     _settled = True
+                    break
+                if _deadline.passed:
+                    # A device that keeps interrupting the match gets no
+                    # settle window after the watchdog's deadline, so the
+                    # write ends unconfirmed and stays remembered.
+                    if trv.last_setpoint_write_id == _awaited_write_id:
+                        _LOGGER.warning(
+                            "better_thermostat %s: TRV %s did not hold the target "
+                            "temperature %s for %ss within %ss of the write; the "
+                            "write stays unconfirmed",
+                            self.device_name,
+                            entity_id,
+                            _awaited_setpoint,
+                            WRITE_CONFIRM_SETTLE_SECONDS,
+                            WRITE_CONFIRM_TIMEOUT_S,
+                        )
                     break
                 _confirming = not await wait_for_change(
                     self.hass,

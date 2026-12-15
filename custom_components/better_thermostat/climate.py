@@ -3369,13 +3369,18 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 trv.awaiting_initialization = True
                 # A TRV that turns to a remote sensor bound to it owes no
                 # reset any more, so its remote-sensing sensor is one of
-                # the entities it waits on.
+                # the entities it waits on. The tweak read that sensor
+                # before it sent the reset, so the sensor counts as the
+                # tweak read it: a change while the reset was on its way
+                # is one since.
                 remote_sensing = remote_sensing_entity(self.hass, entity_id)
                 held_back_on = [
                     *_last_updates(self.hass, entity_id),
                     (exc.entity_id, exc.observed_at),
                 ]
-                if remote_sensing is not None:
+                if exc.remote_sensing_read is not None:
+                    held_back_on.append(exc.remote_sensing_read)
+                elif remote_sensing is not None:
                     held_back_on += _last_updates(self.hass, remote_sensing)
                 trv.initialization_held_back_on = tuple(held_back_on)
                 _look_again_once_offset_returns(

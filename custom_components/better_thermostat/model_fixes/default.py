@@ -34,9 +34,12 @@ from ..utils.helpers import (
     find_child_lock_entity,
     find_device_entity,
     is_sibling_entry,
+    remote_sensing_entity,
 )
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from homeassistant.core import State
 
 _LOGGER = logging.getLogger(__name__)
@@ -187,6 +190,31 @@ async def _reset_offset(
         )
         return False
     return True
+
+
+def _remote_sensing_read(
+    self: ModelFixHost, entity_id: str
+) -> tuple[str, datetime | None] | None:
+    """Return a TRV's remote-sensing sensor and when its state last updated.
+
+    Parameters
+    ----------
+    self : ModelFixHost
+        The thermostat.
+    entity_id : str
+        The TRV.
+
+    Returns
+    -------
+    tuple[str, datetime | None] | None
+        The sensor and the last update of its state, None for a sensor
+        without a state. None for a TRV without such a sensor.
+    """
+    sensor = remote_sensing_entity(self.hass, entity_id)
+    if sensor is None:
+        return None
+    state = self.hass.states.get(sensor)
+    return sensor, None if state is None else state.last_updated
 
 
 async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
@@ -417,15 +445,20 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
                 return
             if defers_to_bound_sensor(self.hass, entity_id):
                 return
+            # The sensor as the check above read it. It can change while
+            # the reset is on its way, which the caller then counts as a
+            # change since this attempt.
+            remote_sensing_read = _remote_sensing_read(self, entity_id)
             cal_state = self.hass.states.get(unsent_offset_reset)
             if cal_state is None or cal_state.state == STATE_UNAVAILABLE:
                 raise OffsetResetNotSentError(
                     unsent_offset_reset,
                     None if cal_state is None else cal_state.last_updated,
+                    remote_sensing_read,
                 )
             if not await _reset_offset(self, unsent_offset_reset, cal_state):
                 raise OffsetResetNotSentError(
-                    unsent_offset_reset, cal_state.last_updated
+                    unsent_offset_reset, cal_state.last_updated, remote_sensing_read
                 )
 
 
