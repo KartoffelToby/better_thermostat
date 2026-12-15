@@ -157,9 +157,9 @@ A run draws its sensor noise and random events from a fixed seed, so
 every run is reproducible. A single seed is one realisation, though.
 Across five seeds (`--seeds 5`) the means of `mpc_v2`, `tpi`, `pid`,
 `mpc`, `heating_power` and `bangbang` move by at most 0.006
-(`pid`), but a single room × scenario cell moves by up to 0.84
+(`pid`), but a single room × scenario cell moves by up to 0.72
 (`pid` on S07 in `ideal_242_bathroom2258`), and the better of two of
-them changes between seeds in 1448 of 11310 cell × pair comparisons.
+them changes between seeds in 1406 of 11310 cell × pair comparisons.
 Averaged over the five seeds, every verdict among these six stays the
 one of the single seed. Read the matrix from one seed; read
 `--per-scenario` with `--seeds`, and a difference between two
@@ -359,22 +359,22 @@ scenarios that run in every room, in each of the 26 training rooms):
 
 | σ | threshold | mpc_v2 | mpc_v2 learned | tpi | pid | mpc | heating_power | bangbang |
 |---|---|---|---|---|---|---|---|---|
-| 0.00 K | 0.1 K | 0.800 | 0.800 | 0.758 | 0.740 | 0.631 | 0.700 | 0.494 |
-| **0.02 K** | **0.1 K** | **0.795** | **0.795** | **0.677** | **0.742** | **0.632** | **0.629** | **0.494** |
-| 0.05 K | 0.1 K | 0.766 | 0.767 | 0.588 | 0.694 | 0.628 | 0.559 | 0.492 |
-| 0.00 K | 0.5 K | 0.795 | 0.797 | 0.732 | 0.590 | 0.550 | 0.668 | 0.457 |
-| 0.02 K | 0.5 K | 0.791 | 0.795 | 0.728 | 0.560 | 0.552 | 0.665 | 0.459 |
-| 0.05 K | 0.5 K | 0.780 | 0.782 | 0.716 | 0.516 | 0.559 | 0.655 | 0.456 |
+| 0.00 K | 0.1 K | 0.834 | 0.834 | 0.778 | 0.779 | 0.721 | 0.754 | 0.597 |
+| **0.02 K** | **0.1 K** | **0.829** | **0.829** | **0.744** | **0.779** | **0.723** | **0.723** | **0.597** |
+| 0.05 K | 0.1 K | 0.807 | 0.808 | 0.688 | 0.739 | 0.718 | 0.652 | 0.595 |
+| 0.00 K | 0.5 K | 0.805 | 0.806 | 0.759 | 0.669 | 0.649 | 0.735 | 0.562 |
+| 0.02 K | 0.5 K | 0.801 | 0.805 | 0.757 | 0.648 | 0.651 | 0.733 | 0.564 |
+| 0.05 K | 0.5 K | 0.793 | 0.795 | 0.753 | 0.611 | 0.657 | 0.729 | 0.561 |
 
 Bold is the default; the 0.5 K rows add an hourly report. TPI depends on
-the noise most: on a noise-free 0.1 K sensor it scores 0.758, ahead of
-PID; at the default 0.02 K it falls to 0.677, and at 0.05 K to 0.588,
-behind PID and MPC v1. Its actuator score falls from 0.79 to 0.23 over
-those three rows, while PID's falls from 0.68 to 0.55. On a 0.5 K sensor
-TPI scores 0.72–0.73 at every noise level, ahead of PID in every 0.5 K
-row. PID depends on the threshold: 0.74 on a 0.1 K sensor without noise
-or with the default, 0.52–0.59 on a 0.5 K sensor, where its actuator
-score falls to 0.29–0.45.
+the noise most: on a noise-free 0.1 K sensor it scores 0.778, level with
+PID; at the default 0.02 K it falls to 0.744, and at 0.05 K to 0.688,
+behind PID and MPC v1. Its actuator score falls from 0.86 to 0.56 over
+those three rows, while PID's falls from 0.81 to 0.70. On a 0.5 K sensor
+TPI scores 0.75–0.76 at every noise level, ahead of PID in every 0.5 K
+row. PID depends on the threshold: 0.78 on a 0.1 K sensor without noise
+or with the default, 0.61–0.67 on a 0.5 K sensor, where its actuator
+score falls to 0.61–0.71.
 Read the ranking of TPI, PID, `heating_power` and MPC v2 as dependent on
 the sensor. MPC v2 learns the sensor's reporting threshold from the steps
 between readings, treats a repeated value as "still within that
@@ -432,26 +432,25 @@ training rooms with its 95 % interval, and the holdout mean:
 
 | controller | symmetric [95 %] | asymmetric | heterogeneous | holdout, symmetric |
 |---|---|---|---|---|
-| `mpc_v2` | 0.791 [0.739, 0.845] | 0.791 | 0.785 | 0.795 |
-| `pid` | 0.738 [0.659, 0.821] | 0.739 | 0.733 | 0.738 |
-| `tpi` | 0.676 [0.639, 0.716] | 0.676 | 0.692 | 0.665 |
-| `no_calibration` | 0.655 [0.636, 0.683] | 0.655 | 0.646 | 0.666 |
-| `default` | 0.652 [0.617, 0.687] | 0.652 | 0.632 | 0.676 |
-| `mpc` | 0.630 [0.589, 0.679] | 0.630 | 0.629 | 0.662 |
-| `heating_power` | 0.627 [0.587, 0.669] | 0.629 | 0.632 | 0.645 |
-| `bangbang` | 0.490 [0.394, 0.592] | 0.488 | 0.492 | 0.521 |
+| `mpc_v2` | 0.826 [0.782, 0.871] | 0.826 | 0.827 | 0.835 |
+| `pid` | 0.776 [0.709, 0.846] | 0.776 | 0.774 | 0.779 |
+| `tpi` | 0.743 [0.711, 0.775] | 0.744 | 0.758 | 0.727 |
+| `heating_power` | 0.723 [0.689, 0.757] | 0.724 | 0.726 | 0.734 |
+| `mpc` | 0.722 [0.683, 0.767] | 0.722 | 0.723 | 0.748 |
+| `default` | 0.700 [0.668, 0.732] | 0.700 | 0.680 | 0.722 |
+| `no_calibration` | 0.616 [0.587, 0.652] | 0.616 | 0.626 | 0.629 |
+| `bangbang` | 0.594 [0.504, 0.687] | 0.593 | 0.597 | 0.621 |
 
 In the symmetric and asymmetric layouts every controller scores within
-0.006 of its single-TRV score. The verdicts among MPC v2, PID and TPI
-are the single-TRV ones in the holdout rooms in every layout, and in the
-training rooms in the symmetric and asymmetric layouts: MPC v2 is ahead
-of PID in the training rooms (symmetric: +0.053 [+0.001, +0.111]) and
-cannot be told apart from it in the holdout rooms, and PID against TPI
-cannot be told apart. In `heterogeneous` MPC v2 cannot be told apart
-from PID in the training rooms either (+0.052 [−0.000, +0.112]). Per
-dimension PID moves the valves less than TPI (actuator +0.151 [+0.045,
-+0.260], not distinguishable in the holdout rooms). The deadband of
-`heterogeneous` helps TPI most (+0.016 against `symmetric`) and costs
+0.004 of its single-TRV score. The verdicts among MPC v2, PID and TPI
+are the single-TRV ones in the training rooms in every layout: MPC v2 is
+ahead of PID (symmetric: +0.050 [+0.009, +0.098]; `heterogeneous`:
++0.053 [+0.010, +0.105]), and PID against TPI cannot be told apart. In
+the holdout rooms the verdicts are the single-TRV ones in every layout
+too: MPC v2 ahead of PID (symmetric: +0.057 [+0.005, +0.113]), PID and
+TPI not distinguishable. Per dimension PID and TPI cannot be told apart in
+actuator either (symmetric: +0.053 [−0.006, +0.116]). The deadband of
+`heterogeneous` helps TPI most (+0.015 against `symmetric`) and costs
 `default` most (−0.020).
 
 The room is one node, so the plant cannot show a TRV in a colder part of
@@ -629,13 +628,13 @@ from the TRV's own reading (see [Signal path](#signal-path)); the
 scenario's `trv_sensor_rad_fraction`, 0.1 by default, sets how much of
 the radiator's excess that reading picks up. The fraction is an
 estimate, and it moves the ranking (mean over the training rooms). MPC
-v2 leads behind every preset at every fraction except on Sonoff at 0.05
-and 0.1, where `heating_power` leads, at 0.1 by 0.0001. Of the other
-four, at 0.1 PID leads on Tado, TPI on Bosch and on Tuya, by 0.0005
-ahead of `heating_power` there, and `heating_power` on Sonoff. On Sonoff
-`heating_power` leads them at 0.05 and 0.2 as well, and on Tuya at
-0.05; on Tado TPI leads at 0.05, on Bosch PID at 0.2. Absolute scores
-move by up to 0.076 between 0.05 and 0.2, PID behind a Bosch the most.
+v2 leads behind every preset at every fraction, by as little as 0.001
+on Sonoff at 0.05 and 0.003 on Tado at 0.2. Of the other four, at 0.1
+PID leads on Tado, TPI on Bosch, and `heating_power` on Tuya, by 0.0005
+ahead of TPI, and on Sonoff. `heating_power` leads them on Sonoff at
+every fraction; on Tado TPI leads at 0.05, on Bosch PID at 0.2, on Tuya
+TPI at 0.2. Absolute scores move by up to 0.098 between 0.05 and 0.2,
+MPC v2 behind a Tado the most.
 The older `"heuristic"` and `"inversion"` mappings remain selectable.
 
 The TRV's motor follows the opening its loop wants only once that lies
