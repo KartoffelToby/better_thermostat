@@ -178,6 +178,14 @@ _LOGGER = logging.getLogger(__name__)
 # TRVs are battery- and radio-constrained; bursts of writes are a real
 # failure cause. Safety-relevant writes (frost floor, OFF) bypass this.
 MIN_WRITE_INTERVAL_S = 30.0
+
+# How far short of its interval a write may come and still find its budget
+# open. A cycle scheduled for the end of the interval measures the interval
+# as a difference of two clock readings, which rounding can leave a few
+# 1e-14 s short; a millisecond is far above that and far below any spacing
+# the budget keeps.
+WRITE_BUDGET_TOLERANCE_S = 0.001
+
 # A HomematicIP head shares its access point's 1 % radio duty cycle (36 s of
 # airtime an hour) with every other HomematicIP device in the home, so it is
 # written at most once per ten minutes per channel, the interval its own
@@ -417,8 +425,13 @@ def _mode_write_repeats(trv: Trv, mode: str) -> bool:
 def _budget_open(
     last_write: float, now_monotonic: float, interval_seconds: float
 ) -> bool:
-    """Whether a channel's write-budget slot is free again."""
-    return now_monotonic - last_write >= interval_seconds
+    """Whether a channel's write-budget slot is free again.
+
+    A follow-up cycle is scheduled for the time the budget has left, so it
+    reads the elapsed time as a sum on a float clock that can fall a
+    rounding error short of the interval. Such a cycle finds the slot free.
+    """
+    return now_monotonic - last_write >= interval_seconds - WRITE_BUDGET_TOLERANCE_S
 
 
 def _consume_budget(
