@@ -23,6 +23,7 @@ from custom_components.better_thermostat.utils.controlling import (
     MIN_WRITE_INTERVAL_S,
     SETPOINT_RETRY_BACKOFF_MAX_S,
     SETPOINT_UNAPPLIED_WRITES_LIMIT,
+    WRITE_BUDGET_TOLERANCE_S,
 )
 from custom_components.better_thermostat.utils.helpers import entry_issue_id
 
@@ -225,7 +226,13 @@ async def test_a_head_that_ignores_the_setpoint_is_written_at_a_growing_distance
         min(MIN_WRITE_INTERVAL_S * 2**i, SETPOINT_RETRY_BACKOFF_MAX_S)
         for i in range(len(gaps))
     ]
-    assert all(gap >= wait for gap, wait in zip(gaps, expected, strict=True)), gaps
+    # A gap is a difference of two readings of a float clock, so it can come
+    # out a rounding error short of the wait the write budget kept. The
+    # budget itself opens that far short of its interval.
+    assert all(
+        gap >= wait - WRITE_BUDGET_TOLERANCE_S
+        for gap, wait in zip(gaps, expected, strict=True)
+    ), gaps
     assert expected[-1] == SETPOINT_RETRY_BACKOFF_MAX_S
 
 

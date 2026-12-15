@@ -971,6 +971,27 @@ async def wait_for(hass, predicate, timeout_seconds=10.0) -> bool:
     return predicate()
 
 
+async def writes_confirmed(hass, bt: BetterThermostat) -> bool:
+    """Wait until the room is at rest and every TRV has confirmed its writes.
+
+    A setpoint or mode a device reports before then counts as Better
+    Thermostat's own write coming back, not as a turn at the device. The
+    confirmation ends a settle window after the device's report, which a
+    slow runner can still find open once the control cycle has ended, so a
+    test that lets a device report a turn waits for this first.
+    """
+    return await wait_for(
+        hass,
+        lambda: (
+            not bt.ignore_states
+            and all(
+                trv.system_mode_received and trv.target_temperature_received
+                for trv in bt.real_trvs.values()
+            )
+        ),
+    )
+
+
 async def wait_for_startup(
     hass, entry: BetterThermostatConfigEntry
 ) -> BetterThermostat:

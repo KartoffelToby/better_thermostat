@@ -38,6 +38,7 @@ from .conftest import (
     set_room_sensor,
     setup_entry,
     wait_for_startup,
+    writes_confirmed,
 )
 from .device_profiles import (
     DUAL_ROLE,
@@ -188,6 +189,7 @@ async def test_a_press_at_the_device_holds_the_room_on(hass, scenario):
     """A device switched to heat at the device turns the room on and stays in heat."""
     _, bt, device = await _start(hass, scenario)
     await _set_mode(hass, HVACMode.OFF)
+    assert await writes_confirmed(hass, bt)
     device.set_hvac_mode_calls.clear()
 
     device._attr_hvac_mode = HVACMode.HEAT
@@ -229,6 +231,7 @@ async def test_a_heat_cool_offering_radiator_is_never_switched_to_heat_cool(hass
     await _set_mode(hass, HVACMode.OFF)
     await _set_mode(hass, HVACMode.HEAT_COOL)
     await _set_mode(hass, HVACMode.OFF)
+    assert await writes_confirmed(hass, bt)
     device._attr_hvac_mode = HVACMode.HEAT
     device.async_set_context(Context())
     device.async_write_ha_state()
@@ -275,6 +278,7 @@ async def test_a_dual_role_device_cools_and_heats_whichever_way_the_room_is_on(
         if path in ("service", "restart"):
             await _set_mode(hass, HVACMode.HEAT_COOL)
         if path == "knob":
+            assert await writes_confirmed(hass, bt)
             device._attr_hvac_mode = HVACMode.HEAT
             device.async_set_context(Context())
             device.async_write_ha_state()
