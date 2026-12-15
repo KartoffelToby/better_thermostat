@@ -31,9 +31,9 @@ Failure thresholds are chosen so the score scale is interpretable:
   component costs its weight; comfort reaches 0 only when all its
   components saturate
 * Actuator: valve travel plus a fixed travel per motor start, per day of
-  the run, against the reference's; the score falls with the logarithm of
-  the ratio and reaches 0 at 30× the reference's cost, both offset by a
-  small floor per day. Above a ceiling per day the reference's travel
+  the run, against the reference's, both offset by a small floor per day;
+  the score falls with the logarithm of the ratio of the offset costs and
+  reaches 0 where it is 30. Above a ceiling per day the reference's travel
   counts as the ceiling, and its starts count at most once per control
   tick, so a reference that moves the valve a lot does not make valve
   travel free
@@ -262,10 +262,12 @@ ACTUATOR_FLOOR_PCT_PER_DAY = 200.0
 #: above what that run travels in 85 % of the training cells (DESIGN.md §6).
 ACTUATOR_CEILING_PCT_PER_DAY = 1000.0
 
-#: The ratio of a candidate's actuator cost to the reference's at which the
-#: actuator score reaches 0. The score falls with the logarithm of the
-#: ratio, so each doubling of the cost costs the same share of it, as each
-#: doubling of the wear halves the battery's or the gear's life. A TRV
+#: The ratio of a candidate's actuator cost to the reference's, each
+#: offset by :data:`ACTUATOR_FLOOR_PCT_PER_DAY`, at which the actuator
+#: score reaches 0. The score falls with the logarithm of that ratio, so
+#: each doubling of the offset cost costs the same share of it, as each
+#: doubling of the wear halves the battery's or the gear's life; well
+#: above the floor that is close to a doubling of the cost itself. A TRV
 #: whose batteries last a heating season of about 210 days at the
 #: reference's wear lasts a week at 30 times it, which no user keeps:
 #: that is 0. DESIGN.md §6.
@@ -318,9 +320,11 @@ def actuator_score(metrics: MetricValues, oracle: MetricValues) -> float:
     The yardstick is the oracle's cost (:func:`actuator_yardstick_per_day`).
     At or below it the score is 1; above it the score falls with the
     logarithm of the ratio of the two, each offset by
-    :data:`ACTUATOR_FLOOR_PCT_PER_DAY`, and reaches 0 at
-    :data:`ACTUATOR_FAILURE_RATIO`. On a logarithm a controller that
-    halves its cost gains the same at 4000 % a day as at 400 %.
+    :data:`ACTUATOR_FLOOR_PCT_PER_DAY`, and reaches 0 where that ratio is
+    :data:`ACTUATOR_FAILURE_RATIO`. Halving the offset cost gains the
+    same share wherever it lies; well above the floor that is close to
+    halving the cost itself, so a controller that halves 4000 % a day
+    gains almost as much as one that halves 400 %.
 
     Parameters
     ----------

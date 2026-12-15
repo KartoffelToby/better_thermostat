@@ -267,18 +267,22 @@ plus 2 % of travel for each motor start, a start being a change of the
 position the valve holds. It is measured against the same cost of the
 Oracle, the reference's run without foresight, whose travel counts at
 most 1000 % a day and whose starts at most one per control tick (288 a
-day). The score falls with the logarithm of the ratio of the two, both
-offset by 200 % a day: each doubling of the cost loses 0.20, and 30
-times the Oracle's cost scores 0. On that scale halving a controller's
-wear shows as much at 4000 % a day as at 400 %.
+day). Both are offset by 200 % a day, and the score falls with the
+logarithm of the ratio of the offset costs: each doubling of the cost
+plus 200 % loses 0.20, and the score reaches 0 where that sum is 30
+times the Oracle's cost plus 200 %. Against an idle Oracle a cost of
+100 % a day loses 0.12 and 0 comes at 5800 %; against one at 1000 % a
+day it comes at 35 800 %. Well above the floor the ratio is close to
+that of the raw costs, so halving a controller's wear from 4000 % a day
+shows almost as much as halving it from 400 %.
 
 | Score | What it means in practice |
 |---|---|
 | 1.00 | As little actuator activity as the Oracle. |
-| 0.80–1.00 | Healthy modulation: up to twice the Oracle's cost. |
+| 0.80–1.00 | Healthy modulation: cost plus 200 % up to twice the Oracle's. |
 | 0.60–0.80 | Detectable wear / battery drain on Zigbee TRVs: two to four times. |
 | 0.40–0.60 | High wear; expect motor lifetime and battery hits: four to eight times. |
-| < 0.40 | Pathological cycling: more than eight times the Oracle's cost. |
+| < 0.40 | Pathological cycling: more than eight times the Oracle's cost plus 200 %. |
 
 **energy** — heat the radiator delivered to the room beyond the heat of
 the Oracle, against the heat that would warm the room 0.5 K and hold it

@@ -630,19 +630,22 @@ says "oracle", it means that reference:
   `mpc`'s 2007 and `aggressive`'s 3417 (medians over the training
   cells). The linear scale that failed at five times the yardstick put
   57 % of `mpc`'s runs and 25 % of `pid`'s at 0, where halving their wear
-  changed nothing. On the logarithm each doubling of the cost costs the
-  same share, ln 2 / ln 30 = 0.20, wherever it lies, as each doubling of
-  the wear halves the battery's or the gear's life; no gated controller
-  reaches 0 in any training run, and `aggressive`, the most, in 3 %.
-  The score reaches 0 at 30 times the yardstick: a TRV whose batteries
-  last a heating season of about 210 days at the reference's wear lasts
-  a week at thirty times it, which no user keeps (`ACTUATOR_FAILURE_RATIO`).
+  changed nothing. On the logarithm each doubling of the offset cost
+  (cost plus 200 % a day, see below) costs the same share,
+  ln 2 / ln 30 = 0.20, wherever it lies, as each doubling of the wear
+  halves the battery's or the gear's life; well above the floor that is
+  close to a doubling of the cost itself. No gated controller reaches 0
+  in any training run, and `aggressive`, the most, in 3 %. The score
+  reaches 0 where the offset cost is 30 times the offset yardstick,
+  `cost = 30 · yardstick + 5800 %` a day: a TRV whose batteries last a
+  heating season of about 210 days at the reference's wear lasts a week
+  at thirty times it, which no user keeps (`ACTUATOR_FAILURE_RATIO`).
 
   *The floor.* Cost and yardstick are both offset by 200 % a day
   (`ACTUATOR_FLOOR_PCT_PER_DAY`) before they are compared. It keeps the
   score continuous as the oracle's cost nears zero: against an idle
-  oracle a candidate loses 0.20 at 200 % a day and reaches 0 at 5800 %,
-  instead of failing on any movement. The floor sits a little below
+  oracle a candidate loses 0.12 at 100 % a day, 0.20 at 200 % and
+  reaches 0 at 5800 %, instead of failing on any movement. The floor sits a little below
   what the oracle moves the valve on an ordinary day of use: on a
   `setback_sine` service day (two setpoint changes and a daily outdoor
   swing) its median travel is 254–405 % a day across the training rooms,
