@@ -688,9 +688,9 @@ def _drive_adapter(
     valve_percent_list: list[float] = []
     per_trv_list: list[tuple[float, ...]] = []
     held_list: list[tuple[float, ...]] = []
-    radio_list: list[float | None] = []
+    radio_list: list[tuple[float, ...] | None] = []
     radio_channel = radio_channel_of(adapter)
-    last_radio_command: float | None = None
+    last_radio_command: tuple[float, ...] | None = None
     window_open_list: list[bool] = []
     heat_to_room_list: list[float] = []
 
@@ -813,9 +813,13 @@ def _drive_adapter(
             valve_percent = sum(per_trv) / len(per_trv)
         last_valve_percent = valve_percent
         if radio_channel == "valve":
-            last_radio_command = float(round(valve_percent))
+            # BT sends each TRV its own whole-percent command.
+            last_radio_command = tuple(
+                float(round(v))
+                for v in (per_trv if per_trv is not None else [valve_percent])
+            )
         elif radio_channel == "setpoint" and out.sent_setpoint is not None:
-            last_radio_command = out.sent_setpoint
+            last_radio_command = (out.sent_setpoint,)
 
         t_s_list.append(t)
         T_room_list.append(facade.T_room)
@@ -850,12 +854,14 @@ def _drive_adapter(
         window_open=window_open_list,
         valve_percent_per_trv=per_trv_list,
         held_valve_percent_per_trv=held_list,
-        radio_command=_sent_throughout(radio_list),
+        radio_command_per_trv=_sent_throughout(radio_list),
     )
 
 
-def _sent_throughout(commands: Sequence[float | None]) -> list[float]:
-    """Return what the TRV holds as sent at each sample, from BT's commands.
+def _sent_throughout(
+    commands: Sequence[tuple[float, ...] | None],
+) -> list[tuple[float, ...]]:
+    """Return what each TRV holds as sent at each sample, from BT's commands.
 
     ``None`` marks a sample before the first command, as while a window is
     open from the start; the TRV holds there what the first command then

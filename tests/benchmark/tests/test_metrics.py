@@ -342,6 +342,7 @@ def _valve_series(
     dt_s: float = 60.0,
     radio: list[float] | None = None,
     held: Sequence[tuple[float, ...]] | None = None,
+    radio_per_trv: Sequence[tuple[float, ...]] | None = None,
 ) -> TimeSeries:
     n = len(valves)
     return TimeSeries(
@@ -351,7 +352,13 @@ def _valve_series(
         valve_percent=valves,
         heat_to_room_K_per_min=[0.0] * n,
         window_open=window if window is not None else (),
-        radio_command=radio if radio is not None else (),
+        radio_command_per_trv=(
+            radio_per_trv
+            if radio_per_trv is not None
+            else [(r,) for r in radio]
+            if radio is not None
+            else ()
+        ),
         held_valve_percent_per_trv=held if held is not None else (),
     )
 
@@ -402,6 +409,45 @@ def test_radio_writes_per_day_scale_the_count_to_the_run_length():
     )
     assert m.radio_write_count == 6
     assert m.radio_writes_per_day == pytest.approx(12.0)
+
+
+def test_radio_writes_count_each_trv_of_a_group_on_its_own():
+    """One TRV's new command is one write to that TRV, a third per TRV."""
+    m = compute_metrics(
+        _valve_series(
+            [30.0, 31.0], radio_per_trv=[(20.0, 40.0, 30.0), (23.0, 40.0, 30.0)]
+        ),
+        transient_start_s=0.0,
+    )
+    assert m.radio_write_count == pytest.approx(1 / 3)
+
+
+def test_radio_writes_see_commands_that_swap_between_trvs():
+    """Commands that swap between TRVs leave the mean alone but are sent."""
+    m = compute_metrics(
+        _valve_series(
+            [30.0] * 3,
+            radio_per_trv=[(20.0, 40.0, 30.0), (40.0, 20.0, 30.0), (40.0, 20.0, 30.0)],
+        ),
+        transient_start_s=0.0,
+    )
+    assert m.radio_write_count == pytest.approx(2 / 3)
+
+
+def test_radio_writes_of_a_group_command_equal_those_of_one_trv():
+    """Every TRV getting the same command writes as often as one TRV does."""
+    sent = [30.0, 31.0, 31.0, 35.0]
+    one = compute_metrics(_valve_series(sent, radio=sent), transient_start_s=0.0)
+    group = compute_metrics(
+        _valve_series(sent, radio_per_trv=[(v, v, v) for v in sent]),
+        transient_start_s=0.0,
+    )
+    assert group.radio_write_count == one.radio_write_count == 2
+
+
+def test_radio_commands_must_be_finite():
+    with pytest.raises(ValueError, match="finite"):
+        _valve_series([0.0, 1.0], radio_per_trv=[(0.0,), (math.nan,)])
 
 
 def test_motor_starts_count_changes_of_the_held_position_not_of_the_command():
@@ -465,7 +511,7 @@ def test_motor_starts_per_day_scale_the_count_to_the_run_length():
 def test_held_positions_and_radio_commands_must_match_the_series_length():
     with pytest.raises(ValueError, match="held_valve_percent_per_trv"):
         _valve_series([0.0, 1.0], held=[(0.0,)])
-    with pytest.raises(ValueError, match="radio_command"):
+    with pytest.raises(ValueError, match="radio_command_per_trv"):
         _valve_series([0.0, 1.0], radio=[0.0])
 
 
@@ -475,7 +521,7 @@ def test_a_window_slice_keeps_its_held_positions_and_radio_commands():
         [30.0, 31.0, 32.0], radio=[30.0, 31.0, 32.0], held=[(30.0,), (31.0,), (32.0,)]
     )
     day = series.window(60.0, 180.0)
-    assert list(day.radio_command) == [31.0, 32.0]
+    assert list(day.radio_command_per_trv) == [(31.0,), (32.0,)]
     assert list(day.held_valve_percent_per_trv) == [(31.0,), (32.0,)]
 
 

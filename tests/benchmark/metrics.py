@@ -41,11 +41,12 @@ class TimeSeries:
     # starts. Empty where the run recorded no valve, and the command is
     # taken as the position.
     held_valve_percent_per_trv: Sequence[Sequence[float]] = field(default=())
-    # What Better Thermostat sends one TRV at each sample: the whole-percent
+    # What Better Thermostat sends each TRV at each sample: the whole-percent
     # valve command, or the setpoint it pushes to a TRV that regulates
-    # itself. Its changes are the radio writes. Empty where the run does
-    # not model what BT sends, as for the offset modes.
-    radio_command: Sequence[float] = field(default=())
+    # itself; one entry per TRV, a single one where every TRV gets the
+    # same command. Its changes are the radio writes. Empty where the run
+    # does not model what BT sends, as for the offset modes.
+    radio_command_per_trv: Sequence[Sequence[float]] = field(default=())
 
     def __post_init__(self) -> None:
         """Validate the parallel-array invariants every metric relies on.
@@ -73,7 +74,7 @@ class TimeSeries:
         for name in (
             "valve_percent_per_trv",
             "held_valve_percent_per_trv",
-            "radio_command",
+            "radio_command_per_trv",
         ):
             values = getattr(self, name)
             if values and len(values) != len(self.t_s):
@@ -84,10 +85,17 @@ class TimeSeries:
             "T_setpoint",
             "valve_percent",
             "heat_to_room_K_per_min",
-            "radio_command",
         ):
             if any(not math.isfinite(v) for v in getattr(self, name)):
                 raise ValueError(f"TimeSeries.{name} must contain only finite values")
+        if any(
+            not math.isfinite(v)
+            for sample in self.radio_command_per_trv
+            for v in sample
+        ):
+            raise ValueError(
+                "TimeSeries.radio_command_per_trv must contain only finite values"
+            )
         if any(t2 <= t1 for t1, t2 in zip(self.t_s, self.t_s[1:])):
             raise ValueError("TimeSeries.t_s must be strictly increasing")
 
@@ -117,7 +125,7 @@ class TimeSeries:
             window_open=self.window_open[first:last],
             valve_percent_per_trv=self.valve_percent_per_trv[first:last],
             held_valve_percent_per_trv=self.held_valve_percent_per_trv[first:last],
-            radio_command=self.radio_command[first:last],
+            radio_command_per_trv=self.radio_command_per_trv[first:last],
         )
 
 
@@ -486,12 +494,14 @@ def _writes(commands: Sequence[float], window: Sequence[bool]) -> int:
 def _compute_radio_writes(series: TimeSeries) -> float:
     """Count the commands Better Thermostat sends one TRV over the run.
 
-    BT sends a command only when it differs from the one it last sent, so
-    a write is a sample whose radio command differs from the last one
-    sent. The first sample sets the reference and is not counted. Samples
-    with an open window are skipped: the TRV is switched off by a mode
-    write whatever the controller does, and the first command after the
-    window is compared with the one sent before it.
+    BT sends a TRV a command only when it differs from the one it last sent
+    that TRV, so a write is a sample whose radio command differs from the
+    last one sent. The first sample sets the reference and is not counted.
+    Samples with an open window are skipped: the TRV is switched off by a
+    mode write whatever the controller does, and the first command after
+    the window is compared with the one sent before it. Where the TRVs of a
+    group get commands of their own, each TRV's writes are counted and
+    averaged.
 
     Parameters
     ----------
@@ -501,13 +511,14 @@ def _compute_radio_writes(series: TimeSeries) -> float:
     Returns
     -------
     float
-        Number of commands one TRV receives; NaN where the run does not
-        record what BT sends.
+        Number of commands per TRV; NaN where the run does not record
+        what BT sends.
     """
-    if not series.radio_command:
+    if not series.radio_command_per_trv:
         return math.nan
-    window = series.window_open or [False] * len(series.radio_command)
-    return float(_writes(series.radio_command, window))
+    window = series.window_open or [False] * len(series.radio_command_per_trv)
+    per_trv = list(zip(*series.radio_command_per_trv, strict=True))
+    return sum(_writes(commands, window) for commands in per_trv) / len(per_trv)
 
 
 #: The grid a TRV's motor positions its valve on, in percent: the whole

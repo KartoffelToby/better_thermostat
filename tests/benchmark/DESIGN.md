@@ -472,8 +472,10 @@ All metrics are computed from a `TimeSeries` (`metrics.py`) of
   Thermostat sends one TRV a changed command: the whole-percent valve
   command in the valve modes, the setpoint it pushes in the indirect
   modes (`BenchmarkOutput.sent_setpoint`, the setpoint before the TRV's
-  latency). A battery TRV pays for every command it receives (radio,
-  often a wake-up) whatever it then does with it. While a window is open
+  latency); where the TRVs of a group get commands of their own, each
+  TRV's writes counted on its own whole-percent command and averaged
+  over the group. A battery TRV pays for every command it receives
+  (radio, often a wake-up) whatever it then does with it. While a window is open
   BT switches the TRV off with a mode write, whatever the controller
   does, so those samples count no write, and the first command after the
   window is compared with the one sent before it; keep-alive writes are

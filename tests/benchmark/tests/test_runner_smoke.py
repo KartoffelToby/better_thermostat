@@ -457,10 +457,14 @@ class _SwappingGroupAdapter:
 
 
 def test_a_multi_trv_series_records_each_valve_on_its_own():
-    """Positions that swap between TRVs leave the mean alone but start two motors."""
+    """Commands that swap between TRVs leave the mean alone but start two motors and are sent."""
     group = group_in(_HELD_ROOM.plant, "symmetric")
     facade, _ = start_group_holding(_HELD_ROOM, group)
-    commands = [(20.0, 40.0, 30.0), (40.0, 20.0, 30.0), (40.0, 20.0, 30.0)]
+    commands: list[tuple[float, ...]] = [
+        (20.0, 40.0, 30.0),
+        (40.0, 20.0, 30.0),
+        (40.0, 20.0, 30.0),
+    ]
     series = _drive_adapter(
         _SwappingGroupAdapter(commands),
         facade,
@@ -471,8 +475,10 @@ def test_a_multi_trv_series_records_each_valve_on_its_own():
     )
     assert [tuple(sample) for sample in series.held_valve_percent_per_trv] == commands
     assert list(series.valve_percent) == [30.0, 30.0, 30.0]
+    assert [tuple(sample) for sample in series.radio_command_per_trv] == commands
     m = compute_metrics(series, transient_start_s=0.0)
     assert m.motor_start_count == pytest.approx(2 / 3)
+    assert m.radio_write_count == pytest.approx(2 / 3)
 
 
 def test_the_radio_command_follows_the_adapter_channel():
