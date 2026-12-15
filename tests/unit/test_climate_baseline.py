@@ -6,7 +6,7 @@ mock_bt fixture (a ThermostatStandIn with explicit attributes).
 
 from datetime import UTC, datetime, timedelta
 import logging
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from homeassistant.components.climate.const import (
     ATTR_HVAC_MODE,
@@ -20,7 +20,7 @@ from homeassistant.components.climate.const import (
     HVACMode,
 )
 from homeassistant.const import ATTR_TEMPERATURE
-from homeassistant.core import State
+from homeassistant.core import Context, State
 from homeassistant.exceptions import ServiceValidationError
 import pytest
 
@@ -35,6 +35,8 @@ from custom_components.better_thermostat.utils.thermal_learning import (
     Reading,
 )
 from tests.factories import ThermostatStandIn, make_state, trv_record
+
+_CLIMATE = "custom_components.better_thermostat.climate"
 
 # ---------------------------------------------------------------------------
 # Fixture
@@ -79,6 +81,7 @@ def mock_bt():
     bt.old_attr_hvac_action = None
     bt.attr_hvac_action = None
     bt.outdoor_sensor_entity_id = None
+    bt.weather_entity_id = None
     # Cooling channel: off unless a test configures one
     bt.cooler_entity_id = None
     bt._preset_cool_temperature = None
@@ -157,6 +160,9 @@ def mock_bt():
     bt._onto_target_grid = lambda value: BetterThermostat._onto_target_grid(bt, value)
     bt._applied_target = lambda value, **kwargs: BetterThermostat._applied_target(
         bt, value, **kwargs
+    )
+    bt._record_manual_targets = lambda **kwargs: (
+        BetterThermostat._record_manual_targets(bt, **kwargs)
     )
     return bt
 
@@ -555,6 +561,39 @@ class TestCalculateHeatingPower:
         assert stats["norm"] is not None
 
     @pytest.mark.asyncio
+    async def test_weather_entity_stands_in_for_a_missing_outdoor_sensor(self, mock_bt):
+        """Without an outdoor sensor, learning weighs a cycle by the weather's temperature."""
+        base = datetime(2025, 1, 1, 12, 0, 0, tzinfo=UTC)
+        mock_bt.room_temperature = 21.8
+        mock_bt.heat_target_temperature = 22.0
+        mock_bt.tolerance = 0.5
+        mock_bt._hysteresis.last_action = HVACAction.IDLE
+        mock_bt.old_attr_hvac_action = HVACAction.IDLE
+        mock_bt._heating_tracker._prev_action = HVACAction.IDLE
+        mock_bt._heating_tracker.start = Reading(20.0, base - timedelta(minutes=10))
+        mock_bt._heating_tracker.end = Reading(22.0, base - timedelta(minutes=2))
+        mock_bt.weather_entity_id = "weather.home"
+        mock_bt.hass.states.get.side_effect = {
+            "weather.home": State(
+                "weather.home",
+                "cloudy",
+                {"temperature": -10.0, "temperature_unit": "°C"},
+            )
+        }.get
+        mock_bt._should_heat_with_tolerance = lambda prev, tol: (
+            BetterThermostat._should_heat_with_tolerance(mock_bt, prev, tol)
+        )
+
+        mock_bt.clock = FakeClock(now_value=base)
+        await self._call(mock_bt)
+
+        cycle = mock_bt.heating_cycles[-1]
+        assert cycle["outdoor"] == -10.0
+        assert cycle["norm_power"] is not None
+        # 32 K between target and outdoors is past 26 K, so the factor is at its cap.
+        assert mock_bt.last_heating_power_stats[-1]["envf"] == 1.3
+
+    @pytest.mark.asyncio
     async def test_min_max_clamping(self, mock_bt):
         """Power is clamped to [MIN_HEATING_POWER, MAX_HEATING_POWER]."""
         base = datetime(2025, 1, 1, 12, 0, 0, tzinfo=UTC)
@@ -846,6 +885,26 @@ class TestAsyncSetPresetMode:
         assert mock_bt.preset_mgr.mode == PRESET_COMFORT
         assert mock_bt.preset_mgr.saved_temperature == 20.0  # saved original
         assert mock_bt.heat_target_temperature == 21.0  # configured comfort temperature
+
+    @pytest.mark.asyncio
+    async def test_a_preset_chosen_during_maintenance_waits_for_its_end(self, mock_bt):
+        """The cycle after maintenance writes the preset under its caller."""
+        mock_bt.preset_modes = [PRESET_NONE, PRESET_COMFORT, PRESET_ECO, PRESET_AWAY]
+        mock_bt.preset_mgr.mode = PRESET_NONE
+        mock_bt.min_temp = mock_bt.bt_min_temp
+        mock_bt.max_temp = mock_bt.bt_max_temp
+        mock_bt.in_maintenance = True
+        mock_bt._control_needed_after_maintenance = False
+        call = Context(user_id="a-user")
+        with (
+            patch(f"{_CLIMATE}.call_context", return_value=call),
+            patch(f"{_CLIMATE}.request_control_cycle") as request,
+        ):
+            await self._call(mock_bt, PRESET_COMFORT)
+
+        request.assert_not_called()
+        assert mock_bt._control_needed_after_maintenance
+        assert mock_bt.command_contexts.open().parent_id == call.id
 
     @pytest.mark.asyncio
     async def test_a_preset_off_the_configured_step_applies_the_same_target_either_way(
@@ -1167,6 +1226,19 @@ class TestAsyncSetTemperature:
         mock_bt.control_queue_task.put_nowait.assert_not_called()
 
     @pytest.mark.asyncio
+    async def test_a_mode_only_call_deferred_by_maintenance_is_the_next_cycles_cause(
+        self, mock_bt
+    ):
+        """The cycle after maintenance writes under the mode-only call it answers."""
+        mock_bt.preset_mgr.mode = PRESET_NONE
+        mock_bt.bt_hvac_mode = HVACMode.HEAT
+        mock_bt.in_maintenance = True
+        call = Context(user_id="a-user")
+        with patch(f"{_CLIMATE}.call_context", return_value=call):
+            await self._call(mock_bt, **{ATTR_HVAC_MODE: HVACMode.OFF})
+        assert mock_bt.command_contexts.open().parent_id == call.id
+
+    @pytest.mark.asyncio
     async def test_mode_only_payload_discards_held_reports_without_snapshotting_setpoint(
         self, mock_bt
     ):
@@ -1387,6 +1459,21 @@ class TestAsyncSetTemperature:
         await self._call(mock_bt, **{ATTR_TEMPERATURE: 22.0})
         assert mock_bt._control_needed_after_maintenance is True
         mock_bt.control_queue_task.put_nowait.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_a_target_deferred_by_maintenance_is_the_next_cycles_cause(
+        self, mock_bt
+    ):
+        """The cycle after maintenance writes under the target call it answers."""
+        mock_bt.preset_mgr.mode = PRESET_NONE
+        mock_bt.bt_hvac_mode = HVACMode.HEAT
+        mock_bt.in_maintenance = True
+        mock_bt.min_temp = mock_bt.bt_min_temp
+        mock_bt.max_temp = mock_bt.bt_max_temp
+        call = Context(user_id="a-user")
+        with patch(f"{_CLIMATE}.call_context", return_value=call):
+            await self._call(mock_bt, **{ATTR_TEMPERATURE: 22.0})
+        assert mock_bt.command_contexts.open().parent_id == call.id
 
     @pytest.mark.asyncio
     async def test_queue_put_called_in_heat_mode(self, mock_bt):

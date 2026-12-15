@@ -2,6 +2,62 @@
   "title": "Better Thermostat",
   "config": {
     "step": {
+      "menu": {
+        "title": "Set up Better Thermostat",
+        "description": "**Easy** asks for the devices and the room and chooses the other settings for you. **Advanced** asks for every setting. Every setting can be changed later under \"Configure\".",
+        "menu_options": {
+          "quick": "Easy (recommended)",
+          "full": "Advanced"
+        }
+      },
+      "quick": {
+        "title": "Easy setup",
+        "description": "Pick the devices of this room and describe the room. Better Thermostat chooses the calibration from what each thermostat can do. Every setting can be changed later under \"Configure\".\n\n**Detailed information:** {docs_url}",
+        "data": {
+          "name": "Name",
+          "thermostat": "The real thermostat",
+          "cooler": "The cooling device (optional)",
+          "temperature_sensor": "Room temperature sensor",
+          "room_type": "Room type",
+          "room_size": "Room size"
+        },
+        "data_description": {
+          "name": "The name of this thermostat and its device in Home Assistant.",
+          "thermostat": "The radiator thermostats (TRVs) of this room. Better Thermostat drives all of them together.",
+          "cooler": "Optional. An air conditioner or another climate entity that cools this room alongside the thermostats.",
+          "temperature_sensor": "The room temperature sensor Better Thermostat controls by. Place it away from the radiator.",
+          "room_type": "What the room is used for.\n***Living room or office***: A room you spend the day in.\n***Bedroom or nursery***: A room you sleep in.\n***Bathroom***: A room that must warm up quickly after airing.\n***Kitchen***: A room that cooking also heats.\n***Hallway or other***: Every other room.",
+          "room_size": "The approximate floor area. It sets the room model the MPC v2 calibration starts with.\n***Small (under 12 m²)***: A room that heats up quickly.\n***Medium (12–25 m²)***: An average room.\n***Large (over 25 m²)***: A room that heats up slowly.\n***Learn automatically***: Better Thermostat learns how the room heats up. Choose this when unsure."
+        },
+        "sections": {
+          "sensors": {
+            "name": "Optional sensors",
+            "description": "Window, door, humidity and outdoor sensors refine the settings. Every field can stay empty.",
+            "data": {
+              "humidity_sensor": "Humidity sensor",
+              "window_sensors": "Window sensor",
+              "door_sensors": "Door sensor",
+              "outdoor_sensor": "Outdoor temperature sensor",
+              "weather": "Weather entity to get the outdoor temperature"
+            },
+            "data_description": {
+              "humidity_sensor": "Optional. Its reading is shown on the thermostat and used by the humidity device triggers.",
+              "window_sensors": "Optional. A sensor or group that reports an open window; while it does, the heating pauses.",
+              "door_sensors": "Optional. Works like the window sensor, with delays of its own.",
+              "outdoor_sensor": "Optional. Supplies the outdoor temperature for the outdoor threshold and takes precedence over the weather entity.",
+              "weather": "Optional. Supplies the outdoor temperature when no outdoor sensor is selected."
+            }
+          }
+        }
+      },
+      "quick_confirm": {
+        "title": "Confirm the easy setup",
+        "description": "You are about to add `{name}` to Home Assistant.\n\nBetter Thermostat chose these settings.\n\nThermostats (calibration type · calibration mode · MPC v2 room size):\n{trvs}\n\nRoom:\n- Tolerance: {tolerance}\n- Window: the thermostat turns off after {window_open_delay} and on again after {window_close_delay} (minutes:seconds)\n- Door: the thermostat turns off after {door_open_delay} and on again after {door_close_delay} (minutes:seconds)\n- Summer cutoff: {summer_cutoff}\n\nYou can change every value later under \"Configure\"."
+      },
+      "quick_confirm_no_off_mode": {
+        "title": "Confirm the easy setup",
+        "description": "You are about to add `{name}` to Home Assistant.\n\nBetter Thermostat chose these settings.\n\nThermostats (calibration type · calibration mode · MPC v2 room size):\n{trvs}\n\nRoom:\n- Tolerance: {tolerance}\n- Window: the thermostat turns off after {window_open_delay} and on again after {window_close_delay} (minutes:seconds)\n- Door: the thermostat turns off after {door_open_delay} and on again after {door_close_delay} (minutes:seconds)\n- Summer cutoff: {summer_cutoff}\n\nThese thermostats have no off mode: {trv_without_off_mode}. Better Thermostat uses the minimum temperature instead of off for them.\n\nYou can change every value later under \"Configure\"."
+      },
       "user": {
         "description": "Setup your Better Thermostat to integrate with Home Assistant\n\n**Detailed information:** {docs_url}",
         "data": {
@@ -77,7 +133,7 @@
           "calibration": "How the calibration is applied on the TRV\n***Target Temperature Based***: Apply the calibration to the target temperature.\n***Offset Based***: Apply the calibration to the temperature offset. Only offered when the TRV has a writable temperature offset.\n***Direct Valve Based***: Set the valve opening directly. Only offered when the TRV has a writable valve position or Better Thermostat has a valve control for its model. Calibration modes that produce no valve opening send a target temperature instead.",
           "calibration_mode": "How the calibration is calculated\n***(AI) Time Based (Default)***: Learns the heating power of your room over time and derives the calibration from it.\n***External Sensor Offset Only***: Corrects the TRV's internal sensor with your external temperature sensor. No controller runs on top.\n***MPC Predictive (Beta)***: Predicts the room temperature and calculates a valve opening from it. Learns your room's thermal behaviour.\n***(AI) MPC v2 (QP + Kalman, experimental)***: Estimates the room state with a Kalman filter and calculates a valve opening with a model predictive controller. The MPC v2 room size setting picks the room model: learned from the room (Auto) or fixed for a room size (Small, Medium, Large).\n***Aggressive***: Adds a boost to the calibration while the room is heating and skips the tolerance delay, so the TRV starts heating sooner. Useful if your room heats slowly.\n***TPI Controller***: Calculates heating duty cycles from the temperature difference.\n***PID Controller***: Calculates a valve opening from the temperature error with a proportional, integral and derivative term.\n***No Calibration***: Sends the target temperature to the TRV unchanged and applies no correction.",
           "no_off_system_mode": "With this option, Better Thermostat sends the TRV its minimum temperature in place of 'off'. A TRV turned to its minimum temperature counts as switched off: once every TRV of the room is off, the room switches off, and turning a knob up switches it back on. A turn while a window or door is open counts too; the heating then waits until every window and door is closed. A TRV that offers no 'off' mode receives its minimum temperature without this option. Enable it for a TRV whose 'off' mode does not work, or for a TRV without an 'off' mode whose knob should switch Better Thermostat on and off.",
-          "mpc_v2_plant_preset": "Only used by the MPC v2 calibration mode.\n***Auto***: Derives the room model from what Better Thermostat has learned about the room, such as its heat-loss rate.\n***Small, Medium or Large room***: Starts from a fixed room model for that room size.",
+          "mpc_v2_plant_preset": "Only used by the MPC v2 calibration mode.\n***Auto***: Learns the room model. It starts from what Better Thermostat has learned about the room, such as its heat-loss rate, and for a single TRV refits it to the room's recorded heating and cooling once enough data is available.\n***Small, Medium or Large room***: Uses a fixed room model for that room size and does not learn it from the room's data.",
           "keep_sensor_selection": "For TRVs that can regulate on an external temperature (Sonoff TRVZB and TRV-ZBT, Aqara SRTS-A01). Off: Better Thermostat switches the TRV to the external temperature it writes, also after a reset or re-pairing. On: the sensor you selected on the TRV stays selected, and the room temperature is still written to the external input. A TRV that falls back to its own sensor is then not switched back.",
           "predictive_disturbance": "Off: the MPC v2 horizon plans with the current disturbance estimate only. On: Better Thermostat learns recurring gains (occupancy, cooking, solar) in half-hour buckets and feeds the expected gain over the next two hours into the plan. Needs the weather entity's hourly forecast for the solar part and at least a few days of clean MPC v2 cycles to become useful. Off by default while the forecast is unproven; switch it on once your room shows a repeatable daytime gain."
         }
@@ -186,7 +242,7 @@
           "calibration": "How the calibration is applied on the TRV\n***Target Temperature Based***: Apply the calibration to the target temperature.\n***Offset Based***: Apply the calibration to the temperature offset. Only offered when the TRV has a writable temperature offset.\n***Direct Valve Based***: Set the valve opening directly. Only offered when the TRV has a writable valve position or Better Thermostat has a valve control for its model. Calibration modes that produce no valve opening send a target temperature instead.",
           "calibration_mode": "How the calibration is calculated\n***(AI) Time Based (Default)***: Learns the heating power of your room over time and derives the calibration from it.\n***External Sensor Offset Only***: Corrects the TRV's internal sensor with your external temperature sensor. No controller runs on top.\n***MPC Predictive (Beta)***: Predicts the room temperature and calculates a valve opening from it. Learns your room's thermal behaviour.\n***(AI) MPC v2 (QP + Kalman, experimental)***: Estimates the room state with a Kalman filter and calculates a valve opening with a model predictive controller. The MPC v2 room size setting picks the room model: learned from the room (Auto) or fixed for a room size (Small, Medium, Large).\n***Aggressive***: Adds a boost to the calibration while the room is heating and skips the tolerance delay, so the TRV starts heating sooner. Useful if your room heats slowly.\n***TPI Controller***: Calculates heating duty cycles from the temperature difference.\n***PID Controller***: Calculates a valve opening from the temperature error with a proportional, integral and derivative term.\n***No Calibration***: Sends the target temperature to the TRV unchanged and applies no correction.",
           "no_off_system_mode": "With this option, Better Thermostat sends the TRV its minimum temperature in place of 'off'. A TRV turned to its minimum temperature counts as switched off: once every TRV of the room is off, the room switches off, and turning a knob up switches it back on. A turn while a window or door is open counts too; the heating then waits until every window and door is closed. A TRV that offers no 'off' mode receives its minimum temperature without this option. Enable it for a TRV whose 'off' mode does not work, or for a TRV without an 'off' mode whose knob should switch Better Thermostat on and off.",
-          "mpc_v2_plant_preset": "Only used by the MPC v2 calibration mode.\n***Auto***: Derives the room model from what Better Thermostat has learned about the room, such as its heat-loss rate.\n***Small, Medium or Large room***: Starts from a fixed room model for that room size.",
+          "mpc_v2_plant_preset": "Only used by the MPC v2 calibration mode.\n***Auto***: Learns the room model. It starts from what Better Thermostat has learned about the room, such as its heat-loss rate, and for a single TRV refits it to the room's recorded heating and cooling once enough data is available.\n***Small, Medium or Large room***: Uses a fixed room model for that room size and does not learn it from the room's data.",
           "keep_sensor_selection": "For TRVs that can regulate on an external temperature (Sonoff TRVZB and TRV-ZBT, Aqara SRTS-A01). Off: Better Thermostat switches the TRV to the external temperature it writes, also after a reset or re-pairing. On: the sensor you selected on the TRV stays selected, and the room temperature is still written to the external input. A TRV that falls back to its own sensor is then not switched back.",
           "predictive_disturbance": "Off: the MPC v2 horizon plans with the current disturbance estimate only. On: Better Thermostat learns recurring gains (occupancy, cooking, solar) in half-hour buckets and feeds the expected gain over the next two hours into the plan. Needs the weather entity's hourly forecast for the solar part and at least a few days of clean MPC v2 cycles to become useful. Off by default while the forecast is unproven; switch it on once your room shows a repeatable daytime gain."
         }
@@ -258,18 +314,6 @@
     "calibration_offset_at_limit": {
       "title": "BT: {name} - the calibration offset of {entity} stays at its limit",
       "description": "The calibration offset Better Thermostat writes to {entity} has stayed at the limit of the range the thermostat accepts for {minutes} minutes. Offset Based calibration adds the gap between the room temperature and the thermostat's own reading to the offset, so an offset that stays at the limit has no correction left.\n\nCommon causes:\n- The thermostat accepts the offset but does not apply it, so its reading never moves. Some Matter thermostats behave like this.\n- The thermostat applies offsets only within a narrower range than the one it publishes.\n- The thermostat's own reading is further from the room temperature than its offset range reaches, for example because it sits right above the radiator.\n\nSwitch this thermostat to the calibration type **Target Temperature Based** (Settings → Devices & services → Better Thermostat → Configure); it does not depend on the offset. This issue clears itself once the offset leaves the limit, or once the thermostat no longer uses Offset Based calibration."
-    },
-    "heating_supply_failure": {
-      "title": "BT: {name} - heating supply failure detected",
-      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again."
-    },
-    "trv_no_heat_response": {
-      "title": "BT: {name} - {entity} is not producing heat",
-      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns."
-    },
-    "valve_leak_detected": {
-      "title": "BT: {name} - leaking or stuck-open valve on {entity}",
-      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops."
     }
   },
   "services": {
@@ -444,6 +488,23 @@
         "small_room": "Small room (~10 m², fast response)",
         "medium_room": "Medium room (~20 m², standard)",
         "large_room": "Large room (~40 m², slow envelope)"
+      }
+    },
+    "room_type": {
+      "options": {
+        "living": "Living room or office",
+        "bedroom": "Bedroom or nursery",
+        "bathroom": "Bathroom",
+        "kitchen": "Kitchen",
+        "other": "Hallway or other"
+      }
+    },
+    "room_size": {
+      "options": {
+        "small": "Small (under 12 m²)",
+        "medium": "Medium (12–25 m²)",
+        "large": "Large (over 25 m²)",
+        "auto": "Learn automatically"
       }
     }
   },
@@ -647,7 +708,11 @@
           "anomaly_rapid_heat_loss": "detected rapid heat loss (suspected open window)",
           "anomaly_rapid_heat_loss_resolved": "rapid heat loss ended",
           "anomaly_sustained_parasitic_loss": "detected sustained elevated heat loss",
-          "anomaly_sustained_parasitic_loss_resolved": "sustained elevated heat loss ended"
+          "anomaly_sustained_parasitic_loss_resolved": "sustained elevated heat loss ended",
+          "target_changed": "changed the target temperature",
+          "cooling_target_changed": "changed the cooling target",
+          "mode_changed": "switched the mode",
+          "preset_changed": "changed the preset"
         }
       },
       "external_temp_ema": {
@@ -706,6 +771,125 @@
           "loss_above_target": "Loss seen, room above target",
           "checking": "Checking",
           "detected": "Detected"
+        }
+      },
+      "target_change": {
+        "name": "Last target change",
+        "state": {
+          "set_temperature": "Target set",
+          "set_hvac_mode": "Mode set",
+          "preset": "Preset",
+          "preset_temperature": "Preset temperature",
+          "trv": "Thermostat valve",
+          "cooler": "Cooler",
+          "range": "Device range",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "Changed by",
+            "state": {
+              "user": "User",
+              "automation": "Automation",
+              "service": "Service call",
+              "device": "Device",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "Changed at"
+          },
+          "heat_target_before": {
+            "name": "Heating target before"
+          },
+          "heat_target_after": {
+            "name": "Heating target after"
+          },
+          "cool_target_before": {
+            "name": "Cooling target before"
+          },
+          "cool_target_after": {
+            "name": "Cooling target after"
+          },
+          "source_entity_id": {
+            "name": "Source device"
+          },
+          "user_id": {
+            "name": "User ID"
+          },
+          "context_id": {
+            "name": "Context ID"
+          },
+          "temperature_unit": {
+            "name": "Temperature unit"
+          }
+        }
+      },
+      "mode_change": {
+        "name": "Last mode change",
+        "state": {
+          "set_temperature": "Target set",
+          "set_hvac_mode": "Mode set",
+          "preset": "Preset",
+          "preset_temperature": "Preset temperature",
+          "trv": "Thermostat valve",
+          "cooler": "Cooler",
+          "range": "Device range",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "Changed by",
+            "state": {
+              "user": "User",
+              "automation": "Automation",
+              "service": "Service call",
+              "device": "Device",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "Changed at"
+          },
+          "hvac_mode_before": {
+            "name": "Mode before"
+          },
+          "hvac_mode_after": {
+            "name": "Mode after"
+          },
+          "preset_before": {
+            "name": "Preset before"
+          },
+          "preset_after": {
+            "name": "Preset after"
+          },
+          "source_entity_id": {
+            "name": "Source device"
+          },
+          "user_id": {
+            "name": "User ID"
+          },
+          "context_id": {
+            "name": "Context ID"
+          }
+        }
+      },
+      "trv_status": {
+        "name": "TRV status",
+        "state": {
+          "offline": "Offline",
+          "write_failing": "Writes failing",
+          "setpoint_not_applied": "Setpoint not applied",
+          "valve_refused": "Valve position refused",
+          "offset_at_limit": "Offset at limit",
+          "initializing": "Initializing",
+          "released": "Released",
+          "ok": "OK"
+        },
+        "state_attributes": {
+          "trvs": {
+            "name": "TRVs"
+          }
         }
       }
     }

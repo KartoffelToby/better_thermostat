@@ -2,6 +2,62 @@
   "title": "Better Thermostat",
   "config": {
     "step": {
+      "menu": {
+        "title": "Ρύθμιση του Better Thermostat",
+        "description": "Η **Εύκολη** ρωτά για τις συσκευές και το δωμάτιο και επιλέγει τις υπόλοιπες ρυθμίσεις για εσάς. Η **Προχωρημένη** ρωτά για κάθε ρύθμιση. Κάθε ρύθμιση μπορεί να αλλάξει αργότερα από τη «Διαμόρφωση».",
+        "menu_options": {
+          "quick": "Εύκολη (προτείνεται)",
+          "full": "Προχωρημένη"
+        }
+      },
+      "quick": {
+        "title": "Εύκολη ρύθμιση",
+        "description": "Επιλέξτε τις συσκευές αυτού του δωματίου και περιγράψτε το δωμάτιο. Το Better Thermostat επιλέγει τη βαθμονόμηση ανάλογα με το τι μπορεί κάθε θερμοστάτης. Κάθε ρύθμιση μπορεί να αλλάξει αργότερα από τη «Διαμόρφωση».\n\n**Λεπτομερείς πληροφορίες:** {docs_url}",
+        "data": {
+          "name": "Όνομα",
+          "thermostat": "Ο πραγματικός θερμοστάτης",
+          "cooler": "Η συσκευή ψύξης (προαιρετικό)",
+          "temperature_sensor": "Αισθητήρας θερμοκρασίας δωματίου",
+          "room_type": "Τύπος δωματίου",
+          "room_size": "Μέγεθος δωματίου"
+        },
+        "data_description": {
+          "name": "Το όνομα αυτού του θερμοστάτη και της συσκευής του στο Home Assistant.",
+          "thermostat": "Οι θερμοστατικές κεφαλές (TRV) αυτού του δωματίου. Το Better Thermostat τις ελέγχει μαζί.",
+          "cooler": "Προαιρετικό. Ένα κλιματιστικό ή άλλη οντότητα κλίματος που ψύχει το δωμάτιο μαζί με τους θερμοστάτες.",
+          "temperature_sensor": "Ο αισθητήρας θερμοκρασίας δωματίου με βάση τον οποίο ρυθμίζει το Better Thermostat. Τοποθετήστε τον μακριά από το καλοριφέρ.",
+          "room_type": "Για τι χρησιμοποιείται το δωμάτιο.\n***Σαλόνι ή γραφείο***: Ένα δωμάτιο όπου περνάτε τη μέρα.\n***Υπνοδωμάτιο ή παιδικό δωμάτιο***: Ένα δωμάτιο όπου κοιμάστε.\n***Μπάνιο***: Ένα δωμάτιο που πρέπει να ζεσταθεί γρήγορα μετά τον αερισμό.\n***Κουζίνα***: Ένα δωμάτιο που το ζεσταίνει και το μαγείρεμα.\n***Διάδρομος ή άλλο***: Κάθε άλλο δωμάτιο.",
+          "room_size": "Η κατά προσέγγιση επιφάνεια. Ορίζει το μοντέλο δωματίου με το οποίο ξεκινά η βαθμονόμηση MPC v2.\n***Μικρό (κάτω από 12 m²)***: Ένα δωμάτιο που ζεσταίνεται γρήγορα.\n***Μεσαίο (12–25 m²)***: Ένα συνηθισμένο δωμάτιο.\n***Μεγάλο (πάνω από 25 m²)***: Ένα δωμάτιο που ζεσταίνεται αργά.\n***Αυτόματη εκμάθηση***: Το Better Thermostat μαθαίνει πώς ζεσταίνεται το δωμάτιο. Επιλέξτε το αν δεν είστε σίγουροι."
+        },
+        "sections": {
+          "sensors": {
+            "name": "Προαιρετικοί αισθητήρες",
+            "description": "Οι αισθητήρες παραθύρου, πόρτας, υγρασίας και εξωτερικής θερμοκρασίας βελτιστοποιούν τις ρυθμίσεις. Κάθε πεδίο μπορεί να μείνει κενό.",
+            "data": {
+              "humidity_sensor": "Αισθητήρας υγρασίας",
+              "window_sensors": "Αισθητήρας παραθύρου",
+              "door_sensors": "Αισθητήρας πόρτας",
+              "outdoor_sensor": "Αισθητήρας εξωτερικής θερμοκρασίας",
+              "weather": "Η οντότητά σας για τον καιρό για να λαμβάνετε την εξωτερική θερμοκρασία"
+            },
+            "data_description": {
+              "humidity_sensor": "Προαιρετικό. Η τιμή εμφανίζεται στον θερμοστάτη και χρησιμοποιείται από τα εναύσματα υγρασίας.",
+              "window_sensors": "Προαιρετικό. Αισθητήρας ή ομάδα που αναφέρει ανοιχτό παράθυρο· όσο το κάνει, η θέρμανση σταματά προσωρινά.",
+              "door_sensors": "Προαιρετικό. Λειτουργεί όπως ο αισθητήρας παραθύρου, με δικές του καθυστερήσεις.",
+              "outdoor_sensor": "Προαιρετικό. Δίνει την εξωτερική θερμοκρασία για το εξωτερικό όριο και έχει προτεραιότητα έναντι της οντότητας καιρού.",
+              "weather": "Προαιρετικό. Δίνει την εξωτερική θερμοκρασία όταν δεν έχει επιλεγεί εξωτερικός αισθητήρας."
+            }
+          }
+        }
+      },
+      "quick_confirm": {
+        "title": "Επιβεβαίωση της εύκολης ρύθμισης",
+        "description": "Ετοιμάζεστε να προσθέσετε το `{name}` στο Home Assistant.\n\nΤο Better Thermostat επέλεξε αυτές τις ρυθμίσεις.\n\nΘερμοστάτες (τύπος βαθμονόμησης · λειτουργία βαθμονόμησης · MPC v2 μέγεθος δωματίου):\n{trvs}\n\nΔωμάτιο:\n- Ανοχή: {tolerance}\n- Παράθυρο: ο θερμοστάτης απενεργοποιείται μετά από {window_open_delay} και ενεργοποιείται ξανά μετά από {window_close_delay} (λεπτά:δευτερόλεπτα)\n- Πόρτα: ο θερμοστάτης απενεργοποιείται μετά από {door_open_delay} και ενεργοποιείται ξανά μετά από {door_close_delay} (λεπτά:δευτερόλεπτα)\n- Θερινή διακοπή: {summer_cutoff}\n\nΜπορείτε να αλλάξετε κάθε τιμή αργότερα από τη «Διαμόρφωση»."
+      },
+      "quick_confirm_no_off_mode": {
+        "title": "Επιβεβαίωση της εύκολης ρύθμισης",
+        "description": "Ετοιμάζεστε να προσθέσετε το `{name}` στο Home Assistant.\n\nΤο Better Thermostat επέλεξε αυτές τις ρυθμίσεις.\n\nΘερμοστάτες (τύπος βαθμονόμησης · λειτουργία βαθμονόμησης · MPC v2 μέγεθος δωματίου):\n{trvs}\n\nΔωμάτιο:\n- Ανοχή: {tolerance}\n- Παράθυρο: ο θερμοστάτης απενεργοποιείται μετά από {window_open_delay} και ενεργοποιείται ξανά μετά από {window_close_delay} (λεπτά:δευτερόλεπτα)\n- Πόρτα: ο θερμοστάτης απενεργοποιείται μετά από {door_open_delay} και ενεργοποιείται ξανά μετά από {door_close_delay} (λεπτά:δευτερόλεπτα)\n- Θερινή διακοπή: {summer_cutoff}\n\nΑυτοί οι θερμοστάτες δεν έχουν λειτουργία απενεργοποίησης: {trv_without_off_mode}. Το Better Thermostat χρησιμοποιεί γι' αυτούς την ελάχιστη θερμοκρασία αντί για απενεργοποίηση.\n\nΜπορείτε να αλλάξετε κάθε τιμή αργότερα από τη «Διαμόρφωση»."
+      },
       "user": {
         "description": "Ρυθμίστε το Better Thermostat για να ενσωματωθεί στο Home Assistant\n\n**Λεπτομερείς πληροφορίες:** {docs_url}",
         "data": {
@@ -252,18 +308,6 @@
     "calibration_offset_at_limit": {
       "title": "BT: {name} - η μετατόπιση βαθμονόμησης του {entity} παραμένει στο όριό της",
       "description": "Η μετατόπιση βαθμονόμησης που γράφει το Better Thermostat στο {entity} παραμένει για {minutes} λεπτά στο όριο του εύρους που δέχεται ο θερμοστάτης. Η βαθμονόμηση βάσει μετατόπισης προσθέτει στη μετατόπιση τη διαφορά μεταξύ της θερμοκρασίας δωματίου και της μέτρησης του ίδιου του θερμοστάτη, οπότε μια μετατόπιση που μένει στο όριο δεν έχει πλέον περιθώριο διόρθωσης.\n\nΣυνήθεις αιτίες:\n- Ο θερμοστάτης δέχεται τη μετατόπιση αλλά δεν την εφαρμόζει, οπότε η μέτρησή του δεν αλλάζει ποτέ. Ορισμένοι θερμοστάτες Matter συμπεριφέρονται έτσι.\n- Ο θερμοστάτης εφαρμόζει μετατοπίσεις μόνο σε στενότερο εύρος από αυτό που δημοσιεύει.\n- Η μέτρηση του θερμοστάτη απέχει από τη θερμοκρασία δωματίου περισσότερο απ' όσο φτάνει το εύρος μετατόπισής του, για παράδειγμα επειδή βρίσκεται ακριβώς πάνω από το καλοριφέρ.\n\nΑλλάξτε τον τύπο βαθμονόμησης αυτού του θερμοστάτη σε **Βάσει επιθυμητής θερμοκρασίας** (Ρυθμίσεις → Συσκευές & υπηρεσίες → Better Thermostat → Διαμόρφωση)· δεν εξαρτάται από τη μετατόπιση. Αυτό το ζήτημα εξαφανίζεται από μόνο του μόλις η μετατόπιση φύγει από το όριο ή μόλις ο θερμοστάτης δεν χρησιμοποιεί πλέον βαθμονόμηση βάσει μετατόπισης."
-    },
-    "heating_supply_failure": {
-      "title": "BT: {name} - heating supply failure detected",
-      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again."
-    },
-    "trv_no_heat_response": {
-      "title": "BT: {name} - {entity} is not producing heat",
-      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns."
-    },
-    "valve_leak_detected": {
-      "title": "BT: {name} - leaking or stuck-open valve on {entity}",
-      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops."
     }
   },
   "services": {
@@ -438,6 +482,23 @@
         "small_room": "Μικρό δωμάτιο (~10 m², γρήγορη απόκριση)",
         "medium_room": "Μεσαίο δωμάτιο (~20 m², τυπικό)",
         "large_room": "Μεγάλο δωμάτιο (~40 m², αργό κέλυφος)"
+      }
+    },
+    "room_type": {
+      "options": {
+        "living": "Σαλόνι ή γραφείο",
+        "bedroom": "Υπνοδωμάτιο ή παιδικό δωμάτιο",
+        "bathroom": "Μπάνιο",
+        "kitchen": "Κουζίνα",
+        "other": "Διάδρομος ή άλλο"
+      }
+    },
+    "room_size": {
+      "options": {
+        "small": "Μικρό (κάτω από 12 m²)",
+        "medium": "Μεσαίο (12–25 m²)",
+        "large": "Μεγάλο (πάνω από 25 m²)",
+        "auto": "Αυτόματη εκμάθηση"
       }
     }
   },
@@ -641,7 +702,11 @@
           "anomaly_rapid_heat_loss": "detected rapid heat loss (suspected open window)",
           "anomaly_rapid_heat_loss_resolved": "rapid heat loss ended",
           "anomaly_sustained_parasitic_loss": "detected sustained elevated heat loss",
-          "anomaly_sustained_parasitic_loss_resolved": "sustained elevated heat loss ended"
+          "anomaly_sustained_parasitic_loss_resolved": "sustained elevated heat loss ended",
+          "target_changed": "changed the target temperature",
+          "cooling_target_changed": "changed the cooling target",
+          "mode_changed": "switched the mode",
+          "preset_changed": "changed the preset"
         }
       },
       "external_temp_ema": {
@@ -700,6 +765,125 @@
           "loss_above_target": "Απώλεια ορατή, χώρος πάνω από τον στόχο",
           "checking": "Έλεγχος",
           "detected": "Εντοπίστηκε"
+        }
+      },
+      "target_change": {
+        "name": "Last target change",
+        "state": {
+          "set_temperature": "Target set",
+          "set_hvac_mode": "Mode set",
+          "preset": "Preset",
+          "preset_temperature": "Preset temperature",
+          "trv": "Thermostat valve",
+          "cooler": "Cooler",
+          "range": "Device range",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "Changed by",
+            "state": {
+              "user": "User",
+              "automation": "Automation",
+              "service": "Service call",
+              "device": "Device",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "Changed at"
+          },
+          "heat_target_before": {
+            "name": "Heating target before"
+          },
+          "heat_target_after": {
+            "name": "Heating target after"
+          },
+          "cool_target_before": {
+            "name": "Cooling target before"
+          },
+          "cool_target_after": {
+            "name": "Cooling target after"
+          },
+          "source_entity_id": {
+            "name": "Source device"
+          },
+          "user_id": {
+            "name": "User ID"
+          },
+          "context_id": {
+            "name": "Context ID"
+          },
+          "temperature_unit": {
+            "name": "Temperature unit"
+          }
+        }
+      },
+      "mode_change": {
+        "name": "Last mode change",
+        "state": {
+          "set_temperature": "Target set",
+          "set_hvac_mode": "Mode set",
+          "preset": "Preset",
+          "preset_temperature": "Preset temperature",
+          "trv": "Thermostat valve",
+          "cooler": "Cooler",
+          "range": "Device range",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "Changed by",
+            "state": {
+              "user": "User",
+              "automation": "Automation",
+              "service": "Service call",
+              "device": "Device",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "Changed at"
+          },
+          "hvac_mode_before": {
+            "name": "Mode before"
+          },
+          "hvac_mode_after": {
+            "name": "Mode after"
+          },
+          "preset_before": {
+            "name": "Preset before"
+          },
+          "preset_after": {
+            "name": "Preset after"
+          },
+          "source_entity_id": {
+            "name": "Source device"
+          },
+          "user_id": {
+            "name": "User ID"
+          },
+          "context_id": {
+            "name": "Context ID"
+          }
+        }
+      },
+      "trv_status": {
+        "name": "TRV status",
+        "state": {
+          "offline": "Offline",
+          "write_failing": "Writes failing",
+          "setpoint_not_applied": "Setpoint not applied",
+          "valve_refused": "Valve position refused",
+          "offset_at_limit": "Offset at limit",
+          "initializing": "Initializing",
+          "released": "Released",
+          "ok": "OK"
+        },
+        "state_attributes": {
+          "trvs": {
+            "name": "TRVs"
+          }
         }
       }
     }

@@ -2,6 +2,62 @@
   "title": "Better Thermostat",
   "config": {
     "step": {
+      "menu": {
+        "title": "Skonfiguruj Better Thermostat",
+        "description": "**Prosta** pyta o urządzenia i pomieszczenie, a pozostałe ustawienia wybiera za Ciebie. **Zaawansowana** pyta o każde ustawienie. Każde ustawienie można później zmienić w „Konfiguruj”.",
+        "menu_options": {
+          "quick": "Prosta (zalecana)",
+          "full": "Zaawansowana"
+        }
+      },
+      "quick": {
+        "title": "Prosta konfiguracja",
+        "description": "Wybierz urządzenia w tym pomieszczeniu i opisz pomieszczenie. Better Thermostat dobiera kalibrację do możliwości każdego termostatu. Każde ustawienie można później zmienić w „Konfiguruj”.\n\n**Szczegółowe informacje:** {docs_url}",
+        "data": {
+          "name": "Nazwa",
+          "thermostat": "Twój termostat",
+          "cooler": "Urządzenie chłodzące (opcjonalnie)",
+          "temperature_sensor": "Czujnik temperatury pomieszczenia",
+          "room_type": "Typ pomieszczenia",
+          "room_size": "Wielkość pomieszczenia"
+        },
+        "data_description": {
+          "name": "Nazwa tego termostatu i jego urządzenia w Home Assistant.",
+          "thermostat": "Głowice termostatyczne (TRV) w tym pomieszczeniu. Better Thermostat steruje nimi razem.",
+          "cooler": "Opcjonalne. Klimatyzator lub inna encja klimatu, która chłodzi to pomieszczenie razem z termostatami.",
+          "temperature_sensor": "Czujnik temperatury pomieszczenia, według którego reguluje Better Thermostat. Umieść go z dala od grzejnika.",
+          "room_type": "Do czego służy pomieszczenie.\n***Salon lub biuro***: Pomieszczenie, w którym spędzasz dzień.\n***Sypialnia lub pokój dziecięcy***: Pomieszczenie, w którym śpisz.\n***Łazienka***: Pomieszczenie, które po wietrzeniu musi szybko się nagrzać.\n***Kuchnia***: Pomieszczenie, które ogrzewa także gotowanie.\n***Korytarz lub inne***: Każde inne pomieszczenie.",
+          "room_size": "Przybliżona powierzchnia. Określa model pomieszczenia, od którego startuje kalibracja MPC v2.\n***Małe (poniżej 12 m²)***: Pomieszczenie, które szybko się nagrzewa.\n***Średnie (12–25 m²)***: Przeciętne pomieszczenie.\n***Duże (powyżej 25 m²)***: Pomieszczenie, które wolno się nagrzewa.\n***Ucz się automatycznie***: Better Thermostat uczy się, jak nagrzewa się pomieszczenie. Wybierz, jeśli nie masz pewności."
+        },
+        "sections": {
+          "sensors": {
+            "name": "Czujniki opcjonalne",
+            "description": "Czujniki okna, drzwi, wilgotności i zewnętrzny dopracowują ustawienia. Każde pole może pozostać puste.",
+            "data": {
+              "humidity_sensor": "Sensor wilgotności",
+              "window_sensors": "Sensor okna",
+              "door_sensors": "Sensor drzwi",
+              "outdoor_sensor": "Czujnik temperatury zewnętrznej",
+              "weather": "Twoja jednostka pogodowa, aby uzyskać temperaturę zewnętrzną"
+            },
+            "data_description": {
+              "humidity_sensor": "Opcjonalne. Odczyt jest pokazywany na termostacie i używany przez wyzwalacze wilgotności.",
+              "window_sensors": "Opcjonalne. Czujnik lub grupa zgłaszająca otwarte okno; dopóki to zgłasza, ogrzewanie jest wstrzymane.",
+              "door_sensors": "Opcjonalne. Działa jak czujnik okna, z własnymi opóźnieniami.",
+              "outdoor_sensor": "Opcjonalne. Dostarcza temperaturę zewnętrzną dla progu zewnętrznego i ma pierwszeństwo przed encją pogody.",
+              "weather": "Opcjonalne. Dostarcza temperaturę zewnętrzną, gdy nie wybrano czujnika zewnętrznego."
+            }
+          }
+        }
+      },
+      "quick_confirm": {
+        "title": "Potwierdź prostą konfigurację",
+        "description": "Zamierzasz dodać `{name}` do Home Assistant.\n\nBetter Thermostat wybrał te ustawienia.\n\nTermostaty (rodzaj kalibracji · tryb kalibracji · MPC v2 wielkość pomieszczenia):\n{trvs}\n\nPomieszczenie:\n- Tolerancja: {tolerance}\n- Okno: termostat wyłącza się po {window_open_delay} i włącza ponownie po {window_close_delay} (minuty:sekundy)\n- Drzwi: termostat wyłącza się po {door_open_delay} i włącza ponownie po {door_close_delay} (minuty:sekundy)\n- Wyłączenie letnie: {summer_cutoff}\n\nKażdą wartość można później zmienić w „Konfiguruj”."
+      },
+      "quick_confirm_no_off_mode": {
+        "title": "Potwierdź prostą konfigurację",
+        "description": "Zamierzasz dodać `{name}` do Home Assistant.\n\nBetter Thermostat wybrał te ustawienia.\n\nTermostaty (rodzaj kalibracji · tryb kalibracji · MPC v2 wielkość pomieszczenia):\n{trvs}\n\nPomieszczenie:\n- Tolerancja: {tolerance}\n- Okno: termostat wyłącza się po {window_open_delay} i włącza ponownie po {window_close_delay} (minuty:sekundy)\n- Drzwi: termostat wyłącza się po {door_open_delay} i włącza ponownie po {door_close_delay} (minuty:sekundy)\n- Wyłączenie letnie: {summer_cutoff}\n\nTe termostaty nie mają trybu wyłączenia: {trv_without_off_mode}. Better Thermostat używa dla nich temperatury minimalnej zamiast wyłączenia.\n\nKażdą wartość można później zmienić w „Konfiguruj”."
+      },
       "user": {
         "description": "Skonfiguruj swój Better Thermostat do integracji z Home Assistant\n\n**Szczegółowe informacje:** {docs_url}",
         "data": {
@@ -252,18 +308,6 @@
     "calibration_offset_at_limit": {
       "title": "BT: {name} - przesunięcie kalibracji {entity} pozostaje na swojej granicy",
       "description": "Przesunięcie kalibracji, które Better Thermostat zapisuje w {entity}, od {minutes} minut pozostaje na granicy zakresu akceptowanego przez termostat. Kalibracja na podstawie przesunięcia dodaje do przesunięcia różnicę między temperaturą pomieszczenia a własnym odczytem termostatu, więc przesunięcie, które pozostaje na granicy, nie ma już zapasu korekty.\n\nCzęste przyczyny:\n- Termostat przyjmuje przesunięcie, ale go nie stosuje, więc jego odczyt nigdy się nie zmienia. Niektóre termostaty Matter zachowują się w ten sposób.\n- Termostat stosuje przesunięcia tylko w węższym zakresie niż ten, który publikuje.\n- Własny odczyt termostatu jest dalej od temperatury pomieszczenia, niż sięga jego zakres przesunięcia, na przykład dlatego, że znajduje się tuż nad grzejnikiem.\n\nZmień typ kalibracji tego termostatu na **Na podstawie temperatury docelowej** (Ustawienia → Urządzenia oraz usługi → Better Thermostat → Konfiguruj); nie zależy on od przesunięcia. Ten problem zniknie sam, gdy przesunięcie opuści granicę lub gdy termostat przestanie używać kalibracji na podstawie przesunięcia."
-    },
-    "heating_supply_failure": {
-      "title": "BT: {name} - heating supply failure detected",
-      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again."
-    },
-    "trv_no_heat_response": {
-      "title": "BT: {name} - {entity} is not producing heat",
-      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns."
-    },
-    "valve_leak_detected": {
-      "title": "BT: {name} - leaking or stuck-open valve on {entity}",
-      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops."
     }
   },
   "services": {
@@ -438,6 +482,23 @@
         "small_room": "Małe pomieszczenie (~10 m², szybka reakcja)",
         "medium_room": "Średnie pomieszczenie (~20 m², standard)",
         "large_room": "Duże pomieszczenie (~40 m², wolna przegroda)"
+      }
+    },
+    "room_type": {
+      "options": {
+        "living": "Salon lub biuro",
+        "bedroom": "Sypialnia lub pokój dziecięcy",
+        "bathroom": "Łazienka",
+        "kitchen": "Kuchnia",
+        "other": "Korytarz lub inne"
+      }
+    },
+    "room_size": {
+      "options": {
+        "small": "Małe (poniżej 12 m²)",
+        "medium": "Średnie (12–25 m²)",
+        "large": "Duże (powyżej 25 m²)",
+        "auto": "Ucz się automatycznie"
       }
     }
   },
@@ -641,7 +702,11 @@
           "anomaly_rapid_heat_loss": "detected rapid heat loss (suspected open window)",
           "anomaly_rapid_heat_loss_resolved": "rapid heat loss ended",
           "anomaly_sustained_parasitic_loss": "detected sustained elevated heat loss",
-          "anomaly_sustained_parasitic_loss_resolved": "sustained elevated heat loss ended"
+          "anomaly_sustained_parasitic_loss_resolved": "sustained elevated heat loss ended",
+          "target_changed": "changed the target temperature",
+          "cooling_target_changed": "changed the cooling target",
+          "mode_changed": "switched the mode",
+          "preset_changed": "changed the preset"
         }
       },
       "external_temp_ema": {
@@ -700,6 +765,125 @@
           "loss_above_target": "Utrata widoczna, pomieszczenie powyżej temperatury docelowej",
           "checking": "Sprawdzanie",
           "detected": "Wykryto"
+        }
+      },
+      "target_change": {
+        "name": "Last target change",
+        "state": {
+          "set_temperature": "Target set",
+          "set_hvac_mode": "Mode set",
+          "preset": "Preset",
+          "preset_temperature": "Preset temperature",
+          "trv": "Thermostat valve",
+          "cooler": "Cooler",
+          "range": "Device range",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "Changed by",
+            "state": {
+              "user": "User",
+              "automation": "Automation",
+              "service": "Service call",
+              "device": "Device",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "Changed at"
+          },
+          "heat_target_before": {
+            "name": "Heating target before"
+          },
+          "heat_target_after": {
+            "name": "Heating target after"
+          },
+          "cool_target_before": {
+            "name": "Cooling target before"
+          },
+          "cool_target_after": {
+            "name": "Cooling target after"
+          },
+          "source_entity_id": {
+            "name": "Source device"
+          },
+          "user_id": {
+            "name": "User ID"
+          },
+          "context_id": {
+            "name": "Context ID"
+          },
+          "temperature_unit": {
+            "name": "Temperature unit"
+          }
+        }
+      },
+      "mode_change": {
+        "name": "Last mode change",
+        "state": {
+          "set_temperature": "Target set",
+          "set_hvac_mode": "Mode set",
+          "preset": "Preset",
+          "preset_temperature": "Preset temperature",
+          "trv": "Thermostat valve",
+          "cooler": "Cooler",
+          "range": "Device range",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "Changed by",
+            "state": {
+              "user": "User",
+              "automation": "Automation",
+              "service": "Service call",
+              "device": "Device",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "Changed at"
+          },
+          "hvac_mode_before": {
+            "name": "Mode before"
+          },
+          "hvac_mode_after": {
+            "name": "Mode after"
+          },
+          "preset_before": {
+            "name": "Preset before"
+          },
+          "preset_after": {
+            "name": "Preset after"
+          },
+          "source_entity_id": {
+            "name": "Source device"
+          },
+          "user_id": {
+            "name": "User ID"
+          },
+          "context_id": {
+            "name": "Context ID"
+          }
+        }
+      },
+      "trv_status": {
+        "name": "TRV status",
+        "state": {
+          "offline": "Offline",
+          "write_failing": "Writes failing",
+          "setpoint_not_applied": "Setpoint not applied",
+          "valve_refused": "Valve position refused",
+          "offset_at_limit": "Offset at limit",
+          "initializing": "Initializing",
+          "released": "Released",
+          "ok": "OK"
+        },
+        "state_attributes": {
+          "trvs": {
+            "name": "TRVs"
+          }
         }
       }
     }

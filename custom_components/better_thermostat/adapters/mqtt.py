@@ -9,8 +9,8 @@ from __future__ import annotations
 import logging
 from typing import Final
 
+from ..utils.clock import wait_for_change
 from ..utils.helpers import device_released
-from ..utils.retry import pause
 from .base import AdapterCapabilities
 from .generic import (
     discover_calibration_entity,
@@ -46,7 +46,9 @@ __all__ = (
 _LOGGER = logging.getLogger(__name__)
 
 # Zigbee2MQTT: offset and valve position via discovered number entities.
-CAPABILITIES = AdapterCapabilities(offset_write=True, valve_write=True)
+CAPABILITIES = AdapterCapabilities(
+    offset_write=True, valve_write=True, restores_mode_after_offset=True
+)
 
 # The preset a device offers for "the setpoint is whatever was written to me",
 # tried in order. Home Assistant's MQTT climate entity inserts ``none`` into
@@ -142,10 +144,27 @@ async def init(self: AdapterHost, entity_id: str) -> None:
         )
 
 
+# Seconds a Zigbee2MQTT head gets to report a mode written to it before the
+# next command goes out.
+MODE_REPORT_TIMEOUT_SECONDS: Final = 3.0
+
+
 async def set_hvac_mode(self: AdapterHost, entity_id: str, hvac_mode: str) -> None:
-    """Set new target hvac mode."""
+    """Set new target hvac mode and wait for the head to report it.
+
+    The next command goes out once the head reports the mode, or after
+    ``MODE_REPORT_TIMEOUT_SECONDS`` when it does not.
+    """
     await generic_set_hvac_mode(self, entity_id, hvac_mode)
-    await pause(3)
+    reported = self.hass.states.get(entity_id)
+    if reported is not None and reported.state == hvac_mode:
+        return
+    await wait_for_change(
+        self.hass,
+        (entity_id,),
+        MODE_REPORT_TIMEOUT_SECONDS,
+        accept=lambda state: state is not None and state.state == hvac_mode,
+    )
 
 
 async def set_valve(self: AdapterHost, entity_id: str, valve: float) -> None:

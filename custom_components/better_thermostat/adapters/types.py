@@ -15,6 +15,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Set
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
+from ..model_fixes.types import ModelFixHost
+
 if TYPE_CHECKING:
     from homeassistant.core import Context, HomeAssistant
 
@@ -43,11 +45,13 @@ class AdapterProbeHost(Protocol):
         ...
 
 
-class AdapterHost(AdapterProbeHost, Protocol):
+class AdapterHost(AdapterProbeHost, ModelFixHost, Protocol):
     """Host surface an adapter reads while driving a configured TRV.
 
     Everything past discovery runs on the climate entity, which adds the
-    per-TRV records and the origin its service calls carry.
+    per-TRV records and the origin its service calls carry. A TRV mode
+    write hands the host on to the model quirk, so the host is also what a
+    quirk reads.
     """
 
     @property

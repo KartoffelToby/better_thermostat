@@ -47,6 +47,7 @@ def _make_bt(state_mgr: _PidStateStub) -> ThermostatStandIn:
     bt.temperature_slope = 0.0
     bt.window_open = False
     bt.contact_open = False
+    bt.call_for_heat = True
     bt.bt_hvac_mode = "heat"
     bt.clock = FakeClock(monotonic_value=1_000.0)
     bt.real_trvs = {

@@ -343,6 +343,13 @@ class IndirectTrvAdapter:
             },
         )
 
+    def adopt_holding_valve(self, valve_percent: float) -> None:
+        """Hand the holding valve on to the wrapped controller, as its last command."""
+        self._last_inner_valve_percent = valve_percent
+        adopt = getattr(self.inner, "adopt_holding_valve", None)
+        if callable(adopt):
+            adopt(valve_percent)
+
     def adopt_sensor(self, sensor: SensorParams) -> None:
         """Hand the room sensor on to the wrapped controller, if it learns it."""
         adopt = getattr(self.inner, "adopt_sensor", None)

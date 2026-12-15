@@ -32,7 +32,7 @@ quality steps down a ladder, one rung at a time:
    enforced on every write.
 
 For a device using its valve as the only actuator, such as a Shelly BLU
-TRV under Direct Valve Based control, HOLD requests a fixed emergency
+or Gen1 TRV under Direct Valve Based control, HOLD requests a fixed emergency
 opening of 25% because its own thermostat cannot take over. This
 preserves limited heating without retaining a potentially fully open
 valve. Boost does not override this opening. OFF and open windows or

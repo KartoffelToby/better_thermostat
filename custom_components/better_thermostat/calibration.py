@@ -198,16 +198,23 @@ def effective_room_temperature(self: BetterThermostat) -> float:
 
 
 def _get_current_outdoor_temperature(self: BetterThermostat) -> float | None:
-    """Get current outdoor temperature from outdoor sensor or weather entity."""
+    """Get current outdoor temperature from outdoor sensor or weather entity.
+
+    The outdoor sensor wins while it reports a number. The weather entity's
+    temperature stands in when no sensor is configured, or when the sensor
+    has no state or reports none (``unavailable``, ``unknown``, unparseable).
+    """
     if self.outdoor_sensor_entity_id is not None:
         state = self.hass.states.get(self.outdoor_sensor_entity_id)
         if state:
-            return convert_to_float_celsius(
+            sensor_temperature = convert_to_float_celsius(
                 state.state,
                 self.device_name,
                 "_get_current_outdoor_temperature()",
                 unit_of_measurement=state.attributes.get("unit_of_measurement"),
             )
+            if sensor_temperature is not None:
+                return sensor_temperature
 
     if self.weather_entity_id is not None:
         state = self.hass.states.get(self.weather_entity_id)
@@ -504,7 +511,7 @@ def _compute_mpc_balance(
                 tolerance_K=self.tolerance,
                 temperature_slope_K_per_min=self.temperature_slope,
                 window_open=_window_suppresses_heating(self),
-                heating_allowed=True,
+                heating_allowed=self.call_for_heat,
                 bt_name=self.device_name,
                 entity_id=entity_id,
                 outdoor_temperature=_get_current_outdoor_temperature(self),
@@ -1006,7 +1013,7 @@ def _compute_mpc_v2_balance(
                     room_temperature=mpc_room_temperature,
                     trv_temperature=trv_state.current_temperature,
                     window_open=_window_suppresses_heating(self),
-                    heating_allowed=True,
+                    heating_allowed=self.call_for_heat,
                     bt_name=self.device_name,
                     entity_id=entity_id,
                     outdoor_temperature=outdoor_temperature,
@@ -1155,7 +1162,7 @@ def _compute_tpi_balance(
                 target_temperature=self.heat_target_temperature,
                 outdoor_temperature=_get_current_outdoor_temperature(self),
                 window_open=_window_suppresses_heating(self),
-                heating_allowed=True,
+                heating_allowed=self.call_for_heat,
                 bt_name=self.device_name,
                 entity_id=entity_id,
             ),
@@ -1203,7 +1210,11 @@ def _compute_pid_balance(
 
     state_mgr = self.state_mgr
 
-    if _window_suppresses_heating(self) or self.bt_hvac_mode == HVACMode.OFF:
+    if (
+        _window_suppresses_heating(self)
+        or self.bt_hvac_mode == HVACMode.OFF
+        or not self.call_for_heat
+    ):
         # Standby: no actuation, but the measurement chain keeps
         # following the room so control resumes bump-free (the first
         # post-standby cycle sees a fresh measurement and a small dt

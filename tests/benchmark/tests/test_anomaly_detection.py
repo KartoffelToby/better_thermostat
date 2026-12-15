@@ -16,11 +16,7 @@ from ..adapters.mpc_adapter import MpcAdapter
 from ..adapters.mpc_v2_adapter import MpcV2Adapter
 from ..adapters.pid_adapter import PidAdapter
 from ..adapters.tpi_adapter import TpiAdapter
-from ..plant import (
-    PROFILE_REAL_LIVING_ROOM_RC3,
-    PROFILE_REALISTIC,
-    PROFILE_STANDARD_RC3,
-)
+from ..plant import PROFILE_MEASURED_P10, PROFILE_MEASURED_P90, PROFILE_PIPE_DELAY
 from ..runner import run_scenario
 from ..scenarios import (
     S01_SETPOINT_STEP_SMALL,
@@ -171,8 +167,8 @@ def test_s42_open_interior_door_triggers_parasitic_loss_only() -> None:
 
 @pytest.mark.parametrize(
     "plant",
-    [None, PROFILE_STANDARD_RC3, PROFILE_REAL_LIVING_ROOM_RC3, PROFILE_REALISTIC],
-    ids=["scenario_plant", "standard_rc3", "real_living_room_rc3", "realistic"],
+    [None, PROFILE_MEASURED_P10, PROFILE_MEASURED_P90, PROFILE_PIPE_DELAY],
+    ids=["scenario_plant", "measured_p10", "measured_p90", "pipe_delay"],
 )
 @pytest.mark.parametrize(
     "scenario",

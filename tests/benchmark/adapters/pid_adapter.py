@@ -61,6 +61,16 @@ class PidAdapter(ControlCycleGate):
         self._state = deserialize_pid(prior) if prior else PIDState()
         self._sim_time_s = 0.0
 
+    def adopt_holding_valve(self, valve_percent: float) -> None:
+        """Start as a PID that has held the room with ``valve_percent``.
+
+        A PID holding a room at its target carries the holding valve in its
+        integral and last wrote that valve; the proportional and derivative
+        terms are zero there.
+        """
+        self._state.pid_integral = valve_percent
+        self._state.last_percent = float(round(valve_percent))
+
     @override
     def _compute(self, ctx: BenchmarkContext) -> BenchmarkOutput:
         """Compute one PID step for the given benchmark context."""

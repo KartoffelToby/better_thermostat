@@ -260,7 +260,7 @@ def test_paused_pid_neither_tunes_nor_winds_up_on_a_room_that_gets_no_heat():
 
 
 def test_paused_pid_holds_the_integral_through_a_sign_change():
-    """The integrator relief near the target leaves a paused integral alone too."""
+    """A paused integral stays put when the room crosses the target."""
     state = _tuned_state()
     state.last_error_sign = 1
     _run_pid(state, cycles=1, start=1300.0, room=_TARGET + 0.05, paused=True)
@@ -308,6 +308,7 @@ def _pid_bt(*, paused: bool) -> ThermostatStandIn:
     bt.room_temperature_filtered = None
     bt.temperature_slope = 0.0
     bt.contact_open = False
+    bt.call_for_heat = True
     bt.bt_hvac_mode = HVACMode.HEAT
     bt.learning_held = paused
     bt.clock = FakeClock(monotonic_value=1300.0)

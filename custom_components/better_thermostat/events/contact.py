@@ -32,11 +32,11 @@ from custom_components.better_thermostat.core.fsm.window import (
     WindowState,
     step as window_step,
 )
+from custom_components.better_thermostat.utils.clock import wait_for_ha_timer
 from custom_components.better_thermostat.utils.helpers import (
     async_fire_logbook_entry,
     entry_issue_id,
 )
-from custom_components.better_thermostat.utils.retry import pause
 from custom_components.better_thermostat.utils.scheduler import request_control_cycle
 
 if TYPE_CHECKING:
@@ -340,7 +340,7 @@ async def _settle_contact_region(self: BetterThermostat, role: ContactRole) -> N
                 "opened" if region.phase == WindowPhase.OPENING else "closed",
                 remaining,
             )
-            await pause(remaining)
+            await wait_for_ha_timer(self.hass, remaining)
         self.kernel_state = role.with_region(
             self.kernel_state,
             window_step(

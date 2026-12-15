@@ -2,6 +2,62 @@
   "title": "Better Thermostat",
   "config": {
     "step": {
+      "menu": {
+        "title": "Nastaviť Better Thermostat",
+        "description": "**Jednoduché** sa pýta na zariadenia a miestnosť a ostatné nastavenia zvolí za vás. **Rozšírené** sa pýta na každé nastavenie. Každé nastavenie možno neskôr zmeniť v časti „Konfigurovať“.",
+        "menu_options": {
+          "quick": "Jednoduché (odporúčané)",
+          "full": "Rozšírené"
+        }
+      },
+      "quick": {
+        "title": "Jednoduché nastavenie",
+        "description": "Vyberte zariadenia tejto miestnosti a opíšte miestnosť. Better Thermostat zvolí kalibráciu podľa toho, čo každý termostat dokáže. Každé nastavenie možno neskôr zmeniť v časti „Konfigurovať“.\n\n**Podrobné informácie:** {docs_url}",
+        "data": {
+          "name": "Názov",
+          "thermostat": "Skutočný termostat",
+          "cooler": "Chladiace zariadenie (voliteľné)",
+          "temperature_sensor": "Snímač izbovej teploty",
+          "room_type": "Typ miestnosti",
+          "room_size": "Veľkosť miestnosti"
+        },
+        "data_description": {
+          "name": "Názov tohto termostatu a jeho zariadenia v Home Assistant.",
+          "thermostat": "Radiátorové termostaty (TRV) tejto miestnosti. Better Thermostat ich ovláda spoločne.",
+          "cooler": "Voliteľné. Klimatizácia alebo iná klimatizačná entita, ktorá chladí túto miestnosť spolu s termostatmi.",
+          "temperature_sensor": "Snímač teploty v miestnosti, podľa ktorého Better Thermostat reguluje. Umiestnite ho ďalej od radiátora.",
+          "room_type": "Na čo sa miestnosť používa.\n***Obývačka alebo kancelária***: Miestnosť, v ktorej trávite deň.\n***Spálňa alebo detská izba***: Miestnosť, v ktorej spíte.\n***Kúpeľňa***: Miestnosť, ktorá sa musí po vetraní rýchlo zohriať.\n***Kuchyňa***: Miestnosť, ktorú ohrieva aj varenie.\n***Chodba alebo iné***: Každá iná miestnosť.",
+          "room_size": "Približná podlahová plocha. Určuje model miestnosti, s ktorým začína kalibrácia MPC v2.\n***Malá (pod 12 m²)***: Miestnosť, ktorá sa rýchlo zohreje.\n***Stredná (12–25 m²)***: Priemerná miestnosť.\n***Veľká (nad 25 m²)***: Miestnosť, ktorá sa zohrieva pomaly.\n***Učiť sa automaticky***: Better Thermostat sa naučí, ako sa miestnosť zohrieva. Zvoľte, ak si nie ste istí."
+        },
+        "sections": {
+          "sensors": {
+            "name": "Voliteľné senzory",
+            "description": "Senzory okna, dverí, vlhkosti a vonkajšej teploty spresňujú nastavenia. Každé pole môže zostať prázdne.",
+            "data": {
+              "humidity_sensor": "Snímač vlhkosti",
+              "window_sensors": "Snímač okna",
+              "door_sensors": "Snímač dverí",
+              "outdoor_sensor": "Snímač vonkajšej teploty",
+              "weather": "Váš meteorologický subjekt na zistenie vonkajšej teploty"
+            },
+            "data_description": {
+              "humidity_sensor": "Voliteľné. Hodnota sa zobrazuje na termostate a používajú ju spúšťače vlhkosti.",
+              "window_sensors": "Voliteľné. Snímač alebo skupina, ktorá hlási otvorené okno; kým to hlási, kúrenie je pozastavené.",
+              "door_sensors": "Voliteľné. Funguje ako snímač okna, s vlastnými oneskoreniami.",
+              "outdoor_sensor": "Voliteľné. Dodáva vonkajšiu teplotu pre vonkajší prah a má prednosť pred entitou počasia.",
+              "weather": "Voliteľné. Dodáva vonkajšiu teplotu, keď nie je zvolený vonkajší snímač."
+            }
+          }
+        }
+      },
+      "quick_confirm": {
+        "title": "Potvrdenie jednoduchého nastavenia",
+        "description": "Chystáte sa pridať `{name}` do Home Assistant.\n\nBetter Thermostat zvolil tieto nastavenia.\n\nTermostaty (typ kalibrácie · režim kalibrácie · MPC v2 veľkosť miestnosti):\n{trvs}\n\nMiestnosť:\n- Tolerancia: {tolerance}\n- Okno: termostat sa vypne po {window_open_delay} a znova zapne po {window_close_delay} (minúty:sekundy)\n- Dvere: termostat sa vypne po {door_open_delay} a znova zapne po {door_close_delay} (minúty:sekundy)\n- Letné vypnutie: {summer_cutoff}\n\nKaždú hodnotu možno neskôr zmeniť v časti „Konfigurovať“."
+      },
+      "quick_confirm_no_off_mode": {
+        "title": "Potvrdenie jednoduchého nastavenia",
+        "description": "Chystáte sa pridať `{name}` do Home Assistant.\n\nBetter Thermostat zvolil tieto nastavenia.\n\nTermostaty (typ kalibrácie · režim kalibrácie · MPC v2 veľkosť miestnosti):\n{trvs}\n\nMiestnosť:\n- Tolerancia: {tolerance}\n- Okno: termostat sa vypne po {window_open_delay} a znova zapne po {window_close_delay} (minúty:sekundy)\n- Dvere: termostat sa vypne po {door_open_delay} a znova zapne po {door_close_delay} (minúty:sekundy)\n- Letné vypnutie: {summer_cutoff}\n\nTieto termostaty nemajú režim vypnutia: {trv_without_off_mode}. Better Thermostat pre ne použije minimálnu teplotu namiesto vypnutia.\n\nKaždú hodnotu možno neskôr zmeniť v časti „Konfigurovať“."
+      },
       "user": {
         "description": "Nastavenie lepšieho termostatu na integráciu s aplikáciou Home Assistant\n\n**Podrobné informácie:** {docs_url}",
         "data": {
@@ -252,18 +308,6 @@
     "calibration_offset_at_limit": {
       "title": "BT: {name} - posun kalibrácie {entity} zostáva na svojej hranici",
       "description": "Posun kalibrácie, ktorý Better Thermostat zapisuje do {entity}, zostáva už {minutes} minút na hranici rozsahu, ktorý termostat prijíma. Kalibrácia podľa posunu pripočítava k posunu rozdiel medzi teplotou v miestnosti a vlastným meraním termostatu, takže posun, ktorý zostáva na hranici, už nemá žiadnu rezervu na korekciu.\n\nČasté príčiny:\n- Termostat posun prijme, ale nepoužije ho, takže sa jeho meranie nikdy nezmení. Niektoré termostaty Matter sa správajú takto.\n- Termostat používa posuny len v užšom rozsahu, než aký zverejňuje.\n- Vlastné meranie termostatu je od teploty v miestnosti ďalej, než siaha jeho rozsah posunu, napríklad preto, že je umiestnený priamo nad radiátorom.\n\nPrepnite tento termostat na typ kalibrácie **Podľa cieľovej teploty** (Nastavenia → Zariadenia a služby → Better Thermostat → Konfigurovať); nezávisí od posunu. Tento problém zmizne sám, keď posun opustí hranicu alebo keď termostat prestane používať kalibráciu podľa posunu."
-    },
-    "heating_supply_failure": {
-      "title": "BT: {name} - heating supply failure detected",
-      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again."
-    },
-    "trv_no_heat_response": {
-      "title": "BT: {name} - {entity} is not producing heat",
-      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns."
-    },
-    "valve_leak_detected": {
-      "title": "BT: {name} - leaking or stuck-open valve on {entity}",
-      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops."
     }
   },
   "services": {
@@ -438,6 +482,23 @@
         "small_room": "Malá miestnosť (~10 m², rýchla odozva)",
         "medium_room": "Stredná miestnosť (~20 m², štandard)",
         "large_room": "Veľká miestnosť (~40 m², pomalý obvodový plášť)"
+      }
+    },
+    "room_type": {
+      "options": {
+        "living": "Obývačka alebo kancelária",
+        "bedroom": "Spálňa alebo detská izba",
+        "bathroom": "Kúpeľňa",
+        "kitchen": "Kuchyňa",
+        "other": "Chodba alebo iné"
+      }
+    },
+    "room_size": {
+      "options": {
+        "small": "Malá (pod 12 m²)",
+        "medium": "Stredná (12–25 m²)",
+        "large": "Veľká (nad 25 m²)",
+        "auto": "Učiť sa automaticky"
       }
     }
   },
@@ -641,7 +702,11 @@
           "anomaly_rapid_heat_loss": "detected rapid heat loss (suspected open window)",
           "anomaly_rapid_heat_loss_resolved": "rapid heat loss ended",
           "anomaly_sustained_parasitic_loss": "detected sustained elevated heat loss",
-          "anomaly_sustained_parasitic_loss_resolved": "sustained elevated heat loss ended"
+          "anomaly_sustained_parasitic_loss_resolved": "sustained elevated heat loss ended",
+          "target_changed": "changed the target temperature",
+          "cooling_target_changed": "changed the cooling target",
+          "mode_changed": "switched the mode",
+          "preset_changed": "changed the preset"
         }
       },
       "external_temp_ema": {
@@ -700,6 +765,125 @@
           "loss_above_target": "Strata zaznamenaná, miestnosť nad cieľovou teplotou",
           "checking": "Kontroluje sa",
           "detected": "Zistené"
+        }
+      },
+      "target_change": {
+        "name": "Last target change",
+        "state": {
+          "set_temperature": "Target set",
+          "set_hvac_mode": "Mode set",
+          "preset": "Preset",
+          "preset_temperature": "Preset temperature",
+          "trv": "Thermostat valve",
+          "cooler": "Cooler",
+          "range": "Device range",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "Changed by",
+            "state": {
+              "user": "User",
+              "automation": "Automation",
+              "service": "Service call",
+              "device": "Device",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "Changed at"
+          },
+          "heat_target_before": {
+            "name": "Heating target before"
+          },
+          "heat_target_after": {
+            "name": "Heating target after"
+          },
+          "cool_target_before": {
+            "name": "Cooling target before"
+          },
+          "cool_target_after": {
+            "name": "Cooling target after"
+          },
+          "source_entity_id": {
+            "name": "Source device"
+          },
+          "user_id": {
+            "name": "User ID"
+          },
+          "context_id": {
+            "name": "Context ID"
+          },
+          "temperature_unit": {
+            "name": "Temperature unit"
+          }
+        }
+      },
+      "mode_change": {
+        "name": "Last mode change",
+        "state": {
+          "set_temperature": "Target set",
+          "set_hvac_mode": "Mode set",
+          "preset": "Preset",
+          "preset_temperature": "Preset temperature",
+          "trv": "Thermostat valve",
+          "cooler": "Cooler",
+          "range": "Device range",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "Changed by",
+            "state": {
+              "user": "User",
+              "automation": "Automation",
+              "service": "Service call",
+              "device": "Device",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "Changed at"
+          },
+          "hvac_mode_before": {
+            "name": "Mode before"
+          },
+          "hvac_mode_after": {
+            "name": "Mode after"
+          },
+          "preset_before": {
+            "name": "Preset before"
+          },
+          "preset_after": {
+            "name": "Preset after"
+          },
+          "source_entity_id": {
+            "name": "Source device"
+          },
+          "user_id": {
+            "name": "User ID"
+          },
+          "context_id": {
+            "name": "Context ID"
+          }
+        }
+      },
+      "trv_status": {
+        "name": "TRV status",
+        "state": {
+          "offline": "Offline",
+          "write_failing": "Writes failing",
+          "setpoint_not_applied": "Setpoint not applied",
+          "valve_refused": "Valve position refused",
+          "offset_at_limit": "Offset at limit",
+          "initializing": "Initializing",
+          "released": "Released",
+          "ok": "OK"
+        },
+        "state_attributes": {
+          "trvs": {
+            "name": "TRVs"
+          }
         }
       }
     }

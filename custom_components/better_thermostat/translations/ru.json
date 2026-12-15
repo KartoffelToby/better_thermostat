@@ -2,6 +2,62 @@
   "title": "Better Thermostat",
   "config": {
     "step": {
+      "menu": {
+        "title": "Настройка Better Thermostat",
+        "description": "**Простая** спрашивает об устройствах и комнате и выбирает остальные настройки за вас. **Расширенная** спрашивает о каждой настройке. Любую настройку можно позже изменить в разделе «Настроить».",
+        "menu_options": {
+          "quick": "Простая (рекомендуется)",
+          "full": "Расширенная"
+        }
+      },
+      "quick": {
+        "title": "Простая настройка",
+        "description": "Выберите устройства этой комнаты и опишите комнату. Better Thermostat выбирает калибровку по возможностям каждого термостата. Любую настройку можно позже изменить в разделе «Настроить».\n\n**Подробная информация:** {docs_url}",
+        "data": {
+          "name": "Имя",
+          "thermostat": "Физический термостат",
+          "cooler": "Устройство охлаждения (необязательно)",
+          "temperature_sensor": "Датчик температуры в помещении",
+          "room_type": "Тип комнаты",
+          "room_size": "Размер комнаты"
+        },
+        "data_description": {
+          "name": "Имя этого термостата и его устройства в Home Assistant.",
+          "thermostat": "Радиаторные термостаты (TRV) этой комнаты. Better Thermostat управляет ими вместе.",
+          "cooler": "Необязательно. Кондиционер или другая климатическая сущность, которая охлаждает комнату вместе с термостатами.",
+          "temperature_sensor": "Датчик температуры в комнате, по которому регулирует Better Thermostat. Размещайте его подальше от радиатора.",
+          "room_type": "Для чего используется комната.\n***Гостиная или кабинет***: Комната, в которой вы проводите день.\n***Спальня или детская***: Комната, в которой вы спите.\n***Ванная***: Комната, которая должна быстро прогреться после проветривания.\n***Кухня***: Комната, которую нагревает и готовка.\n***Коридор или другое***: Любая другая комната.",
+          "room_size": "Примерная площадь. Она задаёт модель комнаты, с которой начинает калибровка MPC v2.\n***Маленькая (до 12 м²)***: Комната, которая быстро прогревается.\n***Средняя (12–25 м²)***: Обычная комната.\n***Большая (более 25 м²)***: Комната, которая прогревается медленно.\n***Определять автоматически***: Better Thermostat изучает, как прогревается комната. Выберите, если не уверены."
+        },
+        "sections": {
+          "sensors": {
+            "name": "Дополнительные датчики",
+            "description": "Датчики окна, двери, влажности и уличной температуры уточняют настройки. Любое поле можно оставить пустым.",
+            "data": {
+              "humidity_sensor": "Датчик влажности",
+              "window_sensors": "Датчики окон",
+              "door_sensors": "Датчики дверей",
+              "outdoor_sensor": "Датчик наружной температуры",
+              "weather": "Сущность погоды"
+            },
+            "data_description": {
+              "humidity_sensor": "Необязательно. Значение показывается на термостате и используется триггерами влажности.",
+              "window_sensors": "Необязательно. Датчик или группа, сообщающие об открытом окне; пока это так, отопление приостановлено.",
+              "door_sensors": "Необязательно. Работает как датчик окна, со своими задержками.",
+              "outdoor_sensor": "Необязательно. Даёт наружную температуру для наружного порога и имеет приоритет над погодной сущностью.",
+              "weather": "Необязательно. Даёт наружную температуру, если наружный датчик не выбран."
+            }
+          }
+        }
+      },
+      "quick_confirm": {
+        "title": "Подтверждение простой настройки",
+        "description": "Вы собираетесь добавить «{name}» в Home Assistant.\n\nBetter Thermostat выбрал эти настройки.\n\nТермостаты (тип калибровки · режим калибровки · MPC v2 размер помещения):\n{trvs}\n\nКомната:\n- Гистерезис: {tolerance}\n- Окно: термостат выключается через {window_open_delay} и снова включается через {window_close_delay} (минуты:секунды)\n- Дверь: термостат выключается через {door_open_delay} и снова включается через {door_close_delay} (минуты:секунды)\n- Летнее отключение: {summer_cutoff}\n\nЛюбое значение можно позже изменить в разделе «Настроить»."
+      },
+      "quick_confirm_no_off_mode": {
+        "title": "Подтверждение простой настройки",
+        "description": "Вы собираетесь добавить «{name}» в Home Assistant.\n\nBetter Thermostat выбрал эти настройки.\n\nТермостаты (тип калибровки · режим калибровки · MPC v2 размер помещения):\n{trvs}\n\nКомната:\n- Гистерезис: {tolerance}\n- Окно: термостат выключается через {window_open_delay} и снова включается через {window_close_delay} (минуты:секунды)\n- Дверь: термостат выключается через {door_open_delay} и снова включается через {door_close_delay} (минуты:секунды)\n- Летнее отключение: {summer_cutoff}\n\nУ этих термостатов нет режима «выкл.»: {trv_without_off_mode}. Better Thermostat использует для них минимальную температуру вместо выключения.\n\nЛюбое значение можно позже изменить в разделе «Настроить»."
+      },
       "user": {
         "description": "Настройте Better Thermostat для работы с Home Assistant\n\n**Подробная информация:** {docs_url}",
         "data": {
@@ -252,18 +308,6 @@
     "calibration_offset_at_limit": {
       "title": "BT: {name} - смещение калибровки {entity} остаётся на своём пределе",
       "description": "Смещение калибровки, которое Better Thermostat записывает в {entity}, уже {minutes} минут остаётся на пределе диапазона, принимаемого термостатом. Калибровка по смещению добавляет к смещению разницу между температурой в комнате и собственным показанием термостата, поэтому у смещения, которое остаётся на пределе, больше нет запаса для коррекции.\n\nЧастые причины:\n- Термостат принимает смещение, но не применяет его, поэтому его показание никогда не меняется. Так ведут себя некоторые термостаты Matter.\n- Термостат применяет смещения только в более узком диапазоне, чем тот, который он публикует.\n- Собственное показание термостата отличается от температуры в комнате сильнее, чем позволяет его диапазон смещения, например потому что он расположен прямо над радиатором.\n\nПереключите этот термостат на тип калибровки **По целевой температуре** (Настройки → Устройства и службы → Better Thermostat → Настроить); он не зависит от смещения. Эта проблема исчезнет сама, как только смещение покинет предел или термостат перестанет использовать калибровку по смещению."
-    },
-    "heating_supply_failure": {
-      "title": "BT: {name} - heating supply failure detected",
-      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again."
-    },
-    "trv_no_heat_response": {
-      "title": "BT: {name} - {entity} is not producing heat",
-      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns."
-    },
-    "valve_leak_detected": {
-      "title": "BT: {name} - leaking or stuck-open valve on {entity}",
-      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops."
     }
   },
   "services": {
@@ -438,6 +482,23 @@
         "small_room": "Небольшая комната (~10 m², быстрый отклик)",
         "medium_room": "Средняя комната (~20 m², стандарт)",
         "large_room": "Большая комната (~40 m², медленная оболочка)"
+      }
+    },
+    "room_type": {
+      "options": {
+        "living": "Гостиная или кабинет",
+        "bedroom": "Спальня или детская",
+        "bathroom": "Ванная",
+        "kitchen": "Кухня",
+        "other": "Коридор или другое"
+      }
+    },
+    "room_size": {
+      "options": {
+        "small": "Маленькая (до 12 м²)",
+        "medium": "Средняя (12–25 м²)",
+        "large": "Большая (более 25 м²)",
+        "auto": "Определять автоматически"
       }
     }
   },
@@ -641,7 +702,11 @@
           "anomaly_rapid_heat_loss": "detected rapid heat loss (suspected open window)",
           "anomaly_rapid_heat_loss_resolved": "rapid heat loss ended",
           "anomaly_sustained_parasitic_loss": "detected sustained elevated heat loss",
-          "anomaly_sustained_parasitic_loss_resolved": "sustained elevated heat loss ended"
+          "anomaly_sustained_parasitic_loss_resolved": "sustained elevated heat loss ended",
+          "target_changed": "changed the target temperature",
+          "cooling_target_changed": "changed the cooling target",
+          "mode_changed": "switched the mode",
+          "preset_changed": "changed the preset"
         }
       },
       "external_temp_ema": {
@@ -700,6 +765,125 @@
           "loss_above_target": "Потеря замечена, температура выше целевой",
           "checking": "Проверка",
           "detected": "Обнаружено"
+        }
+      },
+      "target_change": {
+        "name": "Last target change",
+        "state": {
+          "set_temperature": "Target set",
+          "set_hvac_mode": "Mode set",
+          "preset": "Preset",
+          "preset_temperature": "Preset temperature",
+          "trv": "Thermostat valve",
+          "cooler": "Cooler",
+          "range": "Device range",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "Changed by",
+            "state": {
+              "user": "User",
+              "automation": "Automation",
+              "service": "Service call",
+              "device": "Device",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "Changed at"
+          },
+          "heat_target_before": {
+            "name": "Heating target before"
+          },
+          "heat_target_after": {
+            "name": "Heating target after"
+          },
+          "cool_target_before": {
+            "name": "Cooling target before"
+          },
+          "cool_target_after": {
+            "name": "Cooling target after"
+          },
+          "source_entity_id": {
+            "name": "Source device"
+          },
+          "user_id": {
+            "name": "User ID"
+          },
+          "context_id": {
+            "name": "Context ID"
+          },
+          "temperature_unit": {
+            "name": "Temperature unit"
+          }
+        }
+      },
+      "mode_change": {
+        "name": "Last mode change",
+        "state": {
+          "set_temperature": "Target set",
+          "set_hvac_mode": "Mode set",
+          "preset": "Preset",
+          "preset_temperature": "Preset temperature",
+          "trv": "Thermostat valve",
+          "cooler": "Cooler",
+          "range": "Device range",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "Changed by",
+            "state": {
+              "user": "User",
+              "automation": "Automation",
+              "service": "Service call",
+              "device": "Device",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "Changed at"
+          },
+          "hvac_mode_before": {
+            "name": "Mode before"
+          },
+          "hvac_mode_after": {
+            "name": "Mode after"
+          },
+          "preset_before": {
+            "name": "Preset before"
+          },
+          "preset_after": {
+            "name": "Preset after"
+          },
+          "source_entity_id": {
+            "name": "Source device"
+          },
+          "user_id": {
+            "name": "User ID"
+          },
+          "context_id": {
+            "name": "Context ID"
+          }
+        }
+      },
+      "trv_status": {
+        "name": "TRV status",
+        "state": {
+          "offline": "Offline",
+          "write_failing": "Writes failing",
+          "setpoint_not_applied": "Setpoint not applied",
+          "valve_refused": "Valve position refused",
+          "offset_at_limit": "Offset at limit",
+          "initializing": "Initializing",
+          "released": "Released",
+          "ok": "OK"
+        },
+        "state_attributes": {
+          "trvs": {
+            "name": "TRVs"
+          }
         }
       }
     }

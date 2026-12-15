@@ -73,6 +73,10 @@ class BenchmarkOutput:
     setpoint_offset_K: float | None = None
     duty_cycle_percent: float | None = None
     diagnostics: dict[str, Any] = field(default_factory=dict)
+    # One command per TRV of a group, in place of ``valve_percent`` for the
+    # plant, from a reference that commands each TRV on its own;
+    # ``valve_percent`` then carries their mean.
+    valve_percent_per_trv: tuple[float, ...] | None = None
 
     def __post_init__(self) -> None:
         """Validate the one-output contract at the adapter boundary.
@@ -80,8 +84,10 @@ class BenchmarkOutput:
         Raises
         ------
         ValueError
-            If no output field is populated, or if a combination other
-            than the documented duty+valve pairing is populated.
+            If no output field is populated, if a combination other
+            than the documented duty+valve pairing is populated, or if
+            ``valve_percent_per_trv`` is empty, comes with another family's
+            output, or does not average to ``valve_percent``.
         """
         populated = {
             name
@@ -109,6 +115,21 @@ class BenchmarkOutput:
                 "BenchmarkOutput duty_cycle_pct must be mirrored into valve_percent "
                 f"(got valve_percent={valve}, duty_cycle_pct={duty})"
             )
+        per_trv = self.valve_percent_per_trv
+        if per_trv is not None:
+            if populated != {"valve_percent"} or valve is None:
+                raise ValueError(
+                    "BenchmarkOutput valve_percent_per_trv needs a valve output "
+                    f"alone, got: {sorted(populated)}"
+                )
+            if not per_trv:
+                raise ValueError("BenchmarkOutput valve_percent_per_trv is empty")
+            mean = sum(per_trv) / len(per_trv)
+            if not math.isclose(valve, mean, abs_tol=1e-9):
+                raise ValueError(
+                    "BenchmarkOutput valve_percent must be the mean of "
+                    f"valve_percent_per_trv (got {valve}, mean {mean})"
+                )
 
 
 ControllerFamily = Literal["valve", "offset", "duty"]

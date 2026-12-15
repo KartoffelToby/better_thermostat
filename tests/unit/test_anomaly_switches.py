@@ -38,6 +38,8 @@ def _thermostat(
 ) -> tuple[BetterThermostat, MagicMock]:
     """Return a thermostat shell and the mock its state is published through."""
     bt = object.__new__(BetterThermostat)
+    # The kernel_state setter wakes a held control loop through this event.
+    bt.control_hold_changed = asyncio.Event()
     lifecycle = (
         {"lifecycle": LifecycleState(phase=LifecyclePhase.INITIALISING)}
         if starting

@@ -542,9 +542,9 @@ class TestTheQuirkOffersTheValveInTheConfigFlow:
     """
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("model", ["ZWA021", "Spirit", "Z-TRV-V01"])
+    @pytest.mark.parametrize("model", ["ZWA021", "Spirit", "Z-TRV-V01", "STELLA Z"])
     async def test_a_quirk_driven_model_is_offered_the_valve(self, model):
-        """The Spirit Z, the ZWA021 and the Z-TRV-V01 all get the valve channel."""
+        """Every model the ZWA021 quirk drives gets the valve channel."""
         assert (await _channels_the_flow_offers(model)).valve_write is True
 
     @pytest.mark.asyncio
@@ -649,6 +649,35 @@ class TestTheZTrvV01IsDrivenByTheZWA021Quirk:
         with patch.object(quirks, "async_import_module", imported):
             module = await quirks.load_model_quirks(
                 mock_self, "Z-TRV-V01", "climate.trv1"
+            )
+
+        assert module is quirk
+        assert imported.await_args is not None
+        assert imported.await_args.args[1] == (
+            "custom_components.better_thermostat.model_fixes.ZWA021"
+        )
+
+
+class TestTheStellaZIsDrivenByTheZWA021Quirk:
+    """The Eurotronic Stella Z takes valve positions the same way.
+
+    Z-Wave JS reports it as ``STELLA Z``, which names no module of its own,
+    so it reaches the manufacturer-specific valve mode only if its model
+    resolves onto the ZWA021 module.
+    """
+
+    def test_the_stella_z_resolves_onto_the_zwa021_module(self):
+        """The alias is what makes the quirk reachable for that model."""
+        assert quirks.get_model_quirks_name("STELLA Z") == "ZWA021"
+
+    @pytest.mark.asyncio
+    async def test_the_loader_imports_the_zwa021_module_for_a_stella_z(self):
+        """The module path the loader builds carries the resolved name."""
+        mock_self = _make_self()
+        imported = AsyncMock(return_value=quirk)
+        with patch.object(quirks, "async_import_module", imported):
+            module = await quirks.load_model_quirks(
+                mock_self, "STELLA Z", "climate.trv1"
             )
 
         assert module is quirk

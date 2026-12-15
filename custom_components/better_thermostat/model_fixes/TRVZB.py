@@ -26,6 +26,7 @@ from custom_components.better_thermostat.model_fixes.types import (
     ValveReading,
     ValveReadingsQuirk,
 )
+from custom_components.better_thermostat.utils.clock import wait_for_ha_timer
 from custom_components.better_thermostat.utils.helpers import (
     device_released,
     external_temperature_input_value,
@@ -35,7 +36,6 @@ from custom_components.better_thermostat.utils.helpers import (
     state_is_assumed,
     state_is_live,
 )
-from custom_components.better_thermostat.utils.retry import pause
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -52,12 +52,15 @@ _TRV_ZBT_MODEL = "trv-zbt"
 # Some users report that the TRVZB motor can occasionally lose its calibration and
 # fail to fully close the valve when commanded to very small openings.
 #
-# Workaround: when requesting a further close (target_percent < last_percent), briefly
-# command the valve to open a bit more and then to the requested target. A
-# close that arrives while that delayed write is still due is written straight
-# away instead of bumping again, so the requested position always reaches the
-# device.
+# Workaround: when a close lands at a small opening (target_percent at most
+# _TRVZB_CLOSE_BUMP_MAX_TARGET_PCT and below last_percent), briefly command
+# the valve to open a bit more and then to the requested target. A close to
+# a larger opening is written directly, and so is one from an opening the
+# bump could only take to the end stop. A close that arrives while that
+# delayed write is still due is written straight away instead of bumping
+# again, so the requested position always reaches the device.
 _TRVZB_CLOSE_BUMP_OPEN_DELTA_PCT = 10
+_TRVZB_CLOSE_BUMP_MAX_TARGET_PCT = 5
 _TRVZB_CLOSE_BUMP_DELAY_S = 5.0
 
 
@@ -468,11 +471,16 @@ async def override_set_valve(self: ModelFixHost, entity_id: str, percent: int) -
             ok = await maybe_set_sonoff_valve_percent(self, entity_id, target_percent)
             return ok
 
-        # Only apply workaround when closing further, and only when the motor
+        # Only apply workaround when closing further to a small opening, only
+        # when the bump stays short of the end stop, and only when the motor
         # was not already driven open by a bump whose write is still due.
-        if target_percent < last_percent and not bump_pending:
-            bump_percent = min(100, last_percent + _TRVZB_CLOSE_BUMP_OPEN_DELTA_PCT)
-
+        bump_percent = last_percent + _TRVZB_CLOSE_BUMP_OPEN_DELTA_PCT
+        if (
+            target_percent < last_percent
+            and target_percent <= _TRVZB_CLOSE_BUMP_MAX_TARGET_PCT
+            and bump_percent < 100
+            and not bump_pending
+        ):
             # If we can't "bump open", fall back to direct set.
             ok_bump = await maybe_set_sonoff_valve_percent(
                 self, entity_id, bump_percent
@@ -486,27 +494,47 @@ async def override_set_valve(self: ModelFixHost, entity_id: str, percent: int) -
             seq = trv_state.extra.get("_trvzb_valve_bump_seq", 0) + 1
             trv_state.extra["_trvzb_valve_bump_seq"] = seq
 
+            def _still_current() -> ModelFixTrv | None:
+                """Return the TRV while this bump's target is still the one due."""
+                if self.is_removed:
+                    return None
+                cur_state = self.real_trvs.get(entity_id)
+                if cur_state is None or (
+                    cur_state.extra.get("_trvzb_valve_bump_seq", 0) != seq
+                ):
+                    return None
+                return cur_state
+
             async def _delayed_set() -> None:
                 try:
-                    await pause(float(_TRVZB_CLOSE_BUMP_DELAY_S))
-                    if self.is_removed:
+                    await wait_for_ha_timer(self.hass, float(_TRVZB_CLOSE_BUMP_DELAY_S))
+                    if _still_current() is None:
                         return
-                    cur_state = self.real_trvs.get(entity_id)
-                    if cur_state is None or (
-                        cur_state.extra.get("_trvzb_valve_bump_seq", 0) != seq
+                    if await maybe_set_sonoff_valve_percent(
+                        self, entity_id, target_percent
                     ):
                         return
-                    await maybe_set_sonoff_valve_percent(
-                        self, entity_id, target_percent
-                    )
+                    reason = "the device did not take it"
                 except asyncio.CancelledError:
                     return
                 except (RuntimeError, ValueError, KeyError) as ex:
-                    _LOGGER.debug(
-                        "better_thermostat %s: TRVZB delayed valve set exception: %s",
-                        self.device_name,
-                        ex,
-                    )
+                    reason = str(ex)
+                # The target was reported as taken when the bump went out, so
+                # the position on record is one the valve never reached. A
+                # released device is the user's and expects no write.
+                cur_state = _still_current()
+                if cur_state is None or device_released(self, entity_id):
+                    return
+                _LOGGER.warning(
+                    "better_thermostat %s: TRVZB valve target %s%% after the close "
+                    "bump did not reach %s (%s); the next control cycle writes it "
+                    "again",
+                    self.device_name,
+                    target_percent,
+                    entity_id,
+                    reason,
+                )
+                cur_state.forget_valve_write()
 
             # The thermostat owns the deferred write, so unloading or removing
             # it cancels the write along with the rest of its work.
@@ -524,10 +552,11 @@ async def override_set_valve(self: ModelFixHost, entity_id: str, percent: int) -
             trv_state.extra["_trvzb_valve_bump_task"] = bump_task
             return True
 
-        # Opening, unchanged, or a close following a bump that has not run yet:
-        # write the requested position. Bumping again would drive the valve
-        # further open on every closing step while the target the cancelled
-        # write was carrying never reaches the device.
+        # Opening, unchanged, a close to a larger opening or from near the
+        # end stop, or a close following a bump that has not run yet: write
+        # the requested position. Bumping again after a pending bump would
+        # drive the valve further open on every closing step while the target
+        # the cancelled write was carrying never reaches the device.
         ok = await maybe_set_sonoff_valve_percent(self, entity_id, target_percent)
         return ok
     except TypeError, ValueError, KeyError, AttributeError:

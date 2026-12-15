@@ -25,7 +25,6 @@ from ..trv import Trv
 from .advanced_flags import advanced_flag
 from .const import CONF_VALVE_MAINTENANCE, CalibrationOutput
 from .helpers import configured_calibration_output, device_offers_mode, state_is_live
-from .retry import pause
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -380,6 +379,7 @@ def build_trv_snapshots(
 SetValveFn = Callable[[str, int], Awaitable[bool]]
 SetTemperatureFn = Callable[[str, float], Awaitable[None]]
 SetHvacModeFn = Callable[[str, str], Awaitable[None]]
+WaitFn = Callable[[float], Awaitable[None]]
 
 
 async def _set_valve_percent(
@@ -604,6 +604,7 @@ async def run_valve_maintenance(
     set_hvac_mode_fn: SetHvacModeFn,
     get_state: Callable[[str], State | None],
     device_name: str,
+    wait_fn: WaitFn,
     cycle_sleep: float = 30,
 ) -> None:
     """Execute 2 x open/close cycles on all TRVs, then restore state.
@@ -633,6 +634,9 @@ async def run_valve_maintenance(
         from one that never did.
     device_name : str
         The Better Thermostat instance name, for logging context.
+    wait_fn : WaitFn
+        Waits the given seconds on Home Assistant's timer; holds each valve
+        position.
     cycle_sleep : float
         Seconds to hold each valve position, so the motor reaches it.
     """
@@ -708,7 +712,7 @@ async def run_valve_maintenance(
                     ),
                     return_exceptions=True,
                 )
-                await pause(cycle_sleep)
+                await wait_fn(cycle_sleep)
                 await asyncio.gather(
                     *(
                         close_step(
@@ -721,7 +725,7 @@ async def run_valve_maintenance(
                     return_exceptions=True,
                 )
                 open_valves = []
-                await pause(cycle_sleep)
+                await wait_fn(cycle_sleep)
 
         await _restore_all(
             infos,

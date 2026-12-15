@@ -2,6 +2,62 @@
   "title": "Better Thermostat",
   "config": {
     "step": {
+      "menu": {
+        "title": "Better Thermostat'ı kur",
+        "description": "**Kolay**, cihazları ve odayı sorar ve diğer ayarları sizin için seçer. **Gelişmiş** her ayarı sorar. Her ayar daha sonra \"Yapılandır\" altında değiştirilebilir.",
+        "menu_options": {
+          "quick": "Kolay (önerilen)",
+          "full": "Gelişmiş"
+        }
+      },
+      "quick": {
+        "title": "Kolay kurulum",
+        "description": "Bu odanın cihazlarını seçin ve odayı tanımlayın. Better Thermostat kalibrasyonu her termostatın yapabildiklerine göre seçer. Her ayar daha sonra \"Yapılandır\" altında değiştirilebilir.\n\n**Ayrıntılı bilgi:** {docs_url}",
+        "data": {
+          "name": "Ad",
+          "thermostat": "Gerçek termostat",
+          "cooler": "Soğutma cihazı (isteğe bağlı)",
+          "temperature_sensor": "Oda sıcaklığı sensörü",
+          "room_type": "Oda türü",
+          "room_size": "Oda büyüklüğü"
+        },
+        "data_description": {
+          "name": "Bu termostatın ve cihazının Home Assistant'taki adı.",
+          "thermostat": "Bu odanın radyatör termostatları (TRV). Better Thermostat hepsini birlikte yönetir.",
+          "cooler": "İsteğe bağlı. Termostatlarla birlikte bu odayı soğutan bir klima veya başka bir iklim varlığı.",
+          "temperature_sensor": "Better Thermostat'ın göre düzenlediği oda sıcaklığı sensörü. Radyatörden uzağa yerleştirin.",
+          "room_type": "Odanın ne için kullanıldığı.\n***Oturma odası veya ofis***: Gün boyu bulunduğunuz bir oda.\n***Yatak odası veya çocuk odası***: Uyuduğunuz bir oda.\n***Banyo***: Havalandırmadan sonra hızla ısınması gereken bir oda.\n***Mutfak***: Yemek pişirmenin de ısıttığı bir oda.\n***Koridor veya diğer***: Diğer tüm odalar.",
+          "room_size": "Yaklaşık taban alanı. MPC v2 kalibrasyonunun başladığı oda modelini belirler.\n***Küçük (12 m² altı)***: Hızla ısınan bir oda.\n***Orta (12–25 m²)***: Ortalama bir oda.\n***Büyük (25 m² üstü)***: Yavaş ısınan bir oda.\n***Otomatik öğren***: Better Thermostat odanın nasıl ısındığını öğrenir. Emin değilseniz bunu seçin."
+        },
+        "sections": {
+          "sensors": {
+            "name": "İsteğe bağlı sensörler",
+            "description": "Pencere, kapı, nem ve dış sıcaklık sensörleri ayarları inceltir. Her alan boş kalabilir.",
+            "data": {
+              "humidity_sensor": "Nem sensörü",
+              "window_sensors": "Pencere sensörü",
+              "door_sensors": "Kapı sensörü",
+              "outdoor_sensor": "Dış sıcaklık sensörü",
+              "weather": "Dış ortam sıcaklığını almak için hava durumu varlığı"
+            },
+            "data_description": {
+              "humidity_sensor": "İsteğe bağlı. Değeri termostatta gösterilir ve nem tetikleyicileri tarafından kullanılır.",
+              "window_sensors": "İsteğe bağlı. Açık bir pencere bildiren sensör veya grup; bildirdiği sürece ısıtma duraklar.",
+              "door_sensors": "İsteğe bağlı. Pencere sensörü gibi çalışır, kendi gecikmeleriyle.",
+              "outdoor_sensor": "İsteğe bağlı. Dış eşik için dış sıcaklığı sağlar ve hava durumu varlığına göre önceliklidir.",
+              "weather": "İsteğe bağlı. Dış sensör seçilmediğinde dış sıcaklığı sağlar."
+            }
+          }
+        }
+      },
+      "quick_confirm": {
+        "title": "Kolay kurulumu onayla",
+        "description": "`{name}` Home Assistant'a eklenecek.\n\nBetter Thermostat şu ayarları seçti.\n\nTermostatlar (kalibrasyon türü · kalibrasyon modu · MPC v2 oda boyutu):\n{trvs}\n\nOda:\n- Tolerans: {tolerance}\n- Pencere: termostat {window_open_delay} sonra kapanır, {window_close_delay} sonra yeniden açılır (dakika:saniye)\n- Kapı: termostat {door_open_delay} sonra kapanır, {door_close_delay} sonra yeniden açılır (dakika:saniye)\n- Yaz kesintisi: {summer_cutoff}\n\nHer değeri daha sonra \"Yapılandır\" altında değiştirebilirsiniz."
+      },
+      "quick_confirm_no_off_mode": {
+        "title": "Kolay kurulumu onayla",
+        "description": "`{name}` Home Assistant'a eklenecek.\n\nBetter Thermostat şu ayarları seçti.\n\nTermostatlar (kalibrasyon türü · kalibrasyon modu · MPC v2 oda boyutu):\n{trvs}\n\nOda:\n- Tolerans: {tolerance}\n- Pencere: termostat {window_open_delay} sonra kapanır, {window_close_delay} sonra yeniden açılır (dakika:saniye)\n- Kapı: termostat {door_open_delay} sonra kapanır, {door_close_delay} sonra yeniden açılır (dakika:saniye)\n- Yaz kesintisi: {summer_cutoff}\n\nBu termostatların kapalı modu yok: {trv_without_off_mode}. Better Thermostat bunlar için kapatma yerine minimum sıcaklığı kullanır.\n\nHer değeri daha sonra \"Yapılandır\" altında değiştirebilirsiniz."
+      },
       "user": {
         "description": "Better Thermostat'ınızı Home Assistant ile entegre etmek için yapılandırın\n\n**Detaylı Bilgiler:** {docs_url}",
         "data": {
@@ -252,18 +308,6 @@
     "calibration_offset_at_limit": {
       "title": "BT: {name} - {entity} kalibrasyon ofseti sınırında kalıyor",
       "description": "Better Thermostat'ın {entity} cihazına yazdığı kalibrasyon ofseti {minutes} dakikadır termostatın kabul ettiği aralığın sınırında duruyor. Ofsete dayalı kalibrasyon, oda sıcaklığı ile termostatın kendi ölçümü arasındaki farkı ofsete ekler; bu nedenle sınırda kalan bir ofsetin artık düzeltme payı yoktur.\n\nYaygın nedenler:\n- Termostat ofseti kabul eder ama uygulamaz, bu yüzden ölçümü hiç değişmez. Bazı Matter termostatları böyle davranır.\n- Termostat ofsetleri yalnızca yayınladığından daha dar bir aralıkta uygular.\n- Termostatın kendi ölçümü oda sıcaklığından, ofset aralığının yetişebileceğinden daha uzaktır; örneğin doğrudan radyatörün üzerinde durduğu için.\n\nBu termostatı **Hedef sıcaklığa dayalı** kalibrasyon türüne geçirin (Ayarlar → Cihazlar ve hizmetler → Better Thermostat → Yapılandır); bu tür ofsete bağlı değildir. Bu sorun, ofset sınırdan ayrıldığında veya termostat artık ofsete dayalı kalibrasyon kullanmadığında kendiliğinden kaybolur."
-    },
-    "heating_supply_failure": {
-      "title": "BT: {name} - heating supply failure detected",
-      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again."
-    },
-    "trv_no_heat_response": {
-      "title": "BT: {name} - {entity} is not producing heat",
-      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns."
-    },
-    "valve_leak_detected": {
-      "title": "BT: {name} - leaking or stuck-open valve on {entity}",
-      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops."
     }
   },
   "services": {
@@ -438,6 +482,23 @@
         "small_room": "Küçük oda (~10 m², hızlı tepki)",
         "medium_room": "Orta oda (~20 m², standart)",
         "large_room": "Büyük oda (~40 m², yavaş yapı kabuğu)"
+      }
+    },
+    "room_type": {
+      "options": {
+        "living": "Oturma odası veya ofis",
+        "bedroom": "Yatak odası veya çocuk odası",
+        "bathroom": "Banyo",
+        "kitchen": "Mutfak",
+        "other": "Koridor veya diğer"
+      }
+    },
+    "room_size": {
+      "options": {
+        "small": "Küçük (12 m² altı)",
+        "medium": "Orta (12–25 m²)",
+        "large": "Büyük (25 m² üstü)",
+        "auto": "Otomatik öğren"
       }
     }
   },
@@ -641,7 +702,11 @@
           "anomaly_rapid_heat_loss": "detected rapid heat loss (suspected open window)",
           "anomaly_rapid_heat_loss_resolved": "rapid heat loss ended",
           "anomaly_sustained_parasitic_loss": "detected sustained elevated heat loss",
-          "anomaly_sustained_parasitic_loss_resolved": "sustained elevated heat loss ended"
+          "anomaly_sustained_parasitic_loss_resolved": "sustained elevated heat loss ended",
+          "target_changed": "changed the target temperature",
+          "cooling_target_changed": "changed the cooling target",
+          "mode_changed": "switched the mode",
+          "preset_changed": "changed the preset"
         }
       },
       "external_temp_ema": {
@@ -700,6 +765,125 @@
           "loss_above_target": "Kayıp görüldü, oda hedefin üzerinde",
           "checking": "Kontrol ediliyor",
           "detected": "Algılandı"
+        }
+      },
+      "target_change": {
+        "name": "Last target change",
+        "state": {
+          "set_temperature": "Target set",
+          "set_hvac_mode": "Mode set",
+          "preset": "Preset",
+          "preset_temperature": "Preset temperature",
+          "trv": "Thermostat valve",
+          "cooler": "Cooler",
+          "range": "Device range",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "Changed by",
+            "state": {
+              "user": "User",
+              "automation": "Automation",
+              "service": "Service call",
+              "device": "Device",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "Changed at"
+          },
+          "heat_target_before": {
+            "name": "Heating target before"
+          },
+          "heat_target_after": {
+            "name": "Heating target after"
+          },
+          "cool_target_before": {
+            "name": "Cooling target before"
+          },
+          "cool_target_after": {
+            "name": "Cooling target after"
+          },
+          "source_entity_id": {
+            "name": "Source device"
+          },
+          "user_id": {
+            "name": "User ID"
+          },
+          "context_id": {
+            "name": "Context ID"
+          },
+          "temperature_unit": {
+            "name": "Temperature unit"
+          }
+        }
+      },
+      "mode_change": {
+        "name": "Last mode change",
+        "state": {
+          "set_temperature": "Target set",
+          "set_hvac_mode": "Mode set",
+          "preset": "Preset",
+          "preset_temperature": "Preset temperature",
+          "trv": "Thermostat valve",
+          "cooler": "Cooler",
+          "range": "Device range",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "Changed by",
+            "state": {
+              "user": "User",
+              "automation": "Automation",
+              "service": "Service call",
+              "device": "Device",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "Changed at"
+          },
+          "hvac_mode_before": {
+            "name": "Mode before"
+          },
+          "hvac_mode_after": {
+            "name": "Mode after"
+          },
+          "preset_before": {
+            "name": "Preset before"
+          },
+          "preset_after": {
+            "name": "Preset after"
+          },
+          "source_entity_id": {
+            "name": "Source device"
+          },
+          "user_id": {
+            "name": "User ID"
+          },
+          "context_id": {
+            "name": "Context ID"
+          }
+        }
+      },
+      "trv_status": {
+        "name": "TRV status",
+        "state": {
+          "offline": "Offline",
+          "write_failing": "Writes failing",
+          "setpoint_not_applied": "Setpoint not applied",
+          "valve_refused": "Valve position refused",
+          "offset_at_limit": "Offset at limit",
+          "initializing": "Initializing",
+          "released": "Released",
+          "ok": "OK"
+        },
+        "state_attributes": {
+          "trvs": {
+            "name": "TRVs"
+          }
         }
       }
     }

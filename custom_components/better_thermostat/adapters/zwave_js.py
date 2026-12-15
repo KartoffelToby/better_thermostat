@@ -44,7 +44,9 @@ __all__ = (
 
 # Z-Wave JS: both channels ride on a discovered number entity, so each is
 # offered only for devices that expose one.
-CAPABILITIES = AdapterCapabilities(offset_write=True, valve_write=True)
+CAPABILITIES = AdapterCapabilities(
+    offset_write=True, valve_write=True, restores_mode_after_offset=True
+)
 
 
 async def init(self: AdapterHost, entity_id: str) -> None:

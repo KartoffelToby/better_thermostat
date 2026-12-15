@@ -55,6 +55,7 @@ from custom_components.better_thermostat.utils.controlling import (
     SETPOINT_RETRY_BACKOFF_MAX_S,
     SETPOINT_UNAPPLIED_WRITES_LIMIT,
     TaskManager,
+    _heating_rests_dual_role_device,
     _mode_switched_during_cycle,
     _schedule_budget_retry,
     _setpoint_turned_during_cycle,
@@ -62,6 +63,7 @@ from custom_components.better_thermostat.utils.controlling import (
     check_target_temperature,
     compute_control_cycle,
     control_trv,
+    desired_diverges,
 )
 from custom_components.better_thermostat.utils.helpers import resolve_inbound_setpoint
 from custom_components.better_thermostat.utils.watcher import get_device_errors
@@ -86,17 +88,20 @@ KE100_QUIRK = importlib.import_module(
 )
 
 # All delegate / helper functions that control_trv calls.  We patch them at the
-# *controlling* module level because that is where they are imported.
+# *controlling* module level because that is where they are imported. The two
+# halves of a TRV mode write are patched in the delegate, where
+# ``write_hvac_mode`` calls them.
 _CTRL = "custom_components.better_thermostat.utils.controlling"
 _HELPERS = "custom_components.better_thermostat.utils.helpers"
+_DELEGATE = "custom_components.better_thermostat.adapters.delegate"
 _PATCHES = {
     "convert_outbound_states": f"{_CTRL}.convert_outbound_states",
-    "set_hvac_mode": f"{_CTRL}.set_hvac_mode",
+    "set_hvac_mode": f"{_DELEGATE}.set_hvac_mode",
     "set_temperature": f"{_CTRL}.set_temperature",
     "set_calibration_offset": f"{_CTRL}.set_calibration_offset",
     "set_valve": f"{_CTRL}.set_valve",
     "get_calibration_offset": f"{_CTRL}.get_calibration_offset",
-    "override_set_hvac_mode": f"{_CTRL}.override_set_hvac_mode",
+    "override_set_hvac_mode": f"{_DELEGATE}.override_set_hvac_mode",
     "override_set_temperature": f"{_CTRL}.override_set_temperature",
 }
 
@@ -787,6 +792,47 @@ class TestControlTrvAvailablePath:
             mock_set_temperature.assert_awaited_once_with(
                 mock_self, "climate.trv1", 22.0
             )
+
+    @pytest.mark.asyncio
+    async def test_set_hvac_mode_quirk_skips_generic_adapter(self):
+        """A model quirk that handles the mode suppresses the adapter call.
+
+        The mode counts as sent: the quirk's write is not a refusal.
+        """
+        mock_self = _make_mock_self(
+            trv_state=HVACMode.OFF,
+            trv_attrs={"temperature": 20.0},
+            call_for_heat=True,
+            heat_target_temperature=22.0,
+            real_trvs={
+                "climate.trv1": _default_trv_config(
+                    hvac_modes=[HVACMode.OFF, HVACMode.HEAT],
+                    hvac_mode=HVACMode.OFF,
+                    last_hvac_mode=HVACMode.OFF,
+                )
+            },
+        )
+
+        with (
+            patch(
+                _PATCHES["override_set_hvac_mode"], autospec=True, return_value=True
+            ) as mock_override_mode,
+            patch(
+                _PATCHES["override_set_temperature"], autospec=True, return_value=False
+            ),
+            patch(_PATCHES["set_hvac_mode"], autospec=True) as mock_set_mode,
+            patch(_PATCHES["set_temperature"], autospec=True),
+            patch("asyncio.sleep", new=AsyncMock()),
+        ):
+            await control_trv(mock_self, "climate.trv1")
+
+            mock_override_mode.assert_awaited_once_with(
+                mock_self, "climate.trv1", HVACMode.HEAT
+            )
+            mock_set_mode.assert_not_awaited()
+            trv = mock_self.real_trvs["climate.trv1"]
+            assert trv.last_hvac_mode == HVACMode.HEAT
+            assert trv.last_hvac_mode_sent == HVACMode.HEAT
 
     @pytest.mark.asyncio
     async def test_set_temperature_quirk_skips_generic_adapter(self):
@@ -2142,12 +2188,14 @@ class TestOffIntentClosesTheValve:
 
         delays = []
 
-        async def _sleep(seconds):
+        async def _sleep(_hass, seconds):
             delays.append(seconds)
 
         for coro, name in captured:
             if "budget_retry" in (name or ""):
-                with patch("asyncio.sleep", new=AsyncMock(side_effect=_sleep)):
+                with patch(
+                    f"{_CTRL}.wait_for_ha_timer", new=AsyncMock(side_effect=_sleep)
+                ):
                     await coro
             else:
                 coro.close()
@@ -2210,12 +2258,14 @@ class TestOffIntentClosesTheValve:
             await control_trv(mock_self, "climate.trv1")
         delays: list[float] = []
 
-        async def _sleep(seconds):
+        async def _sleep(_hass, seconds):
             delays.append(seconds)
 
         for coro, name in captured:
             if "budget_retry" in (name or ""):
-                with patch("asyncio.sleep", new=AsyncMock(side_effect=_sleep)):
+                with patch(
+                    f"{_CTRL}.wait_for_ha_timer", new=AsyncMock(side_effect=_sleep)
+                ):
                     await coro
             else:
                 coro.close()
@@ -2646,10 +2696,14 @@ class TestValveWriteResult:
 
         assert calls == 0
         assert "bt_budget_retry_climate.trv1" not in task_names
+        # Only the integration's own warnings count: asyncio's warning about
+        # a slow step names this test, whose name carries the word as well.
         warnings = [
             r
             for r in caplog.records
-            if r.levelname == "WARNING" and "disabled" in r.getMessage()
+            if r.levelname == "WARNING"
+            and r.name.startswith("custom_components.better_thermostat")
+            and "disabled" in r.getMessage()
         ]
         assert len(warnings) == 1
         assert self.OPENING in warnings[0].getMessage()
@@ -3203,7 +3257,10 @@ class TestRaceConditionLockCoverage:
                 _PATCHES["override_set_hvac_mode"], autospec=True, return_value=False
             ),
             patch(_PATCHES["set_hvac_mode"], autospec=True),
-            patch("asyncio.sleep", new=AsyncMock(side_effect=record_lock_state)),
+            patch(
+                f"{_CTRL}.wait_for_ha_timer",
+                new=AsyncMock(side_effect=record_lock_state),
+            ),
         ):
             mock_convert.return_value = {
                 "temperature": 22.0,
@@ -3242,6 +3299,7 @@ def mock_bt_grouped():
     bt.ignore_states = False
     bt.outdoor_sensor_entity_id = None
     bt.weather_entity_id = None
+    bt.cooler_entity_id = None
     bt.room_temperature_filtered = None
     bt.temperature_slope = None
     bt.cool_target_temperature = None
@@ -3756,6 +3814,185 @@ class TestControlTrvOnADualRoleEntity:
         assert await self._outbound_system_mode(mock_self, self.SHARED_ID) == (
             HVACMode.HEAT
         )
+
+    @classmethod
+    def _make_resting_room(cls, reported_mode, *, room, last_hvac_mode=HVACMode.HEAT):
+        """Build a heat_cool room at 16-18 °C whose cooler is the controlled AC."""
+        mock_self = cls._make_shared_self(
+            [HVACMode.OFF, HVACMode.HEAT, HVACMode.COOL, HVACMode.HEAT_COOL]
+        )
+        mock_self.hass.states.get.return_value.state = reported_mode
+        mock_self.hass.states.get.return_value.attributes = {"temperature": 18.0}
+        mock_self.heat_target_temperature = 16.0
+        mock_self.cool_target_temperature = 18.0
+        mock_self.room_temperature = room
+        mock_self.real_trvs[cls.SHARED_ID].last_hvac_mode = last_hvac_mode
+        mock_self.real_trvs[cls.SHARED_ID].hvac_mode = reported_mode
+        return mock_self
+
+    @pytest.mark.asyncio
+    async def test_a_room_needing_no_heat_switches_the_ac_off_not_to_heat(self):
+        """The heating channel switches a reversible AC off between the targets.
+
+        The cooling channel has just stood down at 17.6 °C in a 16-18 °C room.
+        Held in its heating mode at its lowest setpoint, the unit heats the
+        room back into the cooling band, and the two channels hand it heat and
+        cool in turn.
+        """
+        mock_self = self._make_resting_room(HVACMode.COOL, room=17.6)
+
+        assert await self._outbound_system_mode(mock_self, self.SHARED_ID) == (
+            HVACMode.OFF
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_room_below_the_heating_target_switches_the_ac_to_heat(self):
+        """A room that needs heat has the AC switched from OFF into heat."""
+        mock_self = self._make_resting_room(
+            HVACMode.OFF, room=15.8, last_hvac_mode=HVACMode.OFF
+        )
+
+        assert await self._outbound_system_mode(mock_self, self.SHARED_ID) == (
+            HVACMode.HEAT
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_radiator_in_a_room_needing_no_heat_stays_in_heat(self):
+        """Only the device carrying both roles is switched off; a TRV is not."""
+        mock_self = self._make_resting_room(HVACMode.OFF, room=17.6)
+        mock_self.cooler_entity_id = "climate.split_unit"
+
+        assert await self._outbound_system_mode(mock_self, self.SHARED_ID) == (
+            HVACMode.HEAT
+        )
+
+    _CANNOT_SWITCH_OFF = pytest.mark.parametrize(
+        ("no_off_system_mode", "device_modes"),
+        [
+            (True, [HVACMode.OFF, HVACMode.HEAT, HVACMode.COOL, HVACMode.HEAT_COOL]),
+            (False, [HVACMode.HEAT, HVACMode.COOL]),
+            (False, None),
+        ],
+        ids=["declared_no_off", "off_not_offered", "modes_unreported"],
+    )
+
+    def _make_cooled_room_without_off(self, no_off_system_mode, device_modes):
+        """Build the resting room whose AC cannot switch off and has been cooling."""
+        mock_self = self._make_resting_room(
+            HVACMode.COOL, room=17.6, last_hvac_mode=HVACMode.COOL
+        )
+        trv = mock_self.real_trvs[self.SHARED_ID]
+        trv.advanced["no_off_system_mode"] = no_off_system_mode
+        trv.hvac_modes = device_modes
+        return mock_self
+
+    @_CANNOT_SWITCH_OFF
+    def test_an_ac_that_cannot_switch_off_is_not_rested(
+        self, no_off_system_mode, device_modes
+    ):
+        """An AC without OFF keeps its heating mode between the targets.
+
+        In place of OFF such a device receives its lowest setpoint without a
+        mode, so an AC the cooling channel left in COOL would keep cooling the
+        room at that setpoint.
+        """
+        mock_self = self._make_cooled_room_without_off(no_off_system_mode, device_modes)
+
+        assert _heating_rests_dual_role_device(mock_self, self.SHARED_ID) is False
+
+    @pytest.mark.parametrize(
+        ("no_off_system_mode", "device_modes"),
+        [
+            (True, [HVACMode.OFF, HVACMode.HEAT, HVACMode.COOL, HVACMode.HEAT_COOL]),
+            (False, [HVACMode.HEAT, HVACMode.COOL]),
+        ],
+        ids=["declared_no_off", "off_not_offered"],
+    )
+    @pytest.mark.asyncio
+    async def test_an_ac_that_cannot_switch_off_is_taken_out_of_cool_into_heat(
+        self, no_off_system_mode, device_modes
+    ):
+        """An AC without OFF that has been cooling is switched to heat."""
+        mock_self = self._make_cooled_room_without_off(no_off_system_mode, device_modes)
+
+        assert await self._outbound_system_mode(mock_self, self.SHARED_ID) == (
+            HVACMode.HEAT
+        )
+
+    @pytest.mark.parametrize(
+        ("room", "last_hvac_mode", "tolerance", "rests"),
+        [
+            # Switched off: heating starts below the target minus the tolerance.
+            (16.0, HVACMode.OFF, 0.0, True),
+            (15.9, HVACMode.OFF, 0.0, False),
+            (15.6, HVACMode.OFF, 0.5, True),
+            (15.4, HVACMode.OFF, 0.5, False),
+            # Taken over from the cooling channel: the same edge.
+            (16.0, HVACMode.COOL, 0.0, True),
+            # Heating: held until the target plus the band's missing width.
+            (16.1, HVACMode.HEAT, 0.0, False),
+            (16.2, HVACMode.HEAT, 0.0, True),
+            (15.9, HVACMode.HEAT, 0.5, False),
+            (16.0, HVACMode.HEAT, 0.5, True),
+        ],
+    )
+    def test_the_heating_band_of_a_device_carrying_both_roles(
+        self, room, last_hvac_mode, tolerance, rests
+    ):
+        """Heating starts at the room's heating edge and holds a minimum band."""
+        mock_self = self._make_resting_room(
+            HVACMode.OFF, room=room, last_hvac_mode=last_hvac_mode
+        )
+        mock_self.tolerance = tolerance
+
+        assert _heating_rests_dual_role_device(mock_self, self.SHARED_ID) is rests
+
+    def test_a_room_without_a_temperature_keeps_the_heating_mode(self):
+        """No reading, no decision: the device is not switched off on a guess."""
+        mock_self = self._make_resting_room(HVACMode.HEAT, room=None)
+
+        assert _heating_rests_dual_role_device(mock_self, self.SHARED_ID) is False
+
+    @pytest.mark.parametrize(
+        ("reported_mode", "diverges"), [(HVACMode.OFF, False), (HVACMode.HEAT, True)]
+    )
+    def test_the_reconciler_holds_a_resting_ac_off(self, reported_mode, diverges):
+        """An AC switched off between the targets is converged, not a lost write."""
+        mock_self = self._make_resting_room(
+            reported_mode, room=17.6, last_hvac_mode=HVACMode.OFF
+        )
+        mock_self.real_trvs[self.SHARED_ID].system_mode_received = True
+        mock_self.real_trvs[self.SHARED_ID].commanded_setpoint = 18.0
+        snapshot, desired = compute_control_cycle(mock_self, record=False, commit=False)
+
+        assert desired_diverges(mock_self, snapshot, desired) is diverges
+
+    def test_the_cooling_setpoint_on_a_resting_ac_is_no_lost_heating_write(self):
+        """An AC switched off after cooling still shows the cooling setpoint.
+
+        The heating channel last commanded 16 °C and writes no setpoint while
+        the device is off, so a cycle could never bring the 18 °C the cooling
+        channel left on it back to 16 °C.
+        """
+        mock_self = self._make_resting_room(
+            HVACMode.OFF, room=17.6, last_hvac_mode=HVACMode.OFF
+        )
+        mock_self.real_trvs[self.SHARED_ID].system_mode_received = True
+        mock_self.real_trvs[self.SHARED_ID].commanded_setpoint = 16.0
+        snapshot, desired = compute_control_cycle(mock_self, record=False, commit=False)
+
+        assert desired_diverges(mock_self, snapshot, desired) is False
+
+    def test_a_heating_ac_still_has_its_setpoint_reconciled(self):
+        """An AC the heating channel drives keeps its setpoint comparison."""
+        mock_self = self._make_resting_room(
+            HVACMode.HEAT, room=15.0, last_hvac_mode=HVACMode.HEAT
+        )
+        mock_self.real_trvs[self.SHARED_ID].system_mode_received = True
+        mock_self.real_trvs[self.SHARED_ID].commanded_setpoint = 16.0
+        snapshot, desired = compute_control_cycle(mock_self, record=False, commit=False)
+
+        assert desired_diverges(mock_self, snapshot, desired) is True
 
 
 # ---------------------------------------------------------------------------
@@ -4901,12 +5138,14 @@ class TestHomematicIPWritePacing:
         """
         delays = []
 
-        async def _sleep(seconds):
+        async def _sleep(_hass, seconds):
             delays.append(seconds)
 
         for coro, name, task in created:
             if name == f"bt_budget_retry_{entity_id}" and not task.cancel.called:
-                with patch("asyncio.sleep", new=AsyncMock(side_effect=_sleep)):
+                with patch(
+                    f"{_CTRL}.wait_for_ha_timer", new=AsyncMock(side_effect=_sleep)
+                ):
                     await coro
             else:
                 coro.close()
@@ -5306,11 +5545,11 @@ class TestModeWritePacing:
         """Run the queued budget retries; return how long each waits."""
         delays = []
 
-        async def _sleep(seconds):
+        async def _sleep(_hass, seconds):
             delays.append(seconds)
 
         for coro, _name in self._retries:
-            with patch("asyncio.sleep", new=AsyncMock(side_effect=_sleep)):
+            with patch(f"{_CTRL}.wait_for_ha_timer", new=AsyncMock(side_effect=_sleep)):
                 await coro
         self._retries.clear()
         return delays
@@ -5361,6 +5600,25 @@ class TestModeWritePacing:
     @pytest.mark.asyncio
     async def test_a_mode_the_device_took_and_left_goes_out_at_once(self):
         """A device seen holding the mode sent diverges anew when it leaves it."""
+        mock_self, trv = self._room(homematicip=False)
+
+        assert await self._cycle(mock_self, HVACMode.HEAT, accepted=True) == [
+            HVACMode.HEAT
+        ]
+        trv.last_hvac_mode_sent = None
+        trv.system_mode_received = True
+        mock_self.clock.advance(1.0)
+        assert await self._cycle(mock_self, HVACMode.HEAT) == [HVACMode.HEAT]
+
+    @pytest.mark.asyncio
+    async def test_a_homematicip_head_that_took_and_left_the_mode_waits_its_interval(
+        self,
+    ):
+        """On a HomematicIP head the mode it took and left is a repeat (#2968).
+
+        The head's interval holds the write, and the retry queued for it
+        wakes when the interval opens.
+        """
         mock_self, trv = self._room(homematicip=True)
 
         assert await self._cycle(mock_self, HVACMode.HEAT, accepted=True) == [
@@ -5369,6 +5627,12 @@ class TestModeWritePacing:
         trv.last_hvac_mode_sent = None
         trv.system_mode_received = True
         mock_self.clock.advance(1.0)
+        assert await self._cycle(mock_self, HVACMode.HEAT) == []
+        assert await self._retry_delays() == [
+            pytest.approx(HOMEMATICIP_MIN_WRITE_INTERVAL_S - 1.0)
+        ]
+
+        mock_self.clock.advance(HOMEMATICIP_MIN_WRITE_INTERVAL_S - 1.0)
         assert await self._cycle(mock_self, HVACMode.HEAT) == [HVACMode.HEAT]
 
     @pytest.mark.asyncio

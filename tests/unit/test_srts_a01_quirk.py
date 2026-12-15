@@ -15,6 +15,9 @@ from custom_components.better_thermostat.core.fsm.control_mode import (
     ControlMode,
     ControlModeState,
 )
+from custom_components.better_thermostat.model_fixes.types import (
+    OffsetResetNotSentError,
+)
 from tests.factories import (
     ThermostatStandIn,
     make_entity_registry,
@@ -745,6 +748,29 @@ class TestSelectorKeeping:
         await quirk.initial_tweak(mock_self, TRV)
 
         default_tweak.assert_awaited_once_with(mock_self, TRV)
+        assert _payloads(mock_self) == [_to_internal()]
+        assert TRV in quirk._SELECTOR_WATCHES
+
+    async def test_an_unsent_offset_reset_still_brings_the_selector_in_line(
+        self, monkeypatch
+    ):
+        """The selector is kept and watched before the unsent reset is raised.
+
+        On ``SENSOR_FALLBACK`` no later write registers the watch, so the
+        initial tweak is the one place it is set up.
+        """
+        mock_self = _make_self(
+            monkeypatch, selected="external", mode=ControlMode.SENSOR_FALLBACK
+        )
+        monkeypatch.setattr(
+            quirk,
+            "default_initial_tweak",
+            AsyncMock(side_effect=OffsetResetNotSentError("number.trv1_offset")),
+        )
+
+        with pytest.raises(OffsetResetNotSentError, match="number.trv1_offset"):
+            await quirk.initial_tweak(mock_self, TRV)
+
         assert _payloads(mock_self) == [_to_internal()]
         assert TRV in quirk._SELECTOR_WATCHES
 

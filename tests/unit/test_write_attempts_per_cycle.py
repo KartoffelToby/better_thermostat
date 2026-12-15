@@ -76,7 +76,14 @@ def _thermostat(adapter, quirks=None):
     trv.valve_position_entity = VALVE_ENTITY
     trv.valve_position_writable = True
     trv.adapter = adapter
-    trv.model_quirks = quirks if quirks is not None else MagicMock(spec=[])
+    # Without quirks of its own, the model's quirk handles no write: its mode
+    # override, which every TRV mode write asks first, leaves the mode to the
+    # adapter.
+    trv.model_quirks = (
+        quirks
+        if quirks is not None
+        else SimpleNamespace(override_set_hvac_mode=AsyncMock(return_value=False))
+    )
     thermostat.real_trvs = {ENTITY_ID: trv}
     return thermostat
 

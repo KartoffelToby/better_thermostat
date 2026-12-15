@@ -104,12 +104,10 @@ def _offered_calibration_mode(stored):
         has_auto=False,
         system_unit=UnitOfTemperature.CELSIUS,
     )
-    return next(
-        marker.default()
-        for marker in fields
-        if isinstance(marker, vol.Required | vol.Optional)
-        and marker == CONF_CALIBRATION_MODE
-    )
+    marker = next(marker for marker in fields if marker == CONF_CALIBRATION_MODE)
+    assert isinstance(marker, vol.Required)
+    assert callable(marker.default)
+    return marker.default()
 
 
 def test_a_retired_pid_balance_mode_becomes_the_pid_calibration_mode():
