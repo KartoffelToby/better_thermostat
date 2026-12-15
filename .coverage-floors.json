@@ -84,6 +84,7 @@
   "custom_components/better_thermostat/sensor.py": 97.9,
   "custom_components/better_thermostat/switch.py": 100.0,
   "custom_components/better_thermostat/tracked_entities.py": 100.0,
+  "custom_components/better_thermostat/trigger.py": 100.0,
   "custom_components/better_thermostat/trv.py": 100.0,
   "custom_components/better_thermostat/utils/__init__.py": 100.0,
   "custom_components/better_thermostat/utils/advanced_flags.py": 100.0,

@@ -1,0 +1,99 @@
+.trigger_common_fields:
+  behavior: &trigger_behavior
+    required: true
+    default: each
+    selector:
+      automation_behavior:
+        mode: trigger
+  for: &trigger_for
+    required: true
+    default: "00:00:00"
+    selector:
+      duration: {}
+
+heat_loss_detected:
+  target:
+    entity:
+      - integration: better_thermostat
+        domain: sensor
+        device_class: enum
+        capabilities:
+          options:
+            - additional_loss
+  fields:
+    behavior: *trigger_behavior
+    for: *trigger_for
+
+suspected_open_window_detected:
+  target:
+    entity:
+      - integration: better_thermostat
+        domain: climate
+  fields:
+    behavior: *trigger_behavior
+    for: *trigger_for
+
+window_opened:
+  target:
+    entity:
+      - integration: better_thermostat
+        domain: binary_sensor
+        device_class: opening
+  fields:
+    behavior: *trigger_behavior
+    for: *trigger_for
+
+window_closed:
+  target:
+    entity:
+      - integration: better_thermostat
+        domain: binary_sensor
+        device_class: opening
+  fields:
+    behavior: *trigger_behavior
+    for: *trigger_for
+
+additional_heat_source_detected:
+  target:
+    entity:
+      - integration: better_thermostat
+        domain: sensor
+        device_class: enum
+        capabilities:
+          options:
+            - weak
+  fields:
+    behavior: *trigger_behavior
+    for: *trigger_for
+    strength:
+      required: true
+      default: any
+      selector:
+        select:
+          translation_key: heat_source_strength
+          options:
+            - any
+            - weak
+            - strong
+
+no_heat_delivery_detected:
+  target:
+    entity:
+      - integration: better_thermostat
+        domain: climate
+  fields:
+    behavior: *trigger_behavior
+    for: *trigger_for
+
+sustained_heat_loss_detected:
+  target:
+    entity:
+      - integration: better_thermostat
+        domain: sensor
+        device_class: enum
+        capabilities:
+          options:
+            - detected
+  fields:
+    behavior: *trigger_behavior
+    for: *trigger_for

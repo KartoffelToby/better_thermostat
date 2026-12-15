@@ -474,9 +474,15 @@ def restored_window_detection(hass: HomeAssistant, bt_unique_id: str) -> bool | 
     return _restored_switch_state(hass, f"{bt_unique_id}_window_detection")
 
 
-def restored_anomaly_detection(hass: HomeAssistant, bt_unique_id: str) -> bool | None:
-    """Return the anomaly detection setting the thermostat's switch restores to."""
-    return _restored_switch_state(hass, f"{bt_unique_id}_anomaly_detection")
+def anomaly_detection_at_startup(hass: HomeAssistant, bt_unique_id: str) -> bool:
+    """Return whether the thermostat starts with anomaly detection on.
+
+    The setting the switch saved decides. A thermostat without one, a new
+    one or one upgraded from a version without the switch, starts with
+    anomaly detection on.
+    """
+    restored = _restored_switch_state(hass, f"{bt_unique_id}_anomaly_detection")
+    return True if restored is None else restored
 
 
 def restored_anomaly_suppression(hass: HomeAssistant, bt_unique_id: str) -> bool | None:

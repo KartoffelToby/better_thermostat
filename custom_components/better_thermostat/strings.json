@@ -301,15 +301,15 @@
     },
     "heating_supply_failure": {
       "title": "BT: {name} - heating supply failure detected",
-      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again."
+      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again.\n\nTo stop these reports, turn off the \"Anomaly Detection\" switch on the device page of {name}."
     },
     "trv_no_heat_response": {
       "title": "BT: {name} - {entity} is not producing heat",
-      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns."
+      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns.\n\nTo stop these reports, turn off the \"Anomaly Detection\" switch on the device page of {name}."
     },
     "valve_leak_detected": {
       "title": "BT: {name} - leaking or stuck-open valve on {entity}",
-      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops."
+      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops.\n\nTo stop these reports, turn off the \"Anomaly Detection\" switch on the device page of {name}."
     },
     "calibration_offset_at_limit": {
       "title": "BT: {name} - the calibration offset of {entity} stays at its limit",
@@ -506,6 +506,13 @@
         "large": "Large (over 25 m²)",
         "auto": "Learn automatically"
       }
+    },
+    "heat_source_strength": {
+      "options": {
+        "any": "Any",
+        "weak": "Weak",
+        "strong": "Strong"
+      }
     }
   },
   "entity": {
@@ -540,6 +547,9 @@
     "binary_sensor": {
       "suspected_open_window": {
         "name": "Suspected open window"
+      },
+      "window_door": {
+        "name": "Window/door"
       },
       "no_heat_delivery": {
         "name": "No heat delivery"
@@ -765,12 +775,22 @@
           "detected": "Detected"
         }
       },
-      "unexplained_heat": {
-        "name": "Unexplained heat",
+      "insulation": {
+        "name": "Insulation",
         "state": {
-          "gain": "Additional heat",
-          "balanced": "Balanced",
-          "loss": "Additional loss"
+          "additional_loss": "Additional loss",
+          "not_learned": "Not learned",
+          "poor": "Poor",
+          "average": "Average",
+          "good": "Good"
+        }
+      },
+      "additional_heat_source": {
+        "name": "Additional heat source",
+        "state": {
+          "none": "None",
+          "weak": "Weak",
+          "strong": "Strong"
         }
       },
       "target_change": {
@@ -891,6 +911,25 @@
             "name": "TRVs"
           }
         }
+      },
+      "trv_operating_status": {
+        "name": "{trv_name} Status",
+        "state": {
+          "offline": "Offline",
+          "write_failing": "Writes failing",
+          "setpoint_not_applied": "Setpoint not applied",
+          "valve_refused": "Valve position refused",
+          "offset_at_limit": "Offset at limit",
+          "initializing": "Initializing",
+          "released": "Released",
+          "ok": "OK"
+        }
+      },
+      "trv_battery": {
+        "name": "{trv_name} Battery"
+      },
+      "trv_battery_no_trv": {
+        "name": "TRV Battery"
       }
     }
   },
@@ -950,6 +989,96 @@
     },
     "trv_released": {
       "message": "These TRVs of {device_name} are released: {entity}. Turn off their release switch to let Better Thermostat control them again."
+    }
+  },
+  "triggers": {
+    "heat_loss_detected": {
+      "name": "Heat loss detected",
+      "description": "Triggers when Better Thermostat detects unexpected heat loss in the room.",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
+    "suspected_open_window_detected": {
+      "name": "Suspected open window detected",
+      "description": "Triggers when Better Thermostat suspects an open window from rapid heat loss.",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
+    "window_opened": {
+      "name": "Window or door opened",
+      "description": "Triggers when a Better Thermostat window or door sensor confirms opening.",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
+    "window_closed": {
+      "name": "Window or door closed",
+      "description": "Triggers when a Better Thermostat window or door sensor confirms closing.",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
+    "additional_heat_source_detected": {
+      "name": "Additional heat source detected",
+      "description": "Triggers when Better Thermostat detects heat from an additional source.",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        },
+        "strength": {
+          "name": "Strength",
+          "description": "Minimum or exact strength of the additional heat source."
+        }
+      }
+    },
+    "no_heat_delivery_detected": {
+      "name": "No heat delivery detected",
+      "description": "Triggers when Better Thermostat detects that requested heating does not arrive.",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
+    "sustained_heat_loss_detected": {
+      "name": "Sustained heat loss detected",
+      "description": "Triggers when Better Thermostat detects persistent extra heat loss.",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
     }
   }
 }

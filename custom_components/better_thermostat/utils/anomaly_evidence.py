@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
+from enum import StrEnum
 import math
 from typing import TYPE_CHECKING, Final, TypedDict
 
@@ -47,6 +48,8 @@ DEFAULT_MIN_SIGMA_KELVIN_PER_MIN: Final[float] = 0.005
 # flicker.
 DEFAULT_SOURCE_ON_KELVIN_PER_MIN: Final[float] = 0.005
 DEFAULT_SOURCE_OFF_KELVIN_PER_MIN: Final[float] = 0.002
+DEFAULT_STRONG_SOURCE_ON_KELVIN_PER_MIN: Final[float] = 0.015
+DEFAULT_STRONG_SOURCE_OFF_KELVIN_PER_MIN: Final[float] = 0.010
 DEFAULT_BASELINE_TAU_SECONDS: Final[float] = 43_200.0
 DEFAULT_ROOM_AVERAGE_TAU_SECONDS: Final[float] = 21_600.0
 DEFAULT_TRV_MIN_DT_SECONDS: Final[float] = 30.0
@@ -71,6 +74,18 @@ UNREAD_ROOM_BLOCKS: Final[frozenset[HeatingBlock]] = frozenset(
         HeatingBlock.DOOR,
     }
 )
+
+
+class HeatSourceStrength(StrEnum):
+    """How strong a heat gain the radiator does not explain is.
+
+    The observer measures the gain, not where it comes from: sun, a stove
+    and a second heater all read as a source of some strength.
+    """
+
+    NONE = "none"
+    WEAK = "weak"
+    STRONG = "strong"
 
 
 class FaultSlotExport(TypedDict):
@@ -318,6 +333,7 @@ class AnomalyEvidenceTracker:
         default=0.0, init=False, repr=False
     )
     _heat_source_active: bool = field(default=False, init=False, repr=False)
+    _strong_heat_source_active: bool = field(default=False, init=False, repr=False)
     _cool_source_active: bool = field(default=False, init=False, repr=False)
     _residual_mean_kelvin_per_min: float = field(default=0.0, init=False, repr=False)
     _residual_variance: float = field(default=0.0, init=False, repr=False)
@@ -349,6 +365,7 @@ class AnomalyEvidenceTracker:
         self._last_observer_room_temperature = None
         self._disturbance_baseline_kelvin_per_min = 0.0
         self._heat_source_active = False
+        self._strong_heat_source_active = False
         self._cool_source_active = False
         self._residual_mean_kelvin_per_min = 0.0
         self._residual_variance = 0.0
@@ -380,6 +397,15 @@ class AnomalyEvidenceTracker:
     def heat_source_active(self) -> bool:
         """Whether a heat gain the radiator does not explain is active."""
         return self._heat_source_active
+
+    @property
+    def heat_source_strength(self) -> HeatSourceStrength:
+        """How strong the heat gain the radiator does not explain is."""
+        if not self._heat_source_active:
+            return HeatSourceStrength.NONE
+        if self._strong_heat_source_active:
+            return HeatSourceStrength.STRONG
+        return HeatSourceStrength.WEAK
 
     @property
     def cool_source_active(self) -> bool:
@@ -545,6 +571,13 @@ class AnomalyEvidenceTracker:
             deviation,
             threshold=DEFAULT_SOURCE_ON_KELVIN_PER_MIN,
             release=DEFAULT_SOURCE_OFF_KELVIN_PER_MIN,
+            sign=1,
+        )
+        self._strong_heat_source_active = _source_active(
+            self._strong_heat_source_active,
+            deviation,
+            threshold=DEFAULT_STRONG_SOURCE_ON_KELVIN_PER_MIN,
+            release=DEFAULT_STRONG_SOURCE_OFF_KELVIN_PER_MIN,
             sign=1,
         )
         self._cool_source_active = _source_active(
@@ -1022,6 +1055,7 @@ __all__ = [
     "DEFAULT_TRV_MIN_DT_SECONDS",
     "DEFAULT_TRV_TAU_SECONDS",
     "FaultSlotExport",
+    "HeatSourceStrength",
     "TrvFaultExport",
     "UNREAD_ROOM_BLOCKS",
     "compute_expected_passive_slope",

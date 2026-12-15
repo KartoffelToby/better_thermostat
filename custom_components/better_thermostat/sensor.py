@@ -6,7 +6,7 @@ from collections.abc import Iterator, Mapping, Sequence
 import logging
 import math
 from time import monotonic
-from typing import TYPE_CHECKING, Literal, override
+from typing import TYPE_CHECKING, Final, Literal, override
 
 from homeassistant.components.climate.const import HVACMode
 from homeassistant.components.sensor import (
@@ -15,7 +15,13 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorStateClass,
 )
-from homeassistant.const import EntityCategory, Platform, UnitOfTemperature, UnitOfTime
+from homeassistant.const import (
+    PERCENTAGE,
+    EntityCategory,
+    Platform,
+    UnitOfTemperature,
+    UnitOfTime,
+)
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -29,10 +35,12 @@ from homeassistant.util.unit_conversion import TemperatureConverter
 from . import BetterThermostatConfigEntry
 from .core.fsm.anomaly import ParasiticLossWatch
 from .core.target_change import ChangeCause, ModeChange, TargetChange
-from .core.trv_status import TrvStatus
+from .core.trv_status import TrvStatus, trv_status
 from .entity import (
     CYCLE_DONE_SIGNAL,
     FollowsThermostat,
+    TrvNamedEntity,
+    current_trv_name,
     remove_unclaimed_registry_entries,
 )
 from .number import BetterThermostatPIDNumber, BetterThermostatPresetNumber
@@ -48,6 +56,7 @@ from .tracked_entities import (
     SwitchRef,
     TrackedEntities,
 )
+from .utils.anomaly_evidence import HeatSourceStrength
 from .utils.calibration.pid import PID_GAIN_LIMITS
 from .utils.const import (
     CONF_CALIBRATION_MODE,
@@ -56,7 +65,11 @@ from .utils.const import (
     SIGNAL_TARGET_CHANGED,
     CalibrationMode,
 )
-from .utils.helpers import async_normalize_bt_entity_ids, configured_calibration_mode
+from .utils.helpers import (
+    async_normalize_bt_entity_ids,
+    configured_calibration_mode,
+    convert_to_float,
+)
 from .utils.target_changes import (
     MODE_CHANGE_ATTRIBUTES,
     TARGET_CHANGE_ATTRIBUTES,
@@ -64,7 +77,7 @@ from .utils.target_changes import (
     mode_change_attributes,
     target_change_attributes,
 )
-from .utils.trv_status import room_trv_statuses
+from .utils.trv_status import room_trv_statuses, trv_conditions
 
 if TYPE_CHECKING:
     from .climate import BetterThermostat
@@ -74,6 +87,9 @@ _LOGGER = logging.getLogger(__name__)
 
 # Every entity is pushed and none polls; actions are not limited per platform.
 PARALLEL_UPDATES = 0
+
+INSULATION_AVERAGE_FROM_MINUTES: Final = 480.0
+INSULATION_GOOD_FROM_MINUTES: Final = 960.0
 
 # The algorithms that bring diagnostic sensors of their own; only these are
 # ever tracked in ``TrackedEntities.algorithm_sensors``.
@@ -111,6 +127,7 @@ async def async_setup_entry(
         BetterThermostatModeChangeSensor(bt_climate),
         BetterThermostatTrvStatusSensor(bt_climate),
     ]
+    sensors.extend(trv_diagnostic_sensors(bt_climate))
 
     algorithm_sensors = await _setup_algorithm_sensors(hass, entry, bt_climate)
     sensors.extend(algorithm_sensors)
@@ -207,7 +224,8 @@ async def _setup_algorithm_sensors(
                 BetterThermostatMpcV2PredictedDisturbanceSensor(bt_climate),
                 BetterThermostatMpcV2RoomTimeConstantSensor(bt_climate),
                 BetterThermostatSustainedHeatLossDetectionSensor(bt_climate),
-                BetterThermostatUnexplainedHeatSensor(bt_climate),
+                BetterThermostatInsulationSensor(bt_climate),
+                BetterThermostatAdditionalHeatSourceSensor(bt_climate),
             ],
         )
         algorithm_sensors.extend(mpc_v2_sensors)
@@ -1139,20 +1157,16 @@ class BetterThermostatSustainedHeatLossDetectionSensor(
         return None if watch is None else watch.value
 
 
-class BetterThermostatUnexplainedHeatSensor(_BtSensorBase, FollowsThermostat):
-    """Sensor that names the heat flow the radiator does not explain.
+class _BtObserverEnumSensor(_BtSensorBase, FollowsThermostat):
+    """Base class for the sensors that name what the MPC v2 observer reads.
 
-    The MPC v2 observer measures it against the room's own baseline: extra
-    heat such as sun or a fireplace, a balanced room, or extra loss such as
-    a draught. It is a momentary reading, not a finding. Without a fresh
-    observer reading nothing is known about the room and the sensor is
-    unavailable.
+    Each one describes the room, so it stands with the device's sensors.
+    Without a fresh observer reading nothing is known about the room and
+    the sensor is unavailable.
     """
 
-    _attr_translation_key = "unexplained_heat"
-    _unique_id_suffix = "unexplained_heat"
+    _attr_entity_category = None
     _attr_state_class = None
-    _attr_options = ["gain", "balanced", "loss"]
 
     @property
     @override
@@ -1178,16 +1192,72 @@ class BetterThermostatUnexplainedHeatSensor(_BtSensorBase, FollowsThermostat):
             is not None
         )
 
+
+class BetterThermostatInsulationSensor(_BtObserverEnumSensor):
+    """Sensor that says how well the room holds its heat.
+
+    The grade comes from the room time constant: the longer the room takes
+    to follow the outdoor temperature, the better it holds its heat. An
+    accepted fit of the room names it best. A room without one, such as a
+    new room, a room with several TRVs, and a room whose plant preset fixes
+    the time constant, is graded by the time constant its idle cooling
+    taught the heat loss tracker; that needs an outdoor temperature. While
+    the room loses more heat than it usually does, as through a draught or
+    an open door, the grade does not describe it and the sensor names the
+    additional loss instead.
+    """
+
+    _attr_translation_key = "insulation"
+    _unique_id_suffix = "insulation"
+    _attr_options = ["additional_loss", "not_learned", "poor", "average", "good"]
+
+    def _fitted_room_time_constant_minutes(self) -> float | None:
+        """Return the room time constant of the accepted fit, if there is one."""
+        for trv in self._bt_climate.real_trvs.values():
+            balance = trv.calibration_balance
+            if (
+                balance is not None
+                and balance["controller"] == CalibrationMode.MPC_V2_CALIBRATION
+            ):
+                return balance["debug"]["reid_tau_room"]
+        return None
+
     @property
     @override
     def native_value(self) -> str:
-        """Return which side of the room's baseline the reading is on."""
-        evidence = self._bt_climate.anomaly_evidence
-        if evidence.heat_source_active:
-            return "gain"
-        if evidence.cool_source_active:
-            return "loss"
-        return "balanced"
+        """Return the additional loss while there is one, else the grade."""
+        if self._bt_climate.anomaly_evidence.cool_source_active:
+            return "additional_loss"
+        room_time_constant_minutes = self._fitted_room_time_constant_minutes()
+        if room_time_constant_minutes is None:
+            room_time_constant_minutes = self._bt_climate.cooling_time_constant_minutes
+        if room_time_constant_minutes is None:
+            return "not_learned"
+        if room_time_constant_minutes < INSULATION_AVERAGE_FROM_MINUTES:
+            return "poor"
+        if room_time_constant_minutes < INSULATION_GOOD_FROM_MINUTES:
+            return "average"
+        return "good"
+
+
+class BetterThermostatAdditionalHeatSourceSensor(_BtObserverEnumSensor):
+    """Sensor that says whether something other than the radiator heats the room.
+
+    The MPC v2 observer measures the heat gain against the room's own
+    baseline and grades it. It cannot tell the source: sun through a
+    window, a stove and a second heater all read as a source of some
+    strength.
+    """
+
+    _attr_translation_key = "additional_heat_source"
+    _unique_id_suffix = "additional_heat_source"
+    _attr_options = [strength.value for strength in HeatSourceStrength]
+
+    @property
+    @override
+    def native_value(self) -> str:
+        """Return the strength of the gain the radiator does not explain."""
+        return self._bt_climate.anomaly_evidence.heat_source_strength.value
 
 
 class BetterThermostatPidOutputSensor(_BtPidSensorBase):
@@ -1365,20 +1435,12 @@ class BetterThermostatModeChangeSensor(_BtSensorBase, RestoreSensor):
 _TRV_STATUSES: tuple[str, ...] = tuple(status.value for status in TrvStatus)
 
 
-class BetterThermostatTrvStatusSensor(_BtSensorBase):
-    """Whether the room's TRVs take what Better Thermostat writes.
+class _FollowsControlCycles(_BtSensorBase):
+    """Sensor that also publishes at the end of every control cycle.
 
-    The state is the most severe state among the TRVs; the ``trvs``
-    attribute holds each TRV's state and what it rests on. The sensor
-    follows the thermostat's state and the end of every control cycle.
+    A cycle can change how the thermostat's writes to its TRVs stand
+    without changing the thermostat's own state.
     """
-
-    _attr_translation_key = "trv_status"
-    _attr_entity_category = None
-    _attr_device_class = SensorDeviceClass.ENUM
-    _attr_state_class = None
-    _attr_options = list(_TRV_STATUSES)
-    _unique_id_suffix = "trv_status"
 
     @override
     async def async_added_to_hass(self) -> None:
@@ -1398,9 +1460,130 @@ class BetterThermostatTrvStatusSensor(_BtSensorBase):
         self._update_state()
         self.async_write_ha_state()
 
+
+class BetterThermostatTrvStatusSensor(_FollowsControlCycles):
+    """Whether the room's TRVs take what Better Thermostat writes.
+
+    The state is the most severe state among the TRVs; the ``trvs``
+    attribute holds each TRV's state and what it rests on. The sensor
+    follows the thermostat's state and the end of every control cycle.
+    """
+
+    _attr_translation_key = "trv_status"
+    _attr_entity_category = None
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_state_class = None
+    _attr_options = list(_TRV_STATUSES)
+    _unique_id_suffix = "trv_status"
+
     @override
     def _update_state(self) -> None:
         """Read each TRV's state from the thermostat."""
         room, details = room_trv_statuses(self._bt_climate)
         self._attr_native_value = room.value
         self._attr_extra_state_attributes = {"trvs": details}
+
+
+def trv_diagnostic_sensors(bt_climate: BetterThermostat) -> list[SensorEntity]:
+    """Return the status and battery sensors of each TRV of the thermostat.
+
+    A single TRV's status is the room's ``trv_status``, so it gets no
+    status sensor of its own.
+    """
+    several = len(bt_climate.real_trvs) > 1
+    sensors: list[SensorEntity] = []
+    for trv_entity_id in bt_climate.real_trvs:
+        if several:
+            sensors.append(
+                BetterThermostatTrvOperatingStatusSensor(bt_climate, trv_entity_id)
+            )
+        sensors.append(
+            BetterThermostatTrvBatterySensor(
+                bt_climate, trv_entity_id, show_trv_name=several
+            )
+        )
+    return sensors
+
+
+class _BtTrvSensorBase(_BtSensorBase, TrvNamedEntity):
+    """Diagnostic sensor of one TRV, named after it while the room has several."""
+
+    _name_translation_key: str
+
+    def __init__(
+        self, bt_climate: BetterThermostat, trv_entity_id: str, show_trv_name: bool
+    ) -> None:
+        """Initialize the sensor for ``trv_entity_id``."""
+        super().__init__(bt_climate)
+        self._trv_entity_id = trv_entity_id
+        if show_trv_name:
+            self._attr_translation_key = self._name_translation_key
+            self._attr_translation_placeholders = {
+                "trv_name": current_trv_name(bt_climate.hass, trv_entity_id)
+            }
+        else:
+            self._attr_translation_key = f"{self._name_translation_key}_no_trv"
+
+    @property
+    @override
+    def unique_id(self) -> str:
+        """Return the thermostat's unique id joined with the TRV and the suffix."""
+        return (
+            f"{self._bt_climate.unique_id}_{self._trv_entity_id}"
+            f"_{self._unique_id_suffix}"
+        )
+
+    @override
+    async def async_added_to_hass(self) -> None:
+        """Follow the thermostat and the TRV's name."""
+        await super().async_added_to_hass()
+        self._follow_trv_name()
+
+
+class BetterThermostatTrvOperatingStatusSensor(_FollowsControlCycles, _BtTrvSensorBase):
+    """Whether one TRV of a multi-TRV room takes what Better Thermostat writes."""
+
+    _name_translation_key = "trv_operating_status"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_state_class = None
+    _attr_options = list(_TRV_STATUSES)
+    _unique_id_suffix = "operating_status"
+
+    def __init__(self, bt_climate: BetterThermostat, trv_entity_id: str) -> None:
+        """Initialize the sensor; it exists only where the room has several TRVs."""
+        super().__init__(bt_climate, trv_entity_id, show_trv_name=True)
+
+    @override
+    def _update_state(self) -> None:
+        """Read the TRV's state from the thermostat."""
+        trv = self._bt_climate.real_trvs[self._trv_entity_id]
+        conditions = trv_conditions(self._bt_climate, self._trv_entity_id, trv)
+        self._attr_native_value = trv_status(conditions).value
+
+
+class BetterThermostatTrvBatterySensor(_BtTrvSensorBase):
+    """Battery level of one TRV, as the thermostat last read it.
+
+    The sensor is unavailable while the thermostat knows no battery entity
+    on the TRV's device: before its startup has looked for one, and for a
+    TRV without a battery.
+    """
+
+    _name_translation_key = "trv_battery"
+    _attr_device_class = SensorDeviceClass.BATTERY
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _unique_id_suffix = "battery"
+
+    @property
+    @override
+    def available(self) -> bool:
+        """Return whether the thermostat found a battery entity for the TRV."""
+        return self._trv_entity_id in self._bt_climate.devices_states
+
+    @override
+    def _update_state(self) -> None:
+        """Read the TRV's battery level from the thermostat's device states."""
+        reading = self._bt_climate.devices_states.get(self._trv_entity_id, {})
+        self._attr_native_value = convert_to_float(
+            reading.get("battery"), self._bt_climate.device_name, "trv_battery"
+        )

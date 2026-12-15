@@ -295,15 +295,15 @@
     },
     "heating_supply_failure": {
       "title": "BT: {name} - heating supply failure detected",
-      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again."
+      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again.\n\nTo stop these reports, turn off the \"Ανίχνευση ανωμαλιών\" switch on the device page of {name}."
     },
     "trv_no_heat_response": {
       "title": "BT: {name} - {entity} is not producing heat",
-      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns."
+      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns.\n\nTo stop these reports, turn off the \"Ανίχνευση ανωμαλιών\" switch on the device page of {name}."
     },
     "valve_leak_detected": {
       "title": "BT: {name} - leaking or stuck-open valve on {entity}",
-      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops."
+      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops.\n\nTo stop these reports, turn off the \"Ανίχνευση ανωμαλιών\" switch on the device page of {name}."
     },
     "calibration_offset_at_limit": {
       "title": "BT: {name} - η μετατόπιση βαθμονόμησης του {entity} παραμένει στο όριό της",
@@ -500,6 +500,13 @@
         "large": "Μεγάλο (πάνω από 25 m²)",
         "auto": "Αυτόματη εκμάθηση"
       }
+    },
+    "heat_source_strength": {
+      "options": {
+        "any": "Οποιαδήποτε",
+        "weak": "Ασθενής",
+        "strong": "Ισχυρή"
+      }
     }
   },
   "entity": {
@@ -534,6 +541,9 @@
     "binary_sensor": {
       "suspected_open_window": {
         "name": "Πιθανό ανοιχτό παράθυρο"
+      },
+      "window_door": {
+        "name": "Παράθυρο/πόρτα"
       },
       "no_heat_delivery": {
         "name": "Καμία παροχή θερμότητας"
@@ -759,12 +769,22 @@
           "detected": "Εντοπίστηκε"
         }
       },
-      "unexplained_heat": {
-        "name": "Ανεξήγητη θερμότητα",
+      "insulation": {
+        "name": "Μόνωση",
         "state": {
-          "gain": "Πρόσθετη θερμότητα",
-          "balanced": "Ισορροπημένο",
-          "loss": "Πρόσθετη απώλεια"
+          "additional_loss": "Πρόσθετη απώλεια",
+          "not_learned": "Δεν έχει μαθευτεί",
+          "poor": "Κακή",
+          "average": "Μέτρια",
+          "good": "Καλή"
+        }
+      },
+      "additional_heat_source": {
+        "name": "Πρόσθετη πηγή θερμότητας",
+        "state": {
+          "none": "Καμία",
+          "weak": "Ασθενής",
+          "strong": "Ισχυρή"
         }
       },
       "target_change": {
@@ -885,6 +905,25 @@
             "name": "TRVs"
           }
         }
+      },
+      "trv_operating_status": {
+        "name": "{trv_name} Κατάσταση",
+        "state": {
+          "offline": "Offline",
+          "write_failing": "Writes failing",
+          "setpoint_not_applied": "Setpoint not applied",
+          "valve_refused": "Valve position refused",
+          "offset_at_limit": "Offset at limit",
+          "initializing": "Initializing",
+          "released": "Released",
+          "ok": "OK"
+        }
+      },
+      "trv_battery": {
+        "name": "{trv_name} Μπαταρία"
+      },
+      "trv_battery_no_trv": {
+        "name": "Μπαταρία TRV"
       }
     }
   },
@@ -944,6 +983,96 @@
     },
     "trv_released": {
       "message": "Αυτά τα TRV του {device_name} είναι αποδεσμευμένα: {entity}. Απενεργοποιήστε τον διακόπτη αποδέσμευσής τους ώστε το Better Thermostat να τα ελέγχει ξανά."
+    }
+  },
+  "triggers": {
+    "heat_loss_detected": {
+      "name": "Εντοπίστηκε απώλεια θερμότητας",
+      "description": "Ενεργοποιείται όταν το Better Thermostat εντοπίσει απρόσμενη απώλεια θερμότητας στον χώρο.",
+      "fields": {
+        "behavior": {
+          "name": "Πυροδότηση όταν"
+        },
+        "for": {
+          "name": "Για τουλάχιστον"
+        }
+      }
+    },
+    "suspected_open_window_detected": {
+      "name": "Εντοπίστηκε πιθανό ανοιχτό παράθυρο",
+      "description": "Ενεργοποιείται όταν το Better Thermostat υποψιαστεί ανοιχτό παράθυρο από ταχεία απώλεια θερμότητας.",
+      "fields": {
+        "behavior": {
+          "name": "Πυροδότηση όταν"
+        },
+        "for": {
+          "name": "Για τουλάχιστον"
+        }
+      }
+    },
+    "window_opened": {
+      "name": "Παράθυρο ή πόρτα άνοιξε",
+      "description": "Ενεργοποιείται όταν ένας αισθητήρας παραθύρου ή πόρτας του Better Thermostat επιβεβαιώσει άνοιγμα.",
+      "fields": {
+        "behavior": {
+          "name": "Πυροδότηση όταν"
+        },
+        "for": {
+          "name": "Για τουλάχιστον"
+        }
+      }
+    },
+    "window_closed": {
+      "name": "Παράθυρο ή πόρτα έκλεισε",
+      "description": "Ενεργοποιείται όταν ένας αισθητήρας παραθύρου ή πόρτας του Better Thermostat επιβεβαιώσει κλείσιμο.",
+      "fields": {
+        "behavior": {
+          "name": "Πυροδότηση όταν"
+        },
+        "for": {
+          "name": "Για τουλάχιστον"
+        }
+      }
+    },
+    "additional_heat_source_detected": {
+      "name": "Εντοπίστηκε πρόσθετη πηγή θερμότητας",
+      "description": "Ενεργοποιείται όταν το Better Thermostat εντοπίσει θερμότητα από πρόσθετη πηγή.",
+      "fields": {
+        "behavior": {
+          "name": "Πυροδότηση όταν"
+        },
+        "for": {
+          "name": "Για τουλάχιστον"
+        },
+        "strength": {
+          "name": "Ισχύς",
+          "description": "Ελάχιστη ή ακριβής ισχύς της πρόσθετης πηγής θερμότητας."
+        }
+      }
+    },
+    "no_heat_delivery_detected": {
+      "name": "Εντοπίστηκε καμία παροχή θερμότητας",
+      "description": "Ενεργοποιείται όταν το Better Thermostat εντοπίσει ότι η ζητούμενη θέρμανση δεν φτάνει.",
+      "fields": {
+        "behavior": {
+          "name": "Πυροδότηση όταν"
+        },
+        "for": {
+          "name": "Για τουλάχιστον"
+        }
+      }
+    },
+    "sustained_heat_loss_detected": {
+      "name": "Εντοπίστηκε συνεχής απώλεια θερμότητας",
+      "description": "Ενεργοποιείται όταν το Better Thermostat εντοπίσει συνεχή πρόσθετη απώλεια θερμότητας.",
+      "fields": {
+        "behavior": {
+          "name": "Πυροδότηση όταν"
+        },
+        "for": {
+          "name": "Για τουλάχιστον"
+        }
+      }
     }
   }
 }

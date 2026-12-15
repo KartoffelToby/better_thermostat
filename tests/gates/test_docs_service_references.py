@@ -25,6 +25,7 @@ import yaml
 REPO = Path(__file__).resolve().parents[2]
 COMPONENT = REPO / "custom_components" / "better_thermostat"
 SERVICES_YAML = COMPONENT / "services.yaml"
+TRIGGERS_YAML = COMPONENT / "triggers.yaml"
 MIGRATION_DOC = REPO / "docs" / "deep-explanations" / "schedule-and-night-mode.md"
 SCHEDULE_DOC = REPO / "docs" / "schedule.md"
 ASTRO_CONFIG = REPO / "website" / "astro.config.mjs"
@@ -57,6 +58,11 @@ def _declared_services() -> set[str]:
     return set(yaml.safe_load(SERVICES_YAML.read_text(encoding="utf-8")))
 
 
+def _declared_triggers() -> set[str]:
+    raw = yaml.safe_load(TRIGGERS_YAML.read_text(encoding="utf-8"))
+    return {key for key in raw if isinstance(key, str) and not key.startswith(".")}
+
+
 def _referenced_services(path: Path) -> set[str]:
     return set(SERVICE_REFERENCE.findall(path.read_text(encoding="utf-8")))
 
@@ -66,14 +72,15 @@ def _rel(path: Path) -> str:
 
 
 def test_docs_reference_only_declared_services():
-    allowed = _declared_services() | RETIRED
+    allowed = _declared_services() | _declared_triggers() | RETIRED
     unknown = {
         _rel(path): sorted(_referenced_services(path) - allowed)
         for path in _documentation_files()
         if _referenced_services(path) - allowed
     }
     assert not unknown, (
-        f"documentation refers to services that are not in services.yaml: {unknown}"
+        f"documentation refers to services or triggers that are not in "
+        f"services.yaml or triggers.yaml: {unknown}"
     )
 
 

@@ -295,15 +295,15 @@
     },
     "heating_supply_failure": {
       "title": "BT: {name} - heating supply failure detected",
-      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again."
+      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again.\n\nTo stop these reports, turn off the \"Anomalidetektion\" switch on the device page of {name}."
     },
     "trv_no_heat_response": {
       "title": "BT: {name} - {entity} is not producing heat",
-      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns."
+      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns.\n\nTo stop these reports, turn off the \"Anomalidetektion\" switch on the device page of {name}."
     },
     "valve_leak_detected": {
       "title": "BT: {name} - leaking or stuck-open valve on {entity}",
-      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops."
+      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops.\n\nTo stop these reports, turn off the \"Anomalidetektion\" switch on the device page of {name}."
     },
     "calibration_offset_at_limit": {
       "title": "BT: {name} - kalibreringsforskydningen for {entity} bliver ved sin grænse",
@@ -500,6 +500,13 @@
         "large": "Stort (over 25 m²)",
         "auto": "Lær automatisk"
       }
+    },
+    "heat_source_strength": {
+      "options": {
+        "any": "Enhver",
+        "weak": "Svag",
+        "strong": "Stærk"
+      }
     }
   },
   "entity": {
@@ -534,6 +541,9 @@
     "binary_sensor": {
       "suspected_open_window": {
         "name": "Mistænkt åbent vindue"
+      },
+      "window_door": {
+        "name": "Vindue/dør"
       },
       "no_heat_delivery": {
         "name": "Ingen varmetilførsel"
@@ -759,12 +769,22 @@
           "detected": "Registreret"
         }
       },
-      "unexplained_heat": {
-        "name": "Uforklaret varme",
+      "insulation": {
+        "name": "Isolering",
         "state": {
-          "gain": "Ekstra varme",
-          "balanced": "I balance",
-          "loss": "Ekstra varmetab"
+          "additional_loss": "Ekstra varmetab",
+          "not_learned": "Ikke lært",
+          "poor": "Dårlig",
+          "average": "Middel",
+          "good": "God"
+        }
+      },
+      "additional_heat_source": {
+        "name": "Ekstra varmekilde",
+        "state": {
+          "none": "Ingen",
+          "weak": "Svag",
+          "strong": "Stærk"
         }
       },
       "target_change": {
@@ -885,6 +905,25 @@
             "name": "TRVs"
           }
         }
+      },
+      "trv_operating_status": {
+        "name": "{trv_name} Status",
+        "state": {
+          "offline": "Offline",
+          "write_failing": "Writes failing",
+          "setpoint_not_applied": "Setpoint not applied",
+          "valve_refused": "Valve position refused",
+          "offset_at_limit": "Offset at limit",
+          "initializing": "Initializing",
+          "released": "Released",
+          "ok": "OK"
+        }
+      },
+      "trv_battery": {
+        "name": "{trv_name} Batteri"
+      },
+      "trv_battery_no_trv": {
+        "name": "TRV-batteri"
       }
     }
   },
@@ -944,6 +983,96 @@
     },
     "trv_released": {
       "message": "Disse TRV'er for {device_name} er frigivet: {entity}. Slå deres frigivelseskontakt fra, så Better Thermostat styrer dem igen."
+    }
+  },
+  "triggers": {
+    "heat_loss_detected": {
+      "name": "Varmetab registreret",
+      "description": "Udløses når Better Thermostat registrerer et uventet varmetab i rummet.",
+      "fields": {
+        "behavior": {
+          "name": "Udløs når"
+        },
+        "for": {
+          "name": "I mindst"
+        }
+      }
+    },
+    "suspected_open_window_detected": {
+      "name": "Mistænkt åbent vindue registreret",
+      "description": "Udløses når Better Thermostat mistænker et åbent vindue ud fra hurtigt varmetab.",
+      "fields": {
+        "behavior": {
+          "name": "Udløs når"
+        },
+        "for": {
+          "name": "I mindst"
+        }
+      }
+    },
+    "window_opened": {
+      "name": "Vindue eller dør åbnet",
+      "description": "Udløses når en vindues- eller dørsensor i Better Thermostat bekræfter åbning.",
+      "fields": {
+        "behavior": {
+          "name": "Udløs når"
+        },
+        "for": {
+          "name": "I mindst"
+        }
+      }
+    },
+    "window_closed": {
+      "name": "Vindue eller dør lukket",
+      "description": "Udløses når en vindues- eller dørsensor i Better Thermostat bekræfter lukning.",
+      "fields": {
+        "behavior": {
+          "name": "Udløs når"
+        },
+        "for": {
+          "name": "I mindst"
+        }
+      }
+    },
+    "additional_heat_source_detected": {
+      "name": "Ekstra varmekilde registreret",
+      "description": "Udløses når Better Thermostat registrerer varme fra en ekstra varmekilde.",
+      "fields": {
+        "behavior": {
+          "name": "Udløs når"
+        },
+        "for": {
+          "name": "I mindst"
+        },
+        "strength": {
+          "name": "Styrke",
+          "description": "Mindste eller præcis styrke for den ekstra varmekilde."
+        }
+      }
+    },
+    "no_heat_delivery_detected": {
+      "name": "Ingen varmetilførsel registreret",
+      "description": "Udløses når Better Thermostat registrerer, at den ønskede varme ikke når frem.",
+      "fields": {
+        "behavior": {
+          "name": "Udløs når"
+        },
+        "for": {
+          "name": "I mindst"
+        }
+      }
+    },
+    "sustained_heat_loss_detected": {
+      "name": "Vedvarende varmetab registreret",
+      "description": "Udløses når Better Thermostat registrerer et vedvarende ekstra varmetab.",
+      "fields": {
+        "behavior": {
+          "name": "Udløs når"
+        },
+        "for": {
+          "name": "I mindst"
+        }
+      }
     }
   }
 }

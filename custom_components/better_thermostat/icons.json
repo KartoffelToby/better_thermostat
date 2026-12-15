@@ -54,12 +54,20 @@
           "detected": "mdi:alert-circle-outline"
         }
       },
-      "unexplained_heat": {
-        "default": "mdi:scale-balance",
+      "insulation": {
+        "default": "mdi:home-thermometer-outline",
         "state": {
-          "gain": "mdi:fire",
-          "balanced": "mdi:scale-balance",
-          "loss": "mdi:weather-windy"
+          "additional_loss": "mdi:weather-windy",
+          "not_learned": "mdi:school-outline",
+          "poor": "mdi:home-alert-outline",
+          "good": "mdi:shield-home-outline"
+        }
+      },
+      "additional_heat_source": {
+        "default": "mdi:fire-off",
+        "state": {
+          "weak": "mdi:fire",
+          "strong": "mdi:fire-alert"
         }
       },
       "target_change": {
@@ -80,11 +88,31 @@
           "offset_at_limit": "mdi:arrow-collapse-vertical",
           "initializing": "mdi:progress-clock"
         }
+      },
+      "trv_operating_status": {
+        "default": "mdi:radiator",
+        "state": {
+          "ok": "mdi:radiator",
+          "released": "mdi:hand-back-right",
+          "offline": "mdi:radiator-off",
+          "write_failing": "mdi:alert-circle",
+          "setpoint_not_applied": "mdi:alert",
+          "valve_refused": "mdi:alert",
+          "offset_at_limit": "mdi:arrow-collapse-vertical",
+          "initializing": "mdi:progress-clock"
+        }
       }
     },
     "binary_sensor": {
       "suspected_open_window": {
         "default": "mdi:window-open-variant",
+        "state": {
+          "on": "mdi:window-open-variant",
+          "off": "mdi:window-closed-variant"
+        }
+      },
+      "window_door": {
+        "default": "mdi:window-closed-variant",
         "state": {
           "on": "mdi:window-open-variant",
           "off": "mdi:window-closed-variant"
@@ -172,6 +200,29 @@
     },
     "run_valve_maintenance": {
       "service": "mdi:valve"
+    }
+  },
+  "triggers": {
+    "heat_loss_detected": {
+      "trigger": "mdi:weather-windy"
+    },
+    "suspected_open_window_detected": {
+      "trigger": "mdi:window-open-variant"
+    },
+    "window_opened": {
+      "trigger": "mdi:window-open-variant"
+    },
+    "window_closed": {
+      "trigger": "mdi:window-closed-variant"
+    },
+    "additional_heat_source_detected": {
+      "trigger": "mdi:fire"
+    },
+    "no_heat_delivery_detected": {
+      "trigger": "mdi:radiator-off"
+    },
+    "sustained_heat_loss_detected": {
+      "trigger": "mdi:alert-circle-outline"
     }
   }
 }

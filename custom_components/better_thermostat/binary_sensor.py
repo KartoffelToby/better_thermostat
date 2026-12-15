@@ -44,7 +44,10 @@ async def async_setup_entry(
     entry: BetterThermostatConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up the room's findings; every room gets all three.
+    """Set up the room's findings, and its window/door state where it has one.
+
+    Every room gets all three findings. The window/door sensor exists only
+    where a window or door sensor is configured.
 
     The registry entries of sensors this platform no longer builds are
     removed.
@@ -63,6 +66,8 @@ async def async_setup_entry(
         BetterThermostatNoHeatDeliveryBinarySensor(bt_climate),
         BetterThermostatValveStuckOpenBinarySensor(bt_climate),
     ]
+    if bt_climate.has_contact_sensor:
+        sensors.append(BetterThermostatWindowDoorBinarySensor(bt_climate))
     remove_unclaimed_registry_entries(
         er.async_get(hass),
         entry,
@@ -213,3 +218,27 @@ class BetterThermostatValveStuckOpenBinarySensor(_BtTrvAnomalyBinarySensor):
     _attr_translation_key = "valve_stuck_open"
     _unique_id_suffix = "valve_stuck_open"
     _anomaly_code = AnomalyCode.VALVE_STUCK_OPEN
+
+
+class BetterThermostatWindowDoorBinarySensor(_BtBinarySensor):
+    """Sensor that shows whether a window or door of the room is open.
+
+    It is the thermostat's confirmed contact state, after the configured
+    delays, and holds whether or not window detection is on.
+    """
+
+    _attr_translation_key = "window_door"
+    _attr_device_class = BinarySensorDeviceClass.OPENING
+    _unique_id_suffix = "window_door"
+
+    @property
+    @override
+    def available(self) -> bool:
+        """Return whether the thermostat is available."""
+        return self._bt_climate._available
+
+    @property
+    @override
+    def is_on(self) -> bool:
+        """Return whether a window or door contact is confirmed open."""
+        return self._bt_climate.contact_sensed_open

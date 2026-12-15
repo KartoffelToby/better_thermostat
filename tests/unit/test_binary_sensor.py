@@ -1,8 +1,8 @@
 """Tests for the binary sensors that report the room's findings.
 
 Three report an anomaly the anomaly region found. The source detection of
-the evidence tracker, which the unexplained heat sensor reads, is tested
-here too.
+the evidence tracker, which the insulation and the additional heat source
+sensors read, is tested here too.
 """
 
 from __future__ import annotations

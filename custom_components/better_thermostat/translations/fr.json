@@ -295,15 +295,15 @@
     },
     "heating_supply_failure": {
       "title": "BT: {name} - heating supply failure detected",
-      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again."
+      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again.\n\nTo stop these reports, turn off the \"Détection d'anomalies\" switch on the device page of {name}."
     },
     "trv_no_heat_response": {
       "title": "BT: {name} - {entity} is not producing heat",
-      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns."
+      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns.\n\nTo stop these reports, turn off the \"Détection d'anomalies\" switch on the device page of {name}."
     },
     "valve_leak_detected": {
       "title": "BT: {name} - leaking or stuck-open valve on {entity}",
-      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops."
+      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops.\n\nTo stop these reports, turn off the \"Détection d'anomalies\" switch on the device page of {name}."
     },
     "calibration_offset_at_limit": {
       "title": "BT : {name} - le décalage d'étalonnage de {entity} reste à sa limite",
@@ -500,6 +500,13 @@
         "large": "Grande (plus de 25 m²)",
         "auto": "Apprendre automatiquement"
       }
+    },
+    "heat_source_strength": {
+      "options": {
+        "any": "Toute",
+        "weak": "Faible",
+        "strong": "Forte"
+      }
     }
   },
   "entity": {
@@ -534,6 +541,9 @@
     "binary_sensor": {
       "suspected_open_window": {
         "name": "Fenêtre suspectée ouverte"
+      },
+      "window_door": {
+        "name": "Fenêtre/porte"
       },
       "no_heat_delivery": {
         "name": "Aucun apport de chaleur"
@@ -759,12 +769,22 @@
           "detected": "Détectée"
         }
       },
-      "unexplained_heat": {
-        "name": "Chaleur inexpliquée",
+      "insulation": {
+        "name": "Isolation",
         "state": {
-          "gain": "Chaleur supplémentaire",
-          "balanced": "Équilibré",
-          "loss": "Perte supplémentaire"
+          "additional_loss": "Perte supplémentaire",
+          "not_learned": "Non apprise",
+          "poor": "Faible",
+          "average": "Moyenne",
+          "good": "Bonne"
+        }
+      },
+      "additional_heat_source": {
+        "name": "Source de chaleur supplémentaire",
+        "state": {
+          "none": "Aucune",
+          "weak": "Faible",
+          "strong": "Forte"
         }
       },
       "target_change": {
@@ -885,6 +905,25 @@
             "name": "TRVs"
           }
         }
+      },
+      "trv_operating_status": {
+        "name": "{trv_name} Statut",
+        "state": {
+          "offline": "Offline",
+          "write_failing": "Writes failing",
+          "setpoint_not_applied": "Setpoint not applied",
+          "valve_refused": "Valve position refused",
+          "offset_at_limit": "Offset at limit",
+          "initializing": "Initializing",
+          "released": "Released",
+          "ok": "OK"
+        }
+      },
+      "trv_battery": {
+        "name": "{trv_name} Batterie"
+      },
+      "trv_battery_no_trv": {
+        "name": "Batterie du TRV"
       }
     }
   },
@@ -944,6 +983,96 @@
     },
     "trv_released": {
       "message": "Ces TRV de {device_name} sont libérés : {entity}. Désactivez leur interrupteur de libération pour que Better Thermostat les contrôle à nouveau."
+    }
+  },
+  "triggers": {
+    "heat_loss_detected": {
+      "name": "Perte de chaleur détectée",
+      "description": "Se déclenche lorsque Better Thermostat détecte une perte de chaleur inattendue dans la pièce.",
+      "fields": {
+        "behavior": {
+          "name": "Déclencher lorsque"
+        },
+        "for": {
+          "name": "Pendant au moins"
+        }
+      }
+    },
+    "suspected_open_window_detected": {
+      "name": "Fenêtre suspectée ouverte détectée",
+      "description": "Se déclenche lorsque Better Thermostat soupçonne une fenêtre ouverte en raison d'une perte de chaleur rapide.",
+      "fields": {
+        "behavior": {
+          "name": "Déclencher lorsque"
+        },
+        "for": {
+          "name": "Pendant au moins"
+        }
+      }
+    },
+    "window_opened": {
+      "name": "Fenêtre ou porte ouverte",
+      "description": "Se déclenche lorsqu'un capteur de fenêtre ou de porte de Better Thermostat confirme l'ouverture.",
+      "fields": {
+        "behavior": {
+          "name": "Déclencher lorsque"
+        },
+        "for": {
+          "name": "Pendant au moins"
+        }
+      }
+    },
+    "window_closed": {
+      "name": "Fenêtre ou porte fermée",
+      "description": "Se déclenche lorsqu'un capteur de fenêtre ou de porte de Better Thermostat confirme la fermeture.",
+      "fields": {
+        "behavior": {
+          "name": "Déclencher lorsque"
+        },
+        "for": {
+          "name": "Pendant au moins"
+        }
+      }
+    },
+    "additional_heat_source_detected": {
+      "name": "Source de chaleur supplémentaire détectée",
+      "description": "Se déclenche lorsque Better Thermostat détecte de la chaleur provenant d'une source supplémentaire.",
+      "fields": {
+        "behavior": {
+          "name": "Déclencher lorsque"
+        },
+        "for": {
+          "name": "Pendant au moins"
+        },
+        "strength": {
+          "name": "Intensité",
+          "description": "Intensité minimale ou exacte de la source de chaleur supplémentaire."
+        }
+      }
+    },
+    "no_heat_delivery_detected": {
+      "name": "Aucun apport de chaleur détecté",
+      "description": "Se déclenche lorsque Better Thermostat détecte que le chauffage demandé n'arrive pas.",
+      "fields": {
+        "behavior": {
+          "name": "Déclencher lorsque"
+        },
+        "for": {
+          "name": "Pendant au moins"
+        }
+      }
+    },
+    "sustained_heat_loss_detected": {
+      "name": "Perte de chaleur persistante détectée",
+      "description": "Se déclenche lorsque Better Thermostat détecte une perte de chaleur supplémentaire persistante.",
+      "fields": {
+        "behavior": {
+          "name": "Déclencher lorsque"
+        },
+        "for": {
+          "name": "Pendant au moins"
+        }
+      }
     }
   }
 }

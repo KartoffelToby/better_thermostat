@@ -1401,7 +1401,8 @@
   },
   "thermal": {
     "heating_power": 0.0123,
-    "heat_loss_rate": 0.0045
+    "heat_loss_rate": 0.0045,
+    "cooling_time_constant_minutes": 912.5
   },
   "filters": {
     "external_temp_ema": 20.7,

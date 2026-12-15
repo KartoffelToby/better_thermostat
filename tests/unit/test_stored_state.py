@@ -203,7 +203,11 @@ def _populated_state() -> RuntimeState:
             "bt:full": TpiState(last_percent=60.0, last_update_ts=1700000015.0),
             "bt:defaults": TpiState(),
         },
-        thermal=ThermalStats(heating_power=0.0123, heat_loss_rate=0.0045),
+        thermal=ThermalStats(
+            heating_power=0.0123,
+            heat_loss_rate=0.0045,
+            cooling_time_constant_minutes=912.5,
+        ),
         filters=FilterState(
             room_temperature_ema=20.7,
             temperature_slope=0.0021,

@@ -295,15 +295,15 @@
     },
     "heating_supply_failure": {
       "title": "BT: {name} - heating supply failure detected",
-      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again."
+      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again.\n\nTo stop these reports, turn off the \"Обнаружение аномалий\" switch on the device page of {name}."
     },
     "trv_no_heat_response": {
       "title": "BT: {name} - {entity} is not producing heat",
-      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns."
+      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns.\n\nTo stop these reports, turn off the \"Обнаружение аномалий\" switch on the device page of {name}."
     },
     "valve_leak_detected": {
       "title": "BT: {name} - leaking or stuck-open valve on {entity}",
-      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops."
+      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops.\n\nTo stop these reports, turn off the \"Обнаружение аномалий\" switch on the device page of {name}."
     },
     "calibration_offset_at_limit": {
       "title": "BT: {name} - смещение калибровки {entity} остаётся на своём пределе",
@@ -500,6 +500,13 @@
         "large": "Большая (более 25 м²)",
         "auto": "Определять автоматически"
       }
+    },
+    "heat_source_strength": {
+      "options": {
+        "any": "Любой",
+        "weak": "Слабый",
+        "strong": "Сильный"
+      }
     }
   },
   "entity": {
@@ -534,6 +541,9 @@
     "binary_sensor": {
       "suspected_open_window": {
         "name": "Предполагаемое открытое окно"
+      },
+      "window_door": {
+        "name": "Окно/дверь"
       },
       "no_heat_delivery": {
         "name": "Нет подачи тепла"
@@ -759,12 +769,22 @@
           "detected": "Обнаружено"
         }
       },
-      "unexplained_heat": {
-        "name": "Необъяснённое тепло",
+      "insulation": {
+        "name": "Теплоизоляция",
         "state": {
-          "gain": "Дополнительное тепло",
-          "balanced": "Сбалансировано",
-          "loss": "Дополнительная потеря"
+          "additional_loss": "Дополнительная потеря",
+          "not_learned": "Не изучено",
+          "poor": "Слабая",
+          "average": "Средняя",
+          "good": "Хорошая"
+        }
+      },
+      "additional_heat_source": {
+        "name": "Дополнительный источник тепла",
+        "state": {
+          "none": "Нет",
+          "weak": "Слабый",
+          "strong": "Сильный"
         }
       },
       "target_change": {
@@ -885,6 +905,25 @@
             "name": "TRVs"
           }
         }
+      },
+      "trv_operating_status": {
+        "name": "{trv_name} Статус",
+        "state": {
+          "offline": "Offline",
+          "write_failing": "Writes failing",
+          "setpoint_not_applied": "Setpoint not applied",
+          "valve_refused": "Valve position refused",
+          "offset_at_limit": "Offset at limit",
+          "initializing": "Initializing",
+          "released": "Released",
+          "ok": "OK"
+        }
+      },
+      "trv_battery": {
+        "name": "{trv_name} Батарея"
+      },
+      "trv_battery_no_trv": {
+        "name": "Батарея TRV"
       }
     }
   },
@@ -944,6 +983,96 @@
     },
     "trv_released": {
       "message": "Эти TRV {device_name} освобождены: {entity}. Выключите их переключатель освобождения, чтобы Better Thermostat снова управлял ими."
+    }
+  },
+  "triggers": {
+    "heat_loss_detected": {
+      "name": "Обнаружена потеря тепла",
+      "description": "Срабатывает, когда Better Thermostat обнаруживает неожиданную потерю тепла в комнате.",
+      "fields": {
+        "behavior": {
+          "name": "Срабатывает, когда"
+        },
+        "for": {
+          "name": "В течение как минимум"
+        }
+      }
+    },
+    "suspected_open_window_detected": {
+      "name": "Обнаружено предполагаемое открытое окно",
+      "description": "Срабатывает, когда Better Thermostat предполагает открытое окно из-за быстрой потери тепла.",
+      "fields": {
+        "behavior": {
+          "name": "Срабатывает, когда"
+        },
+        "for": {
+          "name": "В течение как минимум"
+        }
+      }
+    },
+    "window_opened": {
+      "name": "Окно или дверь открыты",
+      "description": "Срабатывает, когда датчик окна или двери Better Thermostat подтверждает открытие.",
+      "fields": {
+        "behavior": {
+          "name": "Срабатывает, когда"
+        },
+        "for": {
+          "name": "В течение как минимум"
+        }
+      }
+    },
+    "window_closed": {
+      "name": "Окно или дверь закрыты",
+      "description": "Срабатывает, когда датчик окна или двери Better Thermostat подтверждает закрытие.",
+      "fields": {
+        "behavior": {
+          "name": "Срабатывает, когда"
+        },
+        "for": {
+          "name": "В течение как минимум"
+        }
+      }
+    },
+    "additional_heat_source_detected": {
+      "name": "Обнаружен дополнительный источник тепла",
+      "description": "Срабатывает, когда Better Thermostat обнаруживает тепло от дополнительного источника.",
+      "fields": {
+        "behavior": {
+          "name": "Срабатывает, когда"
+        },
+        "for": {
+          "name": "В течение как минимум"
+        },
+        "strength": {
+          "name": "Сила",
+          "description": "Минимальная или точная сила дополнительного источника тепла."
+        }
+      }
+    },
+    "no_heat_delivery_detected": {
+      "name": "Обнаружено отсутствие подачи тепла",
+      "description": "Срабатывает, когда Better Thermostat обнаруживает, что запрашиваемое тепло не поступает.",
+      "fields": {
+        "behavior": {
+          "name": "Срабатывает, когда"
+        },
+        "for": {
+          "name": "В течение как минимум"
+        }
+      }
+    },
+    "sustained_heat_loss_detected": {
+      "name": "Обнаружена устойчивая потеря тепла",
+      "description": "Срабатывает, когда Better Thermostat обнаруживает устойчивую дополнительную потерю тепла.",
+      "fields": {
+        "behavior": {
+          "name": "Срабатывает, когда"
+        },
+        "for": {
+          "name": "В течение как минимум"
+        }
+      }
     }
   }
 }

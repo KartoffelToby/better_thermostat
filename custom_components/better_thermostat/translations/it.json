@@ -295,15 +295,15 @@
     },
     "heating_supply_failure": {
       "title": "BT: {name} - heating supply failure detected",
-      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again."
+      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again.\n\nTo stop these reports, turn off the \"Rilevamento anomalie\" switch on the device page of {name}."
     },
     "trv_no_heat_response": {
       "title": "BT: {name} - {entity} is not producing heat",
-      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns."
+      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns.\n\nTo stop these reports, turn off the \"Rilevamento anomalie\" switch on the device page of {name}."
     },
     "valve_leak_detected": {
       "title": "BT: {name} - leaking or stuck-open valve on {entity}",
-      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops."
+      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops.\n\nTo stop these reports, turn off the \"Rilevamento anomalie\" switch on the device page of {name}."
     },
     "calibration_offset_at_limit": {
       "title": "BT: {name} - l'offset di calibrazione di {entity} resta al suo limite",
@@ -500,6 +500,13 @@
         "large": "Grande (oltre 25 m²)",
         "auto": "Impara automaticamente"
       }
+    },
+    "heat_source_strength": {
+      "options": {
+        "any": "Qualsiasi",
+        "weak": "Debole",
+        "strong": "Forte"
+      }
     }
   },
   "entity": {
@@ -534,6 +541,9 @@
     "binary_sensor": {
       "suspected_open_window": {
         "name": "Sospetta finestra aperta"
+      },
+      "window_door": {
+        "name": "Finestra/porta"
       },
       "no_heat_delivery": {
         "name": "Nessun apporto di calore"
@@ -759,12 +769,22 @@
           "detected": "Rilevata"
         }
       },
-      "unexplained_heat": {
-        "name": "Calore non spiegato",
+      "insulation": {
+        "name": "Isolamento",
         "state": {
-          "gain": "Calore aggiuntivo",
-          "balanced": "Bilanciato",
-          "loss": "Perdita aggiuntiva"
+          "additional_loss": "Perdita aggiuntiva",
+          "not_learned": "Non appreso",
+          "poor": "Scarso",
+          "average": "Medio",
+          "good": "Buono"
+        }
+      },
+      "additional_heat_source": {
+        "name": "Fonte di calore aggiuntiva",
+        "state": {
+          "none": "Nessuna",
+          "weak": "Debole",
+          "strong": "Forte"
         }
       },
       "target_change": {
@@ -885,6 +905,25 @@
             "name": "TRVs"
           }
         }
+      },
+      "trv_operating_status": {
+        "name": "{trv_name} Stato",
+        "state": {
+          "offline": "Offline",
+          "write_failing": "Writes failing",
+          "setpoint_not_applied": "Setpoint not applied",
+          "valve_refused": "Valve position refused",
+          "offset_at_limit": "Offset at limit",
+          "initializing": "Initializing",
+          "released": "Released",
+          "ok": "OK"
+        }
+      },
+      "trv_battery": {
+        "name": "{trv_name} Batteria"
+      },
+      "trv_battery_no_trv": {
+        "name": "Batteria TRV"
       }
     }
   },
@@ -944,6 +983,96 @@
     },
     "trv_released": {
       "message": "Questi TRV di {device_name} sono rilasciati: {entity}. Disattiva il loro interruttore di rilascio perché Better Thermostat li controlli di nuovo."
+    }
+  },
+  "triggers": {
+    "heat_loss_detected": {
+      "name": "Perdita di calore rilevata",
+      "description": "Si attiva quando Better Thermostat rileva una perdita di calore imprevista nella stanza.",
+      "fields": {
+        "behavior": {
+          "name": "Attiva quando"
+        },
+        "for": {
+          "name": "Per almeno"
+        }
+      }
+    },
+    "suspected_open_window_detected": {
+      "name": "Sospetta finestra aperta rilevata",
+      "description": "Si attiva quando Better Thermostat sospetta una finestra aperta per via di una rapida perdita di calore.",
+      "fields": {
+        "behavior": {
+          "name": "Attiva quando"
+        },
+        "for": {
+          "name": "Per almeno"
+        }
+      }
+    },
+    "window_opened": {
+      "name": "Finestra o porta aperta",
+      "description": "Si attiva quando un sensore di finestra o porta di Better Thermostat conferma l'apertura.",
+      "fields": {
+        "behavior": {
+          "name": "Attiva quando"
+        },
+        "for": {
+          "name": "Per almeno"
+        }
+      }
+    },
+    "window_closed": {
+      "name": "Finestra o porta chiusa",
+      "description": "Si attiva quando un sensore di finestra o porta di Better Thermostat conferma la chiusura.",
+      "fields": {
+        "behavior": {
+          "name": "Attiva quando"
+        },
+        "for": {
+          "name": "Per almeno"
+        }
+      }
+    },
+    "additional_heat_source_detected": {
+      "name": "Fonte di calore aggiuntiva rilevata",
+      "description": "Si attiva quando Better Thermostat rileva calore proveniente da una fonte aggiuntiva.",
+      "fields": {
+        "behavior": {
+          "name": "Attiva quando"
+        },
+        "for": {
+          "name": "Per almeno"
+        },
+        "strength": {
+          "name": "Intensità",
+          "description": "Intensità minima o esatta della fonte di calore aggiuntiva."
+        }
+      }
+    },
+    "no_heat_delivery_detected": {
+      "name": "Nessun apporto di calore rilevato",
+      "description": "Si attiva quando Better Thermostat rileva che il riscaldamento richiesto non arriva.",
+      "fields": {
+        "behavior": {
+          "name": "Attiva quando"
+        },
+        "for": {
+          "name": "Per almeno"
+        }
+      }
+    },
+    "sustained_heat_loss_detected": {
+      "name": "Perdita di calore persistente rilevata",
+      "description": "Si attiva quando Better Thermostat rileva una perdita di calore aggiuntiva persistente.",
+      "fields": {
+        "behavior": {
+          "name": "Attiva quando"
+        },
+        "for": {
+          "name": "Per almeno"
+        }
+      }
     }
   }
 }

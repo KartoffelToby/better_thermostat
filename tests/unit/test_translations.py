@@ -33,7 +33,12 @@ LANGUAGES = [language for language in ALL_LANGUAGES if language != "en"]
 
 ENTITY_TRANSLATION_KEYS = {
     "climate": {"better_thermostat"},
-    "binary_sensor": {"suspected_open_window", "no_heat_delivery", "valve_stuck_open"},
+    "binary_sensor": {
+        "suspected_open_window",
+        "window_door",
+        "no_heat_delivery",
+        "valve_stuck_open",
+    },
     "sensor": {
         "external_temp_ema",
         "external_temp_ema_1h",
@@ -50,12 +55,16 @@ ENTITY_TRANSLATION_KEYS = {
         "mpc_v2_predicted_disturbance",
         "mpc_v2_room_time_constant",
         "sustained_heat_loss_detection",
-        "unexplained_heat",
+        "insulation",
+        "additional_heat_source",
         "pid_output",
         "pid_error",
         "target_change",
         "mode_change",
         "trv_status",
+        "trv_operating_status",
+        "trv_battery",
+        "trv_battery_no_trv",
     },
     "number": {
         *(
@@ -310,7 +319,12 @@ def test_services_yaml_covered():
 
 
 # Sensors whose icon comes from their device class.
-DEVICE_CLASS_ICON_KEYS = {"external_temp_ema", "external_temp_ema_1h"}
+DEVICE_CLASS_ICON_KEYS = {
+    "external_temp_ema",
+    "external_temp_ema_1h",
+    "trv_battery",
+    "trv_battery_no_trv",
+}
 
 
 def test_icons_json_names_an_icon_for_every_sensor_and_switch():

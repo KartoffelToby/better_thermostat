@@ -1,15 +1,15 @@
 """Every room has its anomaly sensors; the observer's exist where MPC v2 runs.
 
 The anomalies a room's TRVs and room sensor are enough to find have a binary
-sensor in every room. Two sensors report what the MPC v2 observer measures:
-the sustained heat loss and the unexplained heat. A room on another
+sensor in every room. Three sensors report what the MPC v2 observer measures:
+the sustained heat loss, the insulation and the additional heat source. A room on another
 calibration mode has no observer, so those would never report there and are
 not created.
 """
 
 from typing import Any, cast
 
-from homeassistant.const import STATE_OFF, STATE_UNAVAILABLE
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.better_thermostat.utils.const import (
@@ -24,12 +24,17 @@ from .conftest import (
     make_entry,
     set_room_sensor,
     setup_entry,
+    wait_for,
     wait_for_startup,
 )
 from .device_profiles import MPC_V2_VALVE_TRV
 
 ANOMALY_SENSORS = {"suspected_open_window", "no_heat_delivery", "valve_stuck_open"}
-OBSERVER_SENSORS = {"sustained_heat_loss_detection", "unexplained_heat"}
+OBSERVER_SENSORS = {
+    "sustained_heat_loss_detection",
+    "insulation",
+    "additional_heat_source",
+}
 
 
 def _keys(hass, entry, domain: str) -> set[str | None]:
@@ -121,9 +126,10 @@ def _entity_ids(hass, entry) -> dict[str | None, str]:
 async def test_the_anomaly_entities_follow_the_detection_switch(hass):
     """The entities say whether anybody watches the room, the moment it changes.
 
-    With detection off they are unavailable, so no room reads as free of
-    problems while nothing looks. Switching it on shows a watched room,
-    switching it off takes that back, without a restart in between.
+    A new room is watched from the start. With detection off the entities
+    are unavailable, so no room reads as free of problems while nothing
+    looks. Switching it on again shows a watched room, without a restart in
+    between.
     """
     set_room_sensor(hass, 18.0)
     await build_devices(hass, MPC_V2_VALVE_TRV)
@@ -140,16 +146,9 @@ async def test_the_anomaly_entities_follow_the_detection_switch(hass):
     def shown() -> set[str]:
         return {hass.states.get(entity_id).state for entity_id in problems}
 
-    assert shown() == {STATE_UNAVAILABLE}
-    assert hass.states.get(detection).state == STATE_UNAVAILABLE
-
-    await hass.services.async_call(
-        "switch", "turn_on", {"entity_id": switch}, blocking=True
-    )
-    await hass.async_block_till_done()
-
+    assert hass.states.get(switch).state == STATE_ON
     assert shown() == {STATE_OFF}
-    assert hass.states.get(detection).state == "monitoring"
+    assert hass.states.get(detection).state != STATE_UNAVAILABLE
 
     await hass.services.async_call(
         "switch", "turn_off", {"entity_id": switch}, blocking=True
@@ -158,3 +157,11 @@ async def test_the_anomaly_entities_follow_the_detection_switch(hass):
 
     assert shown() == {STATE_UNAVAILABLE}
     assert hass.states.get(detection).state == STATE_UNAVAILABLE
+
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": switch}, blocking=True
+    )
+    assert await wait_for(
+        hass, lambda: hass.states.get(detection).state == "monitoring"
+    )
+    assert shown() == {STATE_OFF}

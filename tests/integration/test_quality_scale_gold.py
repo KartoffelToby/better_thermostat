@@ -207,6 +207,8 @@ PRIMARY_ENTITIES = {
     ("binary_sensor", "no_heat_delivery"),
     ("binary_sensor", "valve_stuck_open"),
     ("sensor", "sustained_heat_loss_detection"),
+    ("sensor", "insulation"),
+    ("sensor", "additional_heat_source"),
     ("sensor", "trv_status"),
 }
 

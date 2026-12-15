@@ -301,15 +301,15 @@
     },
     "heating_supply_failure": {
       "title": "BT: {name} - 检测到供暖供应故障",
-      "description": "{name} 的所有散热器温控器已长时间请求大量供热，但房间温度仍低于目标温度且没有升高。\n\n请检查锅炉、热泵或循环泵是否已开启并在供应热水，并确认系统水压是否充足。房间重新对供暖产生响应后，此问题会自动清除。"
+      "description": "{name} 的所有散热器温控器已长时间请求大量供热，但房间温度仍低于目标温度且没有升高。\n\n请检查锅炉、热泵或循环泵是否已开启并在供应热水，并确认系统水压是否充足。房间重新对供暖产生响应后，此问题会自动清除。\n\n如需停止这些提示，请在 {name} 的设备页面关闭“异常检测”开关。"
     },
     "trv_no_heat_response": {
       "title": "BT: {name} - {entity} 没有产生热量",
-      "description": "{name} 中的散热器温控器 {entity} 已长时间请求供热，但房间没有变暖。\n\n请检查散热器是否需要排气、{entity} 下方的机械阀针是否卡在关闭位置，以及温控头是否安装牢固。供暖响应恢复后，此问题会自动清除。"
+      "description": "{name} 中的散热器温控器 {entity} 已长时间请求供热，但房间没有变暖。\n\n请检查散热器是否需要排气、{entity} 下方的机械阀针是否卡在关闭位置，以及温控头是否安装牢固。供暖响应恢复后，此问题会自动清除。\n\n如需停止这些提示，请在 {name} 的设备页面关闭“异常检测”开关。"
     },
     "valve_leak_detected": {
       "title": "BT: {name} - {entity} 的阀门泄漏或卡在打开位置",
-      "description": "尽管已命令 {entity} 关闭且散热器余热已经散去，房间 {name} 仍持续升温并超过目标温度。\n\n请检查 {entity} 的温控头安装、适配环和阀针，确保阀门能够完全关闭。异常升温停止后，此问题会自动清除。"
+      "description": "尽管已命令 {entity} 关闭且散热器余热已经散去，房间 {name} 仍持续升温并超过目标温度。\n\n请检查 {entity} 的温控头安装、适配环和阀针，确保阀门能够完全关闭。异常升温停止后，此问题会自动清除。\n\n如需停止这些提示，请在 {name} 的设备页面关闭“异常检测”开关。"
     },
     "calibration_offset_at_limit": {
       "title": "BT：{name} - {entity} 的校准偏移停留在其极限",
@@ -506,6 +506,13 @@
         "large": "大（25 m² 以上）",
         "auto": "自动学习"
       }
+    },
+    "heat_source_strength": {
+      "options": {
+        "any": "任意",
+        "weak": "弱",
+        "strong": "强"
+      }
     }
   },
   "entity": {
@@ -540,6 +547,9 @@
     "binary_sensor": {
       "suspected_open_window": {
         "name": "疑似窗户打开"
+      },
+      "window_door": {
+        "name": "窗户/门"
       },
       "no_heat_delivery": {
         "name": "无供暖输出"
@@ -765,12 +775,22 @@
           "detected": "已检测到"
         }
       },
-      "unexplained_heat": {
-        "name": "无法解释的热量",
+      "insulation": {
+        "name": "保温",
         "state": {
-          "gain": "额外热量",
-          "balanced": "平衡",
-          "loss": "额外损失"
+          "additional_loss": "额外损失",
+          "not_learned": "未学习",
+          "poor": "差",
+          "average": "中等",
+          "good": "良好"
+        }
+      },
+      "additional_heat_source": {
+        "name": "额外热源",
+        "state": {
+          "none": "无",
+          "weak": "弱",
+          "strong": "强"
         }
       },
       "target_change": {
@@ -891,6 +911,25 @@
             "name": "TRVs"
           }
         }
+      },
+      "trv_operating_status": {
+        "name": "{trv_name} 状态",
+        "state": {
+          "offline": "Offline",
+          "write_failing": "Writes failing",
+          "setpoint_not_applied": "Setpoint not applied",
+          "valve_refused": "Valve position refused",
+          "offset_at_limit": "Offset at limit",
+          "initializing": "Initializing",
+          "released": "Released",
+          "ok": "OK"
+        }
+      },
+      "trv_battery": {
+        "name": "{trv_name} 电池"
+      },
+      "trv_battery_no_trv": {
+        "name": "TRV 电池"
       }
     }
   },
@@ -950,6 +989,96 @@
     },
     "trv_released": {
       "message": "{device_name} 的这些 TRV 已释放：{entity}。关闭它们的释放开关以让 Better Thermostat 重新控制它们。"
+    }
+  },
+  "triggers": {
+    "heat_loss_detected": {
+      "name": "检测到热损失",
+      "description": "当 Better Thermostat 检测到房间出现意外热损失时触发。",
+      "fields": {
+        "behavior": {
+          "name": "触发条件"
+        },
+        "for": {
+          "name": "持续至少"
+        }
+      }
+    },
+    "suspected_open_window_detected": {
+      "name": "检测到疑似窗户打开",
+      "description": "当 Better Thermostat 因快速热损失怀疑窗户打开时触发。",
+      "fields": {
+        "behavior": {
+          "name": "触发条件"
+        },
+        "for": {
+          "name": "持续至少"
+        }
+      }
+    },
+    "window_opened": {
+      "name": "窗户或门已打开",
+      "description": "当 Better Thermostat 的门窗传感器确认打开时触发。",
+      "fields": {
+        "behavior": {
+          "name": "触发条件"
+        },
+        "for": {
+          "name": "持续至少"
+        }
+      }
+    },
+    "window_closed": {
+      "name": "窗户或门已关闭",
+      "description": "当 Better Thermostat 的门窗传感器确认关闭时触发。",
+      "fields": {
+        "behavior": {
+          "name": "触发条件"
+        },
+        "for": {
+          "name": "持续至少"
+        }
+      }
+    },
+    "additional_heat_source_detected": {
+      "name": "检测到额外热源",
+      "description": "当 Better Thermostat 检测到来自额外热源的热量时触发。",
+      "fields": {
+        "behavior": {
+          "name": "触发条件"
+        },
+        "for": {
+          "name": "持续至少"
+        },
+        "strength": {
+          "name": "强度",
+          "description": "额外热源的最低或精确强度。"
+        }
+      }
+    },
+    "no_heat_delivery_detected": {
+      "name": "检测到无供暖输出",
+      "description": "当 Better Thermostat 检测到请求的供暖未到达房间时触发。",
+      "fields": {
+        "behavior": {
+          "name": "触发条件"
+        },
+        "for": {
+          "name": "持续至少"
+        }
+      }
+    },
+    "sustained_heat_loss_detected": {
+      "name": "检测到持续热损失",
+      "description": "当 Better Thermostat 检测到持续的额外热损失时触发。",
+      "fields": {
+        "behavior": {
+          "name": "触发条件"
+        },
+        "for": {
+          "name": "持续至少"
+        }
+      }
     }
   }
 }

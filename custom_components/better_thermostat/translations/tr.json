@@ -295,15 +295,15 @@
     },
     "heating_supply_failure": {
       "title": "BT: {name} - heating supply failure detected",
-      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again."
+      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again.\n\nTo stop these reports, turn off the \"Anomali algılama\" switch on the device page of {name}."
     },
     "trv_no_heat_response": {
       "title": "BT: {name} - {entity} is not producing heat",
-      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns."
+      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns.\n\nTo stop these reports, turn off the \"Anomali algılama\" switch on the device page of {name}."
     },
     "valve_leak_detected": {
       "title": "BT: {name} - leaking or stuck-open valve on {entity}",
-      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops."
+      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops.\n\nTo stop these reports, turn off the \"Anomali algılama\" switch on the device page of {name}."
     },
     "calibration_offset_at_limit": {
       "title": "BT: {name} - {entity} kalibrasyon ofseti sınırında kalıyor",
@@ -500,6 +500,13 @@
         "large": "Büyük (25 m² üstü)",
         "auto": "Otomatik öğren"
       }
+    },
+    "heat_source_strength": {
+      "options": {
+        "any": "Herhangi",
+        "weak": "Zayıf",
+        "strong": "Güçlü"
+      }
     }
   },
   "entity": {
@@ -534,6 +541,9 @@
     "binary_sensor": {
       "suspected_open_window": {
         "name": "Açık olduğundan şüphelenilen pencere"
+      },
+      "window_door": {
+        "name": "Pencere/kapı"
       },
       "no_heat_delivery": {
         "name": "Isı iletimi yok"
@@ -759,12 +769,22 @@
           "detected": "Algılandı"
         }
       },
-      "unexplained_heat": {
-        "name": "Açıklanamayan ısı",
+      "insulation": {
+        "name": "Yalıtım",
         "state": {
-          "gain": "Ek ısı",
-          "balanced": "Dengeli",
-          "loss": "Ek kayıp"
+          "additional_loss": "Ek kayıp",
+          "not_learned": "Öğrenilmedi",
+          "poor": "Zayıf",
+          "average": "Orta",
+          "good": "İyi"
+        }
+      },
+      "additional_heat_source": {
+        "name": "Ek ısı kaynağı",
+        "state": {
+          "none": "Yok",
+          "weak": "Zayıf",
+          "strong": "Güçlü"
         }
       },
       "target_change": {
@@ -885,6 +905,25 @@
             "name": "TRVs"
           }
         }
+      },
+      "trv_operating_status": {
+        "name": "{trv_name} Durum",
+        "state": {
+          "offline": "Offline",
+          "write_failing": "Writes failing",
+          "setpoint_not_applied": "Setpoint not applied",
+          "valve_refused": "Valve position refused",
+          "offset_at_limit": "Offset at limit",
+          "initializing": "Initializing",
+          "released": "Released",
+          "ok": "OK"
+        }
+      },
+      "trv_battery": {
+        "name": "{trv_name} Pil"
+      },
+      "trv_battery_no_trv": {
+        "name": "TRV pili"
       }
     }
   },
@@ -944,6 +983,96 @@
     },
     "trv_released": {
       "message": "{device_name} cihazının şu TRV'leri serbest bırakıldı: {entity}. Better Thermostat'ın onları yeniden kontrol etmesi için serbest bırakma anahtarlarını kapatın."
+    }
+  },
+  "triggers": {
+    "heat_loss_detected": {
+      "name": "Isı kaybı algılandı",
+      "description": "Better Thermostat odada beklenmeyen bir ısı kaybı algıladığında tetiklenir.",
+      "fields": {
+        "behavior": {
+          "name": "Tetikleme zamanı"
+        },
+        "for": {
+          "name": "En az"
+        }
+      }
+    },
+    "suspected_open_window_detected": {
+      "name": "Açık olduğundan şüphelenilen pencere algılandı",
+      "description": "Better Thermostat hızlı ısı kaybından dolayı açık bir pencereden şüphelendiğinde tetiklenir.",
+      "fields": {
+        "behavior": {
+          "name": "Tetikleme zamanı"
+        },
+        "for": {
+          "name": "En az"
+        }
+      }
+    },
+    "window_opened": {
+      "name": "Pencere veya kapı açıldı",
+      "description": "Better Thermostat pencere veya kapı sensörü açılmayı onayladığında tetiklenir.",
+      "fields": {
+        "behavior": {
+          "name": "Tetikleme zamanı"
+        },
+        "for": {
+          "name": "En az"
+        }
+      }
+    },
+    "window_closed": {
+      "name": "Pencere veya kapı kapandı",
+      "description": "Better Thermostat pencere veya kapı sensörü kapanmayı onayladığında tetiklenir.",
+      "fields": {
+        "behavior": {
+          "name": "Tetikleme zamanı"
+        },
+        "for": {
+          "name": "En az"
+        }
+      }
+    },
+    "additional_heat_source_detected": {
+      "name": "Ek ısı kaynağı algılandı",
+      "description": "Better Thermostat ek bir kaynaktan gelen ısı algıladığında tetiklenir.",
+      "fields": {
+        "behavior": {
+          "name": "Tetikleme zamanı"
+        },
+        "for": {
+          "name": "En az"
+        },
+        "strength": {
+          "name": "Güç",
+          "description": "Ek ısı kaynağının en düşük veya tam gücü."
+        }
+      }
+    },
+    "no_heat_delivery_detected": {
+      "name": "Isı iletimi olmadığı algılandı",
+      "description": "Better Thermostat istenen ısıtmanın ulaşmadığını algıladığında tetiklenir.",
+      "fields": {
+        "behavior": {
+          "name": "Tetikleme zamanı"
+        },
+        "for": {
+          "name": "En az"
+        }
+      }
+    },
+    "sustained_heat_loss_detected": {
+      "name": "Sürekli ısı kaybı algılandı",
+      "description": "Better Thermostat kalıcı ek ısı kaybı algıladığında tetiklenir.",
+      "fields": {
+        "behavior": {
+          "name": "Tetikleme zamanı"
+        },
+        "for": {
+          "name": "En az"
+        }
+      }
     }
   }
 }

@@ -186,6 +186,7 @@ class ThermalStats:
 
     heating_power: float | None = None
     heat_loss_rate: float | None = None
+    cooling_time_constant_minutes: float | None = None
 
 
 @dataclass
@@ -425,6 +426,7 @@ def write_thermal(stats: ThermalStats) -> StoredThermalStats:
     return {
         "heating_power": stats.heating_power,
         "heat_loss_rate": stats.heat_loss_rate,
+        "cooling_time_constant_minutes": stats.cooling_time_constant_minutes,
     }
 
 
@@ -1284,6 +1286,9 @@ def _deserialize(
         heat_loss_rate=_stored_optional_number(
             thermal_raw, "thermal", "heat_loss_rate"
         ),
+        cooling_time_constant_minutes=_stored_optional_number(
+            thermal_raw, "thermal", "cooling_time_constant_minutes"
+        ),
     )
 
     filters_raw = _stored_section(raw, "filters", poisoned)
@@ -1756,12 +1761,18 @@ class StateManager:
         thermal = self._state.thermal
         heating_power = thermal.heating_power
         heat_loss_rate = thermal.heat_loss_rate
+        time_constant = thermal.cooling_time_constant_minutes
         return ThermalStats(
             heating_power=clamp(heating_power, MIN_HEATING_POWER, MAX_HEATING_POWER)
             if heating_power is not None and math.isfinite(heating_power)
             else None,
             heat_loss_rate=clamp(heat_loss_rate, MIN_HEAT_LOSS, MAX_HEAT_LOSS)
             if heat_loss_rate is not None and math.isfinite(heat_loss_rate)
+            else None,
+            cooling_time_constant_minutes=time_constant
+            if time_constant is not None
+            and math.isfinite(time_constant)
+            and time_constant > 0.0
             else None,
         )
 
@@ -1775,6 +1786,9 @@ class StateManager:
         self.thermal = ThermalStats(
             heating_power=finite_or_none(stats.heating_power),
             heat_loss_rate=finite_or_none(stats.heat_loss_rate),
+            cooling_time_constant_minutes=finite_or_none(
+                stats.cooling_time_constant_minutes
+            ),
         )
 
     @property

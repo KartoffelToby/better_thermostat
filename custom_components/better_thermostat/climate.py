@@ -108,7 +108,7 @@ from .core.recorder import FlightRecorder
 from .core.snapshot import WorldSnapshot
 from .core.target_change import ChangeCause
 from .core.watchdog import CONTROL_TICK_S
-from .device_binding import async_bind_trv_device, async_unbind_trv_device
+from .device_binding import async_bind_trv_device
 from .entity import (
     RestoresLastAvailableState,
     announce_learned_state,
@@ -143,7 +143,7 @@ from .model_fixes.model_quirks import (
 )
 from .model_fixes.types import ExternalTemperatureQuirk, OffsetResetNotSentError
 from .switch import (
-    restored_anomaly_detection,
+    anomaly_detection_at_startup,
     restored_anomaly_suppression,
     restored_child_lock,
     restored_window_detection,
@@ -180,6 +180,7 @@ from .utils.const import (
     ATTR_STATE_RELEASED_TRVS,
     ATTR_STATE_ROOM_TEMPERATURE_FILTERED,
     ATTR_STATE_TRV_ANOMALIES,
+    ATTR_STATE_TRV_ENTITIES,
     ATTR_STATE_WINDOW_DETECTION,
     ATTR_STATE_WINDOW_OPEN,
     CONF_AVAILABILITY_GUARD,
@@ -579,6 +580,11 @@ def _room_sensor_missing(sensor_state: State | None) -> bool:
         STATE_UNKNOWN,
         None,
     )
+
+
+def _manages_several_trvs(all_trvs: Iterable[TrvSettings]) -> bool:
+    """Return whether more than one TRV is configured, so no single via device fits."""
+    return sum(1 for trv in all_trvs if trv.get("trv")) > 1
 
 
 def _restored_attribute(old_state: State, name: str) -> object:
@@ -1165,7 +1171,11 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
     # the recorder under its deprecated name too.
     _unrecorded_attributes = (
         TELEMETRY_ATTRIBUTES
-        | {ATTR_STATE_DEGRADED_FOR_SECONDS, ATTR_STATE_ROOM_TEMPERATURE_FILTERED}
+        | {
+            ATTR_STATE_DEGRADED_FOR_SECONDS,
+            ATTR_STATE_ROOM_TEMPERATURE_FILTERED,
+            ATTR_STATE_TRV_ENTITIES,
+        }
         | {
             DEPRECATED_STATE_ATTRIBUTES[name]
             for name in (TELEMETRY_ATTRIBUTES | {ATTR_STATE_ROOM_TEMPERATURE_FILTERED})
@@ -1499,6 +1509,19 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         self._loss_tracker.heat_loss_rate = value
 
     @property
+    def cooling_time_constant_minutes(self) -> float | None:
+        """Return how long the room takes to follow the outdoors, in minutes.
+
+        ``None`` until an idle cooling cycle with a known outdoor
+        temperature has taught it.
+        """
+        return self._loss_tracker.cooling_time_constant_minutes
+
+    @cooling_time_constant_minutes.setter
+    def cooling_time_constant_minutes(self, value: float | None) -> None:
+        self._loss_tracker.cooling_time_constant_minutes = value
+
+    @property
     def last_heat_loss_stats(self) -> deque[LossStats]:
         """Return recent heat loss statistics."""
         return self._loss_tracker.stats
@@ -1519,8 +1542,9 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             model=self.model,
             sw_version=VERSION,
         )
-        via_device_id = self._main_trv_device_id()
-        if via_device_id is not None:
+        if _manages_several_trvs(self.all_trvs):
+            info.via_device_id = None
+        elif (via_device_id := self._main_trv_device_id()) is not None:
             info.via_device_id = via_device_id
         return info
 
@@ -1944,11 +1968,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             restored_window_detection(self.hass, self.unique_id) is False
         ):
             self.kernel_state = replace(self.kernel_state, window_detection=False)
-        restored_anomaly = restored_anomaly_detection(self.hass, self.unique_id)
-        if restored_anomaly is not None:
-            self.kernel_state = replace(
-                self.kernel_state, anomaly_detection=restored_anomaly
-            )
+        self.kernel_state = replace(
+            self.kernel_state,
+            anomaly_detection=anomaly_detection_at_startup(self.hass, self.unique_id),
+        )
         restored_suppression = restored_anomaly_suppression(self.hass, self.unique_id)
         if restored_suppression is not None:
             self.kernel_state = replace(
@@ -3893,17 +3916,6 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 await async_bind_trv_device(
                     self.hass, self._unique_id, trv_ids[0], self._config_entry_id
                 )
-            elif len(trv_ids) > 1:
-                _LOGGER.debug(
-                    "better_thermostat %s: skipping via device binding for multi-TRV setup",
-                    self.device_name,
-                )
-                # A via device link written while the setup had (or was
-                # treated as having) a single valve would keep the BT device
-                # attached to one arbitrary TRV; clear it.
-                await async_unbind_trv_device(
-                    self.hass, self._unique_id, self._config_entry_id
-                )
 
         _LOGGER.debug("better_thermostat %s: waiting 15s...", self.device_name)
         await wait_for_ha_timer(self.hass, 15)
@@ -4672,6 +4684,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             self.heating_power = stored_thermal.heating_power
         if stored_thermal.heat_loss_rate is not None:
             self.heat_loss_rate = stored_thermal.heat_loss_rate
+        if stored_thermal.cooling_time_constant_minutes is not None:
+            self.cooling_time_constant_minutes = (
+                stored_thermal.cooling_time_constant_minutes
+            )
         # The filter state is as old as the downtime that followed it. The
         # EMA comes back stamped with the time it was last updated at, so
         # the first live reading is blended in over the real interval and a
@@ -4697,7 +4713,9 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         """Push the entity-held thermal stats and filters into the StateManager."""
         self.state_mgr.record_thermal(
             ThermalStats(
-                heating_power=self.heating_power, heat_loss_rate=self.heat_loss_rate
+                heating_power=self.heating_power,
+                heat_loss_rate=self.heat_loss_rate,
+                cooling_time_constant_minutes=self.cooling_time_constant_minutes,
             )
         )
         ema_monotonic = self._room_temperature_ema_monotonic
@@ -4771,6 +4789,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             self.clock.utcnow(),
             window_open=self.contact_sensed_open,
             learning_paused=self.learning_held,
+            outdoor_temperature=self._get_outdoor_temperature(),
         )
 
         if result.cycle_result is not None:
@@ -4968,6 +4987,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             ATTR_STATE_CALL_FOR_HEAT: self.call_for_heat,
             ATTR_STATE_DEVICES_RELEASED: self.devices_released,
             ATTR_STATE_RELEASED_TRVS: sorted(self.released_trvs),
+            ATTR_STATE_TRV_ENTITIES: sorted(self.real_trvs),
             ATTR_STATE_PRESET_TEMPERATURE: self.preset_mgr.saved_temperature,
             ATTR_STATE_PRESET_COOL_TEMPERATURE: self._preset_cool_temperature,
             ATTR_STATE_MAIN_MODE: self.last_main_hvac_mode,

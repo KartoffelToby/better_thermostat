@@ -295,15 +295,15 @@
     },
     "heating_supply_failure": {
       "title": "BT: {name} - heating supply failure detected",
-      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again."
+      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again.\n\nTo stop these reports, turn off the \"Detekcia anomálií\" switch on the device page of {name}."
     },
     "trv_no_heat_response": {
       "title": "BT: {name} - {entity} is not producing heat",
-      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns."
+      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns.\n\nTo stop these reports, turn off the \"Detekcia anomálií\" switch on the device page of {name}."
     },
     "valve_leak_detected": {
       "title": "BT: {name} - leaking or stuck-open valve on {entity}",
-      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops."
+      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops.\n\nTo stop these reports, turn off the \"Detekcia anomálií\" switch on the device page of {name}."
     },
     "calibration_offset_at_limit": {
       "title": "BT: {name} - posun kalibrácie {entity} zostáva na svojej hranici",
@@ -500,6 +500,13 @@
         "large": "Veľká (nad 25 m²)",
         "auto": "Učiť sa automaticky"
       }
+    },
+    "heat_source_strength": {
+      "options": {
+        "any": "Akýkoľvek",
+        "weak": "Slabý",
+        "strong": "Silný"
+      }
     }
   },
   "entity": {
@@ -534,6 +541,9 @@
     "binary_sensor": {
       "suspected_open_window": {
         "name": "Podozrenie na otvorené okno"
+      },
+      "window_door": {
+        "name": "Okno/dvere"
       },
       "no_heat_delivery": {
         "name": "Žiadna dodávka tepla"
@@ -759,12 +769,22 @@
           "detected": "Zistené"
         }
       },
-      "unexplained_heat": {
-        "name": "Nevysvetlené teplo",
+      "insulation": {
+        "name": "Izolácia",
         "state": {
-          "gain": "Dodatočné teplo",
-          "balanced": "Vyrovnané",
-          "loss": "Dodatočná strata"
+          "additional_loss": "Dodatočná strata",
+          "not_learned": "Nenaučené",
+          "poor": "Slabá",
+          "average": "Priemerná",
+          "good": "Dobrá"
+        }
+      },
+      "additional_heat_source": {
+        "name": "Dodatočný zdroj tepla",
+        "state": {
+          "none": "Žiadny",
+          "weak": "Slabý",
+          "strong": "Silný"
         }
       },
       "target_change": {
@@ -885,6 +905,25 @@
             "name": "TRVs"
           }
         }
+      },
+      "trv_operating_status": {
+        "name": "{trv_name} Stav",
+        "state": {
+          "offline": "Offline",
+          "write_failing": "Writes failing",
+          "setpoint_not_applied": "Setpoint not applied",
+          "valve_refused": "Valve position refused",
+          "offset_at_limit": "Offset at limit",
+          "initializing": "Initializing",
+          "released": "Released",
+          "ok": "OK"
+        }
+      },
+      "trv_battery": {
+        "name": "{trv_name} Batéria"
+      },
+      "trv_battery_no_trv": {
+        "name": "Batéria TRV"
       }
     }
   },
@@ -944,6 +983,96 @@
     },
     "trv_released": {
       "message": "Tieto TRV {device_name} sú uvoľnené: {entity}. Vypnite ich prepínač uvoľnenia, aby ich Better Thermostat znova ovládal."
+    }
+  },
+  "triggers": {
+    "heat_loss_detected": {
+      "name": "Zistená tepelná strata",
+      "description": "Spustí sa, keď Better Thermostat zistí neočakávanú stratu tepla v miestnosti.",
+      "fields": {
+        "behavior": {
+          "name": "Spustiť, keď"
+        },
+        "for": {
+          "name": "Aspoň"
+        }
+      }
+    },
+    "suspected_open_window_detected": {
+      "name": "Zistené podozrenie na otvorené okno",
+      "description": "Spustí sa, keď Better Thermostat na základe rýchlej straty tepla predpokladá otvorené okno.",
+      "fields": {
+        "behavior": {
+          "name": "Spustiť, keď"
+        },
+        "for": {
+          "name": "Aspoň"
+        }
+      }
+    },
+    "window_opened": {
+      "name": "Okno alebo dvere otvorené",
+      "description": "Spustí sa, keď snímač okna alebo dverí Better Thermostat potvrdí otvorenie.",
+      "fields": {
+        "behavior": {
+          "name": "Spustiť, keď"
+        },
+        "for": {
+          "name": "Aspoň"
+        }
+      }
+    },
+    "window_closed": {
+      "name": "Okno alebo dvere zatvorené",
+      "description": "Spustí sa, keď snímač okna alebo dverí Better Thermostat potvrdí zatvorenie.",
+      "fields": {
+        "behavior": {
+          "name": "Spustiť, keď"
+        },
+        "for": {
+          "name": "Aspoň"
+        }
+      }
+    },
+    "additional_heat_source_detected": {
+      "name": "Zistený dodatočný zdroj tepla",
+      "description": "Spustí sa, keď Better Thermostat zistí teplo z dodatočného zdroja.",
+      "fields": {
+        "behavior": {
+          "name": "Spustiť, keď"
+        },
+        "for": {
+          "name": "Aspoň"
+        },
+        "strength": {
+          "name": "Sila",
+          "description": "Minimálna alebo presná sila dodatočného zdroja tepla."
+        }
+      }
+    },
+    "no_heat_delivery_detected": {
+      "name": "Zistená žiadna dodávka tepla",
+      "description": "Spustí sa, keď Better Thermostat zistí, že požadované teplo neprichádza.",
+      "fields": {
+        "behavior": {
+          "name": "Spustiť, keď"
+        },
+        "for": {
+          "name": "Aspoň"
+        }
+      }
+    },
+    "sustained_heat_loss_detected": {
+      "name": "Zistená pretrvávajúca tepelná strata",
+      "description": "Spustí sa, keď Better Thermostat zistí pretrvávajúcu dodatočnú stratu tepla.",
+      "fields": {
+        "behavior": {
+          "name": "Spustiť, keď"
+        },
+        "for": {
+          "name": "Aspoň"
+        }
+      }
     }
   }
 }

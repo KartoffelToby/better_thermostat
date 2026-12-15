@@ -113,6 +113,7 @@ def _make_bt_climate(**overrides):
     bt.temperature_slope = None
     bt.heating_power = None
     bt.heat_loss_rate = None
+    bt.cooling_time_constant_minutes = None
     bt.real_trvs = dict[str, Trv]()
     bt.all_trvs = list[TrvSettings]()
     bt.preset_modes = list[str]()
@@ -960,7 +961,7 @@ class TestSetupAlgorithmSensors:
             sensors = await _setup_algorithm_sensors(MagicMock(), _make_entry(), bt)
 
         unique_ids = [s.unique_id for s in sensors]
-        assert len(unique_ids) == 11
+        assert len(unique_ids) == 12
         assert len(set(unique_ids)) == len(unique_ids), unique_ids
 
     @pytest.mark.parametrize(

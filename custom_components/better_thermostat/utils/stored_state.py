@@ -116,7 +116,11 @@ StoredTpiState = TypedDict(  # noqa: UP013
 
 StoredThermalStats = TypedDict(  # noqa: UP013
     "StoredThermalStats",
-    {"heating_power": float | None, "heat_loss_rate": float | None},
+    {
+        "heating_power": float | None,
+        "heat_loss_rate": float | None,
+        "cooling_time_constant_minutes": float | None,
+    },
 )
 
 StoredFilterState = TypedDict(  # noqa: UP013

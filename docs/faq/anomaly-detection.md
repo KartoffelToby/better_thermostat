@@ -11,7 +11,10 @@ environmental anomalies without additional hardware sensors.
 ## Configuration switches
 
 - **Anomaly Detection** — enables sensorless fault and anomaly detection for
-  the thermostat. When active, confirmed faults appear in the
+  the thermostat. It is on for a new thermostat and for one that is upgraded
+  from a version without the switch; a switch you turned off stays off. Turn
+  it off to stop the repair issues and the findings of a room. When active,
+  confirmed faults appear in the
   `anomalies` attribute on the climate entity and on the binary sensors
   described below, pause thermal model learning so fault data does not
   corrupt learned parameters, and raise Home Assistant repair issues for
@@ -41,6 +44,9 @@ attributes, and [Sustained heat loss](/setup/entities/#sustained-heat-loss)
 every state of the sensor.
 
 ## Repair issues
+
+Each repair issue names the **Anomaly Detection** switch of its room: turn
+that switch off to stop the room's repair issues.
 
 ### Heating supply failure (`heating_supply_failure`)
 

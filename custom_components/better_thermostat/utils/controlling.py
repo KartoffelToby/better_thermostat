@@ -164,7 +164,6 @@ from custom_components.better_thermostat.utils.retry import (
     DeviceCallTimeoutError,
     command_cancellation_as_disconnect,
     device_call_deadline,
-    pause,
 )
 from custom_components.better_thermostat.utils.scheduler import request_control_cycle
 from custom_components.better_thermostat.utils.snapshot import build_snapshot
@@ -814,7 +813,7 @@ def _schedule_anomaly_followup(self: BetterThermostat, now_monotonic: float) -> 
 
     async def _followup() -> None:
         try:
-            await pause(delay_seconds)
+            await wait_for_ha_timer(self.hass, delay_seconds)
         except asyncio.CancelledError:
             return
         if self._anomaly_followup_due == due_at:

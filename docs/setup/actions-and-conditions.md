@@ -83,4 +83,43 @@ type: is_hvac_action
 hvac_action: heating
 ```
 
-The device triggers are described with the blueprints that use them, in [How device triggers work](/setup/automation-blueprints/#how-device-triggers-work).
+## Triggers
+
+In the automation editor, **Add trigger → Better Thermostat** (or when choosing a Better Thermostat device, an area or a floor as the trigger target), Better Thermostat offers purpose-specific triggers. Each trigger matches only Better Thermostat entities and works with `entity_id`, `device_id`, `area_id`, `floor_id` and `label_id` targets.
+
+| Trigger | Fires when | Offered on a device |
+| --- | --- | --- |
+| `better_thermostat.heat_loss_detected` | The **Insulation** sensor enters `additional_loss`. | When at least one TRV uses **MPC v2** |
+| `better_thermostat.suspected_open_window_detected` | `unexpected_rapid_loss` enters the thermostat's `anomalies` attribute. | Always |
+| `better_thermostat.window_opened` | The **Window/door** binary sensor confirms opening (`on`). | When a window or door sensor is configured |
+| `better_thermostat.window_closed` | The **Window/door** binary sensor confirms closing (`off`). | When a window or door sensor is configured |
+| `better_thermostat.additional_heat_source_detected` | The **Additional heat source** sensor enters the configured strength. | When at least one TRV uses **MPC v2** |
+| `better_thermostat.no_heat_delivery_detected` | `no_heat_delivery` enters the thermostat's `anomalies` attribute. | Always |
+| `better_thermostat.sustained_heat_loss_detected` | The **Sustained heat loss** sensor enters `detected`. | When at least one TRV uses **MPC v2** |
+
+All seven triggers accept two options under `options`:
+
+- `behavior` (`each`, `first` or `all`, default `each`): how multiple targeted Better Thermostat devices or rooms combine. For `better_thermostat.suspected_open_window_detected` and `better_thermostat.no_heat_delivery_detected`, rooms with **Anomaly Detection** turned off are skipped when counting `first` and `all`.
+- `for`: how long the state must hold before firing (default `00:00:00`).
+
+`better_thermostat.additional_heat_source_detected` takes one more option:
+
+- `strength` (`any`, `weak` or `strong`, default `any`): `any` fires when the sensor enters `weak` or `strong` from `none`; `weak` fires only when it enters `weak`; `strong` fires when it enters `strong` (also from `weak`).
+
+```yaml
+alias: Notify on sustained heat loss upstairs
+triggers:
+  - trigger: better_thermostat.sustained_heat_loss_detected
+    target:
+      area_id: upstairs
+    options:
+      behavior: each
+      for:
+        minutes: 5
+actions:
+  - action: notify.notify
+    data:
+      message: "Sustained heat loss detected on {{ trigger.entity_id }}."
+```
+
+The legacy `device` triggers used by the bundled blueprints are described in [How device triggers work](/setup/automation-blueprints/#how-device-triggers-work).

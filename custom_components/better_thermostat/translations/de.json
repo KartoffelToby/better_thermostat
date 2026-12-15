@@ -295,15 +295,15 @@
     },
     "heating_supply_failure": {
       "title": "BT: {name} - Ausfall der Wärmeversorgung erkannt",
-      "description": "Alle Heizkörperthermostate von {name} fordern seit längerer Zeit stark Wärme an, während der Raum unter der Solltemperatur bleibt und sich nicht erwärmt.\n\nPrüfe, ob Heizkessel, Wärmepumpe oder Umwälzpumpe eingeschaltet sind und Warmwasser liefern, und ob der Wasserdruck der Anlage ausreicht. Dieser Hinweis verschwindet von selbst, sobald der Raum wieder auf das Heizen reagiert."
+      "description": "Alle Heizkörperthermostate von {name} fordern seit längerer Zeit stark Wärme an, während der Raum unter der Solltemperatur bleibt und sich nicht erwärmt.\n\nPrüfe, ob Heizkessel, Wärmepumpe oder Umwälzpumpe eingeschaltet sind und Warmwasser liefern, und ob der Wasserdruck der Anlage ausreicht. Dieser Hinweis verschwindet von selbst, sobald der Raum wieder auf das Heizen reagiert.\n\nUm diese Meldungen abzuschalten, schalte den Schalter „Anomalie-Erkennung“ auf der Geräteseite von {name} aus."
     },
     "trv_no_heat_response": {
       "title": "BT: {name} - {entity} gibt keine Wärme ab",
-      "description": "Das Heizkörperthermostat {entity} in {name} fordert seit längerer Zeit Wärme an, ohne den Raum zu erwärmen.\n\nPrüfe, ob der Heizkörper entlüftet werden muss, ob der Ventilstift unter {entity} klemmt und ob der Thermostatkopf fest sitzt. Dieser Hinweis verschwindet von selbst, sobald wieder eine Heizwirkung eintritt."
+      "description": "Das Heizkörperthermostat {entity} in {name} fordert seit längerer Zeit Wärme an, ohne den Raum zu erwärmen.\n\nPrüfe, ob der Heizkörper entlüftet werden muss, ob der Ventilstift unter {entity} klemmt und ob der Thermostatkopf fest sitzt. Dieser Hinweis verschwindet von selbst, sobald wieder eine Heizwirkung eintritt.\n\nUm diese Meldungen abzuschalten, schalte den Schalter „Anomalie-Erkennung“ auf der Geräteseite von {name} aus."
     },
     "valve_leak_detected": {
       "title": "BT: {name} - undichtes oder offen klemmendes Ventil an {entity}",
-      "description": "Der Raum {name} erwärmt sich weiter über die Solltemperatur hinaus, obwohl {entity} geschlossen wurde und die Restwärme des Heizkörpers bereits abgeklungen ist.\n\nPrüfe die Montage des Thermostatkopfs, den Adapterring und den Ventilstift an {entity}, damit das Ventil vollständig schließen kann. Dieser Hinweis verschwindet von selbst, sobald die unerwartete Erwärmung endet."
+      "description": "Der Raum {name} erwärmt sich weiter über die Solltemperatur hinaus, obwohl {entity} geschlossen wurde und die Restwärme des Heizkörpers bereits abgeklungen ist.\n\nPrüfe die Montage des Thermostatkopfs, den Adapterring und den Ventilstift an {entity}, damit das Ventil vollständig schließen kann. Dieser Hinweis verschwindet von selbst, sobald die unerwartete Erwärmung endet.\n\nUm diese Meldungen abzuschalten, schalte den Schalter „Anomalie-Erkennung“ auf der Geräteseite von {name} aus."
     },
     "calibration_offset_at_limit": {
       "title": "BT: {name} - der Kalibrierungsversatz von {entity} bleibt an seiner Grenze",
@@ -500,6 +500,13 @@
         "large": "Groß (über 25 m²)",
         "auto": "Automatisch lernen"
       }
+    },
+    "heat_source_strength": {
+      "options": {
+        "any": "Beliebig",
+        "weak": "Schwach",
+        "strong": "Stark"
+      }
     }
   },
   "entity": {
@@ -534,6 +541,9 @@
     "binary_sensor": {
       "suspected_open_window": {
         "name": "Vermutetes offenes Fenster"
+      },
+      "window_door": {
+        "name": "Fenster/Tür"
       },
       "no_heat_delivery": {
         "name": "Keine Heizwirkung"
@@ -759,12 +769,22 @@
           "detected": "Erkannt"
         }
       },
-      "unexplained_heat": {
-        "name": "Fremdwärme",
+      "insulation": {
+        "name": "Isolation",
         "state": {
-          "gain": "Zusätzliche Wärme",
-          "balanced": "Ausgeglichen",
-          "loss": "Zusätzlicher Verlust"
+          "additional_loss": "Zusätzlicher Verlust",
+          "not_learned": "Nicht gelernt",
+          "poor": "Schwach",
+          "average": "Mittel",
+          "good": "Gut"
+        }
+      },
+      "additional_heat_source": {
+        "name": "Zusätzliche Wärmequelle",
+        "state": {
+          "none": "Keine",
+          "weak": "Schwach",
+          "strong": "Stark"
         }
       },
       "target_change": {
@@ -885,6 +905,25 @@
             "name": "TRVs"
           }
         }
+      },
+      "trv_operating_status": {
+        "name": "{trv_name} Status",
+        "state": {
+          "offline": "Nicht erreichbar",
+          "write_failing": "Schreiben schlägt fehl",
+          "setpoint_not_applied": "Sollwert nicht übernommen",
+          "valve_refused": "Ventilstellung abgelehnt",
+          "offset_at_limit": "Offset am Anschlag",
+          "initializing": "Wird eingerichtet",
+          "released": "Freigegeben",
+          "ok": "OK"
+        }
+      },
+      "trv_battery": {
+        "name": "{trv_name} Batterie"
+      },
+      "trv_battery_no_trv": {
+        "name": "TRV-Batterie"
       }
     }
   },
@@ -944,6 +983,96 @@
     },
     "trv_released": {
       "message": "Diese TRVs von {device_name} sind freigegeben: {entity}. Schalte ihren Freigabe-Schalter aus, damit Better Thermostat sie wieder steuert."
+    }
+  },
+  "triggers": {
+    "heat_loss_detected": {
+      "name": "Wärmeverlust erkannt",
+      "description": "Löst aus, wenn Better Thermostat einen unerwarteten Wärmeverlust im Raum erkennt.",
+      "fields": {
+        "behavior": {
+          "name": "Auslösen, wenn"
+        },
+        "for": {
+          "name": "Für mindestens"
+        }
+      }
+    },
+    "suspected_open_window_detected": {
+      "name": "Vermutetes offenes Fenster erkannt",
+      "description": "Löst aus, wenn Better Thermostat aufgrund eines schnellen Wärmeverlusts ein offenes Fenster vermutet.",
+      "fields": {
+        "behavior": {
+          "name": "Auslösen, wenn"
+        },
+        "for": {
+          "name": "Für mindestens"
+        }
+      }
+    },
+    "window_opened": {
+      "name": "Fenster oder Tür geöffnet",
+      "description": "Löst aus, wenn ein Fenster- oder Türsensor von Better Thermostat ein Öffnen bestätigt.",
+      "fields": {
+        "behavior": {
+          "name": "Auslösen, wenn"
+        },
+        "for": {
+          "name": "Für mindestens"
+        }
+      }
+    },
+    "window_closed": {
+      "name": "Fenster oder Tür geschlossen",
+      "description": "Löst aus, wenn ein Fenster- oder Türsensor von Better Thermostat ein Schließen bestätigt.",
+      "fields": {
+        "behavior": {
+          "name": "Auslösen, wenn"
+        },
+        "for": {
+          "name": "Für mindestens"
+        }
+      }
+    },
+    "additional_heat_source_detected": {
+      "name": "Zusätzliche Wärmequelle erkannt",
+      "description": "Löst aus, wenn Better Thermostat Wärme aus einer zusätzlichen Wärmequelle erkennt.",
+      "fields": {
+        "behavior": {
+          "name": "Auslösen, wenn"
+        },
+        "for": {
+          "name": "Für mindestens"
+        },
+        "strength": {
+          "name": "Stärke",
+          "description": "Mindest- oder genaue Stärke der zusätzlichen Wärmequelle."
+        }
+      }
+    },
+    "no_heat_delivery_detected": {
+      "name": "Keine Heizwirkung erkannt",
+      "description": "Löst aus, wenn Better Thermostat erkennt, dass angeforderte Wärme nicht im Raum ankommt.",
+      "fields": {
+        "behavior": {
+          "name": "Auslösen, wenn"
+        },
+        "for": {
+          "name": "Für mindestens"
+        }
+      }
+    },
+    "sustained_heat_loss_detected": {
+      "name": "Anhaltender Wärmeverlust erkannt",
+      "description": "Löst aus, wenn Better Thermostat einen anhaltenden zusätzlichen Wärmeverlust erkennt.",
+      "fields": {
+        "behavior": {
+          "name": "Auslösen, wenn"
+        },
+        "for": {
+          "name": "Für mindestens"
+        }
+      }
     }
   }
 }
