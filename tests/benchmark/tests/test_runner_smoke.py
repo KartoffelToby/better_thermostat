@@ -430,26 +430,49 @@ def test_a_continuous_valve_starts_once_per_whole_percent():
     assert m.motor_start_count == 5
 
 
+class _SwappingGroupAdapter:
+    """Commands each TRV of a group on its own; the mean stays at 30 %."""
+
+    name: str = "swapping_group"
+    family: ControllerFamily = "valve"
+
+    def __init__(self, commands: list[tuple[float, ...]]) -> None:
+        self._commands = commands
+        self._step = 0
+
+    def reset(self, prior: dict[str, Any] | None = None) -> None:
+        _ = prior
+        self._step = 0
+
+    def step(self, ctx: BenchmarkContext) -> BenchmarkOutput:
+        _ = ctx
+        per_trv = self._commands[min(self._step, len(self._commands) - 1)]
+        self._step += 1
+        return BenchmarkOutput(
+            valve_percent=sum(per_trv) / len(per_trv), valve_percent_per_trv=per_trv
+        )
+
+    def export_state(self) -> dict[str, Any]:
+        return {}
+
+
 def test_a_multi_trv_series_records_each_valve_on_its_own():
-    """Each TRV of a group holds its own position; the starts are their mean."""
-    group = group_in(_HELD_ROOM.plant, "heterogeneous")
+    """Positions that swap between TRVs leave the mean alone but start two motors."""
+    group = group_in(_HELD_ROOM.plant, "symmetric")
     facade, _ = start_group_holding(_HELD_ROOM, group)
+    commands = [(20.0, 40.0, 30.0), (40.0, 20.0, 30.0), (40.0, 20.0, 30.0)]
     series = _drive_adapter(
-        _RampAdapter(30.0, 1.0),
+        _SwappingGroupAdapter(commands),
         facade,
         _HELD_ROOM,
         60.0,
-        20 * 60.0,
+        120.0,
         handle_controller_restart=False,
     )
-    held = series.held_valve_percent_per_trv
-    assert {len(sample) for sample in held} == {3}
-    per_trv = [
-        sum(1 for a, b in zip(trv, trv[1:]) if round(a) != round(b))
-        for trv in zip(*held)
-    ]
+    assert [tuple(sample) for sample in series.held_valve_percent_per_trv] == commands
+    assert list(series.valve_percent) == [30.0, 30.0, 30.0]
     m = compute_metrics(series, transient_start_s=0.0)
-    assert m.motor_start_count == pytest.approx(sum(per_trv) / 3)
+    assert m.motor_start_count == pytest.approx(2 / 3)
 
 
 def test_the_radio_command_follows_the_adapter_channel():

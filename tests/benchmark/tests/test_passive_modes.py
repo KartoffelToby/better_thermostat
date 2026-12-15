@@ -202,8 +202,11 @@ def test_the_trv_motor_holds_the_valve_inside_its_deadband(adapter_cls):
 def test_an_open_window_closes_the_passive_trv_at_once():
     """The TRV switched off by a window drives its valve shut, deadband or not."""
     adapter = DefaultCalibrationAdapter(PassiveModeParams(motor_deadband_percent=50.0))
-    adapter.step(_ctx(target=21.0, current=20.9))
-    out = adapter.step(replace(_ctx(target=21.0, current=20.9), window_open=True))
+    # 4/3 K below target is 40 % at 30 %/K, where the valve already stands.
+    ctx = replace(_ctx(target=21.0, current=21.0 - 4.0 / 3.0), last_valve_percent=40.0)
+    assert adapter.step(ctx).valve_percent == pytest.approx(40.0)
+    assert adapter.step(ctx).valve_percent == pytest.approx(40.0)
+    out = adapter.step(replace(ctx, window_open=True))
     assert out.valve_percent == 0.0
 
 
