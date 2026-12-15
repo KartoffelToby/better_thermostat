@@ -960,7 +960,7 @@ class TestSetupAlgorithmSensors:
             sensors = await _setup_algorithm_sensors(MagicMock(), _make_entry(), bt)
 
         unique_ids = [s.unique_id for s in sensors]
-        assert len(unique_ids) == 10
+        assert len(unique_ids) == 11
         assert len(set(unique_ids)) == len(unique_ids), unique_ids
 
     @pytest.mark.parametrize(

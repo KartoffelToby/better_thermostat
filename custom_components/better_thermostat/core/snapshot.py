@@ -85,7 +85,11 @@ class ObserverReading:
 
 @dataclass(frozen=True)
 class ThermalEvidence:
-    """Continuous shell-computed residual and observer evidence for anomaly gating."""
+    """Continuous shell-computed residual and observer evidence for anomaly gating.
+
+    ``room_rise_kelvin`` is how far the room stands above its average of the
+    last hours, ``None`` before the shell has an average.
+    """
 
     slope_residual_kelvin_per_min: float | None = None
     slope_residual_sigma_kelvin_per_min: float | None = None
@@ -96,6 +100,7 @@ class ThermalEvidence:
     # devices are not under control, and for the flush after either. Such a
     # residual keeps a loss from being suspected and proves nothing else.
     slope_measured: bool = True
+    room_rise_kelvin: float | None = None
 
 
 @dataclass(frozen=True)

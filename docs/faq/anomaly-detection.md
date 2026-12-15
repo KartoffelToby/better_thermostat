@@ -23,21 +23,21 @@ environmental anomalies without additional hardware sensors.
 
 ## Sensors
 
-Each anomaly has a binary sensor on the device: **Suspected open window**,
-**Sustained heat loss**, **No heat delivery** and **Valve stuck open**. A
-sensor is on while its anomaly is reported, so an automation can act on it.
-While **Anomaly Detection** is off the sensors are unavailable.
+Three anomalies have a binary sensor on the device: **Suspected open
+window**, **No heat delivery** and **Valve stuck open**. A sensor is on while
+its anomaly is reported, so an automation can act on it.
 
-The **Sustained heat loss detection** sensor says what the detector makes of
-the room while it reports nothing: whether it is monitoring, paused, or
-reading a loss it does not count because the room is above its target.
+The **Sustained heat loss** sensor shows the fourth anomaly as its state
+`detected`. While it reports nothing it says why: whether the detector is
+monitoring, paused, or reading a loss it does not count because the room is
+above its target. It exists only while at least one TRV of the device uses
+the MPC v2 calibration mode: only its observer can tell such a loss, so in
+another room it would never report.
 
-**Sustained heat loss** and **Sustained heat loss detection** exist only
-while at least one TRV of the device uses the MPC v2 calibration mode: only
-its observer can tell such a loss, so in another room they would never
-report.
+All four stand on the device's **Sensors** card. While **Anomaly
+Detection** is off they are unavailable.
 [Entities](/setup/entities/#anomalies) describes the binary sensors and their
-attributes, and [Sustained heat loss detection](/setup/entities/#sustained-heat-loss-detection)
+attributes, and [Sustained heat loss](/setup/entities/#sustained-heat-loss)
 every state of the sensor.
 
 ## Repair issues

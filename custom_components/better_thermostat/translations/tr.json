@@ -532,17 +532,8 @@
       }
     },
     "binary_sensor": {
-      "heat_source_detected": {
-        "name": "Ek bir ısı kaynağı algılandı"
-      },
-      "heat_loss_detected": {
-        "name": "Beklenmeyen ısı kaybı algılandı"
-      },
       "suspected_open_window": {
         "name": "Açık olduğundan şüphelenilen pencere"
-      },
-      "sustained_heat_loss": {
-        "name": "Sürekli ısı kaybı"
       },
       "no_heat_delivery": {
         "name": "Isı iletimi yok"
@@ -719,10 +710,10 @@
         "name": "Sıcaklık değişim hızı"
       },
       "heating_power": {
-        "name": "Isıtma gücü"
+        "name": "Öğrenilen ısınma hızı"
       },
       "heat_loss": {
-        "name": "Isı kaybı"
+        "name": "Öğrenilen soğuma hızı"
       },
       "virtual_temp": {
         "name": "Sanal sıcaklık"
@@ -758,13 +749,22 @@
         "name": "PID hatası"
       },
       "sustained_heat_loss_detection": {
-        "name": "Sürekli ısı kaybı algılama",
+        "name": "Sürekli ısı kaybı",
         "state": {
           "monitoring": "İzleniyor",
           "paused": "Duraklatıldı",
           "loss_above_target": "Kayıp görüldü, oda hedefin üzerinde",
+          "loss_after_warm_up": "Kayıp görüldü, oda yakın zamanda ısıtıldı",
           "checking": "Kontrol ediliyor",
           "detected": "Algılandı"
+        }
+      },
+      "unexplained_heat": {
+        "name": "Açıklanamayan ısı",
+        "state": {
+          "gain": "Ek ısı",
+          "balanced": "Dengeli",
+          "loss": "Ek kayıp"
         }
       },
       "target_change": {

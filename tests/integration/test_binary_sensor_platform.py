@@ -1,9 +1,10 @@
 """Every room has its anomaly sensors; the observer's exist where MPC v2 runs.
 
 The anomalies a room's TRVs and room sensor are enough to find have a binary
-sensor in every room. Three more report what the MPC v2 observer measures. A
-room on another calibration mode has no observer, so those would never report
-there and are not created.
+sensor in every room. Two sensors report what the MPC v2 observer measures:
+the sustained heat loss and the unexplained heat. A room on another
+calibration mode has no observer, so those would never report there and are
+not created.
 """
 
 from typing import Any, cast
@@ -28,18 +29,23 @@ from .conftest import (
 from .device_profiles import MPC_V2_VALVE_TRV
 
 ANOMALY_SENSORS = {"suspected_open_window", "no_heat_delivery", "valve_stuck_open"}
-OBSERVER_SENSORS = {"heat_source_detected", "heat_loss_detected", "sustained_heat_loss"}
+OBSERVER_SENSORS = {"sustained_heat_loss_detection", "unexplained_heat"}
 
 
-def _binary_sensor_keys(hass, entry) -> set[str | None]:
-    """Return the translation keys of the entry's binary sensors."""
+def _keys(hass, entry, domain: str) -> set[str | None]:
+    """Return the translation keys of the entry's entities of ``domain``."""
     return {
         reg_entry.translation_key
         for reg_entry in er.async_entries_for_config_entry(
             er.async_get(hass), entry.entry_id
         )
-        if reg_entry.domain == "binary_sensor"
+        if reg_entry.domain == domain
     }
+
+
+def _observer_sensor_keys(hass, entry) -> set[str | None]:
+    """Return the keys of the entry's sensors only the MPC v2 observer feeds."""
+    return _keys(hass, entry, "sensor") & OBSERVER_SENSORS
 
 
 async def _switch_calibration_mode(hass, entry, mode: CalibrationMode) -> None:
@@ -68,7 +74,8 @@ async def test_a_room_on_mpc_v2_has_the_observer_sensors_too(hass):
     await setup_entry(hass, entry)
     await wait_for_startup(hass, entry)
 
-    assert _binary_sensor_keys(hass, entry) == ANOMALY_SENSORS | OBSERVER_SENSORS
+    assert _keys(hass, entry, "binary_sensor") == ANOMALY_SENSORS
+    assert _observer_sensor_keys(hass, entry) == OBSERVER_SENSORS
 
 
 async def test_a_room_on_another_mode_has_the_anomaly_sensors_only(hass, fake_trv):
@@ -78,7 +85,8 @@ async def test_a_room_on_another_mode_has_the_anomaly_sensors_only(hass, fake_tr
     await setup_entry(hass, entry)
     await wait_for_startup(hass, entry)
 
-    assert _binary_sensor_keys(hass, entry) == ANOMALY_SENSORS
+    assert _keys(hass, entry, "binary_sensor") == ANOMALY_SENSORS
+    assert _observer_sensor_keys(hass, entry) == set()
 
 
 async def test_the_observer_sensors_follow_the_calibration_mode(hass):
@@ -94,10 +102,10 @@ async def test_the_observer_sensors_follow_the_calibration_mode(hass):
     await wait_for_startup(hass, entry)
 
     await _switch_calibration_mode(hass, entry, CalibrationMode.PID_CALIBRATION)
-    assert _binary_sensor_keys(hass, entry) == ANOMALY_SENSORS
+    assert _observer_sensor_keys(hass, entry) == set()
 
     await _switch_calibration_mode(hass, entry, CalibrationMode.MPC_V2_CALIBRATION)
-    assert _binary_sensor_keys(hass, entry) == ANOMALY_SENSORS | OBSERVER_SENSORS
+    assert _observer_sensor_keys(hass, entry) == OBSERVER_SENSORS
 
 
 def _entity_ids(hass, entry) -> dict[str | None, str]:
@@ -125,7 +133,7 @@ async def test_the_anomaly_entities_follow_the_detection_switch(hass):
     await hass.async_block_till_done()
 
     ids = _entity_ids(hass, entry)
-    problems = [ids[key] for key in sorted(ANOMALY_SENSORS | {"sustained_heat_loss"})]
+    problems = [ids[key] for key in sorted(ANOMALY_SENSORS)]
     detection = ids["sustained_heat_loss_detection"]
     switch = ids["anomaly_detection"]
 

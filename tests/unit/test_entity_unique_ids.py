@@ -19,11 +19,8 @@ from custom_components.better_thermostat import (
     switch as switch_platform,
 )
 from custom_components.better_thermostat.binary_sensor import (
-    BetterThermostatHeatLossBinarySensor,
-    BetterThermostatHeatSourceBinarySensor,
     BetterThermostatNoHeatDeliveryBinarySensor,
     BetterThermostatSuspectedOpenWindowBinarySensor,
-    BetterThermostatSustainedHeatLossBinarySensor,
     BetterThermostatValveStuckOpenBinarySensor,
 )
 from custom_components.better_thermostat.number import (
@@ -48,6 +45,7 @@ from custom_components.better_thermostat.sensor import (
     BetterThermostatPidOutputSensor,
     BetterThermostatSustainedHeatLossDetectionSensor,
     BetterThermostatTempSlopeSensor,
+    BetterThermostatUnexplainedHeatSensor,
     BetterThermostatVirtualTempSensor,
     _cleanup_pid_number_entities,
     _cleanup_pid_switch_entities,
@@ -127,10 +125,8 @@ def _bt_climate() -> ThermostatStandIn:
             BetterThermostatSustainedHeatLossDetectionSensor,
             "bt_1_sustained_heat_loss_detection",
         ),
-        (BetterThermostatHeatSourceBinarySensor, "bt_1_heat_source_detected"),
-        (BetterThermostatHeatLossBinarySensor, "bt_1_heat_loss_detected"),
+        (BetterThermostatUnexplainedHeatSensor, "bt_1_unexplained_heat"),
         (BetterThermostatSuspectedOpenWindowBinarySensor, "bt_1_suspected_open_window"),
-        (BetterThermostatSustainedHeatLossBinarySensor, "bt_1_sustained_heat_loss"),
         (BetterThermostatNoHeatDeliveryBinarySensor, "bt_1_no_heat_delivery"),
         (BetterThermostatValveStuckOpenBinarySensor, "bt_1_valve_stuck_open"),
     ],

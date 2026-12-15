@@ -48,6 +48,7 @@ DEFAULT_MIN_SIGMA_KELVIN_PER_MIN: Final[float] = 0.005
 DEFAULT_SOURCE_ON_KELVIN_PER_MIN: Final[float] = 0.005
 DEFAULT_SOURCE_OFF_KELVIN_PER_MIN: Final[float] = 0.002
 DEFAULT_BASELINE_TAU_SECONDS: Final[float] = 43_200.0
+DEFAULT_ROOM_AVERAGE_TAU_SECONDS: Final[float] = 21_600.0
 DEFAULT_TRV_MIN_DT_SECONDS: Final[float] = 30.0
 DEFAULT_TRV_TAU_SECONDS: Final[float] = 180.0
 DEFAULT_TRV_MAX_GAP_SECONDS: Final[float] = 1800.0
@@ -303,8 +304,13 @@ class AnomalyEvidenceTracker:
     trv_tau_seconds: float = DEFAULT_TRV_TAU_SECONDS
     trv_max_gap_seconds: float = DEFAULT_TRV_MAX_GAP_SECONDS
     innovation_hold_tau_seconds: float = DEFAULT_INNOVATION_HOLD_TAU_SECONDS
+    room_average_tau_seconds: float = DEFAULT_ROOM_AVERAGE_TAU_SECONDS
 
     _observer: _ObserverCache | None = field(default=None, init=False, repr=False)
+    _room_average_temperature: float | None = field(
+        default=None, init=False, repr=False
+    )
+    _room_average_monotonic: float | None = field(default=None, init=False, repr=False)
     _last_observer_room_temperature: float | None = field(
         default=None, init=False, repr=False
     )
@@ -338,6 +344,8 @@ class AnomalyEvidenceTracker:
     def reset(self) -> None:
         """Drop all accumulated evidence and return to the unarmed state."""
         self._observer = None
+        self._room_average_temperature = None
+        self._room_average_monotonic = None
         self._last_observer_room_temperature = None
         self._disturbance_baseline_kelvin_per_min = 0.0
         self._heat_source_active = False
@@ -772,8 +780,41 @@ class AnomalyEvidenceTracker:
             slope_residual_sigma_kelvin_per_min=self.residual_sigma_kelvin_per_min,
             observer=observer_reading,
             slope_measured=slope_measured,
+            room_rise_kelvin=(
+                None
+                if ref_temperature is None or self._room_average_temperature is None
+                else ref_temperature - self._room_average_temperature
+            ),
         )
         return evidence, trv_slopes
+
+    def _advance_room_average(self, snapshot: WorldSnapshot) -> None:
+        """Move the room's average of the last hours toward the committed reading.
+
+        The average is advanced whatever the contacts and blocks, so a room
+        that warms back after an open window stands above it as well.
+        """
+        room_temperature = (
+            snapshot.room_temperature_filtered
+            if snapshot.room_temperature_filtered is not None
+            else snapshot.room_temperature
+        )
+        if room_temperature is None:
+            return
+        now_monotonic = snapshot.now_monotonic
+        if (
+            self._room_average_temperature is None
+            or self._room_average_monotonic is None
+        ):
+            self._room_average_temperature = room_temperature
+            self._room_average_monotonic = now_monotonic
+            return
+        elapsed = max(0.0, now_monotonic - self._room_average_monotonic)
+        weight = 1.0 - math.exp(-elapsed / self.room_average_tau_seconds)
+        self._room_average_temperature += weight * (
+            room_temperature - self._room_average_temperature
+        )
+        self._room_average_monotonic = now_monotonic
 
     def commit_cycle(
         self,
@@ -806,6 +847,7 @@ class AnomalyEvidenceTracker:
             Whether any contact sensor is open or debouncing.
         """
         now_monotonic = snapshot.now_monotonic
+        self._advance_room_average(snapshot)
         self._last_anomaly_state = anomaly_state
         self._last_anomaly_detection = anomaly_detection
         self._last_now_monotonic = now_monotonic
@@ -975,6 +1017,7 @@ __all__ = [
     "DEFAULT_INNOVATION_HOLD_TAU_SECONDS",
     "DEFAULT_MIN_SIGMA_KELVIN_PER_MIN",
     "DEFAULT_RESIDUAL_TAU_SECONDS",
+    "DEFAULT_ROOM_AVERAGE_TAU_SECONDS",
     "DEFAULT_TRV_MAX_GAP_SECONDS",
     "DEFAULT_TRV_MIN_DT_SECONDS",
     "DEFAULT_TRV_TAU_SECONDS",

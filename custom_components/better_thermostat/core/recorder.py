@@ -344,6 +344,7 @@ def _thermal_evidence_of(raw: Json) -> ThermalEvidence | None:
         # Absent from a recording made before the flag existed, which only
         # ever held residuals read as measured.
         slope_measured=evidence.get("slope_measured") is not False,
+        room_rise_kelvin=_float_or_none(evidence.get("room_rise_kelvin")),
     )
 
 

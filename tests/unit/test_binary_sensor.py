@@ -1,7 +1,8 @@
-"""Tests for the binary sensors that report on the room's heat balance.
+"""Tests for the binary sensors that report the room's findings.
 
-Two report a source of heat the radiator does not explain, four an anomaly
-the anomaly region found.
+Three report an anomaly the anomaly region found. The source detection of
+the evidence tracker, which the unexplained heat sensor reads, is tested
+here too.
 """
 
 from __future__ import annotations
@@ -17,11 +18,8 @@ from custom_components.better_thermostat import (
     binary_sensor as binary_sensor_platform,
 )
 from custom_components.better_thermostat.binary_sensor import (
-    BetterThermostatHeatLossBinarySensor,
-    BetterThermostatHeatSourceBinarySensor,
     BetterThermostatNoHeatDeliveryBinarySensor,
     BetterThermostatSuspectedOpenWindowBinarySensor,
-    BetterThermostatSustainedHeatLossBinarySensor,
     BetterThermostatValveStuckOpenBinarySensor,
     async_setup_entry,
 )
@@ -142,59 +140,6 @@ class TestSourceDetection:
         assert tracker.cool_source_active is False
 
 
-class TestSourceBinarySensors:
-    """The sensors report what the tracker finds."""
-
-    def test_the_sensors_follow_the_tracker(self) -> None:
-        """Each sensor shows the source of its own kind."""
-        bt = _climate()
-        heat_source = BetterThermostatHeatSourceBinarySensor(bt)
-        heat_loss = BetterThermostatHeatLossBinarySensor(bt)
-
-        assert heat_source.is_on is False
-        assert heat_loss.is_on is False
-
-        _record(bt.anomaly_evidence, 0.006)
-        assert heat_source.is_on is True
-        assert heat_loss.is_on is False
-
-        _record(bt.anomaly_evidence, -0.006)
-        assert heat_source.is_on is False
-        assert heat_loss.is_on is True
-
-    def test_the_sensors_are_unavailable_without_an_observer_reading(self) -> None:
-        """Nothing measures the room, so nothing is known about it."""
-        bt = _climate()
-        sensor = BetterThermostatHeatSourceBinarySensor(bt)
-
-        assert sensor.available is False
-
-        _record(bt.anomaly_evidence, 0.0)
-        assert sensor.available is True
-
-    def test_a_stale_reading_leaves_the_sensor_unavailable(self) -> None:
-        """A reading that is too old no longer stands for the room."""
-        bt = _climate()
-        sensor = BetterThermostatHeatSourceBinarySensor(bt)
-
-        _record(bt.anomaly_evidence, 0.0, now_monotonic=1000.0)
-        assert sensor.available is True
-
-        bt.clock = MagicMock(monotonic=lambda: 1000.0 + 3600.0)
-        assert sensor.available is False
-
-    @pytest.mark.parametrize(
-        ("entity", "suffix"),
-        [
-            (BetterThermostatHeatSourceBinarySensor, "heat_source_detected"),
-            (BetterThermostatHeatLossBinarySensor, "heat_loss_detected"),
-        ],
-    )
-    def test_each_sensor_carries_its_own_unique_id(self, entity, suffix) -> None:
-        """The unique id follows the entity it belongs to."""
-        assert entity(_climate()).unique_id == f"bt_1_{suffix}"
-
-
 def _watched(anomaly: AnomalyState | None = None) -> ThermostatStandIn:
     """Build a thermostat stand-in whose anomaly detection is on."""
     bt = _climate()
@@ -213,10 +158,6 @@ class TestAnomalyBinarySensors:
             (
                 BetterThermostatSuspectedOpenWindowBinarySensor,
                 AnomalyState(rapid_loss=FOUND),
-            ),
-            (
-                BetterThermostatSustainedHeatLossBinarySensor,
-                AnomalyState(parasitic_loss=FOUND),
             ),
             (
                 BetterThermostatNoHeatDeliveryBinarySensor,
@@ -244,15 +185,14 @@ class TestAnomalyBinarySensors:
         assert entity(_watched(anomaly)).is_on is True
 
     def test_another_anomaly_leaves_the_sensor_off(self) -> None:
-        """A suspected window is no sustained heat loss."""
-        bt = _watched(AnomalyState(rapid_loss=FOUND))
-        assert BetterThermostatSustainedHeatLossBinarySensor(bt).is_on is False
+        """A sustained heat loss is no suspected window."""
+        bt = _watched(AnomalyState(parasitic_loss=FOUND))
+        assert BetterThermostatSuspectedOpenWindowBinarySensor(bt).is_on is False
 
     @pytest.mark.parametrize(
         "entity",
         [
             BetterThermostatSuspectedOpenWindowBinarySensor,
-            BetterThermostatSustainedHeatLossBinarySensor,
             BetterThermostatNoHeatDeliveryBinarySensor,
             BetterThermostatValveStuckOpenBinarySensor,
         ],
@@ -270,31 +210,13 @@ class TestAnomalyBinarySensors:
         watched._available = False
         assert entity(watched).available is False
 
-    @pytest.mark.parametrize(
-        ("entity", "anomaly_in"),
-        [
-            (
-                BetterThermostatSuspectedOpenWindowBinarySensor,
-                lambda slot: AnomalyState(rapid_loss=slot),
-            ),
-            (
-                BetterThermostatSustainedHeatLossBinarySensor,
-                lambda slot: AnomalyState(parasitic_loss=slot),
-            ),
-        ],
-        ids=["suspected_open_window", "sustained_heat_loss"],
-    )
     @pytest.mark.parametrize("phase", list(FaultPhase))
-    def test_a_room_wide_sensor_names_the_phase_of_its_detector(
-        self, entity, anomaly_in, phase
-    ) -> None:
+    def test_a_room_wide_sensor_names_the_phase_of_its_detector(self, phase) -> None:
         """The user sees whether a finding is suspected, recovering or expired."""
         slot = FaultSlot(phase=phase, since=50.0, active_since=10.0)
-        bt = _watched(anomaly_in(slot))
-        assert entity(bt).extra_state_attributes == {
-            "phase": phase.value,
-            "since": None,
-        }
+        bt = _watched(AnomalyState(rapid_loss=slot))
+        sensor = BetterThermostatSuspectedOpenWindowBinarySensor(bt)
+        assert sensor.extra_state_attributes == {"phase": phase.value, "since": None}
 
     def test_a_trv_sensor_names_the_trvs_it_is_about(self) -> None:
         """The user is told which radiator thermostat to look at."""
@@ -395,71 +317,9 @@ class TestPlatformSetup:
         add_entities.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_a_room_mpc_v2_controls_gets_every_sensor(self) -> None:
-        """The observer adds the sensors that only it can feed."""
-        sensors, claimed = await _set_up(_climate(CalibrationMode.MPC_V2_CALIBRATION))
-
-        assert [type(sensor) for sensor in sensors] == [
-            BetterThermostatSuspectedOpenWindowBinarySensor,
-            BetterThermostatNoHeatDeliveryBinarySensor,
-            BetterThermostatValveStuckOpenBinarySensor,
-            BetterThermostatSustainedHeatLossBinarySensor,
-            BetterThermostatHeatSourceBinarySensor,
-            BetterThermostatHeatLossBinarySensor,
-        ]
-        assert claimed == [
-            "bt_1_suspected_open_window",
-            "bt_1_no_heat_delivery",
-            "bt_1_valve_stuck_open",
-            "bt_1_sustained_heat_loss",
-            "bt_1_heat_source_detected",
-            "bt_1_heat_loss_detected",
-        ]
-
-    @pytest.mark.asyncio
-    async def test_one_trv_on_mpc_v2_is_enough(self) -> None:
-        """The observer runs for the room as soon as one of its TRVs uses it."""
-        sensors, _ = await _set_up(
-            _climate(
-                CalibrationMode.PID_CALIBRATION, CalibrationMode.MPC_V2_CALIBRATION
-            )
-        )
-
-        assert len(sensors) == 6
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        "modes",
-        [
-            (),
-            (CalibrationMode.MPC_CALIBRATION,),
-            (CalibrationMode.PID_CALIBRATION, CalibrationMode.DEFAULT),
-        ],
-    )
-    async def test_a_room_without_mpc_v2_gets_no_observer_sensors(self, modes) -> None:
-        """A room no observer measures gets the anomalies every room can have.
-
-        A sensor only the observer can feed would never report there. Its
-        registry entry is not claimed either, so the one a room left behind
-        when it stopped using MPC v2 is removed.
-        """
-        sensors, claimed = await _set_up(_climate(*modes))
-
-        assert [type(sensor) for sensor in sensors] == [
-            BetterThermostatSuspectedOpenWindowBinarySensor,
-            BetterThermostatNoHeatDeliveryBinarySensor,
-            BetterThermostatValveStuckOpenBinarySensor,
-        ]
-        assert claimed == [
-            "bt_1_suspected_open_window",
-            "bt_1_no_heat_delivery",
-            "bt_1_valve_stuck_open",
-        ]
-
-    @pytest.mark.asyncio
     async def test_a_sensor_follows_the_thermostat(self) -> None:
         """The sensor is published again whenever the thermostat reports."""
-        sensor = BetterThermostatHeatSourceBinarySensor(_climate())
+        sensor = BetterThermostatSuspectedOpenWindowBinarySensor(_watched())
 
         with patch.object(FollowsThermostat, "_follow_thermostat") as follow:
             await sensor.async_added_to_hass()
@@ -471,13 +331,12 @@ class TestPlatformSetup:
         bt = _climate()
         bt.device_info = {"name": "Living room"}
 
-        sensor = BetterThermostatHeatSourceBinarySensor(bt)
+        sensor = BetterThermostatSuspectedOpenWindowBinarySensor(bt)
         assert sensor.device_info == {"name": "Living room"}
 
     def test_an_unavailable_thermostat_leaves_the_sensor_unavailable(self) -> None:
         """Nothing the thermostat reports is worth showing then."""
-        bt = _climate()
+        bt = _watched()
         bt._available = False
-        _record(bt.anomaly_evidence, 0.006)
 
-        assert BetterThermostatHeatSourceBinarySensor(bt).available is False
+        assert BetterThermostatSuspectedOpenWindowBinarySensor(bt).available is False

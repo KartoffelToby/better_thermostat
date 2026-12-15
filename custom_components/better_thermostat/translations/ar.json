@@ -538,17 +538,8 @@
       }
     },
     "binary_sensor": {
-      "heat_source_detected": {
-        "name": "اكتُشف مصدر حرارة إضافي"
-      },
-      "heat_loss_detected": {
-        "name": "اكتُشف فقدان حرارة غير متوقع"
-      },
       "suspected_open_window": {
         "name": "نافذة يُشتبه أنها مفتوحة"
-      },
-      "sustained_heat_loss": {
-        "name": "فقدان حرارة مستمر"
       },
       "no_heat_delivery": {
         "name": "لا يصل أي إمداد حراري"
@@ -725,10 +716,10 @@
         "name": "معدل تغيّر درجة الحرارة"
       },
       "heating_power": {
-        "name": "قدرة التدفئة"
+        "name": "معدل التسخين المُتعلَّم"
       },
       "heat_loss": {
-        "name": "فقدان الحرارة"
+        "name": "معدل التبريد المُتعلَّم"
       },
       "virtual_temp": {
         "name": "درجة الحرارة الظاهرية"
@@ -764,13 +755,22 @@
         "name": "خطأ PID"
       },
       "sustained_heat_loss_detection": {
-        "name": "كشف فقدان الحرارة المستمر",
+        "name": "فقدان حرارة مستمر",
         "state": {
           "monitoring": "قيد المراقبة",
           "paused": "متوقف مؤقتًا",
           "loss_above_target": "رُصد فقدان، والغرفة فوق الهدف",
+          "loss_after_warm_up": "رُصد فقدان، والغرفة سُخّنت مؤخرًا",
           "checking": "قيد التحقق",
           "detected": "تم الكشف"
+        }
+      },
+      "unexplained_heat": {
+        "name": "حرارة غير مفسَّرة",
+        "state": {
+          "gain": "حرارة إضافية",
+          "balanced": "متوازن",
+          "loss": "فقدان إضافي"
         }
       },
       "target_change": {

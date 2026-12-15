@@ -49,8 +49,17 @@
           "monitoring": "mdi:shield-search",
           "paused": "mdi:pause-circle-outline",
           "loss_above_target": "mdi:thermometer-chevron-up",
+          "loss_after_warm_up": "mdi:home-thermometer",
           "checking": "mdi:timer-sand",
           "detected": "mdi:alert-circle-outline"
+        }
+      },
+      "unexplained_heat": {
+        "default": "mdi:scale-balance",
+        "state": {
+          "gain": "mdi:fire",
+          "balanced": "mdi:scale-balance",
+          "loss": "mdi:weather-windy"
         }
       },
       "target_change": {
@@ -74,32 +83,11 @@
       }
     },
     "binary_sensor": {
-      "heat_source_detected": {
-        "default": "mdi:fire",
-        "state": {
-          "on": "mdi:fire",
-          "off": "mdi:fire-off"
-        }
-      },
-      "heat_loss_detected": {
-        "default": "mdi:weather-windy",
-        "state": {
-          "on": "mdi:weather-windy",
-          "off": "mdi:weather-windy-variant"
-        }
-      },
       "suspected_open_window": {
         "default": "mdi:window-open-variant",
         "state": {
           "on": "mdi:window-open-variant",
           "off": "mdi:window-closed-variant"
-        }
-      },
-      "sustained_heat_loss": {
-        "default": "mdi:door-open",
-        "state": {
-          "on": "mdi:door-open",
-          "off": "mdi:door-closed"
         }
       },
       "no_heat_delivery": {

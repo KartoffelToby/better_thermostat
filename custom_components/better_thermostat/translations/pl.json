@@ -532,17 +532,8 @@
       }
     },
     "binary_sensor": {
-      "heat_source_detected": {
-        "name": "Wykryto dodatkowe źródło ciepła"
-      },
-      "heat_loss_detected": {
-        "name": "Wykryto nieoczekiwaną utratę ciepła"
-      },
       "suspected_open_window": {
         "name": "Podejrzenie otwartego okna"
-      },
-      "sustained_heat_loss": {
-        "name": "Utrzymująca się utrata ciepła"
       },
       "no_heat_delivery": {
         "name": "Brak dostarczania ciepła"
@@ -719,10 +710,10 @@
         "name": "Tempo zmian temperatury"
       },
       "heating_power": {
-        "name": "Moc grzewcza"
+        "name": "Wyuczone tempo nagrzewania"
       },
       "heat_loss": {
-        "name": "Straty ciepła"
+        "name": "Wyuczone tempo wychładzania"
       },
       "virtual_temp": {
         "name": "Temperatura wirtualna"
@@ -758,13 +749,22 @@
         "name": "Uchyb PID"
       },
       "sustained_heat_loss_detection": {
-        "name": "Wykrywanie utrzymującej się utraty ciepła",
+        "name": "Utrzymująca się utrata ciepła",
         "state": {
           "monitoring": "Monitorowanie",
           "paused": "Wstrzymano",
           "loss_above_target": "Utrata widoczna, pomieszczenie powyżej temperatury docelowej",
+          "loss_after_warm_up": "Utrata widoczna, pomieszczenie niedawno nagrzane",
           "checking": "Sprawdzanie",
           "detected": "Wykryto"
+        }
+      },
+      "unexplained_heat": {
+        "name": "Niewyjaśnione ciepło",
+        "state": {
+          "gain": "Dodatkowe ciepło",
+          "balanced": "Zrównoważone",
+          "loss": "Dodatkowa strata"
         }
       },
       "target_change": {

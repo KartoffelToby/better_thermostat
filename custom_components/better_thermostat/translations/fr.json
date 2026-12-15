@@ -532,17 +532,8 @@
       }
     },
     "binary_sensor": {
-      "heat_source_detected": {
-        "name": "Source de chaleur supplémentaire détectée"
-      },
-      "heat_loss_detected": {
-        "name": "Perte de chaleur inattendue détectée"
-      },
       "suspected_open_window": {
         "name": "Fenêtre suspectée ouverte"
-      },
-      "sustained_heat_loss": {
-        "name": "Perte de chaleur persistante"
       },
       "no_heat_delivery": {
         "name": "Aucun apport de chaleur"
@@ -719,10 +710,10 @@
         "name": "Variation de température"
       },
       "heating_power": {
-        "name": "Puissance de chauffage"
+        "name": "Vitesse de chauffe apprise"
       },
       "heat_loss": {
-        "name": "Perte de chaleur"
+        "name": "Vitesse de refroidissement apprise"
       },
       "virtual_temp": {
         "name": "Température virtuelle"
@@ -758,13 +749,22 @@
         "name": "Écart PID"
       },
       "sustained_heat_loss_detection": {
-        "name": "Détection de perte de chaleur persistante",
+        "name": "Perte de chaleur persistante",
         "state": {
           "monitoring": "Surveillance",
           "paused": "En pause",
           "loss_above_target": "Perte constatée, pièce au-dessus de la consigne",
+          "loss_after_warm_up": "Perte constatée, pièce réchauffée récemment",
           "checking": "Vérification",
           "detected": "Détectée"
+        }
+      },
+      "unexplained_heat": {
+        "name": "Chaleur inexpliquée",
+        "state": {
+          "gain": "Chaleur supplémentaire",
+          "balanced": "Équilibré",
+          "loss": "Perte supplémentaire"
         }
       },
       "target_change": {

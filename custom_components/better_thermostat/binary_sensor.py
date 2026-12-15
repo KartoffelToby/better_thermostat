@@ -1,15 +1,11 @@
 """Better Thermostat Binary Sensor Platform.
 
-The MPC v2 observer measures the heat flow the radiator does not explain: the
-sun through the window, a fireplace in the next room, a draught at the door.
-Two sensors turn that measurement into the statements a user can act on: an
-additional heat source is warming the room, or an unexpected heat loss is
-cooling it.
-
-Four more show the anomalies the anomaly region found, one sensor for each:
-a suspected open window, a sustained heat loss, no heat delivery and a valve
-stuck open. They say on the device what the ``anomalies`` attribute of the
-thermostat lists.
+The room's findings, one sensor each: a suspected open window, no heat
+delivery and a valve stuck open. They say on the device what the
+``anomalies`` attribute of the thermostat lists, and stand with the
+device's sensors because a user acts on them. The sustained heat loss is
+a sensor of its own on the sensor platform, which also says why its
+detector is silent.
 """
 
 from __future__ import annotations
@@ -22,7 +18,7 @@ from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
     BinarySensorEntity,
 )
-from homeassistant.const import EntityCategory, Platform
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
@@ -32,8 +28,7 @@ from . import BetterThermostatConfigEntry
 from .core.desired import AnomalyCode
 from .core.fsm.anomaly import FaultSlot, visible_codes as anomaly_visible_codes
 from .entity import FollowsThermostat, remove_unclaimed_registry_entries
-from .utils.const import CalibrationMode
-from .utils.helpers import async_normalize_bt_entity_ids, configured_calibration_mode
+from .utils.helpers import async_normalize_bt_entity_ids
 
 if TYPE_CHECKING:
     from .climate import BetterThermostat
@@ -49,14 +44,10 @@ async def async_setup_entry(
     entry: BetterThermostatConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up the sensors that have something to report on the room.
+    """Set up the room's findings; every room gets all three.
 
-    Every room gets the anomalies its TRVs and its room sensor are enough to
-    find. Only the MPC v2 observer feeds the heat source, the heat loss and
-    the sustained heat loss, so a room none of whose TRVs runs it gets none
-    of these; the registry entries such a room left behind are removed. A
-    change of the calibration mode reloads the entry, and this setup then
-    decides again.
+    The registry entries of sensors this platform no longer builds are
+    removed.
     """
     bt_climate = entry.runtime_data.climate
     if not bt_climate:
@@ -72,16 +63,6 @@ async def async_setup_entry(
         BetterThermostatNoHeatDeliveryBinarySensor(bt_climate),
         BetterThermostatValveStuckOpenBinarySensor(bt_climate),
     ]
-    if any(
-        configured_calibration_mode(trv.advanced) is CalibrationMode.MPC_V2_CALIBRATION
-        for trv in bt_climate.real_trvs.values()
-    ):
-        sensors += [
-            BetterThermostatSustainedHeatLossBinarySensor(bt_climate),
-            BetterThermostatHeatSourceBinarySensor(bt_climate),
-            BetterThermostatHeatLossBinarySensor(bt_climate),
-        ]
-
     remove_unclaimed_registry_entries(
         er.async_get(hass),
         entry,
@@ -97,7 +78,6 @@ class _BtBinarySensor(FollowsThermostat, BinarySensorEntity):
     """Base class for the binary sensors of a thermostat."""
 
     _attr_has_entity_name = True
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_should_poll = False
     _unique_id_suffix: str
 
@@ -117,56 +97,6 @@ class _BtBinarySensor(FollowsThermostat, BinarySensorEntity):
     def device_info(self) -> DeviceInfo:
         """Return the device info."""
         return self._bt_climate.device_info
-
-
-class _BtSourceBinarySensor(_BtBinarySensor):
-    """Base class for the sensors that report a source of heat in the room.
-
-    The observer's disturbance is measured against the room's own baseline,
-    so what the sensor reports is the heat flow that is there now and does
-    not belong to the room's usual behaviour. Without an observer reading
-    the sensor is unavailable: nothing measures the room, so nothing is
-    known about it.
-    """
-
-    @property
-    @override
-    def available(self) -> bool:
-        """Return whether an observer reading is there to report."""
-        if not self._bt_climate._available:
-            return False
-        return (
-            self._bt_climate.anomaly_evidence.fresh_observer_disturbance(
-                self._bt_climate.clock.monotonic()
-            )
-            is not None
-        )
-
-
-class BetterThermostatHeatSourceBinarySensor(_BtSourceBinarySensor):
-    """Sensor that reports a heat gain the radiator does not explain."""
-
-    _attr_translation_key = "heat_source_detected"
-    _unique_id_suffix = "heat_source_detected"
-
-    @property
-    @override
-    def is_on(self) -> bool:
-        """Return whether a heat source is warming the room."""
-        return self._bt_climate.anomaly_evidence.heat_source_active
-
-
-class BetterThermostatHeatLossBinarySensor(_BtSourceBinarySensor):
-    """Sensor that reports a heat loss the radiator does not explain."""
-
-    _attr_translation_key = "heat_loss_detected"
-    _unique_id_suffix = "heat_loss_detected"
-
-    @property
-    @override
-    def is_on(self) -> bool:
-        """Return whether a heat loss is cooling the room."""
-        return self._bt_climate.anomaly_evidence.cool_source_active
 
 
 class _BtAnomalyBinarySensor(_BtBinarySensor):
@@ -267,18 +197,6 @@ class BetterThermostatSuspectedOpenWindowBinarySensor(_BtRoomAnomalyBinarySensor
     @override
     def _slot(self) -> FaultSlot:
         return self._bt_climate.kernel_state.anomaly.rapid_loss
-
-
-class BetterThermostatSustainedHeatLossBinarySensor(_BtRoomAnomalyBinarySensor):
-    """Sensor that reports a steady extra heat loss, such as an open interior door."""
-
-    _attr_translation_key = "sustained_heat_loss"
-    _unique_id_suffix = "sustained_heat_loss"
-    _anomaly_code = AnomalyCode.SUSTAINED_PARASITIC_LOSS
-
-    @override
-    def _slot(self) -> FaultSlot:
-        return self._bt_climate.kernel_state.anomaly.parasitic_loss
 
 
 class BetterThermostatNoHeatDeliveryBinarySensor(_BtTrvAnomalyBinarySensor):

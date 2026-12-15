@@ -532,17 +532,8 @@
       }
     },
     "binary_sensor": {
-      "heat_source_detected": {
-        "name": "Zistený ďalší zdroj tepla"
-      },
-      "heat_loss_detected": {
-        "name": "Zistená neočakávaná tepelná strata"
-      },
       "suspected_open_window": {
         "name": "Podozrenie na otvorené okno"
-      },
-      "sustained_heat_loss": {
-        "name": "Pretrvávajúca tepelná strata"
       },
       "no_heat_delivery": {
         "name": "Žiadna dodávka tepla"
@@ -719,10 +710,10 @@
         "name": "Rýchlosť zmeny teploty"
       },
       "heating_power": {
-        "name": "Vykurovací výkon"
+        "name": "Naučená rýchlosť ohrevu"
       },
       "heat_loss": {
-        "name": "Tepelná strata"
+        "name": "Naučená rýchlosť chladnutia"
       },
       "virtual_temp": {
         "name": "Virtuálna teplota"
@@ -758,13 +749,22 @@
         "name": "Odchýlka PID"
       },
       "sustained_heat_loss_detection": {
-        "name": "Detekcia pretrvávajúcej tepelnej straty",
+        "name": "Pretrvávajúca tepelná strata",
         "state": {
           "monitoring": "Monitorovanie",
           "paused": "Pozastavené",
           "loss_above_target": "Strata zaznamenaná, miestnosť nad cieľovou teplotou",
+          "loss_after_warm_up": "Strata zaznamenaná, miestnosť nedávno vykúrená",
           "checking": "Kontroluje sa",
           "detected": "Zistené"
+        }
+      },
+      "unexplained_heat": {
+        "name": "Nevysvetlené teplo",
+        "state": {
+          "gain": "Dodatočné teplo",
+          "balanced": "Vyrovnané",
+          "loss": "Dodatočná strata"
         }
       },
       "target_change": {

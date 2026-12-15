@@ -532,17 +532,8 @@
       }
     },
     "binary_sensor": {
-      "heat_source_detected": {
-        "name": "Zusätzliche Wärmequelle erkannt"
-      },
-      "heat_loss_detected": {
-        "name": "Unerwarteter Wärmeverlust erkannt"
-      },
       "suspected_open_window": {
         "name": "Vermutetes offenes Fenster"
-      },
-      "sustained_heat_loss": {
-        "name": "Anhaltender Wärmeverlust"
       },
       "no_heat_delivery": {
         "name": "Keine Heizwirkung"
@@ -719,10 +710,10 @@
         "name": "Temperaturänderung"
       },
       "heating_power": {
-        "name": "Heizleistung"
+        "name": "Gelernte Aufheizrate"
       },
       "heat_loss": {
-        "name": "Wärmeverlust"
+        "name": "Gelernte Abkühlrate"
       },
       "virtual_temp": {
         "name": "Virtuelle Temperatur"
@@ -758,13 +749,22 @@
         "name": "PID-Abweichung"
       },
       "sustained_heat_loss_detection": {
-        "name": "Erkennung von anhaltendem Wärmeverlust",
+        "name": "Anhaltender Wärmeverlust",
         "state": {
           "monitoring": "Überwacht",
           "paused": "Pausiert",
           "loss_above_target": "Verlust gesehen, Raum über Soll",
+          "loss_after_warm_up": "Verlust gesehen, Raum kürzlich aufgeheizt",
           "checking": "Wird geprüft",
           "detected": "Erkannt"
+        }
+      },
+      "unexplained_heat": {
+        "name": "Fremdwärme",
+        "state": {
+          "gain": "Zusätzliche Wärme",
+          "balanced": "Ausgeglichen",
+          "loss": "Zusätzlicher Verlust"
         }
       },
       "target_change": {

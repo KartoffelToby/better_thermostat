@@ -538,17 +538,8 @@
       }
     },
     "binary_sensor": {
-      "heat_source_detected": {
-        "name": "检测到额外热源"
-      },
-      "heat_loss_detected": {
-        "name": "检测到异常热损失"
-      },
       "suspected_open_window": {
         "name": "疑似窗户打开"
-      },
-      "sustained_heat_loss": {
-        "name": "持续热损失"
       },
       "no_heat_delivery": {
         "name": "无供暖输出"
@@ -725,10 +716,10 @@
         "name": "温度斜率"
       },
       "heating_power": {
-        "name": "供暖功率"
+        "name": "学习到的升温速率"
       },
       "heat_loss": {
-        "name": "热损失"
+        "name": "学习到的降温速率"
       },
       "virtual_temp": {
         "name": "虚拟温度"
@@ -764,13 +755,22 @@
         "name": "PID 误差"
       },
       "sustained_heat_loss_detection": {
-        "name": "持续热损失检测",
+        "name": "持续热损失",
         "state": {
           "monitoring": "监测中",
           "paused": "已暂停",
           "loss_above_target": "发现热损失，室温高于目标",
+          "loss_after_warm_up": "发现热损失，房间刚升温",
           "checking": "检查中",
           "detected": "已检测到"
+        }
+      },
+      "unexplained_heat": {
+        "name": "无法解释的热量",
+        "state": {
+          "gain": "额外热量",
+          "balanced": "平衡",
+          "loss": "额外损失"
         }
       },
       "target_change": {

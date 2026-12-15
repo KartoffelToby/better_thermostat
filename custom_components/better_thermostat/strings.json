@@ -538,17 +538,8 @@
       }
     },
     "binary_sensor": {
-      "heat_source_detected": {
-        "name": "Additional heat source detected"
-      },
-      "heat_loss_detected": {
-        "name": "Unexpected heat loss detected"
-      },
       "suspected_open_window": {
         "name": "Suspected open window"
-      },
-      "sustained_heat_loss": {
-        "name": "Sustained heat loss"
       },
       "no_heat_delivery": {
         "name": "No heat delivery"
@@ -725,10 +716,10 @@
         "name": "Temperature Slope"
       },
       "heating_power": {
-        "name": "Heating Power"
+        "name": "Learned heating rate"
       },
       "heat_loss": {
-        "name": "Heat Loss"
+        "name": "Learned cooling rate"
       },
       "virtual_temp": {
         "name": "Virtual Temperature"
@@ -764,13 +755,22 @@
         "name": "PID Error"
       },
       "sustained_heat_loss_detection": {
-        "name": "Sustained heat loss detection",
+        "name": "Sustained heat loss",
         "state": {
           "monitoring": "Monitoring",
           "paused": "Paused",
           "loss_above_target": "Loss seen, room above target",
+          "loss_after_warm_up": "Loss seen, room warmed up recently",
           "checking": "Checking",
           "detected": "Detected"
+        }
+      },
+      "unexplained_heat": {
+        "name": "Unexplained heat",
+        "state": {
+          "gain": "Additional heat",
+          "balanced": "Balanced",
+          "loss": "Additional loss"
         }
       },
       "target_change": {

@@ -737,6 +737,7 @@ class TestRoundtripCompleteness:
             "expected_passive_slope_kelvin_per_min": -0.02,
             "observer": ObserverReading(**observer_kwargs),
             "slope_measured": False,
+            "room_rise_kelvin": 1.25,
         }
         assert set(thermal_evidence_kwargs) == {f.name for f in fields(ThermalEvidence)}
 

@@ -207,6 +207,7 @@ async def _setup_algorithm_sensors(
                 BetterThermostatMpcV2PredictedDisturbanceSensor(bt_climate),
                 BetterThermostatMpcV2RoomTimeConstantSensor(bt_climate),
                 BetterThermostatSustainedHeatLossDetectionSensor(bt_climate),
+                BetterThermostatUnexplainedHeatSensor(bt_climate),
             ],
         )
         algorithm_sensors.extend(mpc_v2_sensors)
@@ -698,7 +699,8 @@ class _BtSensorBase(SensorEntity):
     """Base class for all Better Thermostat sensors.
 
     Every sensor reports what the thermostat computes; the room is read and
-    controlled through the climate entity, so the sensors are diagnostics.
+    controlled through the climate entity, so a sensor is a diagnostic
+    unless it is a finding a user acts on.
     """
 
     _attr_has_entity_name = True
@@ -1091,10 +1093,12 @@ class BetterThermostatSustainedHeatLossDetectionSensor(
 
     Only the MPC v2 observer feeds the detector, so the sensor exists for
     the rooms MPC v2 controls. While anomaly detection is off nothing
-    watches the room and the sensor is unavailable.
+    watches the room and the sensor is unavailable. It is the room's
+    sustained heat loss finding, so it stands with the device's sensors.
     """
 
     _attr_translation_key = "sustained_heat_loss_detection"
+    _attr_entity_category = None
     _unique_id_suffix = "sustained_heat_loss_detection"
     _attr_state_class = None
     _attr_options = [watch.value for watch in ParasiticLossWatch]
@@ -1133,6 +1137,57 @@ class BetterThermostatSustainedHeatLossDetectionSensor(
         """Return the watch of the last committed cycle."""
         watch = self._bt_climate.anomaly_evidence.parasitic_loss_watch
         return None if watch is None else watch.value
+
+
+class BetterThermostatUnexplainedHeatSensor(_BtSensorBase, FollowsThermostat):
+    """Sensor that names the heat flow the radiator does not explain.
+
+    The MPC v2 observer measures it against the room's own baseline: extra
+    heat such as sun or a fireplace, a balanced room, or extra loss such as
+    a draught. It is a momentary reading, not a finding. Without a fresh
+    observer reading nothing is known about the room and the sensor is
+    unavailable.
+    """
+
+    _attr_translation_key = "unexplained_heat"
+    _unique_id_suffix = "unexplained_heat"
+    _attr_state_class = None
+    _attr_options = ["gain", "balanced", "loss"]
+
+    @property
+    @override
+    def device_class(self) -> SensorDeviceClass:
+        """Return the enumeration device class."""
+        return SensorDeviceClass.ENUM
+
+    @override
+    async def async_added_to_hass(self) -> None:
+        """Follow the thermostat, whose announcements carry each observer reading."""
+        self._follow_thermostat()
+
+    @property
+    @override
+    def available(self) -> bool:
+        """Return whether a fresh observer reading is there to name."""
+        if not self._bt_climate._available:
+            return False
+        return (
+            self._bt_climate.anomaly_evidence.fresh_observer_disturbance(
+                self._bt_climate.clock.monotonic()
+            )
+            is not None
+        )
+
+    @property
+    @override
+    def native_value(self) -> str:
+        """Return which side of the room's baseline the reading is on."""
+        evidence = self._bt_climate.anomaly_evidence
+        if evidence.heat_source_active:
+            return "gain"
+        if evidence.cool_source_active:
+            return "loss"
+        return "balanced"
 
 
 class BetterThermostatPidOutputSensor(_BtPidSensorBase):
@@ -1319,6 +1374,7 @@ class BetterThermostatTrvStatusSensor(_BtSensorBase):
     """
 
     _attr_translation_key = "trv_status"
+    _attr_entity_category = None
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_state_class = None
     _attr_options = list(_TRV_STATUSES)

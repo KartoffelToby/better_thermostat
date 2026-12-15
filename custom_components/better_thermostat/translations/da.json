@@ -532,17 +532,8 @@
       }
     },
     "binary_sensor": {
-      "heat_source_detected": {
-        "name": "Yderligere varmekilde registreret"
-      },
-      "heat_loss_detected": {
-        "name": "Uventet varmetab registreret"
-      },
       "suspected_open_window": {
         "name": "Mistænkt åbent vindue"
-      },
-      "sustained_heat_loss": {
-        "name": "Vedvarende varmetab"
       },
       "no_heat_delivery": {
         "name": "Ingen varmetilførsel"
@@ -719,10 +710,10 @@
         "name": "Temperaturændring"
       },
       "heating_power": {
-        "name": "Varmeydelse"
+        "name": "Lært opvarmningshastighed"
       },
       "heat_loss": {
-        "name": "Varmetab"
+        "name": "Lært afkølingshastighed"
       },
       "virtual_temp": {
         "name": "Virtuel temperatur"
@@ -758,13 +749,22 @@
         "name": "MPC v2-forudsagt forstyrrelse"
       },
       "sustained_heat_loss_detection": {
-        "name": "Registrering af vedvarende varmetab",
+        "name": "Vedvarende varmetab",
         "state": {
           "monitoring": "Overvåger",
           "paused": "Sat på pause",
           "loss_above_target": "Tab set, rum over måltemperatur",
+          "loss_after_warm_up": "Tab set, rum varmet op for nylig",
           "checking": "Kontrollerer",
           "detected": "Registreret"
+        }
+      },
+      "unexplained_heat": {
+        "name": "Uforklaret varme",
+        "state": {
+          "gain": "Ekstra varme",
+          "balanced": "I balance",
+          "loss": "Ekstra varmetab"
         }
       },
       "target_change": {

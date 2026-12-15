@@ -51,6 +51,7 @@ class ParasiticLossWatch(StrEnum):
     MONITORING = "monitoring"
     PAUSED = "paused"
     LOSS_ABOVE_TARGET = "loss_above_target"
+    LOSS_AFTER_WARM_UP = "loss_after_warm_up"
     CHECKING = "checking"
     DETECTED = "detected"
 
@@ -141,6 +142,7 @@ class AnomalyParams:
     parasitic_liveness_seconds: float = 86_400.0
     parasitic_after_rapid_cooldown_seconds: float = 900.0
     parasitic_onset_max_room_excess_kelvin: float = 0.1
+    parasitic_onset_max_room_rise_kelvin: float = 0.3
     no_heat_min_deficit_kelvin: float = 0.5
     no_heat_min_valve_percent: float = 50.0
     no_heat_min_setpoint_lead_kelvin: float = 2.0
@@ -412,20 +414,39 @@ def _above_parasitic_onset_limit(
     )
 
 
+def _warmed_up_recently(snapshot: WorldSnapshot, params: AnomalyParams) -> bool:
+    """Return whether the room stands well above its average of the last hours.
+
+    Its walls then still take up heat, which the observer's model of room air
+    and radiator reads as a loss.
+    """
+    evidence = snapshot.thermal_evidence
+    return (
+        evidence is not None
+        and evidence.room_rise_kelvin is not None
+        and evidence.room_rise_kelvin > params.parasitic_onset_max_room_rise_kelvin
+    )
+
+
 def _parasitic_loss_signature(
     slot: FaultSlot,
     snapshot: WorldSnapshot,
     observer: ObserverReading,
     params: AnomalyParams,
 ) -> bool:
-    """Return whether the observer reads a sustained loss in a readable room."""
+    """Return whether the observer reads a sustained loss in a readable room.
+
+    The observer has to read heat leaving the room: a gain that fades below
+    the slow baseline is no loss, however far it falls.
+    """
     disturbance_shift = (
         observer.disturbance_kelvin_per_min
         - observer.disturbance_baseline_kelvin_per_min
     )
-    negative_disturbance = (
+    heat_leaving = observer.disturbance_kelvin_per_min < 0.0
+    negative_disturbance = heat_leaving and (
         disturbance_shift <= -params.parasitic_loss_kelvin_per_min
-        or (observer.disturbance_at_bound and observer.disturbance_kelvin_per_min < 0.0)
+        or observer.disturbance_at_bound
     )
     if not negative_disturbance:
         return False
@@ -466,7 +487,10 @@ def _parasitic_loss_evidence(
     # restarting the dwell. A loss already found stays until the observer's
     # evidence ends it, so an open door the heating makes up for keeps
     # holding learning.
-    if not slot.is_visible and _above_parasitic_onset_limit(snapshot, params):
+    if not slot.is_visible and (
+        _above_parasitic_onset_limit(snapshot, params)
+        or _warmed_up_recently(snapshot, params)
+    ):
         return False
     return _parasitic_loss_signature(slot, snapshot, observer, params)
 
@@ -525,6 +549,10 @@ def parasitic_loss_watch(
         slot, snapshot, observer, params
     ):
         return ParasiticLossWatch.LOSS_ABOVE_TARGET
+    if _warmed_up_recently(snapshot, params) and _parasitic_loss_signature(
+        slot, snapshot, observer, params
+    ):
+        return ParasiticLossWatch.LOSS_AFTER_WARM_UP
     return ParasiticLossWatch.MONITORING
 
 

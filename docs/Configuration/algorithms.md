@@ -121,12 +121,12 @@ Still unsure? Run the **[Interactive Configurator](/setup/configurator/)** for a
 - **In plain English:** Measures how fast *your specific room* actually warms up and cools down, then scales how wide it opens the radiator based on your room's thermal speed. *(Despite `(AI)` in the name, everything runs locally using transparent math—no cloud and no LLM.)*
 - **How it works (concrete numbers):**
   Over normal heating and cooling phases, Better Thermostat tracks two diagnostic sensors on your device:
-  - **`Heating Power`** (`0.005` to `0.2` °C/min, starting at `0.01`): how quickly the room warms when the radiator is hot.
-  - **`Heat Loss`**: how quickly the room cools when heating is idle.
+  - **`Learned heating rate`** (`0.005` to `0.2` °C/min, starting at `0.01`): how quickly the room warms when the radiator is hot.
+  - **`Learned cooling rate`**: how quickly the room cools when heating is idle.
 
   Look at how differently `(AI) Time Based` opens the valve when your room is **`0.3 °C` below target**:
 
-  | Room behavior | Learned `Heating Power` | Resulting valve demand at `0.3 °C` below target | Why? |
+  | Room behavior | `Learned heating rate` | Resulting valve demand at `0.3 °C` below target | Why? |
   |---|---|---|---|
   | Fast room / big radiator | `0.02 °C/min` | **~25 %** | Prevents overshooting a quick-heating room |
   | Average room (initial default) | `0.01 °C/min` | **~47 %** | Balanced mid-opening |

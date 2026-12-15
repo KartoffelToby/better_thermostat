@@ -185,10 +185,23 @@ the dwell. A loss already found stays until the observer's evidence
 ends it, so an open door the heating makes up for keeps holding
 learning.
 
+Nor is a loss suspected in a room more than 0.3 K above its average of
+the last six hours, which the shell reports as
+`ThermalEvidence.room_rise_kelvin`. After a warm-up the walls take up
+heat for hours; a door opened in a held room cools it below that
+average instead. The guard holds off a new suspicion only, as the
+target guard does.
+
+The signature also needs the observer to read heat leaving the room: a
+negative disturbance, not only one below the baseline. The baseline
+follows the room over twelve hours, so a gain that fades faster, as the
+observer converges after a start, falls below it while heat still
+enters the room.
+
 A detector that reports nothing is reading a room without a loss, not
 reading the room, or reading a loss it does not count. `parasitic_loss_watch`
 tells the three apart from the state `step` returned, and the shell
-publishes its value as the **Sustained heat loss detection** sensor.
+publishes its value as the **Sustained heat loss** sensor.
 
 The shell reads the room's slope under every block that only shuts the
 valves (`hvac_off`, `no_call_for_heat`, `suspected_window`), so a
