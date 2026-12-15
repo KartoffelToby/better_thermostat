@@ -110,8 +110,8 @@ class BudgetRetry:
     task : asyncio.Task[None]
         The task sleeping until then
     origin : Context | None
-        The context of the latest cycle whose write waits for it; the
-        follow-up cycle answers that cycle's cause.
+        The cause of the latest cycle whose write waits for it and that
+        answered one; the follow-up cycle answers that cause.
     """
 
     due_at: float
@@ -228,14 +228,16 @@ class Trv:
     # bounds how long it is kept out before it is driven on defaults the way
     # startup drives a TRV whose step failed.
     failed_initialization_attempts: int = 0
-    # When the TRV, and the offset entity whose reset could not be sent,
-    # last updated their states as of the attempt that left the TRV
-    # awaiting: (entity id, last updated) per entity, None for an entity
-    # without a state. Empty unless the last attempt was held back that
-    # way. The TRV is not tried again while all of them are unchanged.
+    # When the TRV, and the offset entity whose reset could not be sent with
+    # the TRV's remote-sensing sensor, last updated their states as of the
+    # attempt that left the TRV awaiting: (entity id, last updated) per
+    # entity, None for an entity without a state. Empty unless the last
+    # attempt was held back that way, and emptied when the TRV is taken
+    # back. The TRV is not tried again while all of them are unchanged.
     initialization_held_back_on: tuple[tuple[str, datetime | None], ...] = ()
     # Stops the listener that looks for the TRV again once that offset
-    # entity is available; None while no such listener runs.
+    # entity is available or that sensor changes; None while no such
+    # listener runs.
     stop_offset_return_watch: Callable[[], None] | None = None
 
     # -- Write tracking ----------------------------------------------------
@@ -433,6 +435,25 @@ class Trv:
     # quirk module it belongs to, is named in QuirkScratchpad.
     extra: QuirkScratchpad = field(default_factory=QuirkScratchpad)
 
+    # -- Command listeners ---------------------------------------------------
+    # Write watchdogs waiting on this TRV; each is told when a newer command
+    # replaces the one it watches.
+    command_listeners: set[Callable[[], None]] = field(
+        default_factory=set, repr=False, compare=False
+    )
+
+    def subscribe_command_moved(
+        self, listener: Callable[[], None]
+    ) -> Callable[[], None]:
+        """Call ``listener`` whenever a newer command goes out; return the unsubscribe."""
+        self.command_listeners.add(listener)
+        return lambda: self.command_listeners.discard(listener)
+
+    def announce_command_moved(self) -> None:
+        """Tell every waiting watchdog that a newer command went out."""
+        for listener in list(self.command_listeners):
+            listener()
+
     @property
     def budget_retry_pending(self) -> bool:
         """Whether a follow-up control cycle is scheduled for a deferred write."""
@@ -542,6 +563,7 @@ class Trv:
         write_id = self._next_setpoint_id()
         self.last_setpoint_write_id = write_id
         self._append_pending_setpoint(value, write_id)
+        self.announce_command_moved()
         return write_id
 
     def remember_setpoint_echo(self, value: float) -> None:

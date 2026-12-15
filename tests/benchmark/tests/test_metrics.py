@@ -12,6 +12,7 @@ from tests.benchmark.metrics import (
     TimeSeries,
     _compute_total_valve_travel,
     compute_metrics,
+    valve_state,
 )
 
 
@@ -551,3 +552,26 @@ def test_valve_travel_counts_each_trv_of_a_group() -> None:
 
     assert _compute_total_valve_travel(series) == pytest.approx(20.0)
     assert _compute_total_valve_travel(series.window(0.0, 60.0)) == pytest.approx(20.0)
+
+
+def test_valve_state_carries_the_held_position_and_the_radio_command() -> None:
+    """A span that follows another counts starts and writes from where it ended."""
+    first = _valve_series([30.0, 35.0], radio=[30.0, 35.0], held=[(30.0,), (35.0,)])
+    state = valve_state(first)
+    assert state.held_per_trv == (35.0,)
+    assert state.last_sent == (35.0,)
+    same = _valve_series([35.0, 35.0], radio=[35.0, 35.0], held=[(35.0,), (35.0,)])
+    moved = _valve_series([40.0, 40.0], radio=[40.0, 40.0], held=[(40.0,), (40.0,)])
+    assert compute_metrics(same, 0.0, before=state).motor_start_count == 0
+    assert compute_metrics(same, 0.0, before=state).radio_write_count == 0
+    assert compute_metrics(moved, 0.0, before=state).motor_start_count == 1
+    assert compute_metrics(moved, 0.0, before=state).radio_write_count == 1
+
+
+def test_valve_state_of_a_run_without_radio_commands_sends_none() -> None:
+    """The offset modes record no radio command, before or after a span."""
+    state = valve_state(_valve_series([30.0, 35.0]))
+    assert state.last_sent == ()
+    after = compute_metrics(_valve_series([35.0, 40.0]), 0.0, before=state)
+    assert math.isnan(after.radio_write_count)
+    assert after.motor_start_count == 1

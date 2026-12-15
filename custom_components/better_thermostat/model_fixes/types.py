@@ -356,12 +356,22 @@ class OffsetResetNotSentError(Exception):
     observed_at : datetime | None
         When the unavailable state the reset was dropped for was last
         updated; None when it is not known.
+    remote_sensing_read : tuple[str, datetime | None] | None
+        The TRV's remote-sensing sensor and when the state the tweak read
+        before the reset was last updated, None for a sensor without a
+        state. None when the tweak read no such sensor.
     """
 
-    def __init__(self, entity_id: str, observed_at: datetime | None = None) -> None:
+    def __init__(
+        self,
+        entity_id: str,
+        observed_at: datetime | None = None,
+        remote_sensing_read: tuple[str, datetime | None] | None = None,
+    ) -> None:
         super().__init__(entity_id)
         self.entity_id = entity_id
         self.observed_at = observed_at
+        self.remote_sensing_read = remote_sensing_read
 
 
 @runtime_checkable

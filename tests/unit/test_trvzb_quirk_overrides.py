@@ -19,9 +19,16 @@ from tests.factories import (
     make_registry_entry,
     release_device,
     trv_record,
+    wall_clock_wait,
 )
 
 quirk = importlib.import_module("custom_components.better_thermostat.model_fixes.TRVZB")
+
+
+@pytest.fixture(autouse=True)
+def _bump_delay_on_the_wall_clock(monkeypatch):
+    """Run the bump delay on the event loop; the mocked hass runs no timer."""
+    monkeypatch.setattr(quirk, "wait_for_ha_timer", wall_clock_wait)
 
 
 def _make_self():
@@ -1189,7 +1196,12 @@ class TestTheDeferredValveWrite:
 
         assert trv_state.last_valve_percent is None
         assert controlling._valve_repeat_readback(mock_self, ENTITY, 5) is None
-        warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+        # The quirk's own warnings: asyncio adds one for a slow step.
+        warnings = [
+            r
+            for r in caplog.records
+            if r.levelname == "WARNING" and r.name == quirk.__name__
+        ]
         assert len(warnings) == 1
         assert "did not reach" in warnings[0].getMessage()
 

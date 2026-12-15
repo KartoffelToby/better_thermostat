@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from dataclasses import fields
 import json
+import math
 from pathlib import Path
-import pickle
 import subprocess
 import sys
 
@@ -152,7 +152,7 @@ def test_no_key_covers_the_scoring() -> None:
         assert cell_cache.BENCHMARK_DIR / "reporter.py" in files
 
 
-def test_a_stored_run_carries_no_score() -> None:
+def test_a_stored_run_carries_no_score(tmp_path: Path) -> None:
     """What the cache stores is the run's metrics; no object of the scoring is in it.
 
     The scoring may stay out of every key only while this holds: a stored
@@ -163,14 +163,25 @@ def test_a_stored_run_carries_no_score() -> None:
         runner._Cell(label, "S07_outdoor_step_cold", room, 0, False, (), 60.0, False)
         for label in (runner.ORACLE, "pid", "default", "pid+indirect_tado")
     ]
+    score_fields = {f.name for f in fields(DimensionScores)}
     for cell in cells:
         result = runner._run_cell(cell)
         assert type(result) is ScenarioResult
         assert {f.name for f in fields(result)} == {"controller", "scenario", "metrics"}
         assert type(result.metrics) is MetricValues
-        payload = pickle.dumps(result, protocol=pickle.HIGHEST_PROTOCOL)
-        assert b"tests.benchmark.scoring" not in payload
-        assert b"DimensionScores" not in payload
+        cache = CellCache(tmp_path)
+        cache.put(cell, result, reference=False)
+        entry = json.loads(cache._path(cell, reference=False).read_text())
+        assert set(entry) == {"format", "result"}
+        assert set(entry["result"]) == {"controller", "scenario", "metrics"}
+        assert set(entry["result"]["metrics"]) == {f.name for f in fields(MetricValues)}
+        assert not set(entry["result"]["metrics"]) & score_fields
+        stored = cache.get(cell, reference=False, result_type=ScenarioResult)
+        assert stored is not None
+        assert stored.metrics.radio_write_count == result.metrics.radio_write_count or (
+            math.isnan(stored.metrics.radio_write_count)
+            and math.isnan(result.metrics.radio_write_count)
+        )
 
 
 def test_no_metric_is_a_score() -> None:

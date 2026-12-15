@@ -275,6 +275,8 @@ class _Outlook:
     # State change at each block's end per unit of heat in each block.
     gain: FloatArray
     setpoint: FloatArray
+    # The flow temperature of each block's last step and of its first:
+    # every simulator step takes the flow at its start.
     flow_end: FloatArray
     flow_start: FloatArray
     idle: BoolArray
@@ -795,7 +797,7 @@ class IdealOracleAdapter:
             free=free,
             gain=self._per_heat(self._between, g),
             setpoint=timeline.setpoint[ends],
-            flow_end=timeline.flow_temperature[ends],
+            flow_end=timeline.flow_temperature[ends - 1],
             flow_start=timeline.flow_temperature[starts],
             idle=idle,
             scored=timeline.scored[ends],
@@ -975,24 +977,30 @@ class IdealOracleAdapter:
         heat_rows: list[FloatArray] = []
         heat_upper_rows: list[FloatArray] = []
         heat_lower_rows: list[FloatArray] = []
-        # heat_b <= gain * (T_water - T_rad) at each block's end and, after
-        # the first, its start. A radiator left hotter than the flow, as
-        # under a sun held for the whole horizon, takes no heat: zero, not
-        # a bound nothing could meet.
-        for j in range(count):
-            heat_rows.append(gain[j] * gains[:, :, j] + select[j])
-            heat_upper_rows.append(
-                gain[j] * np.maximum(outlook.flow_end - rad_free[:, j], 0.0)
-            )
-        for j in range(count):
-            heat_rows.append(gain[j] * gains[:-1, :, j] + select[j][1:])
-            heat_upper_rows.append(
-                gain[j] * np.maximum(outlook.flow_start[1:] - rad_free[:-1, j], 0.0)
-            )
-        heat_lower_rows = [np.full(len(u), -_INF) for u in heat_upper_rows]
         heat_upper = np.full((n, count), _INF)
         heat_upper[0] = np.maximum(0.0, gain * (outlook.flow_start[0] - x0[:count]))
         heat_upper[outlook.idle] = 0.0
+        # heat_b <= gain * (T_water - T_rad) at each block's end and, after
+        # the first, its start. A radiator that is at or above the flow
+        # there without any heat input, as after the flow turns cold or
+        # under a sun held for the whole horizon, takes no heat in that
+        # block: its heat is zero, and the row is left out, which would
+        # hold the heat of every earlier block to zero with it.
+        for j in range(count):
+            warm = outlook.flow_end > rad_free[:, j]
+            heat_rows.append((gain[j] * gains[:, :, j] + select[j])[warm])
+            heat_upper_rows.append(
+                gain[j] * (outlook.flow_end[warm] - rad_free[warm, j])
+            )
+            heat_upper[~warm, j] = 0.0
+        for j in range(count):
+            warm = outlook.flow_start[1:] > rad_free[:-1, j]
+            heat_rows.append((gain[j] * gains[:-1, :, j] + select[j][1:])[warm])
+            heat_upper_rows.append(
+                gain[j] * (outlook.flow_start[1:][warm] - rad_free[:-1, j][warm])
+            )
+            heat_upper[1:][~warm, j] = 0.0
+        heat_lower_rows = [np.full(len(u), -_INF) for u in heat_upper_rows]
         if pattern is not None:
             shut, floored = pattern
             heat_upper[shut] = 0.0

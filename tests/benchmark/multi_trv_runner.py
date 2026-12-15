@@ -2,13 +2,15 @@
 
 Runs a scenario on a :class:`TrvGroup`, three radiators in one room each
 behind a TRV of its own, with the same loop :func:`runner.run_scenario`
-uses for a single radiator: the run starts from the steady state that
-holds the first setpoint, after a day of holding, on the scenario's wall
-clock. A candidate's single command goes to every TRV unchanged, as
-Better Thermostat sends a group's command to each of its TRVs; each
-valve turns it into its own flow.
+uses for a single radiator: the run starts from the steady state one
+command to every TRV holds at the first setpoint, or next to it where a
+deadband lets none hold it (:func:`shared_holding_state`), after a day
+of holding, on the scenario's wall clock. A candidate's single command
+goes to every TRV unchanged, as Better Thermostat sends a group's command
+to each of its TRVs; each valve turns it into its own flow.
 
-The reference (:class:`IdealOracleAdapter`) commands each TRV on its own.
+The reference (:class:`IdealOracleAdapter`) starts from that same state
+and commands each TRV on its own from there.
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ from .actuator import Actuator, ActuatorParams
 from .adapters.base import ControllerAdapter
 from .adapters.oracle import IdealOracleAdapter
 from .metrics import MetricValues
-from .multi_trv_plant import MultiTrvPlant, TrvGroup, group_holding_state, trv_group
+from .multi_trv_plant import MultiTrvPlant, TrvGroup, shared_holding_state, trv_group
 from .plant import PlantParams
 from .reporter import ScenarioResult
 from .rooms import valve_of
@@ -133,16 +135,18 @@ def start_group_holding(
     """Return the group at the steady state ``scenario`` starts from, and its command.
 
     The room sits at :func:`runner.held_room_temperature` under the
-    scenario's initial outdoor temperature, flow temperature and sun, each
-    TRV at the command that holds it (:func:`group_holding_state`); the
-    command returned is the one the TRVs that are open hold.
+    scenario's initial outdoor temperature, flow temperature and sun,
+    every TRV at the one command that holds it
+    (:func:`shared_holding_state`): a controller of the group that repeats
+    the command returned keeps the state. Where no single command holds
+    that temperature, the room starts next to it.
     """
     Q_solar = (
         scenario.solar_intensity_schedule(0.0) * scenario.solar_max_K_per_min
         if scenario.solar_intensity_schedule is not None
         else 0.0
     )
-    state, commands = group_holding_state(
+    state, command = shared_holding_state(
         group,
         held_room_temperature(scenario),
         scenario.outdoor_schedule(0.0),
@@ -150,10 +154,9 @@ def start_group_holding(
         Q_K_per_min=Q_solar,
     )
     actuators = [Actuator(valve) for valve in group.valves]
-    for actuator, command in zip(actuators, commands, strict=True):
+    for actuator in actuators:
         actuator.hold(command)
-    # A controller of the group has been sending the command the open TRVs hold.
-    return TrvGroupRun(MultiTrvPlant(group.plant, state), actuators), max(commands)
+    return TrvGroupRun(MultiTrvPlant(group.plant, state), actuators), command
 
 
 def run_multi_trv_scenario(

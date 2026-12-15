@@ -61,6 +61,10 @@ from custom_components.better_thermostat.utils.const import (
     CalibrationOutput,
 )
 from custom_components.better_thermostat.utils.helpers import get_device_model
+from custom_components.better_thermostat.utils.quick_setup_rules import (
+    detected_calibration_output,
+)
+from custom_components.better_thermostat.utils.trv_facts import TrvFacts
 from tests.factories import (
     DEFAULT_DEVICE_ID,
     ThermostatStandIn,
@@ -531,7 +535,11 @@ class TestTheLiljebaggeIsNotCalibratedByOffset:
 
         assert channels.offset_write is offered
         assert (
-            config_flow._default_calibration_for(channels)
+            detected_calibration_output(
+                TrvFacts(
+                    offset_write=channels.offset_write, valve_write=channels.valve_write
+                )
+            )
             is CalibrationOutput.LOCAL_BASED
         ) is offered
 
@@ -726,7 +734,11 @@ class TestTheKe100IsNotCalibratedByOffsetOverMatterOnly:
 
         assert channels.offset_write is offered
         assert (
-            config_flow._default_calibration_for(channels)
+            detected_calibration_output(
+                TrvFacts(
+                    offset_write=channels.offset_write, valve_write=channels.valve_write
+                )
+            )
             is CalibrationOutput.LOCAL_BASED
         ) is offered
 
@@ -906,7 +918,11 @@ class TestTheTinkTrvIsNotCalibratedByOffset:
 
         assert channels.offset_write is offered
         assert (
-            config_flow._default_calibration_for(channels)
+            detected_calibration_output(
+                TrvFacts(
+                    offset_write=channels.offset_write, valve_write=channels.valve_write
+                )
+            )
             is CalibrationOutput.LOCAL_BASED
         ) is offered
 

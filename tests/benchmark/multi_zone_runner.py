@@ -328,6 +328,10 @@ class _MultiZoneFacade:
             if valve_percent_per_trv is None
             else list(valve_percent_per_trv)
         )
+        if len(commands) != len(self._actuators):
+            raise ValueError(
+                f"{len(commands)} commands for {len(self._actuators)} TRVs"
+            )
         openings = [
             actuator.apply(percent)
             for actuator, percent in zip(self._actuators, commands, strict=True)

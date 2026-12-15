@@ -220,9 +220,12 @@ def holding_state(
     The wall sits at rest, the radiator gives the room exactly what it
     loses (less the disturbance ``Q_K_per_min``), and the valve fraction
     keeps the radiator there: nothing moves while the inputs stay put.
-    ``flow_temperature`` replaces ``params.T_water``. Where no valve holds
-    ``T_room``, the state is where the fully open or the closed valve
-    leaves the room, and the room sits below or above ``T_room``.
+    ``flow_temperature`` replaces ``params.T_water``. Water colder than
+    the radiator takes heat out of it, as in :meth:`TwoStatePlant.step`,
+    so an open valve also holds a room that gains more than it loses.
+    Where no valve holds ``T_room``, the state is where the fully open or
+    the closed valve leaves the room, whichever is nearer, and the room
+    sits below or above ``T_room``.
     """
     p = params
     T_water = p.T_water if flow_temperature is None else flow_temperature
@@ -234,16 +237,23 @@ def holding_state(
         + (loss_share * (T_room - T_outdoor) - Q_K_per_min * p.tau_room_min)
         / p.coupling_rad_room
     )
-    # A radiator that would have to run at or above the flow cannot hold
-    # the room at any valve: the room settles where the open valve leaves it.
-    u = (
-        (T_rad - T_room) / (p.gain_heater * (T_water - T_rad))
-        if T_rad < T_water
-        else math.inf
-    )
+    # The radiator's balance, both sides signed: what it gives the room,
+    # and what the water gives it per unit of valve fraction.
+    to_room = T_rad - T_room
+    from_water = p.gain_heater * (T_water - T_rad)
+    if to_room == 0.0:
+        u = 0.0
+    elif from_water == 0.0:
+        # A radiator at the flow temperature takes nothing at any valve.
+        u = math.inf
+    else:
+        u = to_room / from_water
     if not 0.0 <= u <= 1.0:
-        u = max(0.0, min(1.0, u))
-        return state_at_valve(p, u, T_outdoor, flow_temperature, Q_K_per_min), u
+        closed = state_at_valve(p, 0.0, T_outdoor, flow_temperature, Q_K_per_min)
+        opened = state_at_valve(p, 1.0, T_outdoor, flow_temperature, Q_K_per_min)
+        if abs(opened.T_room - T_room) < abs(closed.T_room - T_room):
+            return opened, 1.0
+        return closed, 0.0
     T_wall = (
         wall_temperature_at_rest(p.r_room_wall, T_room, T_outdoor)
         if p.tau_wall_min > 0.0

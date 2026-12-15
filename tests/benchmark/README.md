@@ -58,7 +58,7 @@ use the cache named by `BT_BENCHMARK_CACHE`.
 | `uv run python -m tests.benchmark.runner --per-scenario --seeds 5` | Average every cell over five sensor-noise seeds, plus each cell's spread |
 | `uv run python -m tests.benchmark.runner --multi-trv` | Add one matrix per multi-TRV layout: each room's radiator split over three TRVs |
 | `uv run python -m tests.benchmark.runner --plant measured_p90` | Every scenario on one plant (`measured_p10` … `measured_p90`, `underfloor`, a fitted room such as `ideal_62_bedroom708`; `all` for every named one) |
-| `uv run python -m tests.benchmark.runner --plant-sweep --rooms quintiles` | The rooms of the set with the default sensor in every scenario and an equal-percentage valve, one matrix per room |
+| `uv run python -m tests.benchmark.runner --plant-sweep --rooms quintiles` | The 29 scenarios that run in every room, in each room of the set, one matrix per room. Every scenario runs with the default sensor and an equal-percentage valve in place of its own, so a scenario built on a sensor or valve fault runs without it: S12 without its sensor dropout, S20 without its valve deadband. These matrices show how the scenarios' schedules and disturbances fare from room to room, not fault coverage. The nine scenarios that pin a plant of their own (underfloor, low-temperature supply, pipe delay, heat pump, the winter weeks) are left out |
 | `uv run python -m tests.benchmark.service_runner` | Two weeks of service in each training room, scored day by day ([Service runs](#service-runs-service_runner)) |
 | `uv run python -m tests.benchmark.runner --report-threshold 0.5 --heartbeat-s 3600 --learned-sensor` | A sensor that reports on a 0.5 K change or hourly, with MPC v2 past its first day |
 
@@ -414,7 +414,9 @@ radiator gave:
   gains 0.75, 1.0 and 1.25 times the room's.
 - `heterogeneous`: three equal radiators, the middle TRV ignoring
   commands below 22 %. Where its first opening would overheat the room,
-  the held start keeps it shut and the other two hold the room.
+  no single command holds the setpoint. The run then starts from the
+  state the last command below the deadband holds or from the one the
+  deadband itself holds, whichever leaves the room nearer the setpoint.
 
 Each layout prints its own matrix and headline, with a home × scenario
 bootstrap interval, and `--compare` applies to each; with `--per-scenario`

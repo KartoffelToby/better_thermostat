@@ -154,8 +154,14 @@ def test_a_trv_without_a_device_regulates_on_its_own(world, trv_entries):
 CALIBRATION_ID = "number.eve_thermo_temperature_offset"
 
 
-def _offset_host(remote_sensing: str, calibration_state: str) -> ThermostatStandIn:
-    """A running thermostat that adopted the TRV's calibration number."""
+def _offset_host(
+    remote_sensing: str, calibration_state: str, *also_loaded: str
+) -> ThermostatStandIn:
+    """A running thermostat that adopted the TRV's calibration number.
+
+    ``also_loaded`` names further calibration numbers that carry a state: a
+    reset aimed at a number without one is not sent.
+    """
     host = ThermostatStandIn()
     host.device_name = "Test BT"
     host.context = None
@@ -164,9 +170,10 @@ def _offset_host(remote_sensing: str, calibration_state: str) -> ThermostatStand
     host.hass.services.async_call = AsyncMock(return_value=None)
     states = {
         REMOTE_SENSING_ID: State(REMOTE_SENSING_ID, remote_sensing),
-        CALIBRATION_ID: State(
-            CALIBRATION_ID, calibration_state, {"min": -5, "max": 5, "step": 0.1}
-        ),
+        **{
+            number: State(number, calibration_state, {"min": -5, "max": 5, "step": 0.1})
+            for number in (CALIBRATION_ID, *also_loaded)
+        },
     }
     host.hass.states.get = states.get
     record = trv_record(
@@ -237,7 +244,9 @@ async def test_the_initial_reset_reaches_only_a_trv_known_to_regulate_on_its_own
     remote_sensing, written
 ):
     """The startup reset of the calibration leaves a possibly bound TRV's offset."""
-    host = _offset_host(remote_sensing, "-1.5")
+    host = _offset_host(
+        remote_sensing, "-1.5", "number.eve_thermo_local_temperature_calibration"
+    )
     registry = make_entity_registry(
         _climate_registry_entry(),
         _remote_sensing_entry(),
@@ -353,7 +362,7 @@ def _two_endpoint_registry(*numbers: er.RegistryEntry) -> MagicMock:
 @pytest.mark.asyncio
 async def test_the_initial_reset_zeroes_only_the_own_endpoints_offset(numbers, written):
     """A thermostat zeroes the offset of its own endpoint, not its neighbour's."""
-    host = _offset_host(STATE_OFF, "-1.5")
+    host = _offset_host(STATE_OFF, "-1.5", OWN_NUMBER, OTHER_NUMBER)
     ids = {"own": OWN_NUMBER, "other": OTHER_NUMBER}
     registry = _two_endpoint_registry(
         *(_calibration_number(ids[which], endpoint) for which, endpoint in numbers)
