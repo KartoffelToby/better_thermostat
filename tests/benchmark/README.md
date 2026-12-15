@@ -181,6 +181,13 @@ controllers from its interval.
 * **Controllers.** `mpc_v2` scores highest of the candidates, ahead of
   PID overall, in comfort and in energy, in the holdout rooms too. PID
   cannot be told apart from TPI.
+* **The offset modes rest on an estimate.** Nothing but the TRV's own
+  loop moves the valve of `default`, `aggressive` and `no_calibration`,
+  so their rows depend on the TRV motor's deadband, 5 % of the stroke,
+  which nobody has measured. At 2, 5 and 10 % `default` scores 0.668,
+  0.699 and 0.691 and `no_calibration` 0.629, 0.616 and 0.601
+  (training rooms, DESIGN.md §6); read their distance to the
+  controller modes as conditional on it.
 * **Read the columns, not the overall alone.** `no_calibration` keeps
   a fairly still valve (actuator 0.83) while it leaves the room cold
   (comfort 0.34); `aggressive` scores near the bottom the other way
@@ -575,18 +582,19 @@ setpoint's moves.
 
 | controller | days 8–14 [95 %] | day 1 | 10–22 h, days 8–14: mean \|error\| / swing / travel per 12 h |
 |---|---|---|---|
-| `mpc_v2` | 0.623 [0.592, 0.671] | 0.622 | 0.40 K / 0.54 K / 263 % |
-| `tpi` | 0.579 [0.557, 0.611] | 0.566 | 0.70 K / 0.40 K / 233 % |
-| `pid` | 0.445 [0.377, 0.537] | 0.597 | 0.49 K / 0.76 K / 992 % |
+| `mpc_v2` | 0.655 [0.630, 0.697] | 0.679 | 0.40 K / 0.54 K / 263 % |
+| `tpi` | 0.610 [0.592, 0.636] | 0.615 | 0.70 K / 0.40 K / 233 % |
+| `pid` | 0.574 [0.523, 0.638] | 0.662 | 0.49 K / 0.76 K / 992 % |
 
-Every adjacent pair is `better`. The service scores sit below the
+MPC v2 is `better` than TPI (+0.045 [+0.024, +0.068]); TPI and PID
+cannot be told apart (+0.036 [−0.016, +0.090]). The service scores sit below the
 scenario matrix because each day brings two setpoint changes that the
 clairvoyant reference heats ahead of.
 PID scores second on day 1 and worst after a week: its auto-tune
 raises its valve travel from 479 % per 12 h on day 1 to 992 %. TPI
 moves the valve least and leaves the largest error; MPC v2 holds the
 room closer at about TPI's travel. On days 8–14 MPC v2 scores best in
-15 of the 26 rooms, TPI in 7 and PID in 3; in `ideal_139_kitchen1315`,
+13 of the 26 rooms, TPI in 9 and PID in 3; in `ideal_139_kitchen1315`,
 the room with the least headroom, MPC v2 and PID tie at 1.000, because
 the reference saturates there, and the room gives the service runs no
 ranking signal.
@@ -647,7 +655,8 @@ seen the training rooms. Beyond those:
 
 * **The price of a motor start, the TRV's motor deadband and the
   discomfort threshold move the ranking.** DESIGN.md §6 shows by how
-  much.
+  much. The deadband, an unmeasured 5 %, moves `default` by up to 0.031
+  and `no_calibration` by up to 0.028.
 * **The scenario library doesn't cover everything.** Notable
   omissions: multi-zone thermal coupling outside the valve split sweep,
   occupancy schedules, photovoltaic-driven setpoint shifts, HVAC

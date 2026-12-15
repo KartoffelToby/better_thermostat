@@ -237,13 +237,13 @@ run in every room and all 31 controllers besides the reference (23 374
 runs), no candidate beats the reference in any component beyond its
 tolerance. Within it, and counting a run as ahead where it is ahead by
 more than 1e-9 K, a rounding floor, candidates come out ahead on
-overshoot in 406 runs, by at most 0.016 K: `default`, linear P,
+overshoot in 404 runs, by at most 0.016 K: `default`, linear P,
 `no_calibration`, TPI and `heating_power` in S31's coarse valve (182
-runs), in S21 (170) and in S07 (44), a few in S03, mostly where they
-leave the room below the setpoint. On discomfort 337 runs are ahead, by
-at most 0.0025 K, and on settling 78, all of them in S13's cold start
+runs), in S21 (167) and in S07 (45), a few in S03, mostly where they
+leave the room below the setpoint. On discomfort 336 runs are ahead, by
+at most 0.0025 K, and on settling 76, all of them in S13's cold start
 and most of them by the indirect-TRV wrappers. Counting any lead above
-zero, 759 runs are ahead on overshoot and 343 on discomfort.
+zero, 754 runs are ahead on overshoot and 343 on discomfort.
 In the same matrix in the holdout rooms one run beats the reference
 beyond the tolerance: `bangbang` in S21 in `ideal_169_hall1550`, ahead
 on discomfort by 0.0058 K against a tolerance of 0.005 K. Planning again
@@ -264,8 +264,8 @@ that inverts the plant's steady state and feeds back proportionally on the true 
 (`SteadyStateOracleAdapter`, which normalises no score) is
 beaten in the training matrix by `mpc_v2`, `tpi`,
 `pid`, `mpc`, `heating_power`, `bangbang`, linear P, `default`,
-`aggressive` and `no_calibration` (7540 runs) 3794 times on discomfort,
-by up to 1.1 K on average over the scored phase, 573 times on
+`aggressive` and `no_calibration` (7540 runs) 3788 times on discomfort,
+by up to 1.1 K on average over the scored phase, 568 times on
 overshoot, by up to 2.8 K, and 110 times on settling.
 
 ### Rooms with several TRVs
@@ -661,14 +661,27 @@ says "oracle", it means that reference:
   over ten times the valve travel.
 
   *The TRV's own motor.* The offset and indirect modes run their
-  motor behind the TRV's deadband (§8). At 2, 5 and 10 % of the stroke
-  (training rooms, balanced) `default` scores 0.668, 0.699 and 0.691,
-  `mpc_v2+indirect_trv` 0.750, 0.756 and 0.768, and the indirect rows
-  keep their order among themselves except `heating_power` and `tpi`
-  behind an indirect TRV, which tie at 2 %. `no_calibration` moves the
-  other way, 0.629, 0.616 and 0.601: its loop closes on the TRV's own
-  sensor beside the radiator, and a deadband turns that fast loop into a
-  limit cycle that travels more (353, 533 and 768 % a day).
+  motor behind the TRV's deadband (§8), and that deadband is an
+  estimate, not a measurement. The offset modes depend on it most,
+  because nothing but the TRV's own loop moves their valve:
+
+  | motor deadband | `default` | `no_calibration` | `aggressive` | `mpc_v2+indirect_trv` | `tpi+indirect_trv` |
+  |---|---|---|---|---|---|
+  | 2 % | 0.668 | 0.629 | 0.682 | 0.750 | 0.713 |
+  | 5 % | 0.699 | 0.616 | 0.683 | 0.756 | 0.718 |
+  | 10 % | 0.691 | 0.601 | 0.682 | 0.768 | 0.742 |
+
+  (Training rooms, balanced; the other modes do not change.) `default`
+  moves by 0.031 between 2 and 5 %: at 2 % it ranks behind
+  `mpc+indirect_trv` and `aggressive`, at 5 % ahead of both, and its
+  motor starts fall from 94 to 26 a day. `no_calibration`
+  moves the other way, by 0.028 from 2 to 10 %: its loop closes on the
+  TRV's own sensor beside the radiator, and a deadband turns that fast
+  loop into a limit cycle that travels more (353, 533 and 768 % a day,
+  with 97, 80 and 66 motor starts). Read the rows of the offset modes,
+  and their distance to the controller modes, as conditional on the
+  5 %; the indirect rows keep their order among themselves except
+  `heating_power` and `tpi` behind an indirect TRV, which tie at 2 %.
 
   **Run length elsewhere.** The other dimensions were checked for the same
   effect. Discomfort is already a mean over the scored phase (K beyond the
