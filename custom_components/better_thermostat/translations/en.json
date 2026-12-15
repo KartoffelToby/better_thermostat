@@ -243,6 +243,18 @@
       "title": "BT: {name} - {entity} does not take the target temperature",
       "description": "Better Thermostat keeps writing the target temperature {wanted} to {entity}, but the thermostat still reports {held}. The room is not heated the way Better Thermostat intends.\n\nCommon causes:\n- The thermostat has a setpoint limit of its own below the maximum it publishes, for example `max_heat_setpoint_limit` in Zigbee2MQTT.\n- The thermostat is in a mode or preset in which it ignores target temperatures, such as a schedule mode.\n- The thermostat lost its radio connection or its battery is low.\n\nBetter Thermostat keeps writing the target temperature, at most once an hour. This issue clears itself once the thermostat reports the target temperature."
     },
+    "heating_supply_failure": {
+      "title": "BT: {name} - heating supply failure detected",
+      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again."
+    },
+    "trv_no_heat_response": {
+      "title": "BT: {name} - {entity} is not producing heat",
+      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns."
+    },
+    "valve_leak_detected": {
+      "title": "BT: {name} - leaking or stuck-open valve on {entity}",
+      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops."
+    },
     "calibration_offset_at_limit": {
       "title": "BT: {name} - the calibration offset of {entity} stays at its limit",
       "description": "The calibration offset Better Thermostat writes to {entity} has stayed at the limit of the range the thermostat accepts for {minutes} minutes. Offset Based calibration adds the gap between the room temperature and the thermostat's own reading to the offset, so an offset that stays at the limit has no correction left.\n\nCommon causes:\n- The thermostat accepts the offset but does not apply it, so its reading never moves. Some Matter thermostats behave like this.\n- The thermostat applies offsets only within a narrower range than the one it publishes.\n- The thermostat's own reading is further from the room temperature than its offset range reaches, for example because it sits right above the radiator.\n\nSwitch this thermostat to the calibration type **Target Temperature Based** (Settings → Devices & services → Better Thermostat → Configure); it does not depend on the offset. This issue clears itself once the offset leaves the limit, or once the thermostat no longer uses Offset Based calibration."

@@ -237,6 +237,18 @@
       "title": "BT: {name} - {entity} overtager ikke måltemperaturen",
       "description": "Better Thermostat skriver gentagne gange måltemperaturen {wanted} til {entity}, men termostaten melder stadig {held}. Rummet opvarmes ikke, som Better Thermostat har tænkt.\n\nAlmindelige årsager:\n- Termostaten har sin egen grænse for setpunktet under det maksimum, den oplyser, for eksempel `max_heat_setpoint_limit` i Zigbee2MQTT.\n- Termostaten er i en tilstand eller forudindstilling, hvor den ignorerer måltemperaturer, f.eks. en tidsplantilstand.\n- Termostaten har mistet radioforbindelsen, eller batteriet er svagt.\n\nBetter Thermostat bliver ved med at skrive måltemperaturen, højst én gang i timen. Dette problem forsvinder af sig selv, når termostaten melder måltemperaturen."
     },
+    "heating_supply_failure": {
+      "title": "BT: {name} - heating supply failure detected",
+      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again."
+    },
+    "trv_no_heat_response": {
+      "title": "BT: {name} - {entity} is not producing heat",
+      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns."
+    },
+    "valve_leak_detected": {
+      "title": "BT: {name} - leaking or stuck-open valve on {entity}",
+      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops."
+    },
     "calibration_offset_at_limit": {
       "title": "BT: {name} - kalibreringsforskydningen for {entity} bliver ved sin grænse",
       "description": "Den kalibreringsforskydning, som Better Thermostat skriver til {entity}, har ligget ved grænsen af det område, termostaten accepterer, i {minutes} minutter. Kalibrering af typen Baseret på forskydning lægger forskellen mellem rumtemperaturen og termostatens egen måling til forskydningen, så en forskydning, der bliver ved grænsen, har ingen korrektion tilbage.\n\nAlmindelige årsager:\n- Termostaten accepterer forskydningen, men anvender den ikke, så dens måling flytter sig aldrig. Nogle Matter-termostater opfører sig sådan.\n- Termostaten anvender kun forskydninger inden for et snævrere område end det, den offentliggør.\n- Termostatens egen måling ligger længere fra rumtemperaturen, end dens forskydningsområde rækker, for eksempel fordi den sidder lige over radiatoren.\n\nSkift denne termostat til kalibreringstypen **Baseret på måltemperatur** (Indstillinger → Enheder og tjenester → Better Thermostat → Konfigurer); den afhænger ikke af forskydningen. Dette problem forsvinder af sig selv, når forskydningen forlader grænsen, eller når termostaten ikke længere bruger kalibreringstypen Baseret på forskydning."

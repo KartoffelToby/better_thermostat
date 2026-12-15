@@ -237,6 +237,18 @@
       "title": "BT: {name} - {entity} non accetta la temperatura obiettivo",
       "description": "Better Thermostat scrive ripetutamente la temperatura obiettivo {wanted} su {entity}, ma il termostato continua a riportare {held}. La stanza non viene riscaldata come previsto da Better Thermostat.\n\nCause comuni:\n- Il termostato ha un proprio limite del setpoint inferiore al massimo che pubblica, ad esempio `max_heat_setpoint_limit` in Zigbee2MQTT.\n- Il termostato è in una modalità o in un preset in cui ignora le temperature obiettivo, come una modalità programmata.\n- Il termostato ha perso la connessione radio o la batteria è scarica.\n\nBetter Thermostat continua a scrivere la temperatura obiettivo, al massimo una volta all'ora. Questo problema si risolve da solo non appena il termostato riporta la temperatura obiettivo."
     },
+    "heating_supply_failure": {
+      "title": "BT: {name} - heating supply failure detected",
+      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again."
+    },
+    "trv_no_heat_response": {
+      "title": "BT: {name} - {entity} is not producing heat",
+      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns."
+    },
+    "valve_leak_detected": {
+      "title": "BT: {name} - leaking or stuck-open valve on {entity}",
+      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops."
+    },
     "calibration_offset_at_limit": {
       "title": "BT: {name} - l'offset di calibrazione di {entity} resta al suo limite",
       "description": "L'offset di calibrazione che Better Thermostat scrive su {entity} è rimasto al limite dell'intervallo accettato dal termostato per {minutes} minuti. La calibrazione basata sull'offset aggiunge all'offset la differenza tra la temperatura della stanza e la lettura del termostato stesso, quindi un offset che resta al limite non ha più margine di correzione.\n\nCause comuni:\n- Il termostato accetta l'offset ma non lo applica, quindi la sua lettura non cambia mai. Alcuni termostati Matter si comportano così.\n- Il termostato applica gli offset solo entro un intervallo più ristretto di quello che pubblica.\n- La lettura del termostato è più lontana dalla temperatura della stanza di quanto il suo intervallo di offset possa coprire, per esempio perché si trova proprio sopra il radiatore.\n\nPassa questo termostato al tipo di calibrazione **Basato sulla temperatura obiettivo** (Impostazioni → Dispositivi e servizi → Better Thermostat → Configura); non dipende dall'offset. Questo problema si risolve da solo non appena l'offset lascia il limite, o quando il termostato non usa più la calibrazione basata sull'offset."

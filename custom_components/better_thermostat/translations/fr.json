@@ -237,6 +237,18 @@
       "title": "BT : {name} - {entity} n'applique pas la température cible",
       "description": "Better Thermostat écrit à plusieurs reprises la température cible {wanted} sur {entity}, mais le thermostat indique toujours {held}. La pièce n'est pas chauffée comme Better Thermostat le prévoit.\n\nCauses fréquentes :\n- Le thermostat a sa propre limite de consigne, inférieure au maximum qu'il publie, par exemple `max_heat_setpoint_limit` dans Zigbee2MQTT.\n- Le thermostat est dans un mode ou un préréglage dans lequel il ignore les températures cibles, comme un mode programmé.\n- Le thermostat a perdu sa connexion radio ou sa batterie est faible.\n\nBetter Thermostat continue d'écrire la température cible, au plus une fois par heure. Ce problème disparaît de lui-même dès que le thermostat indique la température cible."
     },
+    "heating_supply_failure": {
+      "title": "BT: {name} - heating supply failure detected",
+      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again."
+    },
+    "trv_no_heat_response": {
+      "title": "BT: {name} - {entity} is not producing heat",
+      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns."
+    },
+    "valve_leak_detected": {
+      "title": "BT: {name} - leaking or stuck-open valve on {entity}",
+      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops."
+    },
     "calibration_offset_at_limit": {
       "title": "BT : {name} - le décalage d'étalonnage de {entity} reste à sa limite",
       "description": "Le décalage d'étalonnage que Better Thermostat écrit sur {entity} est resté à la limite de la plage acceptée par le thermostat pendant {minutes} minutes. L'étalonnage basé sur le décalage ajoute au décalage l'écart entre la température de la pièce et la mesure propre du thermostat ; un décalage qui reste à la limite n'a donc plus de correction disponible.\n\nCauses fréquentes :\n- Le thermostat accepte le décalage mais ne l'applique pas, sa mesure ne bouge donc jamais. Certains thermostats Matter se comportent ainsi.\n- Le thermostat n'applique les décalages que dans une plage plus étroite que celle qu'il publie.\n- La mesure propre du thermostat est plus éloignée de la température de la pièce que ce que sa plage de décalage permet de corriger, par exemple parce qu'il se trouve juste au-dessus du radiateur.\n\nPassez ce thermostat au type d'étalonnage **Basé sur la température cible** (Paramètres → Appareils et services → Better Thermostat → Configurer) ; il ne dépend pas du décalage. Ce problème disparaît de lui-même dès que le décalage quitte la limite, ou dès que le thermostat n'utilise plus l'étalonnage basé sur le décalage."
