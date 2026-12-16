@@ -130,9 +130,6 @@ def mock_bt():
     bt.min_temp = bt.bt_min_temp
     bt.max_temp = bt.bt_max_temp
     # Real method bindings
-    bt._should_heat_with_tolerance = lambda prev, tol: (
-        BetterThermostat._should_heat_with_tolerance(bt, prev, tol)
-    )
     bt._compute_hvac_action = lambda: BetterThermostat._compute_hvac_action(bt)
     bt._compute_hvac_action_pure = lambda: BetterThermostat._compute_hvac_action_pure(
         bt
@@ -173,70 +170,7 @@ UNUSABLE_STEPS = (-1.0, -0.5, float("nan"), float("inf"))
 
 
 # ===========================================================================
-# 1. TestShouldHeatWithTolerance
-# ===========================================================================
-
-
-class TestShouldHeatWithTolerance:
-    """Tests for _should_heat_with_tolerance."""
-
-    def _call(self, bt, previous_action, tol):
-        return BetterThermostat._should_heat_with_tolerance(bt, previous_action, tol)
-
-    def test_heating_cur_below_target(self, mock_bt):
-        """Continue heating when current temperature is below target."""
-        mock_bt.room_temperature = 21.5
-        mock_bt.heat_target_temperature = 22.0
-        assert self._call(mock_bt, HVACAction.HEATING, 0.5) is True
-
-    def test_heating_cur_equals_target(self, mock_bt):
-        """Stop heating when current temperature equals target."""
-        mock_bt.room_temperature = 22.0
-        mock_bt.heat_target_temperature = 22.0
-        assert self._call(mock_bt, HVACAction.HEATING, 0.5) is False
-
-    def test_heating_cur_above_target(self, mock_bt):
-        """Stop heating when current temperature exceeds target."""
-        mock_bt.room_temperature = 22.5
-        mock_bt.heat_target_temperature = 22.0
-        assert self._call(mock_bt, HVACAction.HEATING, 0.5) is False
-
-    def test_idle_cur_below_threshold(self, mock_bt):
-        """Start heating when idle and temperature is below threshold."""
-        mock_bt.room_temperature = 21.0
-        mock_bt.heat_target_temperature = 22.0
-        assert self._call(mock_bt, HVACAction.IDLE, 0.5) is True
-
-    def test_idle_cur_equals_threshold(self, mock_bt):
-        """Stay idle when current temperature equals threshold."""
-        mock_bt.room_temperature = 21.5
-        mock_bt.heat_target_temperature = 22.0
-        assert self._call(mock_bt, HVACAction.IDLE, 0.5) is False
-
-    def test_idle_cur_above_threshold(self, mock_bt):
-        """Stay idle when current temperature is above threshold."""
-        mock_bt.room_temperature = 21.8
-        mock_bt.heat_target_temperature = 22.0
-        assert self._call(mock_bt, HVACAction.IDLE, 0.5) is False
-
-    def test_negative_tolerance_clamped_to_zero(self, mock_bt):
-        """Negative tolerance → clamped to 0 → threshold == target."""
-        mock_bt.room_temperature = 21.9
-        mock_bt.heat_target_temperature = 22.0
-        # With tol=0, IDLE threshold is target itself → 21.9 < 22.0 → True
-        assert self._call(mock_bt, HVACAction.IDLE, -1.0) is True
-
-    def test_zero_tolerance_no_hysteresis(self, mock_bt):
-        """Tolerance 0 → IDLE threshold == target (no hysteresis band)."""
-        mock_bt.room_temperature = 21.9
-        mock_bt.heat_target_temperature = 22.0
-        assert self._call(mock_bt, HVACAction.IDLE, 0.0) is True
-        mock_bt.room_temperature = 22.0
-        assert self._call(mock_bt, HVACAction.IDLE, 0.0) is False
-
-
-# ===========================================================================
-# 2. TestComputeHvacAction
+# 1. TestComputeHvacAction
 # ===========================================================================
 
 
@@ -300,7 +234,7 @@ class TestComputeHvacAction:
 
 
 # ===========================================================================
-# 3. TestCalculateHeatingPower
+# 2. TestCalculateHeatingPower
 # ===========================================================================
 
 
@@ -324,9 +258,6 @@ class TestCalculateHeatingPower:
         mock_bt.bt_hvac_mode = HVACMode.HEAT
         mock_bt.window_open = False
         mock_bt.contact_open = False
-        mock_bt._should_heat_with_tolerance = lambda prev, tol: (
-            BetterThermostat._should_heat_with_tolerance(mock_bt, prev, tol)
-        )
 
         now = datetime(2025, 1, 1, 12, 0, 0, tzinfo=UTC)
         mock_bt.clock = FakeClock(now_value=now)
@@ -351,9 +282,6 @@ class TestCalculateHeatingPower:
         mock_bt.window_open = True
         mock_bt.contact_open = False
         mock_bt.contact_sensed_open = True
-        mock_bt._should_heat_with_tolerance = lambda prev, tol: (
-            BetterThermostat._should_heat_with_tolerance(mock_bt, prev, tol)
-        )
 
         mock_bt.clock = FakeClock(now_value=datetime(2025, 1, 1, 12, 0, tzinfo=UTC))
         await self._call(mock_bt)
@@ -373,9 +301,6 @@ class TestCalculateHeatingPower:
         mock_bt._heating_tracker._prev_action = HVACAction.HEATING
         mock_bt._heating_tracker.start = Reading(20.0, now - timedelta(minutes=10))
         mock_bt._heating_tracker.end = None
-        mock_bt._should_heat_with_tolerance = lambda prev, tol: (
-            BetterThermostat._should_heat_with_tolerance(mock_bt, prev, tol)
-        )
 
         mock_bt.clock = FakeClock(now_value=now)
         await self._call(mock_bt)
@@ -394,9 +319,6 @@ class TestCalculateHeatingPower:
         mock_bt._heating_tracker._prev_action = HVACAction.IDLE
         mock_bt._heating_tracker.start = Reading(20.0, base - timedelta(minutes=15))
         mock_bt._heating_tracker.end = Reading(22.0, base - timedelta(minutes=5))
-        mock_bt._should_heat_with_tolerance = lambda prev, tol: (
-            BetterThermostat._should_heat_with_tolerance(mock_bt, prev, tol)
-        )
 
         mock_bt.clock = FakeClock(now_value=base)
         await self._call(mock_bt)
@@ -416,9 +338,6 @@ class TestCalculateHeatingPower:
         mock_bt._heating_tracker.start = Reading(20.0, base - timedelta(minutes=10))
         mock_bt._heating_tracker.end = Reading(22.5, base - timedelta(minutes=2))
         mock_bt.heating_power = 0.05
-        mock_bt._should_heat_with_tolerance = lambda prev, tol: (
-            BetterThermostat._should_heat_with_tolerance(mock_bt, prev, tol)
-        )
 
         mock_bt.clock = FakeClock(now_value=base)
         await self._call(mock_bt)
@@ -443,9 +362,6 @@ class TestCalculateHeatingPower:
         mock_bt._heating_tracker.start = Reading(20.0, base - timedelta(minutes=40))
         mock_bt._heating_tracker.end = Reading(22.5, base - timedelta(minutes=31))
         mock_bt.heating_power = 0.05
-        mock_bt._should_heat_with_tolerance = lambda prev, tol: (
-            BetterThermostat._should_heat_with_tolerance(mock_bt, prev, tol)
-        )
 
         mock_bt.clock = FakeClock(now_value=base)
         await self._call(mock_bt)
@@ -468,9 +384,6 @@ class TestCalculateHeatingPower:
         )  # 0.5 min
         mock_bt._heating_tracker.end = Reading(22.5, base - timedelta(seconds=5))
         old_power = mock_bt.heating_power
-        mock_bt._should_heat_with_tolerance = lambda prev, tol: (
-            BetterThermostat._should_heat_with_tolerance(mock_bt, prev, tol)
-        )
 
         mock_bt.clock = FakeClock(now_value=base)
         await self._call(mock_bt)
@@ -493,9 +406,6 @@ class TestCalculateHeatingPower:
             20.0, base - timedelta(minutes=2)
         )  # end < start → negative diff
         old_power = mock_bt.heating_power
-        mock_bt._should_heat_with_tolerance = lambda prev, tol: (
-            BetterThermostat._should_heat_with_tolerance(mock_bt, prev, tol)
-        )
 
         mock_bt.clock = FakeClock(now_value=base)
         await self._call(mock_bt)
@@ -518,9 +428,6 @@ class TestCalculateHeatingPower:
         mock_bt._heating_tracker.start = Reading(20.0, base - timedelta(minutes=10))
         mock_bt._heating_tracker.end = Reading(22.0, base - timedelta(minutes=2))
         mock_bt.heating_power = 0.05
-        mock_bt._should_heat_with_tolerance = lambda prev, tol: (
-            BetterThermostat._should_heat_with_tolerance(mock_bt, prev, tol)
-        )
 
         mock_bt.clock = FakeClock(now_value=base)
         await self._call(mock_bt)
@@ -549,9 +456,6 @@ class TestCalculateHeatingPower:
         outdoor_state = MagicMock()
         outdoor_state.state = "5.0"
         mock_bt.hass.states.get.return_value = outdoor_state
-        mock_bt._should_heat_with_tolerance = lambda prev, tol: (
-            BetterThermostat._should_heat_with_tolerance(mock_bt, prev, tol)
-        )
 
         mock_bt.clock = FakeClock(now_value=base)
         await self._call(mock_bt)
@@ -580,9 +484,6 @@ class TestCalculateHeatingPower:
                 {"temperature": -10.0, "temperature_unit": "°C"},
             )
         }.get
-        mock_bt._should_heat_with_tolerance = lambda prev, tol: (
-            BetterThermostat._should_heat_with_tolerance(mock_bt, prev, tol)
-        )
 
         mock_bt.clock = FakeClock(now_value=base)
         await self._call(mock_bt)
@@ -608,9 +509,6 @@ class TestCalculateHeatingPower:
         mock_bt._heating_tracker.start = Reading(20.0, base - timedelta(minutes=10))
         mock_bt._heating_tracker.end = Reading(22.0, base - timedelta(minutes=2))
         mock_bt.heating_power = 0.0001  # very low → EMA result may be low
-        mock_bt._should_heat_with_tolerance = lambda prev, tol: (
-            BetterThermostat._should_heat_with_tolerance(mock_bt, prev, tol)
-        )
 
         mock_bt.clock = FakeClock(now_value=base)
         await self._call(mock_bt)
@@ -633,9 +531,6 @@ class TestCalculateHeatingPower:
         mock_bt._heating_tracker._prev_action = HVACAction.IDLE
         mock_bt._heating_tracker.start = Reading(20.0, base - timedelta(minutes=10))
         mock_bt._heating_tracker.end = Reading(22.0, base - timedelta(minutes=2))
-        mock_bt._should_heat_with_tolerance = lambda prev, tol: (
-            BetterThermostat._should_heat_with_tolerance(mock_bt, prev, tol)
-        )
 
         mock_bt.clock = FakeClock(now_value=base)
         await self._call(mock_bt)
@@ -647,7 +542,7 @@ class TestCalculateHeatingPower:
 
 
 # ===========================================================================
-# 4. TestCalculateHeatLoss
+# 3. TestCalculateHeatLoss
 # ===========================================================================
 
 
@@ -665,9 +560,6 @@ class TestCalculateHeatLoss:
         mock_bt.contact_sensed_open = True
         mock_bt._loss_tracker.start = Reading(21.0, datetime(2025, 1, 1, tzinfo=UTC))
         mock_bt._loss_tracker.end = Reading(20.5, datetime(2025, 1, 1, tzinfo=UTC))
-        mock_bt._should_heat_with_tolerance = lambda prev, tol: (
-            BetterThermostat._should_heat_with_tolerance(mock_bt, prev, tol)
-        )
 
         mock_bt.clock = FakeClock(now_value=datetime(2025, 1, 1, 12, 0, tzinfo=UTC))
         await self._call(mock_bt)
@@ -690,9 +582,6 @@ class TestCalculateHeatLoss:
         mock_bt.window_open = True
         mock_bt.contact_open = False
         mock_bt.contact_sensed_open = True
-        mock_bt._should_heat_with_tolerance = lambda prev, tol: (
-            BetterThermostat._should_heat_with_tolerance(mock_bt, prev, tol)
-        )
 
         mock_bt.clock = FakeClock(now_value=datetime(2025, 1, 1, 12, 0, tzinfo=UTC))
         await self._call(mock_bt)
@@ -707,9 +596,6 @@ class TestCalculateHeatLoss:
         mock_bt.tolerance = 0.5
         mock_bt._hysteresis.last_action = HVACAction.IDLE
         mock_bt._loss_tracker.start = None
-        mock_bt._should_heat_with_tolerance = lambda prev, tol: (
-            BetterThermostat._should_heat_with_tolerance(mock_bt, prev, tol)
-        )
 
         now = datetime(2025, 1, 1, 12, 0, 0, tzinfo=UTC)
         mock_bt.clock = FakeClock(now_value=now)
@@ -748,9 +634,6 @@ class TestCalculateHeatLoss:
         mock_bt._loss_tracker.start = Reading(22.0, base - timedelta(minutes=10))
         mock_bt._loss_tracker.end = Reading(20.5, base - timedelta(minutes=2))
         mock_bt.heat_loss_rate = 0.01
-        mock_bt._should_heat_with_tolerance = lambda prev, tol: (
-            BetterThermostat._should_heat_with_tolerance(mock_bt, prev, tol)
-        )
 
         mock_bt.clock = FakeClock(now_value=base)
         await self._call(mock_bt)
@@ -771,9 +654,6 @@ class TestCalculateHeatLoss:
         mock_bt._loss_tracker.start = Reading(22.0, base - timedelta(seconds=30))
         mock_bt._loss_tracker.end = Reading(21.0, base - timedelta(seconds=10))
         old_rate = mock_bt.heat_loss_rate
-        mock_bt._should_heat_with_tolerance = lambda prev, tol: (
-            BetterThermostat._should_heat_with_tolerance(mock_bt, prev, tol)
-        )
 
         mock_bt.clock = FakeClock(now_value=base)
         await self._call(mock_bt)
@@ -794,9 +674,6 @@ class TestCalculateHeatLoss:
             20.0, base - timedelta(minutes=2)
         )  # 2°C drop in 10 min
         mock_bt.heat_loss_rate = 0.01
-        mock_bt._should_heat_with_tolerance = lambda prev, tol: (
-            BetterThermostat._should_heat_with_tolerance(mock_bt, prev, tol)
-        )
 
         mock_bt.clock = FakeClock(now_value=base)
         await self._call(mock_bt)
@@ -816,9 +693,6 @@ class TestCalculateHeatLoss:
         mock_bt._loss_tracker.start = Reading(22.0, base - timedelta(minutes=5))
         mock_bt._loss_tracker.end = Reading(20.0, base - timedelta(minutes=2))
         mock_bt.heat_loss_rate = 0.0001  # very low
-        mock_bt._should_heat_with_tolerance = lambda prev, tol: (
-            BetterThermostat._should_heat_with_tolerance(mock_bt, prev, tol)
-        )
 
         mock_bt.clock = FakeClock(now_value=base)
         await self._call(mock_bt)
@@ -837,9 +711,6 @@ class TestCalculateHeatLoss:
         mock_bt._hysteresis.last_action = HVACAction.IDLE
         mock_bt._loss_tracker.start = Reading(22.0, base - timedelta(minutes=10))
         mock_bt._loss_tracker.end = Reading(20.5, base - timedelta(minutes=2))
-        mock_bt._should_heat_with_tolerance = lambda prev, tol: (
-            BetterThermostat._should_heat_with_tolerance(mock_bt, prev, tol)
-        )
 
         mock_bt.clock = FakeClock(now_value=base)
         await self._call(mock_bt)
@@ -851,7 +722,7 @@ class TestCalculateHeatLoss:
 
 
 # ===========================================================================
-# 5. TestAsyncSetPresetMode
+# 4. TestAsyncSetPresetMode
 # ===========================================================================
 
 
@@ -1166,7 +1037,7 @@ class TestAsyncSetPresetMode:
 
 
 # ===========================================================================
-# 6. TestAsyncSetTemperature
+# 5. TestAsyncSetTemperature
 # ===========================================================================
 
 
@@ -1589,7 +1460,7 @@ class TestAsyncSetTemperature:
 
 
 # ===========================================================================
-# 7. TestEnforceCoolAboveHeat
+# 6. TestEnforceCoolAboveHeat
 # ===========================================================================
 
 
@@ -1807,7 +1678,7 @@ class TestEnforceCoolAboveHeat:
 
 
 # ===========================================================================
-# 8. TestEnforceHeatBelowCool
+# 7. TestEnforceHeatBelowCool
 # ===========================================================================
 
 
@@ -1962,7 +1833,7 @@ class TestEnforceHeatBelowCool:
 
 
 # ===========================================================================
-# 9. TestBoundTargetToRange
+# 8. TestBoundTargetToRange
 # ===========================================================================
 
 
@@ -2018,7 +1889,7 @@ class TestBoundTargetToRange:
 
 
 # ===========================================================================
-# 10. TestClampInboundCoolTarget
+# 9. TestClampInboundCoolTarget
 # ===========================================================================
 
 
@@ -2107,7 +1978,7 @@ class TestClampInboundCoolTarget:
 
 
 # ===========================================================================
-# 11. TestClampInboundHeatTarget
+# 10. TestClampInboundHeatTarget
 # ===========================================================================
 
 
@@ -2203,7 +2074,7 @@ class TestClampInboundHeatTarget:
 
 
 # ===========================================================================
-# 12. TestSeedCoolTarget
+# 11. TestSeedCoolTarget
 # ===========================================================================
 
 
