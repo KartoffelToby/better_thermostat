@@ -2262,12 +2262,11 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                         self.device_name,
                     )
                     return
-                else:
-                    _LOGGER.debug(
-                        "better_thermostat %s: external_temperature keepalive: %d TRV(s) found",
-                        self.device_name,
-                        len(trv_ids),
-                    )
+                _LOGGER.debug(
+                    "better_thermostat %s: external_temperature keepalive: %d TRV(s) found",
+                    self.device_name,
+                    len(trv_ids),
+                )
 
                 for entity_id in trv_ids:
                     # A write can block for a while, and the sensor can go
@@ -5823,7 +5822,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         # the thermostat unchanged instead of partially applied.
         _new_hvac_mode: HVACMode | None = None
         if ATTR_HVAC_MODE in kwargs:
-            hvac_mode_val = kwargs.get(ATTR_HVAC_MODE, None)
+            hvac_mode_val = kwargs.get(ATTR_HVAC_MODE)
             hvac_mode_norm = (
                 normalize_hvac_mode(hvac_mode_val)
                 if hvac_mode_val is not None
@@ -5844,9 +5843,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             """
             if attr not in kwargs:
                 return None
-            value = convert_to_float(
-                str(kwargs.get(attr, None)), self.device_name, context
-            )
+            value = convert_to_float(str(kwargs.get(attr)), self.device_name, context)
             if value is None:
                 raise ServiceValidationError(
                     translation_domain=DOMAIN,

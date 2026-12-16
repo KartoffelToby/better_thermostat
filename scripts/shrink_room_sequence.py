@@ -44,8 +44,7 @@ PREFIX = "BT_ROOM_REPLAY="
 def parse_sequence(text: str) -> dict[str, Any]:
     """Return the sequence a replay line or its bare JSON carries."""
     text = text.strip()
-    if text.startswith(PREFIX):
-        text = text[len(PREFIX) :]
+    text = text.removeprefix(PREFIX)
     if len(text) >= 2 and text[0] == text[-1] and text[0] in "'\"":
         text = text[1:-1]
     sequence = json.loads(text)

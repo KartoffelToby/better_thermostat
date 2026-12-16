@@ -135,7 +135,7 @@ def test_stochastic_windows_handles_short_slots_gracefully():
         seed=1, count=10, duration_s=100.0, min_duration_s=20.0, max_duration_s=50.0
     )
     # At least one tick is True somewhere in the window.
-    assert any(f(t) for t in range(0, 100))
+    assert any(f(t) for t in range(100))
 
 
 def test_solar_trapezoid_envelope():

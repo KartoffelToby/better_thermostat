@@ -280,7 +280,7 @@ async def set_temperature(
             temperature,
             entity_id,
         )
-        return None
+        return
 
     rounded, step = _onto_device_grid(self, entity_id, t)
 

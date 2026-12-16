@@ -90,7 +90,7 @@ class _StateStub:
 
     def get_mpc_v2_reid(self, key: str):
         """Return the persisted re-identification result (none in these tests)."""
-        return None
+        return
 
     def get_mpc_v2_reid_runtime(self, key: str) -> MpcV2ReidRuntime:
         """Return the in-memory re-ID collection state for ``key``."""
