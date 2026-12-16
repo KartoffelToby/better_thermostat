@@ -32,9 +32,11 @@ from custom_components.better_thermostat.utils import hvac_action
 from custom_components.better_thermostat.utils.calibration import mpc, pid, state_key
 from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
     MpcV2Params,
+    MpcV2PlantPreset,
     PlantParams,
     compute,
     export_mpc_v2_state,
+    make_plant_prior,
     prior as prior_module,
     reid as reid_module,
 )
@@ -50,6 +52,7 @@ from custom_components.better_thermostat.utils.calibration.mpc_v2_internals.plan
 )
 from custom_components.better_thermostat.utils.const import (
     CONF_CALIBRATION,
+    CONF_MPC_V2_PLANT_PRESET,
     CalibrationOutput,
 )
 from custom_components.better_thermostat.utils.state_manager import StateManager
@@ -485,11 +488,16 @@ class _Cycle:
 class _TwinnedAdapter(MpcV2ProductionAdapter):
     """The production adapter, with the production path run on each cycle."""
 
-    def __init__(self, check: Callable[[_TwinnedAdapter, BenchmarkContext], None]):
-        super().__init__()
+    def __init__(
+        self,
+        check: Callable[[_TwinnedAdapter, BenchmarkContext], None],
+        preset: MpcV2PlantPreset = MpcV2PlantPreset.AUTO,
+    ):
+        super().__init__(preset=preset)
         self.production = _ProductionThermostat(
             self._unique_id, adapter_module._TRV_ENTITY_ID
         )
+        self.production.trv.advanced[CONF_MPC_V2_PLANT_PRESET] = preset.value
         self._loop = asyncio.new_event_loop()
         self._check = check
         self.cycles: list[_Cycle] = []
@@ -561,16 +569,9 @@ def _check_cycle(adapter: _TwinnedAdapter, ctx: BenchmarkContext) -> None:
     assert cycle.production_out.diagnostics.tau_room_min == tau, ctx.t
 
 
-def test_the_adapter_runs_what_production_runs(monkeypatch):
-    """A day through the adapter and through production ends the same.
-
-    Every cycle of a daily cycle with two open windows runs once through the
-    adapter and once through the production learners and
-    ``_compute_mpc_v2_balance``; the plant prior, every
-    bucket's controller state, the sample buffer, the adopted fit and the
-    valve command agree on each cycle.
-    """
-    adapter = _TwinnedAdapter(_check_cycle)
+def _run_twinned(monkeypatch, preset: MpcV2PlantPreset) -> _TwinnedAdapter:
+    """Run S15 through the adapter and production side by side on ``preset``."""
+    adapter = _TwinnedAdapter(_check_cycle, preset)
     monkeypatch.setattr(compute, "time", lambda: adapter.production.t)
     resolve = calibration.resolve_mpc_v2_plant_prior
 
@@ -583,6 +584,32 @@ def test_the_adapter_runs_what_production_runs(monkeypatch):
         run_scenario(adapter, S15_DAILY_CYCLE)
     finally:
         adapter.close()
+    return adapter
+
+
+@pytest.mark.parametrize(
+    "preset", [MpcV2PlantPreset.MEDIUM_ROOM, MpcV2PlantPreset.LARGE_ROOM]
+)
+def test_a_room_size_row_runs_what_production_runs(monkeypatch, preset):
+    """On a room size the adapter keeps production's prior and records no sample."""
+    adapter = _run_twinned(monkeypatch, preset)
+
+    expected = make_plant_prior(preset=preset).tau_room_min
+    assert {p.tau_room_minutes for p in adapter.learning_trace()} == {expected}
+    assert adapter._reid_runtime.buffer.samples == []
+    assert adapter.reid_attempts() == []
+
+
+def test_the_adapter_runs_what_production_runs(monkeypatch):
+    """A day through the adapter and through production ends the same.
+
+    Every cycle of a daily cycle with two open windows runs once through the
+    adapter and once through the production learners and
+    ``_compute_mpc_v2_balance``; the plant prior, every
+    bucket's controller state, the sample buffer, the adopted fit and the
+    valve command agree on each cycle.
+    """
+    adapter = _run_twinned(monkeypatch, MpcV2PlantPreset.AUTO)
 
     trace = adapter.learning_trace()
     assert "accepted" in {p.fit_status for p in trace}
