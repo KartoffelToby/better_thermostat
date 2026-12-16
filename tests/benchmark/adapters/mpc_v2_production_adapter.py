@@ -3,23 +3,22 @@
 Each control cycle follows the order production runs it in, through the
 production functions:
 
-1. ``HeatingPowerTracker.update``, ``abort_cycle`` while the window is
-   open, then ``HeatLossTracker.update``. Before each learner
-   ``compute_hvac_action`` decides the action on the default tolerance of
-   0 and its hysteresis is committed, as the climate entity does.
-2. ``resolve_mpc_v2_plant_prior`` on the room-size preset, on AUTO with
+1. ``resolve_mpc_v2_plant_prior`` on the room-size preset, on AUTO with
    the stored re-identification result when ``reid_fits_flow`` accepts it
-   for the plant model's flow temperature, and the trackers' learned values.
-3. The live controller state of the target's 0.5 °C bucket, keyed with
+   for the plant model's flow temperature.
+2. The live controller state of the target's 0.5 °C bucket, keyed with
    ``bucket_tag_of`` as ``build_bucket_key`` keys it: a bucket seen for the
    first time starts cold, a bucket seen before resumes its own state.
-4. ``compute_mpc_v2``.
-5. On AUTO with a single TRV, ``build_reid_sample`` and the buffer append.
-6. ``claim_reid_fit``; a claimed fit runs ``run_reid_fit`` synchronously,
+3. ``compute_mpc_v2``.
+4. On AUTO with a single TRV, ``build_reid_sample`` and the buffer append.
+5. ``claim_reid_fit``; a claimed fit runs ``run_reid_fit`` synchronously,
    where production runs it in the executor and adopts on completion,
    and ``reid_result_from_outcome`` decides what is adopted. Adoption
    exports, drops and re-imports every bucket's state with the next
    cycle's prior, as ``StateManager.adopt_mpc_v2_reid`` does.
+
+The thermal learners a control cycle runs before the controller feed no
+input of MPC v2, so the adapter leaves them out.
 
 The monotonic clock the re-identification cadence runs on is the scenario
 time plus ``monotonic_offset_seconds``: the host has been up for a week,
@@ -40,8 +39,6 @@ from datetime import UTC, datetime, timedelta
 from itertools import count
 import math
 from typing import Any, NamedTuple, override
-
-from homeassistant.components.climate.const import HVACAction, HVACMode
 
 from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
     MpcV2Input,
@@ -85,16 +82,6 @@ from custom_components.better_thermostat.utils.calibration.state_key import (
     StateKey,
     bucket_tag_of,
 )
-from custom_components.better_thermostat.utils.const import (
-    MAX_HEAT_LOSS,
-    MAX_HEATING_POWER,
-    MIN_HEAT_LOSS,
-    MIN_HEATING_POWER,
-)
-from custom_components.better_thermostat.utils.hvac_action import (
-    ToleranceHysteresis,
-    compute_hvac_action,
-)
 from custom_components.better_thermostat.utils.state_manager import (
     MpcV2StateData,
     deserialize_mpc_v2,
@@ -102,24 +89,16 @@ from custom_components.better_thermostat.utils.state_manager import (
     write_mpc_v2_reid,
     write_mpc_v2_state,
 )
-from custom_components.better_thermostat.utils.thermal_learning import (
-    HeatingPowerTracker,
-    HeatLossTracker,
-    clamp,
-)
 
 from ..sensor import SensorParams
 from .base import BenchmarkContext, BenchmarkOutput, ControlCycleGate, ControllerFamily
 
-# The wall clock at scenario time 0. The learners read datetimes from it and
-# an adopted fit is stamped with it; only differences between them matter.
+# The wall clock at scenario time 0. An adopted fit is stamped with it; only
+# differences between stamps matter.
 SCENARIO_EPOCH = datetime(2026, 1, 5, tzinfo=UTC)
 
 # How long the host has been running at scenario time 0, in seconds.
 LONG_RUNNING_HOST_SECONDS = 7 * 86400.0
-
-# The tolerance a new thermostat is configured with, in kelvin.
-DEFAULT_TOLERANCE_KELVIN = 0.0
 
 # Each adapter keys its states under its own unique id, so two adapters never
 # share learned state.
@@ -133,7 +112,6 @@ class LearningTracePoint(NamedTuple):
     """What the room had learned when one control cycle ran."""
 
     t: float
-    heat_loss_rate: float
     tau_room_minutes: float
     gain_heater: float
     # The outcome of the fit this cycle ran, or None when it ran none.
@@ -255,13 +233,6 @@ def _stored_entry(state: MpcV2State, key: str) -> MpcV2StateData | None:
     return deserialize_mpc_v2(exported, key=key)
 
 
-def _restored_rate(value: object, low: float, high: float) -> float | None:
-    """Return a stored learned rate clamped as the state manager restores it."""
-    if not isinstance(value, (int, float)) or not math.isfinite(value):
-        return None
-    return clamp(float(value), low, high)
-
-
 class MpcV2ProductionAdapter(ControlCycleGate):
     """Benchmark adapter for MPC v2 with the production learning around it."""
 
@@ -271,7 +242,6 @@ class MpcV2ProductionAdapter(ControlCycleGate):
     def __init__(
         self,
         *,
-        heat_loss_learning: bool = True,
         reid: bool = True,
         bucketed: bool = True,
         monotonic_offset_seconds: float = LONG_RUNNING_HOST_SECONDS,
@@ -284,9 +254,6 @@ class MpcV2ProductionAdapter(ControlCycleGate):
 
         Parameters
         ----------
-        heat_loss_learning : bool
-            Whether the heat-loss rate is learned; without it the prior
-            keeps the rate a new thermostat starts with.
         reid : bool
             Whether samples are recorded and fits run, as on AUTO with a
             single TRV. A room-size preset runs none.
@@ -310,7 +277,6 @@ class MpcV2ProductionAdapter(ControlCycleGate):
             The MPC v2 room size the thermostat is configured with; a
             preset other than AUTO names the row after itself.
         """
-        self._heat_loss_learning = heat_loss_learning
         self._preset = preset
         self._reid = reid and preset == MpcV2PlantPreset.AUTO
         self._bucketed = bucketed
@@ -336,8 +302,7 @@ class MpcV2ProductionAdapter(ControlCycleGate):
         """Return MPC v2 as it ships for a room with several TRVs.
 
         Production passes a group's controller no applied valve and
-        re-identifies no group; the heat-loss rate is still learned and the
-        state keyed per target bucket.
+        re-identifies no group; the state is still keyed per target bucket.
         """
         return cls(
             direct_valve=False,
@@ -351,16 +316,12 @@ class MpcV2ProductionAdapter(ControlCycleGate):
         """Start a new thermostat, or restart one from a prior export.
 
         A restart keeps what production persists: the controller state of
-        every bucket, the adopted re-identification and the learned rates,
-        restored through the same readers and clamps. The sample buffer and
-        the time of the last fit attempt live in memory only and start
-        over, as do the trackers' cycles in progress and the hysteresis.
+        every bucket and the adopted re-identification, restored through the
+        same readers. The sample buffer and the time of the last fit attempt
+        live in memory only and start over.
         The record of fit attempts (:meth:`reid_attempts`) spans a restart.
         """
         self._held = None
-        self._hysteresis = ToleranceHysteresis()
-        self._heating_tracker = HeatingPowerTracker()
-        self._loss_tracker = HeatLossTracker()
         self._live: dict[str, MpcV2State] = {}
         self._stored: dict[str, MpcV2StateData] = {}
         self._reid_result: MpcV2ReidData | None = None
@@ -383,56 +344,6 @@ class MpcV2ProductionAdapter(ControlCycleGate):
         reid_raw = prior.get("mpc_v2_reid")
         if isinstance(reid_raw, Mapping):
             self._reid_result = deserialize_mpc_v2_reid(reid_raw)
-        thermal = prior.get("thermal")
-        if isinstance(thermal, Mapping):
-            heating_power = _restored_rate(
-                thermal.get("heating_power"), MIN_HEATING_POWER, MAX_HEATING_POWER
-            )
-            if heating_power is not None:
-                self._heating_tracker.heating_power = heating_power
-            heat_loss_rate = _restored_rate(
-                thermal.get("heat_loss_rate"), MIN_HEAT_LOSS, MAX_HEAT_LOSS
-            )
-            if heat_loss_rate is not None:
-                self._loss_tracker.heat_loss_rate = heat_loss_rate
-
-    def _committed_action(self, ctx: BenchmarkContext) -> HVACAction:
-        """Return the HVAC action and commit its hysteresis, as climate does."""
-        result = compute_hvac_action(
-            hysteresis=self._hysteresis,
-            room_temperature=ctx.room_temperature,
-            heat_target_temperature=ctx.target_temperature,
-            cool_target_temperature=None,
-            hvac_mode=HVACMode.HEAT,
-            bt_hvac_mode=HVACMode.HEAT,
-            window_open=ctx.window_open,
-            tolerance=DEFAULT_TOLERANCE_KELVIN,
-        )
-        self._hysteresis.last_action = result.new_last_action
-        self._hysteresis.hold_active = result.new_hold_active
-        return result.action
-
-    def _learn_thermal(self, ctx: BenchmarkContext, now: datetime) -> None:
-        """Run the two thermal learners in the order a control cycle runs them."""
-        self._heating_tracker.update(
-            ctx.room_temperature,
-            self._committed_action(ctx),
-            now,
-            heat_target_temperature=ctx.target_temperature,
-            outdoor_temperature=ctx.outdoor_temperature,
-            learning_paused=False,
-        )
-        if ctx.window_open:
-            self._heating_tracker.abort_cycle()
-        action = self._committed_action(ctx)
-        if self._heat_loss_learning:
-            self._loss_tracker.update(
-                ctx.room_temperature,
-                action,
-                now,
-                window_open=ctx.window_open,
-                learning_paused=False,
-            )
 
     def _state_key(self, target_temperature: float) -> str:
         """Return the key of the live state for ``target_temperature``."""
@@ -487,7 +398,6 @@ class MpcV2ProductionAdapter(ControlCycleGate):
         """Run one control cycle the way production runs it."""
         now = SCENARIO_EPOCH + timedelta(seconds=ctx.t)
         self._monotonic_seconds = ctx.t + self._monotonic_offset_seconds
-        self._learn_thermal(ctx, now)
 
         flow_temperature = (
             ctx.nominal_flow_temperature
@@ -505,8 +415,6 @@ class MpcV2ProductionAdapter(ControlCycleGate):
                 and reid_fits_flow(reid_result, flow_temperature)
                 else None
             ),
-            heating_power=self._heating_tracker.heating_power,
-            heat_loss_rate=self._loss_tracker.heat_loss_rate,
         )
         if plant.T_water != flow_temperature:
             plant = replace(plant, T_water=flow_temperature)
@@ -562,7 +470,6 @@ class MpcV2ProductionAdapter(ControlCycleGate):
         self._trace.append(
             LearningTracePoint(
                 t=ctx.t,
-                heat_loss_rate=self._loss_tracker.heat_loss_rate,
                 tau_room_minutes=plant.tau_room_min,
                 gain_heater=plant.gain_heater,
                 fit_status=fit_status,
@@ -582,7 +489,6 @@ class MpcV2ProductionAdapter(ControlCycleGate):
                 "tau_room_min": diagnostics.tau_room_min,
                 "T_room_hat": diagnostics.T_room_hat,
                 "D_hat_K_per_min": diagnostics.D_hat_K_per_min,
-                "heat_loss_rate": self._loss_tracker.heat_loss_rate,
                 "bucket": key,
             },
         )
@@ -621,7 +527,7 @@ class MpcV2ProductionAdapter(ControlCycleGate):
             state.controller.report_band.restore(None, [step] * REPORT_STEP_WINDOW)
 
     def export_state(self) -> dict[str, Any]:
-        """Return what production persists: bucket states, fit and rates."""
+        """Return what production persists: bucket states and the fit."""
         stored = dict(self._stored)
         for key, live in self._live.items():
             entry = _stored_entry(live, key)
@@ -634,8 +540,4 @@ class MpcV2ProductionAdapter(ControlCycleGate):
                 if self._reid_result is not None
                 else None
             ),
-            "thermal": {
-                "heating_power": self._heating_tracker.heating_power,
-                "heat_loss_rate": self._loss_tracker.heat_loss_rate,
-            },
         }

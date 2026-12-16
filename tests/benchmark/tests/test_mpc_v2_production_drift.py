@@ -28,7 +28,7 @@ import pytest
 from custom_components.better_thermostat import calibration
 from custom_components.better_thermostat.climate import BetterThermostat
 from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
-from custom_components.better_thermostat.utils import controlling, hvac_action
+from custom_components.better_thermostat.utils import hvac_action
 from custom_components.better_thermostat.utils.calibration import mpc, pid, state_key
 from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
     MpcV2Params,
@@ -39,6 +39,9 @@ from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
     reid as reid_module,
 )
 from custom_components.better_thermostat.utils.calibration.mpc_v2.io import MpcV2Output
+from custom_components.better_thermostat.utils.calibration.mpc_v2.params import (
+    AUTO_START_TAU_ROOM_MIN,
+)
 from custom_components.better_thermostat.utils.calibration.mpc_v2.reid import (
     MpcV2ReidData,
 )
@@ -131,12 +134,6 @@ _CALL_SITES = [
         calibration._compute_mpc_v2_balance,
         id="compute_mpc_v2",
     ),
-    pytest.param(
-        "compute_hvac_action",
-        hvac_action,
-        BetterThermostat._compute_hvac_action_pure,
-        id="compute_hvac_action",
-    ),
     pytest.param("bucket_tag_of", state_key, pid.build_bucket_key, id="bucket_tag_of"),
 ]
 
@@ -167,17 +164,8 @@ def test_production_keys_mpc_v2_through_the_bucket_key(caller, name):
     assert name in set(_names(caller.__code__))
 
 
-def test_learners_run_in_the_order_of_a_control_cycle():
-    """Heating power, then heat loss, then the controller, as in production."""
-    production = list(_names(controlling.control_queue.__code__))
-    assert (
-        production.index("calculate_heating_power")
-        < production.index("calculate_heat_loss")
-        < production.index("compute_control_cycle")
-    )
-    heating = list(_names(BetterThermostat.calculate_heating_power.__code__))
-    assert heating.index("update") < heating.index("abort_cycle")
-
+def test_the_balance_runs_in_the_order_of_the_adapter():
+    """Prior, controller, sample and fit run in production's order."""
     balance = list(_names(calibration._compute_mpc_v2_balance.__code__))
     assert (
         balance.index("resolve_mpc_v2_plant_prior")
@@ -188,14 +176,19 @@ def test_learners_run_in_the_order_of_a_control_cycle():
 
     adapter = list(_names(MpcV2ProductionAdapter._compute.__code__))
     assert (
-        adapter.index("_learn_thermal")
-        < adapter.index("resolve_mpc_v2_plant_prior")
+        adapter.index("resolve_mpc_v2_plant_prior")
         < adapter.index("compute_mpc_v2")
         < adapter.index("build_reid_sample")
         < adapter.index("_maybe_fit")
     )
-    learners = list(_names(MpcV2ProductionAdapter._learn_thermal.__code__))
-    assert learners.index("abort_cycle") < learners.index("_loss_tracker")
+
+
+@pytest.mark.parametrize("learned", ["heat_loss_rate", "heating_power"])
+def test_no_thermal_learner_reaches_the_mpc_v2_prior(learned):
+    """The adapter may leave the thermal learners out: MPC v2 reads neither rate."""
+    names = set(_names(calibration._compute_mpc_v2_balance.__code__))
+    names |= set(_names(prior_module.resolve_mpc_v2_plant_prior.__code__))
+    assert learned not in names
 
 
 def _ctx(t: float, target: float = 21.0, room: float = 20.0) -> BenchmarkContext:
@@ -218,13 +211,12 @@ def _run(adapter: MpcV2ProductionAdapter, targets: list[float], start: float = 0
 
 
 def test_first_cycle_runs_on_the_shipped_cold_start_prior():
-    """A new thermostat's first cycle runs on τ 15 / initial heat-loss rate."""
+    """A new thermostat's first cycle runs on the AUTO start prior."""
     adapter = MpcV2ProductionAdapter()
 
     out = adapter.step(_ctx(0.0))
 
-    expected = 15.0 / HeatLossTracker().heat_loss_rate
-    assert expected == 1500.0
+    expected = AUTO_START_TAU_ROOM_MIN
     assert adapter.learning_trace()[0].tau_room_minutes == expected
     assert out.diagnostics["tau_room_min"] == expected
 
@@ -301,11 +293,10 @@ def test_a_setback_switches_bucket_and_the_comfort_bucket_resumes():
 
 
 def test_a_restart_keeps_what_production_persists():
-    """Export and reset keep the fit, rates and states, not the buffer."""
+    """Export and reset keep the fit and the states, not the buffer."""
     adapter = MpcV2ProductionAdapter()
     _run(adapter, [21.0] * 6 + [18.0] * 6)
     adapter.adopt_reid(_reid_result())
-    adapter._loss_tracker.heat_loss_rate = 0.02
     adapter._reid_runtime.last_fit_attempt_ts = 123.0
     assert adapter._reid_runtime.buffer.samples
     stored_keys = set(adapter.export_state()["mpc_v2"])
@@ -313,26 +304,10 @@ def test_a_restart_keeps_what_production_persists():
     adapter.reset(prior=adapter.export_state())
 
     assert adapter._reid_result == _reid_result()
-    assert adapter._loss_tracker.heat_loss_rate == 0.02
     assert set(adapter._stored) == stored_keys
     assert adapter._live == {}
     assert adapter._reid_runtime.buffer.samples == []
     assert adapter._reid_runtime.last_fit_attempt_ts == 0.0
-
-
-def test_a_restart_clamps_the_rates_as_the_state_manager_does():
-    """A stored rate outside the learners' band comes back clamped."""
-    adapter = MpcV2ProductionAdapter()
-    adapter.reset(prior={"thermal": {"heat_loss_rate": 0.5, "heating_power": math.nan}})
-
-    manager = StateManager(MagicMock(), "clamp")
-    manager.state.thermal.heat_loss_rate = 0.5
-    assert adapter._loss_tracker.heat_loss_rate == (
-        manager.clamped_thermal().heat_loss_rate
-    )
-    assert adapter._heating_tracker.heating_power == (
-        type(adapter._heating_tracker)().heating_power
-    )
 
 
 def test_a_day_runs_a_fit_and_adopts_it_in_time():
@@ -346,7 +321,8 @@ def test_a_day_runs_a_fit_and_adopts_it_in_time():
     trace = adapter.learning_trace()
     statuses = [p.fit_status for p in trace if p.fit_status is not None]
     assert "accepted" in statuses
-    assert trace[-1].tau_room_minutes < trace[0].tau_room_minutes
+    assert trace[0].tau_room_minutes == AUTO_START_TAU_ROOM_MIN
+    assert trace[-1].tau_room_minutes != trace[0].tau_room_minutes
     assert elapsed < 3.0
 
 
@@ -425,7 +401,7 @@ class _ProductionThermostat:
         self.cooler_entity_id: str | None = None
         self.hvac_mode = HVACMode.HEAT
         self.bt_hvac_mode = HVACMode.HEAT
-        self.tolerance = adapter_module.DEFAULT_TOLERANCE_KELVIN
+        self.tolerance = 0.0
         self.cool_target_temperature: float | None = None
         self.heat_target_temperature = 0.0
         self.room_temperature = 0.0
@@ -437,7 +413,7 @@ class _ProductionThermostat:
         self.dispatched_control_cycle: object | None = None
         self.attr_hvac_action: HVACAction | None = None
         self.old_attr_hvac_action: HVACAction | None = None
-        self._hysteresis = adapter_module.ToleranceHysteresis()
+        self._hysteresis = hvac_action.ToleranceHysteresis()
         self._heating_tracker = HeatingPowerTracker()
         self._loss_tracker = HeatLossTracker()
         self.schedule_save_state = MagicMock()
@@ -543,13 +519,6 @@ def _check_cycle(adapter: _TwinnedAdapter, ctx: BenchmarkContext) -> None:
     assert production.plant_prior is not None
     assert production.plant_prior.tau_room_min == trace.tau_room_minutes, ctx.t
     assert production.plant_prior.gain_heater == trace.gain_heater, ctx.t
-    assert (
-        production._heating_tracker.heating_power
-        == adapter._heating_tracker.heating_power
-    )
-    assert (
-        production._loss_tracker.heat_loss_rate == adapter._loss_tracker.heat_loss_rate
-    )
     assert _production_states(manager) == _states_of(adapter), ctx.t
     reid_key = f"{adapter._unique_id}:reid"
     production_buffer = manager.get_mpc_v2_reid_runtime(reid_key).buffer.samples
@@ -572,7 +541,7 @@ def test_the_adapter_runs_what_production_runs(monkeypatch):
 
     Every cycle of a daily cycle with two open windows runs once through the
     adapter and once through the production learners and
-    ``_compute_mpc_v2_balance``; the learned rates, the plant prior, every
+    ``_compute_mpc_v2_balance``; the plant prior, every
     bucket's controller state, the sample buffer, the adopted fit and the
     valve command agree on each cycle.
     """

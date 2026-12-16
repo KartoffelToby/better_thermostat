@@ -27,6 +27,9 @@ from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
     export_mpc_v2_state,
     import_mpc_v2_state,
 )
+from custom_components.better_thermostat.utils.calibration.mpc_v2.params import (
+    AUTO_START_TAU_ROOM_MIN,
+)
 from custom_components.better_thermostat.utils.calibration.mpc_v2.state import (
     _plant_signature_of,
 )
@@ -212,12 +215,12 @@ def test_auto_prior_uses_adopted_reid_result() -> None:
 
 
 def test_out_of_band_stored_prior_never_reaches_the_controller() -> None:
-    """A store entry outside the band is dropped, so AUTO keeps its heuristic.
+    """A store entry outside the band is dropped, so AUTO keeps its start prior.
 
     Restored through the real ``_deserialize`` on a JSON round trip and read
-    back by the dispatcher: the controller must run on the heat-loss-derived
-    prior (15.0 K / 0.02 K per min = 750 min) and the valve must not sit on a
-    rail, which is what a ``tau_room_min`` of 5e-324 commands.
+    back by the dispatcher: the controller must run on the AUTO start prior
+    and the valve must not sit on a rail, which is what a ``tau_room_min`` of
+    5e-324 commands.
     """
     mgr = _make_manager()
     raw = _serialize(RuntimeState())
@@ -241,7 +244,7 @@ def test_out_of_band_stored_prior_never_reaches_the_controller() -> None:
     assert out is not None
     live = next(iter(mgr._mpc_v2_live.values()))
     assert live.controller is not None
-    assert live.controller.plant_fine.params.tau_room_min == 750.0
+    assert live.controller.plant_fine.params.tau_room_min == AUTO_START_TAU_ROOM_MIN
     assert 0.0 < bt.real_trvs["climate.x"].calibration_balance["valve_percent"] < 100.0
 
 
