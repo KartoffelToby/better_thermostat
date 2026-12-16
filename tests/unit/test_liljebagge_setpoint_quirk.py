@@ -195,7 +195,7 @@ def test_a_close_shortly_after_heat_started_waits_while_the_room_is_below_target
 
 
 def test_a_room_at_its_target_closes_the_valve_at_once():
-    """The hold never heats a room past its target."""
+    """Reaching the target ends the heating hold so the room does not overheat."""
     bt = _make_bt()
     with _at(1000.0):
         LILJEBAGGE.fix_target_temperature_calibration(bt, ENTITY_ID, 22.0)
