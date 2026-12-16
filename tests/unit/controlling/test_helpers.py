@@ -13,10 +13,11 @@ applied in control_trv (see test_control_trv.py).
 """
 
 import asyncio
+import contextlib
 from dataclasses import replace
 import logging
 import traceback
-from unittest.mock import AsyncMock, MagicMock, Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from homeassistant.components.climate.const import (
     ClimateEntityFeature,
@@ -30,6 +31,8 @@ import pytest
 from custom_components.better_thermostat.core.snapshot import HvacMode, Preset
 from custom_components.better_thermostat.model_fixes import ZWA021
 from custom_components.better_thermostat.trv import PendingSetpoint
+from custom_components.better_thermostat.utils import controlling as controlling_module
+from custom_components.better_thermostat.utils.clock import HaDeadline
 from custom_components.better_thermostat.utils.const import (
     CalibrationMode,
     CalibrationOutput,
@@ -196,9 +199,8 @@ class TestCheckSystemMode:
             await original_sleep(0.001)  # Actually sleep very briefly
 
         # Patch asyncio.sleep
-        import custom_components.better_thermostat.utils.controlling as controlling_module
 
-        with patch.object(controlling_module.asyncio, "sleep", mock_sleep):
+        with _waits_as_sleeps(mock_sleep):
             result = await check_system_mode(mock_self, "climate.trv1")
 
             assert result is True
@@ -253,9 +255,7 @@ class TestCheckSystemMode:
             slept.append(duration)
             await original_sleep(0)
 
-        import custom_components.better_thermostat.utils.controlling as controlling_module
-
-        with patch.object(controlling_module.asyncio, "sleep", mock_sleep):
+        with _waits_as_sleeps(mock_sleep):
             with caplog.at_level(logging.WARNING):
                 result = await check_system_mode(mock_self, "climate.trv1")
 
@@ -310,7 +310,7 @@ class TestCheckSystemMode:
                 observations.append((trv.system_mode_received, trv.last_hvac_mode_sent))
                 mock_state.state = HVACMode.HEAT
 
-        with patch("asyncio.sleep", new=AsyncMock(side_effect=_fake_sleep)):
+        with _waits_as_sleeps(_fake_sleep):
             result = await check_system_mode(mock_self, "climate.trv1")
 
         assert result is True
@@ -438,9 +438,7 @@ class TestCheckTargetTemperature:
                 mock_state.attributes = {"temperature": 21.0}
             await original_sleep(0)
 
-        import custom_components.better_thermostat.utils.controlling as controlling_module
-
-        with patch.object(controlling_module.asyncio, "sleep", mock_sleep):
+        with _waits_as_sleeps(mock_sleep):
             result = await _watch_last_write(mock_self, "climate.trv1")
 
         assert result is True
@@ -603,9 +601,7 @@ class TestCheckTargetTemperature:
                     return
             await original_sleep(0.001)
 
-        import custom_components.better_thermostat.utils.controlling as controlling_module
-
-        with patch.object(controlling_module.asyncio, "sleep", mock_sleep):
+        with _waits_as_sleeps(mock_sleep):
             result = await _watch_last_write(mock_self, "climate.trv1")
 
             assert result is True
@@ -726,10 +722,7 @@ class TestCheckTargetTemperature:
             if len(durations) == 1:
                 trv.remember_setpoint_written(24.0)
 
-        with (
-            patch("asyncio.sleep", new=AsyncMock(side_effect=_sleep)),
-            patch(f"{_CTRL}._LOGGER") as logger,
-        ):
+        with _waits_as_sleeps(_sleep), patch(f"{_CTRL}._LOGGER") as logger:
             result = await check_target_temperature(
                 mock_self, "climate.trv1", watched, 23.0
             )
@@ -1000,7 +993,7 @@ class TestCheckTargetTemperature:
                 )
                 reported = State("climate.trv1", HVACMode.HEAT, {"temperature": 17.5})
 
-        with patch("asyncio.sleep", new=AsyncMock(side_effect=_fake_sleep)):
+        with _waits_as_sleeps(_fake_sleep):
             result = await check_target_temperature(
                 mock_self, "climate.trv1", watched, 17.5
             )
@@ -1034,7 +1027,7 @@ class TestCheckTargetTemperature:
             reported = State("climate.trv1", HVACMode.HEAT, {"temperature": setpoint})
 
         with (
-            patch("asyncio.sleep", new=AsyncMock(side_effect=_fake_sleep)),
+            _waits_as_sleeps(_fake_sleep),
             patch(f"{_CTRL}.WRITE_CONFIRM_TIMEOUT_S", 6),
             caplog.at_level(logging.WARNING),
         ):
@@ -1076,7 +1069,7 @@ class TestCheckTargetTemperature:
                 recorded = True
                 trv.remember_setpoint_echo(30.0)
 
-        with patch("asyncio.sleep", new=AsyncMock(side_effect=_fake_sleep)):
+        with _waits_as_sleeps(_fake_sleep):
             result = await check_target_temperature(
                 mock_self, "climate.trv1", watched, 21.0
             )
@@ -1495,14 +1488,45 @@ class TestAdvanceHvacAction:
 # ---------------------------------------------------------------------------
 
 
-def _sleep_recorder():
-    """Patch asyncio.sleep to a no-op that records requested durations."""
-    durations = []
+@contextlib.contextmanager
+def _waits_as_sleeps(sleep):
+    """Hand every watchdog wait to ``sleep`` the way the old polls slept.
 
-    async def _sleep(duration):
+    A wait on a watch's shared deadline stands for one second of polling:
+    ``sleep(1)`` runs and the wait reports a change, until the window's
+    seconds are spent, when it reports the deadline. The window is read
+    from ``controlling`` at each wait, so a test patching the timeout
+    shortens it. A settle window or a
+    timer runs ``sleep`` with its length and passes without a report.
+    """
+    polls: dict[int, int] = {}
+
+    async def _wait_for_change(_hass, _entity_ids, until, **_kwargs):
+        if isinstance(until, HaDeadline):
+            await sleep(1)
+            polls[id(until)] = polls.get(id(until), 0) + 1
+            return polls[id(until)] <= controlling_module.WRITE_CONFIRM_TIMEOUT_S
+        await sleep(until)
+        return False
+
+    async def _timer(_hass, seconds):
+        await sleep(seconds)
+
+    with (
+        patch(f"{_CTRL}.wait_for_change", new=_wait_for_change),
+        patch(f"{_CTRL}.wait_for_ha_timer", new=_timer),
+    ):
+        yield
+
+
+def _sleep_recorder():
+    """Patch the watchdog waits to a poll emulation that records each wait."""
+    durations: list[float] = []
+
+    async def _record(duration):
         durations.append(duration)
 
-    return durations, patch("asyncio.sleep", new=AsyncMock(side_effect=_sleep))
+    return durations, _waits_as_sleeps(_record)
 
 
 class TestCheckCalibration:

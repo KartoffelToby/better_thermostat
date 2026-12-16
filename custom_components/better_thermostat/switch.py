@@ -39,6 +39,7 @@ from .utils.calibration.pid import (
     pid_loop_state,
     resolve_unique_id,
 )
+from .utils.command_context import pass_call_context
 from .utils.const import CONF_CHILD_LOCK, DOMAIN, CalibrationMode
 from .utils.helpers import (
     async_normalize_bt_entity_ids,
@@ -168,12 +169,14 @@ class BetterThermostatReleaseDevicesSwitch(FollowsThermostat, SwitchEntity):
     @override
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Release the devices."""
+        pass_call_context(self, self._bt_climate)
         await self._bt_climate.async_set_devices_released(True)
         self.async_write_ha_state()
 
     @override
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Take the devices back."""
+        pass_call_context(self, self._bt_climate)
         await self._bt_climate.async_set_devices_released(False)
         self.async_write_ha_state()
 
@@ -236,12 +239,14 @@ class BetterThermostatReleaseTrvSwitch(FollowsThermostat, TrvNamedEntity, Switch
     @override
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Release the TRV."""
+        pass_call_context(self, self._bt_climate)
         await self._bt_climate.async_set_trv_released(self._trv_entity_id, True)
         self.async_write_ha_state()
 
     @override
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Take the TRV back."""
+        pass_call_context(self, self._bt_climate)
         await self._bt_climate.async_set_trv_released(self._trv_entity_id, False)
         self.async_write_ha_state()
 

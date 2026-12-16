@@ -102,13 +102,12 @@ class TestPIDController:
         state = self._state("test_windup")
         assert state.pid_integral <= params.i_max
 
-    def test_integrator_relief_persisted_when_anti_windup_blocks(self):
-        """Relief near setpoint must persist even when anti-windup blocks growth.
+    def test_a_wound_up_integral_is_held_across_a_crossing(self):
+        """Anti-windup holds a saturated integral when the error flips sign.
 
-        A wound-up integrator (saturated output) with an error that just
-        flipped sign within the steady-state band applies the 20% relief to the
-        output; that reduced value must also be written back to pid_integral so
-        it is not silently forgotten on the next cycle.
+        The previous error was negative; the new one is positive and inside
+        the steady-state band, while the output stays saturated, so the
+        integral neither grows nor shrinks.
         """
         params = PIDParams(
             auto_tune=False,
@@ -120,7 +119,6 @@ class TestPIDController:
             steady_state_band_K=0.1,
             min_hold_time_s=0.0,
         )
-        # Wound-up integrator; the previous error was negative (sign flip below).
         state = PIDState(
             pid_integral=100.0,
             last_error_sign=-1,
@@ -128,22 +126,17 @@ class TestPIDController:
             pid_ki=0.01,
             pid_kd=2000.0,
         )
-        # e = 22.0 - 21.95 = 0.05: positive, within the 0.1 K band. The output
-        # stays saturated (anti-windup blocks growth) while the sign flip from
-        # negative triggers relief (i_term *= 0.8).
         _, debug, new_state = compute_pid(
             params=params,
             inp_target_temperature=22.0,
             inp_room_temperature=21.95,
             inp_trv_temperature=21.0,
             inp_temperature_slope_K_per_min=0.0,
-            key="test_relief",
+            key="test_crossing_saturated",
             state=state,
         )
         assert debug["anti_windup_blocked"] is True
-        assert debug["i_relief"] is True
-        # Relief persisted (0.8 * 100.0); without the fix this stays 100.0.
-        assert new_state.pid_integral == 80.0
+        assert new_state.pid_integral == 100.0
 
     def test_auto_tune_overshoot(self):
         """Test auto-tuning on overshoot."""

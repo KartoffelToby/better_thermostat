@@ -42,7 +42,7 @@ class TestPostGraceRecheck:
                 climate_module, "check_critical_entities", new_callable=AsyncMock
             ) as check,
             patch.object(
-                climate_module.asyncio, "sleep", new_callable=AsyncMock
+                climate_module, "wait_for_ha_timer", new_callable=AsyncMock
             ) as sleep,
         ):
             await BetterThermostat._post_grace_recheck(
@@ -50,7 +50,7 @@ class TestPostGraceRecheck:
             )
         sleep.assert_awaited_once()
         assert sleep.await_args is not None
-        assert 0 < sleep.await_args.args[0] <= GRACE_SECONDS
+        assert 0 < sleep.await_args.args[1] <= GRACE_SECONDS
         check.assert_awaited_once_with(bt)
 
     @pytest.mark.asyncio
@@ -58,7 +58,7 @@ class TestPostGraceRecheck:
         """When the entity is removed while sleeping, skip the recheck."""
         grace_until = bt.clock.now() + timedelta(seconds=GRACE_SECONDS)
 
-        async def _remove_during_sleep(_delay):
+        async def _remove_during_sleep(_hass, _delay):
             bt.is_removed = True
 
         with (
@@ -66,8 +66,8 @@ class TestPostGraceRecheck:
                 climate_module, "check_critical_entities", new_callable=AsyncMock
             ) as check,
             patch.object(
-                climate_module.asyncio,
-                "sleep",
+                climate_module,
+                "wait_for_ha_timer",
                 new_callable=AsyncMock,
                 side_effect=_remove_during_sleep,
             ) as sleep,
@@ -87,7 +87,7 @@ class TestPostGraceRecheck:
                 climate_module, "check_critical_entities", new_callable=AsyncMock
             ) as check,
             patch.object(
-                climate_module.asyncio, "sleep", new_callable=AsyncMock
+                climate_module, "wait_for_ha_timer", new_callable=AsyncMock
             ) as sleep,
         ):
             await BetterThermostat._post_grace_recheck(
