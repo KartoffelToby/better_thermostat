@@ -6,6 +6,7 @@ import math
 
 import pytest
 
+from custom_components.better_thermostat.utils.calibration.mpc_v2 import reid
 from custom_components.better_thermostat.utils.calibration.mpc_v2.reid import (
     ReidBuffer,
     ReidConfig,
@@ -230,6 +231,63 @@ def test_fit_recovers_truth_params_and_is_accepted() -> None:
     assert abs(fit.tau_room_min - _TRUTH.tau_room_min) / _TRUTH.tau_room_min < 0.25
     assert abs(fit.gain_heater - _TRUTH.gain_heater) / _TRUTH.gain_heater < 0.25
     assert fit.rmse_fit_K < fit.rmse_prior_K
+
+
+def _two_setback_days(truth: PlantParams) -> list[ReidSample]:
+    return _generate_day(
+        truth,
+        phases=[
+            (0.0, 4 * 3600.0),
+            (1.0, 3 * 3600.0),
+            (0.0, 4 * 3600.0),
+            (1.0, 3 * 3600.0),
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    ("prior_tau", "expected"),
+    [
+        pytest.param(300.0, [300.0, 120.0, 480.0, 1500.0], id="prior-off-the-starts"),
+        pytest.param(480.0, [480.0, 120.0, 1500.0], id="prior-on-a-start"),
+    ],
+)
+def test_the_fit_starts_from_the_prior_and_each_start_constant(
+    monkeypatch: pytest.MonkeyPatch, prior_tau: float, expected: list[float]
+) -> None:
+    """One simplex per room time constant, the prior's first, none twice."""
+    starts: list[list[float]] = []
+
+    def recording(objective, x0, step, max_iterations):
+        starts.append(list(x0))
+        return list(x0)
+
+    monkeypatch.setattr(reid, "_nelder_mead", recording)
+    prior = PlantParams(tau_room_min=prior_tau, gain_heater=2.5)
+
+    run_reid_fit(_two_setback_days(_TRUTH), prior)
+
+    assert [math.exp(x[0]) for x in starts] == pytest.approx(expected)
+    assert [math.exp(x[1]) for x in starts] == pytest.approx([2.5] * len(expected))
+
+
+def test_the_fit_keeps_the_start_with_the_lowest_training_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Of the simplexes' results the one that fits the training segments best wins.
+
+    Each simplex here stays where it starts, so the fit has to pick the
+    start nearest the room, 480 min, over the prior's 120 min.
+    """
+    monkeypatch.setattr(reid, "_nelder_mead", lambda objective, x0, **_: list(x0))
+    truth = PlantParams(tau_room_min=480.0, gain_heater=2.0)
+
+    outcome = run_reid_fit(
+        _two_setback_days(truth), PlantParams(tau_room_min=120.0, gain_heater=2.0)
+    )
+
+    assert outcome.fit is not None
+    assert outcome.fit.tau_room_min == pytest.approx(480.0)
 
 
 def test_cooldown_holdout_does_not_adopt_unvalidated_gain() -> None:

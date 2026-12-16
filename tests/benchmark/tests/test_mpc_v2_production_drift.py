@@ -45,6 +45,9 @@ from custom_components.better_thermostat.utils.calibration.mpc_v2.params import 
 from custom_components.better_thermostat.utils.calibration.mpc_v2.reid import (
     MpcV2ReidData,
 )
+from custom_components.better_thermostat.utils.calibration.mpc_v2_internals.plant import (
+    GAIN_HEATER_BOUNDS,
+)
 from custom_components.better_thermostat.utils.const import (
     CONF_CALIBRATION,
     CalibrationOutput,
@@ -324,6 +327,28 @@ def test_a_day_runs_a_fit_and_adopts_it_in_time():
     assert trace[0].tau_room_minutes == AUTO_START_TAU_ROOM_MIN
     assert trace[-1].tau_room_minutes != trace[0].tau_room_minutes
     assert elapsed < 3.0
+
+
+def test_a_fit_from_the_start_prior_lands_near_the_room():
+    """A fit started far from the room does not settle on a parameter bound.
+
+    The first fit runs while the room is on the fast AUTO prior, a quarter of
+    S15's room time constant, which is also the bar the fit has to beat.
+    """
+    adapter = MpcV2ProductionAdapter()
+
+    run_scenario(adapter, S15_DAILY_CYCLE)
+
+    room = S15_DAILY_CYCLE.plant
+    adopted = {
+        (p.tau_room_minutes, p.gain_heater)
+        for p in adapter.learning_trace()
+        if p.tau_room_minutes != AUTO_START_TAU_ROOM_MIN
+    }
+    assert adopted
+    for tau, gain in adopted:
+        assert room.tau_room_min / 2.0 <= tau <= 2.0 * room.tau_room_min
+        assert gain > GAIN_HEATER_BOUNDS[0]
 
 
 def test_behind_a_setpoint_a_reported_position_feeds_the_samples():
