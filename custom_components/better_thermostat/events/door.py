@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
     from custom_components.better_thermostat.climate import BetterThermostat
 
-__all__ = ["trigger_door_change", "door_queue"]
+__all__ = ["door_queue", "trigger_door_change"]
 
 
 async def trigger_door_change(
