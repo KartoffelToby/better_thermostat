@@ -21,7 +21,7 @@ from tests.benchmark.adapters.baselines import (
 )
 from tests.benchmark.adapters.heating_power_adapter import HeatingPowerAdapter
 from tests.benchmark.adapters.mpc_adapter import MpcAdapter
-from tests.benchmark.adapters.mpc_v2_adapter import MpcV2Adapter
+from tests.benchmark.adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
 from tests.benchmark.adapters.passive_modes import (
     AggressiveCalibrationAdapter,
     DefaultCalibrationAdapter,
@@ -33,7 +33,7 @@ from tests.benchmark.sensor import SensorParams
 
 _ADAPTERS = [
     pytest.param(MpcAdapter, id="mpc"),
-    pytest.param(MpcV2Adapter, id="mpc_v2"),
+    pytest.param(MpcV2ProductionAdapter, id="mpc_v2"),
     pytest.param(TpiAdapter, id="tpi"),
     pytest.param(PidAdapter, id="pid"),
     pytest.param(HeatingPowerAdapter, id="heating_power"),
@@ -119,9 +119,10 @@ def test_benchmark_output_requires_exactly_one_family_field():
 
 def test_state_backed_adapters_use_unique_default_keys():
     """Two default-keyed instances must not share controller state entries."""
-    for cls in (PidAdapter, TpiAdapter, MpcAdapter, MpcV2Adapter):
+    for cls in (PidAdapter, TpiAdapter, MpcAdapter):
         a, b = cls(), cls()
         assert a._key != b._key
+    assert MpcV2ProductionAdapter()._unique_id != MpcV2ProductionAdapter()._unique_id
     assert PidAdapter(key="shared")._key == "shared"
 
 
@@ -243,21 +244,24 @@ def test_tpi_adapter_rehydrates_from_prior():
 
 def test_mpc_v2_adapter_rehydrates_from_prior():
     """reset(prior=export_state()) restores the MPC v2 controller."""
-    adapter = MpcV2Adapter()
+    adapter = MpcV2ProductionAdapter()
     for i in range(5):
         adapter.step(_ctx_at(i * 30.0))
     snapshot = adapter.export_state()
-    last_percent = adapter._state.last_percent
+    key = adapter._state_key(21.0)
+    last_percent = adapter._live[key].last_percent
     adapter.reset(prior=snapshot)
-    assert adapter._state.controller is not None
-    assert adapter._state.last_percent == last_percent
+    adapter.step(_ctx_at(150.0))
+    assert adapter.controller_for(21.0) is not None
+    assert adapter._live[key].last_compute_ts == 150.0
+    assert adapter._stored[key].last_percent == last_percent
 
 
 def test_mpc_v2_adapter_reports_the_previous_plant_valve_as_applied():
     """The valve the plant received last step reaches the controller as applied."""
-    adapter = MpcV2Adapter()
+    adapter = MpcV2ProductionAdapter()
     adapter.step(_ctx_at(0.0))
-    controller = adapter._state.controller
+    controller = adapter.controller_for(21.0)
     assert controller is not None
     applied: list[float] = []
     original = controller.set_applied_u
@@ -274,7 +278,7 @@ def test_mpc_v2_adapter_reports_the_previous_plant_valve_as_applied():
 
 def test_mpc_v2_adapter_closes_the_valve_while_the_window_is_open():
     """An early exit maps to a closed valve, not to the previous command."""
-    adapter = MpcV2Adapter()
+    adapter = MpcV2ProductionAdapter()
     ctx = _ctx_at(0.0, target=22.0, current=18.0)
     out = adapter.step(replace(ctx, window_open=True, last_valve_percent=60.0))
     assert out.valve_percent == 0.0
@@ -294,11 +298,12 @@ def test_mpc_v2_adapter_adopts_the_sensor_threshold_and_keeps_it(
     report_threshold_K: float, resolution_K: float, learned_K: float
 ) -> None:
     """The report band starts learned and survives the first control step."""
-    adapter = MpcV2Adapter()
+    adapter = MpcV2ProductionAdapter()
     adapter.adopt_sensor(
         SensorParams(report_threshold_K=report_threshold_K, resolution_K=resolution_K)
     )
     adapter.step(_ctx_at(0.0))
-    controller = adapter._state.controller
+    adapter.step(_ctx_at(300.0))
+    controller = adapter.controller_for(21.0)
     assert controller is not None
     assert controller.report_band.threshold_K == pytest.approx(learned_K)

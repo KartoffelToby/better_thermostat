@@ -25,6 +25,9 @@ from typing import Any, Literal, Protocol
 import zlib
 
 from custom_components.better_thermostat.core.watchdog import CONTROL_TICK_S
+from custom_components.better_thermostat.utils.calibration.plant_preset import (
+    MpcV2PlantPreset,
+)
 
 from . import schedules
 from .actuator import Actuator, ActuatorParams, ActuatorProfile, least_opening
@@ -42,9 +45,10 @@ from .adapters.indirect_trv import (
     TADO_PARAMS,
     TUYA_PARAMS,
     IndirectTrvAdapter,
+    IndirectTrvParams,
 )
 from .adapters.mpc_adapter import MpcAdapter
-from .adapters.mpc_v2_adapter import MpcV2Adapter
+from .adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
 from .adapters.oracle import OBJECTIVES, IdealOracleAdapter, Objective
 from .adapters.passive_modes import (
     AggressiveCalibrationAdapter,
@@ -106,10 +110,38 @@ from .scenarios import (
 from .scoring import PROFILES, UserProfile
 from .sensor import REALISTIC_SENSOR_PARAMS, Sensor, trv_sensor_reading
 
+
+def _mpc_v2_behind_setpoint(params: IndirectTrvParams) -> IndirectTrvAdapter:
+    """Return MPC v2 as it ships for a TRV steered through its setpoint.
+
+    Production gives the controller no applied valve there; a reported
+    valve position still feeds the re-identification samples.
+    """
+    return IndirectTrvAdapter(
+        MpcV2ProductionAdapter(
+            direct_valve=False, valve_position_reported=params.reports_valve_position
+        ),
+        params,
+    )
+
+
 ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     "mpc": MpcAdapter,
-    "mpc_v2": MpcV2Adapter,
-    "mpc_v2+flow_temperature": lambda: MpcV2Adapter(configure_flow_temperature=True),
+    # MPC v2 as it ships on AUTO: the start prior, re-identification and one
+    # controller state per target bucket.
+    "mpc_v2": MpcV2ProductionAdapter,
+    "mpc_v2+flow_temperature": lambda: MpcV2ProductionAdapter(
+        configure_flow_temperature=True
+    ),
+    # MPC v2 on a fixed room size, as a user who picks one runs it: Medium is
+    # the controller on its default plant prior, Large the size the
+    # documentation recommends where AUTO never re-identifies.
+    "mpc_v2+medium_room": lambda: MpcV2ProductionAdapter(
+        preset=MpcV2PlantPreset.MEDIUM_ROOM
+    ),
+    "mpc_v2+large_room": lambda: MpcV2ProductionAdapter(
+        preset=MpcV2PlantPreset.LARGE_ROOM
+    ),
     "tpi": TpiAdapter,
     "pid": PidAdapter,
     "heating_power": HeatingPowerAdapter,
@@ -126,7 +158,7 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     # live in adapters/indirect_trv.py.
     "pid+indirect_tado": lambda: IndirectTrvAdapter(PidAdapter(), TADO_PARAMS),
     "mpc+indirect_tado": lambda: IndirectTrvAdapter(MpcAdapter(), TADO_PARAMS),
-    "mpc_v2+indirect_tado": lambda: IndirectTrvAdapter(MpcV2Adapter(), TADO_PARAMS),
+    "mpc_v2+indirect_tado": lambda: _mpc_v2_behind_setpoint(TADO_PARAMS),
     "tpi+indirect_tado": lambda: IndirectTrvAdapter(TpiAdapter(), TADO_PARAMS),
     "heating_power+indirect_tado": lambda: IndirectTrvAdapter(
         HeatingPowerAdapter(), TADO_PARAMS
@@ -134,7 +166,7 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     # Bosch BTH-RA — wider hysteresis + command latency.
     "pid+indirect_bosch": lambda: IndirectTrvAdapter(PidAdapter(), BOSCH_PARAMS),
     "mpc+indirect_bosch": lambda: IndirectTrvAdapter(MpcAdapter(), BOSCH_PARAMS),
-    "mpc_v2+indirect_bosch": lambda: IndirectTrvAdapter(MpcV2Adapter(), BOSCH_PARAMS),
+    "mpc_v2+indirect_bosch": lambda: _mpc_v2_behind_setpoint(BOSCH_PARAMS),
     "tpi+indirect_bosch": lambda: IndirectTrvAdapter(TpiAdapter(), BOSCH_PARAMS),
     "heating_power+indirect_bosch": lambda: IndirectTrvAdapter(
         HeatingPowerAdapter(), BOSCH_PARAMS
@@ -142,7 +174,7 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     # Tuya TS0601 family — 1 K setpoint quantisation.
     "pid+indirect_tuya": lambda: IndirectTrvAdapter(PidAdapter(), TUYA_PARAMS),
     "mpc+indirect_tuya": lambda: IndirectTrvAdapter(MpcAdapter(), TUYA_PARAMS),
-    "mpc_v2+indirect_tuya": lambda: IndirectTrvAdapter(MpcV2Adapter(), TUYA_PARAMS),
+    "mpc_v2+indirect_tuya": lambda: _mpc_v2_behind_setpoint(TUYA_PARAMS),
     "tpi+indirect_tuya": lambda: IndirectTrvAdapter(TpiAdapter(), TUYA_PARAMS),
     "heating_power+indirect_tuya": lambda: IndirectTrvAdapter(
         HeatingPowerAdapter(), TUYA_PARAMS
@@ -154,14 +186,27 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     "mpc+indirect_sonoff": lambda: IndirectTrvAdapter(
         MpcAdapter(), SONOFF_TRVZB_PARAMS
     ),
-    "mpc_v2+indirect_sonoff": lambda: IndirectTrvAdapter(
-        MpcV2Adapter(), SONOFF_TRVZB_PARAMS
-    ),
+    "mpc_v2+indirect_sonoff": lambda: _mpc_v2_behind_setpoint(SONOFF_TRVZB_PARAMS),
     "tpi+indirect_sonoff": lambda: IndirectTrvAdapter(
         TpiAdapter(), SONOFF_TRVZB_PARAMS
     ),
     "heating_power+indirect_sonoff": lambda: IndirectTrvAdapter(
         HeatingPowerAdapter(), SONOFF_TRVZB_PARAMS
+    ),
+}
+
+# The MPC v2 rows as production runs them for a room with several TRVs: no
+# applied valve and no re-identification.
+GROUP_ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
+    "mpc_v2": MpcV2ProductionAdapter.for_a_group,
+    "mpc_v2+flow_temperature": lambda: MpcV2ProductionAdapter.for_a_group(
+        configure_flow_temperature=True
+    ),
+    "mpc_v2+medium_room": lambda: MpcV2ProductionAdapter.for_a_group(
+        preset=MpcV2PlantPreset.MEDIUM_ROOM
+    ),
+    "mpc_v2+large_room": lambda: MpcV2ProductionAdapter.for_a_group(
+        preset=MpcV2PlantPreset.LARGE_ROOM
     ),
 }
 
@@ -822,6 +867,7 @@ def _drive_adapter(
             ),
             nominal_flow_temperature=nominal_flow_temperature,
             heat_delivered=heat_delivered,
+            room_from_trv=room_input.room_temperature is None,
         )
 
         out = adapter.step(ctx)

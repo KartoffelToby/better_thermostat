@@ -70,6 +70,14 @@ _ROOMS = ROOM_SETS["gate"]
 _FLOORS: dict[str, dict[str, float]] = {
     "mpc": {"overall": 0.72, "comfort": 0.86, "actuator": 0.33, "energy": 0.95},
     "mpc_v2": {"overall": 0.84, "comfort": 0.90, "actuator": 0.67, "energy": 0.94},
+    # The same controller on a fixed room size, so a change to the controller
+    # cannot hide behind the prior AUTO learns.
+    "mpc_v2+medium_room": {
+        "overall": 0.84,
+        "comfort": 0.90,
+        "actuator": 0.67,
+        "energy": 0.94,
+    },
     "pid": {"overall": 0.85, "comfort": 0.91, "actuator": 0.75, "energy": 0.88},
     "tpi": {"overall": 0.73, "comfort": 0.69, "actuator": 0.65, "energy": 0.94},
     "default": {"overall": 0.64, "comfort": 0.35, "actuator": 0.91, "energy": 0.98},

@@ -26,7 +26,7 @@ from tests.benchmark.adapters.indirect_trv import (
     IndirectTrvAdapter,
     IndirectTrvParams,
 )
-from tests.benchmark.adapters.mpc_v2_adapter import MpcV2Adapter
+from tests.benchmark.adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
 from tests.benchmark.adapters.pid_adapter import PidAdapter
 from tests.benchmark.adapters.trv_motor import MOTOR_DEADBAND_PERCENT
 from tests.benchmark.runner import ADAPTER_FACTORIES
@@ -499,12 +499,13 @@ def test_indirect_variants_do_not_heat_while_the_window_is_open(name: str):
 
 def test_the_room_sensor_reaches_the_wrapped_controller() -> None:
     """A wrapped MPC v2 starts with the sensor's threshold learned."""
-    inner = MpcV2Adapter()
+    inner = MpcV2ProductionAdapter()
     adapter = IndirectTrvAdapter(inner, TADO_PARAMS)
 
     adapter.adopt_sensor(SensorParams(report_threshold_K=0.5, resolution_K=0.1))
+    adapter.step(_ctx(target=21.0, current=20.0))
 
-    controller = inner._state.controller
+    controller = inner.controller_for(21.0)
     assert controller is not None
     assert controller.report_band.threshold_K == pytest.approx(0.5)
 
