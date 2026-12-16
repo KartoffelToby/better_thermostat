@@ -266,14 +266,17 @@ def test_energy_separates_the_controllers_that_over_heat(
     assert sum(1 for energy in runs if energy <= 0.0) <= 0.05 * len(runs)
 
 
-def test_the_actuator_score_keeps_a_slope_for_the_controllers_that_move_most(
+def test_the_actuator_score_separates_the_controllers_without_pinning_them_at_0(
     scenario_scores: dict[str, dict[_Run, DimensionScores]],
 ) -> None:
-    """MPC and TPI move the valve most; their actuator score still has room both ways.
+    """The actuator score spreads the gated controllers and keeps a slope for each run.
 
-    A score pinned at 0 would hide a controller that halves its wear.
+    The spread is at least twice the slack a floor may keep, so the score
+    tells the gated controllers apart by more than the gate lets one of
+    them drift; a run pinned at 0 would hide a controller that halves its
+    wear, so few runs may sit there.
     """
-    for name in ("mpc", "tpi"):
-        assert 0.1 < _mean(scenario_scores, name, "actuator") < 0.9, name
+    means = [_mean(scenario_scores, name, "actuator") for name in _FLOORS]
+    assert max(means) - min(means) >= 2.0 * _MAX_FLOOR_SLACK
     runs = [s.actuator for name in _FLOORS for s in scenario_scores[name].values()]
     assert sum(1 for actuator in runs if actuator <= 0.0) <= 0.05 * len(runs)
