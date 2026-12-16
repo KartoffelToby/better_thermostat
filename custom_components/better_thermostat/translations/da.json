@@ -52,11 +52,23 @@
       },
       "quick_confirm": {
         "title": "Bekræft den nemme opsætning",
-        "description": "Du er ved at tilføje `{name}` til Home Assistant.\n\nBetter Thermostat har valgt disse indstillinger.\n\nTermostater (kalibreringstype · kalibreringstilstand · MPC v2 rumstørrelse):\n{trvs}\n\nRum:\n- Tolerance: {tolerance}\n- Vindue: Termostaten slukker efter {window_open_delay} og tænder igen efter {window_close_delay} (minutter:sekunder)\n- Dør: Termostaten slukker efter {door_open_delay} og tænder igen efter {door_close_delay} (minutter:sekunder)\n- Sommerafbrydelse: {summer_cutoff}\n\nDu kan ændre hver værdi senere under \"Konfigurer\"."
+        "description": "Du er ved at tilføje `{name}` til Home Assistant.\n\nBetter Thermostat har valgt disse indstillinger.\n\nTermostater (kalibreringstype · kalibreringstilstand · MPC v2 rumstørrelse):\n{trvs}\n\nRum:\n- Tolerance: {tolerance}\n- Vindue: Termostaten slukker efter {window_open_delay} og tænder igen efter {window_close_delay} (minutter:sekunder)\n- Dør: Termostaten slukker efter {door_open_delay} og tænder igen efter {door_close_delay} (minutter:sekunder)\n- Sommerafbrydelse: {summer_cutoff}\n\nDu kan ændre hver værdi senere under \"Konfigurer\".",
+        "data": {
+          "predictive_disturbance": "Lær rummets adfærd"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat lærer, hvornår rummet regelmæssigt varmer sig selv op – for eksempel fra sollys, madlavning eller personer i rummet – og skruer ned for varmen i god tid, så rummet ikke bliver for varmt. Det begynder at virke efter nogle dages normal drift; med en vejrentitet tages der også højde for solskin."
+        }
       },
       "quick_confirm_no_off_mode": {
         "title": "Bekræft den nemme opsætning",
-        "description": "Du er ved at tilføje `{name}` til Home Assistant.\n\nBetter Thermostat har valgt disse indstillinger.\n\nTermostater (kalibreringstype · kalibreringstilstand · MPC v2 rumstørrelse):\n{trvs}\n\nRum:\n- Tolerance: {tolerance}\n- Vindue: Termostaten slukker efter {window_open_delay} og tænder igen efter {window_close_delay} (minutter:sekunder)\n- Dør: Termostaten slukker efter {door_open_delay} og tænder igen efter {door_close_delay} (minutter:sekunder)\n- Sommerafbrydelse: {summer_cutoff}\n\nDisse termostater har ingen slukket-tilstand: {trv_without_off_mode}. Better Thermostat bruger minimumstemperaturen i stedet for slukket for dem.\n\nDu kan ændre hver værdi senere under \"Konfigurer\"."
+        "description": "Du er ved at tilføje `{name}` til Home Assistant.\n\nBetter Thermostat har valgt disse indstillinger.\n\nTermostater (kalibreringstype · kalibreringstilstand · MPC v2 rumstørrelse):\n{trvs}\n\nRum:\n- Tolerance: {tolerance}\n- Vindue: Termostaten slukker efter {window_open_delay} og tænder igen efter {window_close_delay} (minutter:sekunder)\n- Dør: Termostaten slukker efter {door_open_delay} og tænder igen efter {door_close_delay} (minutter:sekunder)\n- Sommerafbrydelse: {summer_cutoff}\n\nDisse termostater har ingen slukket-tilstand: {trv_without_off_mode}. Better Thermostat bruger minimumstemperaturen i stedet for slukket for dem.\n\nDu kan ændre hver værdi senere under \"Konfigurer\".",
+        "data": {
+          "predictive_disturbance": "Lær rummets adfærd"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat lærer, hvornår rummet regelmæssigt varmer sig selv op – for eksempel fra sollys, madlavning eller personer i rummet – og skruer ned for varmen i god tid, så rummet ikke bliver for varmt. Det begynder at virke efter nogle dages normal drift; med en vejrentitet tages der også højde for solskin."
+        }
       },
       "user": {
         "description": "Konfigurer din Better Thermostat til at integrere med Home Assistant\n\n**Detaljerede oplysninger:** {docs_url}",
@@ -907,16 +919,29 @@
         }
       },
       "trv_operating_status": {
-        "name": "{trv_name} Status",
+        "name": "{trv_name} Handling",
         "state": {
-          "offline": "Offline",
-          "write_failing": "Writes failing",
-          "setpoint_not_applied": "Setpoint not applied",
-          "valve_refused": "Valve position refused",
-          "offset_at_limit": "Offset at limit",
-          "initializing": "Initializing",
-          "released": "Released",
-          "ok": "OK"
+          "cooling": "Køler",
+          "defrosting": "Afrimer",
+          "drying": "Tørrer",
+          "fan": "Blæser",
+          "heating": "Varmer",
+          "idle": "Inaktiv",
+          "off": "Fra",
+          "preheating": "Forvarmer"
+        }
+      },
+      "trv_operating_status_no_trv": {
+        "name": "TRV-handling",
+        "state": {
+          "cooling": "Køler",
+          "defrosting": "Afrimer",
+          "drying": "Tørrer",
+          "fan": "Blæser",
+          "heating": "Varmer",
+          "idle": "Inaktiv",
+          "off": "Fra",
+          "preheating": "Forvarmer"
         }
       },
       "trv_battery": {

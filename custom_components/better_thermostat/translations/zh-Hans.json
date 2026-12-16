@@ -52,11 +52,23 @@
       },
       "quick_confirm": {
         "title": "确认简易设置",
-        "description": "你即将把 `{name}` 添加到 Home Assistant。\n\nBetter Thermostat 选择了以下设置。\n\n温控器（校准类型 · 校准模式 · MPC v2 房间大小）：\n{trvs}\n\n房间：\n- 容差：{tolerance}\n- 窗户：温控器在 {window_open_delay} 后关闭，在 {window_close_delay} 后重新开启（分钟:秒）\n- 门：温控器在 {door_open_delay} 后关闭，在 {door_close_delay} 后重新开启（分钟:秒）\n- 夏季关闭：{summer_cutoff}\n\n之后可在“配置”中更改任何值。"
+        "description": "你即将把 `{name}` 添加到 Home Assistant。\n\nBetter Thermostat 选择了以下设置。\n\n温控器（校准类型 · 校准模式 · MPC v2 房间大小）：\n{trvs}\n\n房间：\n- 容差：{tolerance}\n- 窗户：温控器在 {window_open_delay} 后关闭，在 {window_close_delay} 后重新开启（分钟:秒）\n- 门：温控器在 {door_open_delay} 后关闭，在 {door_close_delay} 后重新开启（分钟:秒）\n- 夏季关闭：{summer_cutoff}\n\n之后可在“配置”中更改任何值。",
+        "data": {
+          "predictive_disturbance": "学习房间规律"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat 会记住房间何时经常自行升温（例如阳光照射、做饭或室内有人），并提前调低供暖，避免房间过热。正常使用几天后即可生效；如果配有天气实体，还会把日照情况考虑在内。"
+        }
       },
       "quick_confirm_no_off_mode": {
         "title": "确认简易设置",
-        "description": "你即将把 `{name}` 添加到 Home Assistant。\n\nBetter Thermostat 选择了以下设置。\n\n温控器（校准类型 · 校准模式 · MPC v2 房间大小）：\n{trvs}\n\n房间：\n- 容差：{tolerance}\n- 窗户：温控器在 {window_open_delay} 后关闭，在 {window_close_delay} 后重新开启（分钟:秒）\n- 门：温控器在 {door_open_delay} 后关闭，在 {door_close_delay} 后重新开启（分钟:秒）\n- 夏季关闭：{summer_cutoff}\n\n以下温控器没有关闭模式：{trv_without_off_mode}。Better Thermostat 会对它们改用最低温度来代替关闭。\n\n之后可在“配置”中更改任何值。"
+        "description": "你即将把 `{name}` 添加到 Home Assistant。\n\nBetter Thermostat 选择了以下设置。\n\n温控器（校准类型 · 校准模式 · MPC v2 房间大小）：\n{trvs}\n\n房间：\n- 容差：{tolerance}\n- 窗户：温控器在 {window_open_delay} 后关闭，在 {window_close_delay} 后重新开启（分钟:秒）\n- 门：温控器在 {door_open_delay} 后关闭，在 {door_close_delay} 后重新开启（分钟:秒）\n- 夏季关闭：{summer_cutoff}\n\n以下温控器没有关闭模式：{trv_without_off_mode}。Better Thermostat 会对它们改用最低温度来代替关闭。\n\n之后可在“配置”中更改任何值。",
+        "data": {
+          "predictive_disturbance": "学习房间规律"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat 会记住房间何时经常自行升温（例如阳光照射、做饭或室内有人），并提前调低供暖，避免房间过热。正常使用几天后即可生效；如果配有天气实体，还会把日照情况考虑在内。"
+        }
       },
       "user": {
         "description": "设置你的 Better Thermostat 以集成到 Home Assistant\n\n**详细信息：** {docs_url}",
@@ -913,16 +925,29 @@
         }
       },
       "trv_operating_status": {
-        "name": "{trv_name} 状态",
+        "name": "{trv_name} 运行动作",
         "state": {
-          "offline": "Offline",
-          "write_failing": "Writes failing",
-          "setpoint_not_applied": "Setpoint not applied",
-          "valve_refused": "Valve position refused",
-          "offset_at_limit": "Offset at limit",
-          "initializing": "Initializing",
-          "released": "Released",
-          "ok": "OK"
+          "cooling": "制冷中",
+          "defrosting": "除霜中",
+          "drying": "除湿中",
+          "fan": "送风中",
+          "heating": "加热中",
+          "idle": "空闲",
+          "off": "关闭",
+          "preheating": "预热中"
+        }
+      },
+      "trv_operating_status_no_trv": {
+        "name": "TRV 运行动作",
+        "state": {
+          "cooling": "制冷中",
+          "defrosting": "除霜中",
+          "drying": "除湿中",
+          "fan": "送风中",
+          "heating": "加热中",
+          "idle": "空闲",
+          "off": "关闭",
+          "preheating": "预热中"
         }
       },
       "trv_battery": {

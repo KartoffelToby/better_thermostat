@@ -52,11 +52,23 @@
       },
       "quick_confirm": {
         "title": "Потвърдете лесната настройка",
-        "description": "Предстои да добавите `{name}` към Home Assistant.\n\nBetter Thermostat избра тези настройки.\n\nТермостати (тип калибриране · режим на калибриране · Размер на стаята за MPC v2):\n{trvs}\n\nСтая:\n- Толеранс: {tolerance}\n- Прозорец: термостатът се изключва след {window_open_delay} и се включва отново след {window_close_delay} (минути:секунди)\n- Врата: термостатът се изключва след {door_open_delay} и се включва отново след {door_close_delay} (минути:секунди)\n- Летно изключване: {summer_cutoff}\n\nВсяка стойност може да се промени по-късно от „Конфигуриране“."
+        "description": "Предстои да добавите `{name}` към Home Assistant.\n\nBetter Thermostat избра тези настройки.\n\nТермостати (тип калибриране · режим на калибриране · Размер на стаята за MPC v2):\n{trvs}\n\nСтая:\n- Толеранс: {tolerance}\n- Прозорец: термостатът се изключва след {window_open_delay} и се включва отново след {window_close_delay} (минути:секунди)\n- Врата: термостатът се изключва след {door_open_delay} и се включва отново след {door_close_delay} (минути:секунди)\n- Летно изключване: {summer_cutoff}\n\nВсяка стойност може да се промени по-късно от „Конфигуриране“.",
+        "data": {
+          "predictive_disturbance": "Научаване на поведението на стаята"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat запомня кога стаята редовно се затопля сама — например от слънце, готвене или хора в стаята — и намалява отоплението предварително, за да не стане прекалено топло. Това започва да действа след няколко дни нормална работа; при наличие на метеорологична единица се отчита и слънчевото греене."
+        }
       },
       "quick_confirm_no_off_mode": {
         "title": "Потвърдете лесната настройка",
-        "description": "Предстои да добавите `{name}` към Home Assistant.\n\nBetter Thermostat избра тези настройки.\n\nТермостати (тип калибриране · режим на калибриране · Размер на стаята за MPC v2):\n{trvs}\n\nСтая:\n- Толеранс: {tolerance}\n- Прозорец: термостатът се изключва след {window_open_delay} и се включва отново след {window_close_delay} (минути:секунди)\n- Врата: термостатът се изключва след {door_open_delay} и се включва отново след {door_close_delay} (минути:секунди)\n- Летно изключване: {summer_cutoff}\n\nТези термостати нямат режим „изключено“: {trv_without_off_mode}. Better Thermostat използва за тях минималната температура вместо изключване.\n\nВсяка стойност може да се промени по-късно от „Конфигуриране“."
+        "description": "Предстои да добавите `{name}` към Home Assistant.\n\nBetter Thermostat избра тези настройки.\n\nТермостати (тип калибриране · режим на калибриране · Размер на стаята за MPC v2):\n{trvs}\n\nСтая:\n- Толеранс: {tolerance}\n- Прозорец: термостатът се изключва след {window_open_delay} и се включва отново след {window_close_delay} (минути:секунди)\n- Врата: термостатът се изключва след {door_open_delay} и се включва отново след {door_close_delay} (минути:секунди)\n- Летно изключване: {summer_cutoff}\n\nТези термостати нямат режим „изключено“: {trv_without_off_mode}. Better Thermostat използва за тях минималната температура вместо изключване.\n\nВсяка стойност може да се промени по-късно от „Конфигуриране“.",
+        "data": {
+          "predictive_disturbance": "Научаване на поведението на стаята"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat запомня кога стаята редовно се затопля сама — например от слънце, готвене или хора в стаята — и намалява отоплението предварително, за да не стане прекалено топло. Това започва да действа след няколко дни нормална работа; при наличие на метеорологична единица се отчита и слънчевото греене."
+        }
       },
       "user": {
         "description": "Настройте своя Better Thermostat за интеграция с Home Assistant\n\n**Подробна информация:** {docs_url}",
@@ -913,16 +925,29 @@
         }
       },
       "trv_operating_status": {
-        "name": "{trv_name} Статус",
+        "name": "{trv_name} Действие",
         "state": {
-          "offline": "Offline",
-          "write_failing": "Writes failing",
-          "setpoint_not_applied": "Setpoint not applied",
-          "valve_refused": "Valve position refused",
-          "offset_at_limit": "Offset at limit",
-          "initializing": "Initializing",
-          "released": "Released",
-          "ok": "OK"
+          "cooling": "Охлаждане",
+          "defrosting": "Размразяване",
+          "drying": "Изсушаване",
+          "fan": "Вентилатор",
+          "heating": "Отопление",
+          "idle": "В покой",
+          "off": "Изключено",
+          "preheating": "Предварително загряване"
+        }
+      },
+      "trv_operating_status_no_trv": {
+        "name": "Действие на TRV",
+        "state": {
+          "cooling": "Охлаждане",
+          "defrosting": "Размразяване",
+          "drying": "Изсушаване",
+          "fan": "Вентилатор",
+          "heating": "Отопление",
+          "idle": "В покой",
+          "off": "Изключено",
+          "preheating": "Предварително загряване"
         }
       },
       "trv_battery": {

@@ -57,4 +57,5 @@ def test_the_observer_readings_have_no_binary_sensor_left():
         "suspected_open_window",
         "no_heat_delivery",
         "valve_stuck_open",
+        "window_door",
     }

@@ -52,11 +52,23 @@
       },
       "quick_confirm": {
         "title": "Conferma la configurazione semplice",
-        "description": "Stai per aggiungere `{name}` a Home Assistant.\n\nBetter Thermostat ha scelto queste impostazioni.\n\nTermostati (tipo di calibrazione · modalità di calibrazione · MPC v2 dimensione della stanza):\n{trvs}\n\nStanza:\n- Tolleranza: {tolerance}\n- Finestra: il termostato si spegne dopo {window_open_delay} e si riaccende dopo {window_close_delay} (minuti:secondi)\n- Porta: il termostato si spegne dopo {door_open_delay} e si riaccende dopo {door_close_delay} (minuti:secondi)\n- Spegnimento estivo: {summer_cutoff}\n\nPuoi modificare ogni valore in seguito da \"Configura\"."
+        "description": "Stai per aggiungere `{name}` a Home Assistant.\n\nBetter Thermostat ha scelto queste impostazioni.\n\nTermostati (tipo di calibrazione · modalità di calibrazione · MPC v2 dimensione della stanza):\n{trvs}\n\nStanza:\n- Tolleranza: {tolerance}\n- Finestra: il termostato si spegne dopo {window_open_delay} e si riaccende dopo {window_close_delay} (minuti:secondi)\n- Porta: il termostato si spegne dopo {door_open_delay} e si riaccende dopo {door_close_delay} (minuti:secondi)\n- Spegnimento estivo: {summer_cutoff}\n\nPuoi modificare ogni valore in seguito da \"Configura\".",
+        "data": {
+          "predictive_disturbance": "Impara il comportamento della stanza"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat impara quando la stanza si scalda regolarmente da sola — ad esempio per il sole, la cucina o le persone presenti — e riduce il riscaldamento in anticipo per evitare che si scaldi troppo. Ha effetto dopo alcuni giorni di funzionamento normale; con un'entità meteo viene considerato anche il soleggiamento."
+        }
       },
       "quick_confirm_no_off_mode": {
         "title": "Conferma la configurazione semplice",
-        "description": "Stai per aggiungere `{name}` a Home Assistant.\n\nBetter Thermostat ha scelto queste impostazioni.\n\nTermostati (tipo di calibrazione · modalità di calibrazione · MPC v2 dimensione della stanza):\n{trvs}\n\nStanza:\n- Tolleranza: {tolerance}\n- Finestra: il termostato si spegne dopo {window_open_delay} e si riaccende dopo {window_close_delay} (minuti:secondi)\n- Porta: il termostato si spegne dopo {door_open_delay} e si riaccende dopo {door_close_delay} (minuti:secondi)\n- Spegnimento estivo: {summer_cutoff}\n\nQuesti termostati non hanno una modalità 'off': {trv_without_off_mode}. Better Thermostat usa per loro la temperatura minima invece dello spegnimento.\n\nPuoi modificare ogni valore in seguito da \"Configura\"."
+        "description": "Stai per aggiungere `{name}` a Home Assistant.\n\nBetter Thermostat ha scelto queste impostazioni.\n\nTermostati (tipo di calibrazione · modalità di calibrazione · MPC v2 dimensione della stanza):\n{trvs}\n\nStanza:\n- Tolleranza: {tolerance}\n- Finestra: il termostato si spegne dopo {window_open_delay} e si riaccende dopo {window_close_delay} (minuti:secondi)\n- Porta: il termostato si spegne dopo {door_open_delay} e si riaccende dopo {door_close_delay} (minuti:secondi)\n- Spegnimento estivo: {summer_cutoff}\n\nQuesti termostati non hanno una modalità 'off': {trv_without_off_mode}. Better Thermostat usa per loro la temperatura minima invece dello spegnimento.\n\nPuoi modificare ogni valore in seguito da \"Configura\".",
+        "data": {
+          "predictive_disturbance": "Impara il comportamento della stanza"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat impara quando la stanza si scalda regolarmente da sola — ad esempio per il sole, la cucina o le persone presenti — e riduce il riscaldamento in anticipo per evitare che si scaldi troppo. Ha effetto dopo alcuni giorni di funzionamento normale; con un'entità meteo viene considerato anche il soleggiamento."
+        }
       },
       "user": {
         "description": "Configura il tuo Better Thermostat per integrarlo con Home Assistant\n\n**Informazioni dettagliate:** {docs_url}",
@@ -907,16 +919,29 @@
         }
       },
       "trv_operating_status": {
-        "name": "{trv_name} Stato",
+        "name": "{trv_name} Azione",
         "state": {
-          "offline": "Offline",
-          "write_failing": "Writes failing",
-          "setpoint_not_applied": "Setpoint not applied",
-          "valve_refused": "Valve position refused",
-          "offset_at_limit": "Offset at limit",
-          "initializing": "Initializing",
-          "released": "Released",
-          "ok": "OK"
+          "cooling": "Raffreddamento",
+          "defrosting": "Sbrinamento",
+          "drying": "Deumidificazione",
+          "fan": "Ventola",
+          "heating": "Riscaldamento",
+          "idle": "Inattivo",
+          "off": "Spento",
+          "preheating": "Preriscaldamento"
+        }
+      },
+      "trv_operating_status_no_trv": {
+        "name": "Azione TRV",
+        "state": {
+          "cooling": "Raffreddamento",
+          "defrosting": "Sbrinamento",
+          "drying": "Deumidificazione",
+          "fan": "Ventola",
+          "heating": "Riscaldamento",
+          "idle": "Inattivo",
+          "off": "Spento",
+          "preheating": "Preriscaldamento"
         }
       },
       "trv_battery": {

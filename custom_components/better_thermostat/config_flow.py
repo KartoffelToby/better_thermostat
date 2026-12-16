@@ -1235,6 +1235,11 @@ def _quick_schema(excluded_climates: list[str]) -> vol.Schema:
     )
 
 
+def _quick_confirm_schema() -> vol.Schema:
+    """Return the quick confirm form schema when MPC v2 was chosen."""
+    return vol.Schema({vol.Optional(CONF_PREDICTIVE_DISTURBANCE, default=False): bool})
+
+
 def _flat_quick_submission(user_input: Mapping[str, object]) -> dict[str, object]:
     """Return a quick submission with the sensor section's fields on the top level."""
     section_input = cast(
@@ -2153,16 +2158,25 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             },
         )
 
+    def _apply_quick_confirm_input(self, user_input: dict[str, object] | None) -> None:
+        """Apply the room-behavior learning option from the quick confirm step."""
+        if user_input and user_input.get(CONF_PREDICTIVE_DISTURBANCE):
+            for trv in self.trv_bundle:
+                assert trv.advanced is not None
+                trv.advanced[CONF_PREDICTIVE_DISTURBANCE] = True
+
     async def async_step_quick_confirm(
         self, user_input: dict[str, object] | None = None
     ) -> config_entries.ConfigFlowResult:
         """Create the entry the quick step's summary showed."""
+        self._apply_quick_confirm_input(user_input)
         return await self._create_entry()
 
     async def async_step_quick_confirm_no_off_mode(
         self, user_input: dict[str, object] | None = None
     ) -> config_entries.ConfigFlowResult:
         """Create the entry the quick step's summary showed."""
+        self._apply_quick_confirm_input(user_input)
         return await self._create_entry()
 
     async def _show_quick_summary(
@@ -2175,6 +2189,10 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         placeholders = _quick_summary(
             draft, chosen, labels, self.hass.config.units.temperature_unit
         )
+        uses_mpc_v2 = any(
+            settings.calibration_mode is CalibrationMode.MPC_V2_CALIBRATION
+            for _, settings in chosen
+        )
         step_id = "quick_confirm"
         if without_off_mode := _trvs_without_off_mode(chosen):
             step_id = "quick_confirm_no_off_mode"
@@ -2182,7 +2200,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 f"`{entity_id}`" for entity_id in without_off_mode
             )
         return self.async_show_form(
-            step_id=step_id, description_placeholders=placeholders
+            step_id=step_id,
+            data_schema=_quick_confirm_schema() if uses_mpc_v2 else None,
+            description_placeholders=placeholders,
         )
 
     async def async_step_full(

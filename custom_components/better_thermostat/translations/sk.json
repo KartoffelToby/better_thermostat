@@ -52,11 +52,23 @@
       },
       "quick_confirm": {
         "title": "Potvrdenie jednoduchého nastavenia",
-        "description": "Chystáte sa pridať `{name}` do Home Assistant.\n\nBetter Thermostat zvolil tieto nastavenia.\n\nTermostaty (typ kalibrácie · režim kalibrácie · MPC v2 veľkosť miestnosti):\n{trvs}\n\nMiestnosť:\n- Tolerancia: {tolerance}\n- Okno: termostat sa vypne po {window_open_delay} a znova zapne po {window_close_delay} (minúty:sekundy)\n- Dvere: termostat sa vypne po {door_open_delay} a znova zapne po {door_close_delay} (minúty:sekundy)\n- Letné vypnutie: {summer_cutoff}\n\nKaždú hodnotu možno neskôr zmeniť v časti „Konfigurovať“."
+        "description": "Chystáte sa pridať `{name}` do Home Assistant.\n\nBetter Thermostat zvolil tieto nastavenia.\n\nTermostaty (typ kalibrácie · režim kalibrácie · MPC v2 veľkosť miestnosti):\n{trvs}\n\nMiestnosť:\n- Tolerancia: {tolerance}\n- Okno: termostat sa vypne po {window_open_delay} a znova zapne po {window_close_delay} (minúty:sekundy)\n- Dvere: termostat sa vypne po {door_open_delay} a znova zapne po {door_close_delay} (minúty:sekundy)\n- Letné vypnutie: {summer_cutoff}\n\nKaždú hodnotu možno neskôr zmeniť v časti „Konfigurovať“.",
+        "data": {
+          "predictive_disturbance": "Učenie správania miestnosti"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat sa učí, kedy sa miestnosť pravidelne sama zahrieva — napríklad od slnka, varenia alebo prítomnosti ľudí — a včas obmedzí kúrenie, aby sa miestnosť neprehriala. Prejaví sa to po niekoľkých dňoch bežnej prevádzky; s entitou počasia sa zohľadňuje aj slnečný svit."
+        }
       },
       "quick_confirm_no_off_mode": {
         "title": "Potvrdenie jednoduchého nastavenia",
-        "description": "Chystáte sa pridať `{name}` do Home Assistant.\n\nBetter Thermostat zvolil tieto nastavenia.\n\nTermostaty (typ kalibrácie · režim kalibrácie · MPC v2 veľkosť miestnosti):\n{trvs}\n\nMiestnosť:\n- Tolerancia: {tolerance}\n- Okno: termostat sa vypne po {window_open_delay} a znova zapne po {window_close_delay} (minúty:sekundy)\n- Dvere: termostat sa vypne po {door_open_delay} a znova zapne po {door_close_delay} (minúty:sekundy)\n- Letné vypnutie: {summer_cutoff}\n\nTieto termostaty nemajú režim vypnutia: {trv_without_off_mode}. Better Thermostat pre ne použije minimálnu teplotu namiesto vypnutia.\n\nKaždú hodnotu možno neskôr zmeniť v časti „Konfigurovať“."
+        "description": "Chystáte sa pridať `{name}` do Home Assistant.\n\nBetter Thermostat zvolil tieto nastavenia.\n\nTermostaty (typ kalibrácie · režim kalibrácie · MPC v2 veľkosť miestnosti):\n{trvs}\n\nMiestnosť:\n- Tolerancia: {tolerance}\n- Okno: termostat sa vypne po {window_open_delay} a znova zapne po {window_close_delay} (minúty:sekundy)\n- Dvere: termostat sa vypne po {door_open_delay} a znova zapne po {door_close_delay} (minúty:sekundy)\n- Letné vypnutie: {summer_cutoff}\n\nTieto termostaty nemajú režim vypnutia: {trv_without_off_mode}. Better Thermostat pre ne použije minimálnu teplotu namiesto vypnutia.\n\nKaždú hodnotu možno neskôr zmeniť v časti „Konfigurovať“.",
+        "data": {
+          "predictive_disturbance": "Učenie správania miestnosti"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat sa učí, kedy sa miestnosť pravidelne sama zahrieva — napríklad od slnka, varenia alebo prítomnosti ľudí — a včas obmedzí kúrenie, aby sa miestnosť neprehriala. Prejaví sa to po niekoľkých dňoch bežnej prevádzky; s entitou počasia sa zohľadňuje aj slnečný svit."
+        }
       },
       "user": {
         "description": "Nastavenie lepšieho termostatu na integráciu s aplikáciou Home Assistant\n\n**Podrobné informácie:** {docs_url}",
@@ -907,16 +919,29 @@
         }
       },
       "trv_operating_status": {
-        "name": "{trv_name} Stav",
+        "name": "{trv_name} Akcia",
         "state": {
-          "offline": "Offline",
-          "write_failing": "Writes failing",
-          "setpoint_not_applied": "Setpoint not applied",
-          "valve_refused": "Valve position refused",
-          "offset_at_limit": "Offset at limit",
-          "initializing": "Initializing",
-          "released": "Released",
-          "ok": "OK"
+          "cooling": "Chladenie",
+          "defrosting": "Odmrazovanie",
+          "drying": "Odvlhčovanie",
+          "fan": "Ventilátor",
+          "heating": "Kúrenie",
+          "idle": "Nečinný",
+          "off": "Vypnuté",
+          "preheating": "Predhrievanie"
+        }
+      },
+      "trv_operating_status_no_trv": {
+        "name": "Akcia TRV",
+        "state": {
+          "cooling": "Chladenie",
+          "defrosting": "Odmrazovanie",
+          "drying": "Odvlhčovanie",
+          "fan": "Ventilátor",
+          "heating": "Kúrenie",
+          "idle": "Nečinný",
+          "off": "Vypnuté",
+          "preheating": "Predhrievanie"
         }
       },
       "trv_battery": {

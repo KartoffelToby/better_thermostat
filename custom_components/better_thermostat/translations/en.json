@@ -52,11 +52,23 @@
       },
       "quick_confirm": {
         "title": "Confirm the easy setup",
-        "description": "You are about to add `{name}` to Home Assistant.\n\nBetter Thermostat chose these settings.\n\nThermostats (calibration type · calibration mode · MPC v2 room size):\n{trvs}\n\nRoom:\n- Tolerance: {tolerance}\n- Window: the thermostat turns off after {window_open_delay} and on again after {window_close_delay} (minutes:seconds)\n- Door: the thermostat turns off after {door_open_delay} and on again after {door_close_delay} (minutes:seconds)\n- Summer cutoff: {summer_cutoff}\n\nYou can change every value later under \"Configure\"."
+        "description": "You are about to add `{name}` to Home Assistant.\n\nBetter Thermostat chose these settings.\n\nThermostats (calibration type · calibration mode · MPC v2 room size):\n{trvs}\n\nRoom:\n- Tolerance: {tolerance}\n- Window: the thermostat turns off after {window_open_delay} and on again after {window_close_delay} (minutes:seconds)\n- Door: the thermostat turns off after {door_open_delay} and on again after {door_close_delay} (minutes:seconds)\n- Summer cutoff: {summer_cutoff}\n\nYou can change every value later under \"Configure\".",
+        "data": {
+          "predictive_disturbance": "Learn room behavior"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat learns when the room regularly warms up on its own—for example from sunlight, cooking, or people in the room—and reduces heating ahead of time so the room does not overheat. This takes effect after a few days of normal operation; with a weather entity, sunshine is taken into account as well."
+        }
       },
       "quick_confirm_no_off_mode": {
         "title": "Confirm the easy setup",
-        "description": "You are about to add `{name}` to Home Assistant.\n\nBetter Thermostat chose these settings.\n\nThermostats (calibration type · calibration mode · MPC v2 room size):\n{trvs}\n\nRoom:\n- Tolerance: {tolerance}\n- Window: the thermostat turns off after {window_open_delay} and on again after {window_close_delay} (minutes:seconds)\n- Door: the thermostat turns off after {door_open_delay} and on again after {door_close_delay} (minutes:seconds)\n- Summer cutoff: {summer_cutoff}\n\nThese thermostats have no off mode: {trv_without_off_mode}. Better Thermostat uses the minimum temperature instead of off for them.\n\nYou can change every value later under \"Configure\"."
+        "description": "You are about to add `{name}` to Home Assistant.\n\nBetter Thermostat chose these settings.\n\nThermostats (calibration type · calibration mode · MPC v2 room size):\n{trvs}\n\nRoom:\n- Tolerance: {tolerance}\n- Window: the thermostat turns off after {window_open_delay} and on again after {window_close_delay} (minutes:seconds)\n- Door: the thermostat turns off after {door_open_delay} and on again after {door_close_delay} (minutes:seconds)\n- Summer cutoff: {summer_cutoff}\n\nThese thermostats have no off mode: {trv_without_off_mode}. Better Thermostat uses the minimum temperature instead of off for them.\n\nYou can change every value later under \"Configure\".",
+        "data": {
+          "predictive_disturbance": "Learn room behavior"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat learns when the room regularly warms up on its own—for example from sunlight, cooking, or people in the room—and reduces heating ahead of time so the room does not overheat. This takes effect after a few days of normal operation; with a weather entity, sunshine is taken into account as well."
+        }
       },
       "user": {
         "description": "Setup your Better Thermostat to integrate with Home Assistant\n\n**Detailed information:** {docs_url}",
@@ -913,16 +925,29 @@
         }
       },
       "trv_operating_status": {
-        "name": "{trv_name} Status",
+        "name": "{trv_name} Action",
         "state": {
-          "offline": "Offline",
-          "write_failing": "Writes failing",
-          "setpoint_not_applied": "Setpoint not applied",
-          "valve_refused": "Valve position refused",
-          "offset_at_limit": "Offset at limit",
-          "initializing": "Initializing",
-          "released": "Released",
-          "ok": "OK"
+          "cooling": "Cooling",
+          "defrosting": "Defrosting",
+          "drying": "Drying",
+          "fan": "Fan",
+          "heating": "Heating",
+          "idle": "Idle",
+          "off": "Off",
+          "preheating": "Preheating"
+        }
+      },
+      "trv_operating_status_no_trv": {
+        "name": "TRV Action",
+        "state": {
+          "cooling": "Cooling",
+          "defrosting": "Defrosting",
+          "drying": "Drying",
+          "fan": "Fan",
+          "heating": "Heating",
+          "idle": "Idle",
+          "off": "Off",
+          "preheating": "Preheating"
         }
       },
       "trv_battery": {

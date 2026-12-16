@@ -122,11 +122,11 @@ These sensors exist for every device.
 | Last mode change | none | What last switched the thermostat's HVAC mode or preset. See [Why the mode changed](#why-the-mode-changed). |
 | TRV status | none | Whether the TRVs take what Better Thermostat writes to them. See [Whether the TRVs follow](#whether-the-trvs-follow). |
 
-These diagnostic sensors exist for each TRV, as *Living room left Status*. With a single TRV, the name is *TRV Battery*.
+These diagnostic sensors exist for each TRV, as *Living room left Action* and *Living room left Battery*. With a single TRV, the names are *TRV Action* and *TRV Battery*.
 
 | Sensor | Unit | Exists | What it shows |
 | --- | --- | --- | --- |
-| Status | none | for each TRV of a device with more than one TRV | The state of this TRV, with the values of [Whether the TRVs follow](#whether-the-trvs-follow). With a single TRV, **TRV status** shows the same. |
+| Action | none | for each TRV | What this TRV reports it is doing right now, such as heating, idle or off, read from its HVAC action or valve position. Unavailable while the TRV itself is unavailable. |
 | Battery | % | for each TRV | The battery level Better Thermostat last read from the battery entity on the TRV's device. It is unavailable while Better Thermostat knows no battery entity for the TRV: for a TRV without one, and for about 15 seconds after a startup. It is unknown until the first reading, and for a battery entity that reports no number. |
 
 ### Why the target changed

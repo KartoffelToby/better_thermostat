@@ -254,10 +254,7 @@ def test_every_state_of_the_two_sensors_has_an_icon():
     icons = json.loads((COMPONENT / "icons.json").read_text())["entity"]["sensor"]
 
     assert "unexplained_heat" not in icons
-    assert set(icons["insulation"]["state"]) == {
-        "additional_loss",
-        "not_learned",
-        "poor",
-        "good",
-    }
+    assert icons["insulation"]["default"] == "mdi:home-thermometer-outline"
+    assert set(icons["insulation"]["state"]) == {"additional_loss"}
+    assert icons["additional_heat_source"]["default"] == "mdi:heat-wave"
     assert set(icons["additional_heat_source"]["state"]) == {"weak", "strong"}

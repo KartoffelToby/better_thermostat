@@ -52,11 +52,23 @@
       },
       "quick_confirm": {
         "title": "Kolay kurulumu onayla",
-        "description": "`{name}` Home Assistant'a eklenecek.\n\nBetter Thermostat şu ayarları seçti.\n\nTermostatlar (kalibrasyon türü · kalibrasyon modu · MPC v2 oda boyutu):\n{trvs}\n\nOda:\n- Tolerans: {tolerance}\n- Pencere: termostat {window_open_delay} sonra kapanır, {window_close_delay} sonra yeniden açılır (dakika:saniye)\n- Kapı: termostat {door_open_delay} sonra kapanır, {door_close_delay} sonra yeniden açılır (dakika:saniye)\n- Yaz kesintisi: {summer_cutoff}\n\nHer değeri daha sonra \"Yapılandır\" altında değiştirebilirsiniz."
+        "description": "`{name}` Home Assistant'a eklenecek.\n\nBetter Thermostat şu ayarları seçti.\n\nTermostatlar (kalibrasyon türü · kalibrasyon modu · MPC v2 oda boyutu):\n{trvs}\n\nOda:\n- Tolerans: {tolerance}\n- Pencere: termostat {window_open_delay} sonra kapanır, {window_close_delay} sonra yeniden açılır (dakika:saniye)\n- Kapı: termostat {door_open_delay} sonra kapanır, {door_close_delay} sonra yeniden açılır (dakika:saniye)\n- Yaz kesintisi: {summer_cutoff}\n\nHer değeri daha sonra \"Yapılandır\" altında değiştirebilirsiniz.",
+        "data": {
+          "predictive_disturbance": "Oda davranışını öğren"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat odanın kendi kendine düzenli olarak ne zaman ısındığını — örneğin güneş ışığı, yemek pişirme veya odadaki kişiler nedeniyle — öğrenir ve odanın aşırı ısınmaması için ısıtmayı önceden kısar. Bu özellik birkaç günlük normal çalışmadan sonra etkisini gösterir; bir hava durumu varlığıyla güneş ışığı da hesaba katılır."
+        }
       },
       "quick_confirm_no_off_mode": {
         "title": "Kolay kurulumu onayla",
-        "description": "`{name}` Home Assistant'a eklenecek.\n\nBetter Thermostat şu ayarları seçti.\n\nTermostatlar (kalibrasyon türü · kalibrasyon modu · MPC v2 oda boyutu):\n{trvs}\n\nOda:\n- Tolerans: {tolerance}\n- Pencere: termostat {window_open_delay} sonra kapanır, {window_close_delay} sonra yeniden açılır (dakika:saniye)\n- Kapı: termostat {door_open_delay} sonra kapanır, {door_close_delay} sonra yeniden açılır (dakika:saniye)\n- Yaz kesintisi: {summer_cutoff}\n\nBu termostatların kapalı modu yok: {trv_without_off_mode}. Better Thermostat bunlar için kapatma yerine minimum sıcaklığı kullanır.\n\nHer değeri daha sonra \"Yapılandır\" altında değiştirebilirsiniz."
+        "description": "`{name}` Home Assistant'a eklenecek.\n\nBetter Thermostat şu ayarları seçti.\n\nTermostatlar (kalibrasyon türü · kalibrasyon modu · MPC v2 oda boyutu):\n{trvs}\n\nOda:\n- Tolerans: {tolerance}\n- Pencere: termostat {window_open_delay} sonra kapanır, {window_close_delay} sonra yeniden açılır (dakika:saniye)\n- Kapı: termostat {door_open_delay} sonra kapanır, {door_close_delay} sonra yeniden açılır (dakika:saniye)\n- Yaz kesintisi: {summer_cutoff}\n\nBu termostatların kapalı modu yok: {trv_without_off_mode}. Better Thermostat bunlar için kapatma yerine minimum sıcaklığı kullanır.\n\nHer değeri daha sonra \"Yapılandır\" altında değiştirebilirsiniz.",
+        "data": {
+          "predictive_disturbance": "Oda davranışını öğren"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat odanın kendi kendine düzenli olarak ne zaman ısındığını — örneğin güneş ışığı, yemek pişirme veya odadaki kişiler nedeniyle — öğrenir ve odanın aşırı ısınmaması için ısıtmayı önceden kısar. Bu özellik birkaç günlük normal çalışmadan sonra etkisini gösterir; bir hava durumu varlığıyla güneş ışığı da hesaba katılır."
+        }
       },
       "user": {
         "description": "Better Thermostat'ınızı Home Assistant ile entegre etmek için yapılandırın\n\n**Detaylı Bilgiler:** {docs_url}",
@@ -907,16 +919,29 @@
         }
       },
       "trv_operating_status": {
-        "name": "{trv_name} Durum",
+        "name": "{trv_name} Eylem",
         "state": {
-          "offline": "Offline",
-          "write_failing": "Writes failing",
-          "setpoint_not_applied": "Setpoint not applied",
-          "valve_refused": "Valve position refused",
-          "offset_at_limit": "Offset at limit",
-          "initializing": "Initializing",
-          "released": "Released",
-          "ok": "OK"
+          "cooling": "Soğutuyor",
+          "defrosting": "Buz çözüyor",
+          "drying": "Nem alıyor",
+          "fan": "Fan",
+          "heating": "Isıtıyor",
+          "idle": "Boşta",
+          "off": "Kapalı",
+          "preheating": "Ön ısıtma"
+        }
+      },
+      "trv_operating_status_no_trv": {
+        "name": "TRV eylemi",
+        "state": {
+          "cooling": "Soğutuyor",
+          "defrosting": "Buz çözüyor",
+          "drying": "Nem alıyor",
+          "fan": "Fan",
+          "heating": "Isıtıyor",
+          "idle": "Boşta",
+          "off": "Kapalı",
+          "preheating": "Ön ısıtma"
         }
       },
       "trv_battery": {

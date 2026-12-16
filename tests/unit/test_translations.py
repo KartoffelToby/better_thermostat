@@ -63,6 +63,7 @@ ENTITY_TRANSLATION_KEYS = {
         "mode_change",
         "trv_status",
         "trv_operating_status",
+        "trv_operating_status_no_trv",
         "trv_battery",
         "trv_battery_no_trv",
     },
@@ -431,6 +432,7 @@ def _published_form_fields() -> dict[tuple[str, str], set[str]]:
     from custom_components.better_thermostat.config_flow import (
         _build_advanced_fields,
         _build_user_fields,
+        _quick_confirm_schema,
         _quick_schema,
     )
     from custom_components.better_thermostat.utils.const import CalibrationOutput
@@ -463,6 +465,8 @@ def _published_form_fields() -> dict[tuple[str, str], set[str]]:
         ),
         ("config", "advanced"): advanced,
         ("config", "quick"): keys(_quick_schema([]).schema),
+        ("config", "quick_confirm"): keys(_quick_confirm_schema().schema),
+        ("config", "quick_confirm_no_off_mode"): keys(_quick_confirm_schema().schema),
         ("options", "user"): keys(
             _build_user_fields(
                 mode="update", current={}, system_unit=UnitOfTemperature.CELSIUS

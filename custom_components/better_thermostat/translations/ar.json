@@ -52,11 +52,23 @@
       },
       "quick_confirm": {
         "title": "تأكيد الإعداد السهل",
-        "description": "أنت على وشك إضافة `{name}` إلى Home Assistant.\n\nاختار Better Thermostat هذه الإعدادات.\n\nمنظمات الحرارة (نوع المعايرة · وضع المعايرة · حجم الغرفة في MPC v2):\n{trvs}\n\nالغرفة:\n- هامش التفاوت: {tolerance}\n- النافذة: يتوقف منظم الحرارة بعد {window_open_delay} ويعمل من جديد بعد {window_close_delay} (دقائق:ثوانٍ)\n- الباب: يتوقف منظم الحرارة بعد {door_open_delay} ويعمل من جديد بعد {door_close_delay} (دقائق:ثوانٍ)\n- الإيقاف الصيفي: {summer_cutoff}\n\nيمكنك تغيير كل قيمة لاحقًا من «تهيئة»."
+        "description": "أنت على وشك إضافة `{name}` إلى Home Assistant.\n\nاختار Better Thermostat هذه الإعدادات.\n\nمنظمات الحرارة (نوع المعايرة · وضع المعايرة · حجم الغرفة في MPC v2):\n{trvs}\n\nالغرفة:\n- هامش التفاوت: {tolerance}\n- النافذة: يتوقف منظم الحرارة بعد {window_open_delay} ويعمل من جديد بعد {window_close_delay} (دقائق:ثوانٍ)\n- الباب: يتوقف منظم الحرارة بعد {door_open_delay} ويعمل من جديد بعد {door_close_delay} (دقائق:ثوانٍ)\n- الإيقاف الصيفي: {summer_cutoff}\n\nيمكنك تغيير كل قيمة لاحقًا من «تهيئة».",
+        "data": {
+          "predictive_disturbance": "تعلّم سلوك الغرفة"
+        },
+        "data_description": {
+          "predictive_disturbance": "يتعلّم Better Thermostat الأوقات التي تدفأ فيها الغرفة بانتظام من تلقاء نفسها — مثلًا بسبب أشعة الشمس أو الطهي أو وجود أشخاص في الغرفة — ويخفّض التدفئة مسبقًا حتى لا ترتفع الحرارة أكثر من اللازم. يبدأ تأثير ذلك بعد بضعة أيام من التشغيل العادي؛ ومع وجود كيان طقس تُراعى أشعة الشمس أيضًا."
+        }
       },
       "quick_confirm_no_off_mode": {
         "title": "تأكيد الإعداد السهل",
-        "description": "أنت على وشك إضافة `{name}` إلى Home Assistant.\n\nاختار Better Thermostat هذه الإعدادات.\n\nمنظمات الحرارة (نوع المعايرة · وضع المعايرة · حجم الغرفة في MPC v2):\n{trvs}\n\nالغرفة:\n- هامش التفاوت: {tolerance}\n- النافذة: يتوقف منظم الحرارة بعد {window_open_delay} ويعمل من جديد بعد {window_close_delay} (دقائق:ثوانٍ)\n- الباب: يتوقف منظم الحرارة بعد {door_open_delay} ويعمل من جديد بعد {door_close_delay} (دقائق:ثوانٍ)\n- الإيقاف الصيفي: {summer_cutoff}\n\nمنظمات الحرارة هذه ليس لها وضع «إيقاف»: {trv_without_off_mode}. يستخدم Better Thermostat لها أدنى درجة حرارة بدلًا من «إيقاف».\n\nيمكنك تغيير كل قيمة لاحقًا من «تهيئة»."
+        "description": "أنت على وشك إضافة `{name}` إلى Home Assistant.\n\nاختار Better Thermostat هذه الإعدادات.\n\nمنظمات الحرارة (نوع المعايرة · وضع المعايرة · حجم الغرفة في MPC v2):\n{trvs}\n\nالغرفة:\n- هامش التفاوت: {tolerance}\n- النافذة: يتوقف منظم الحرارة بعد {window_open_delay} ويعمل من جديد بعد {window_close_delay} (دقائق:ثوانٍ)\n- الباب: يتوقف منظم الحرارة بعد {door_open_delay} ويعمل من جديد بعد {door_close_delay} (دقائق:ثوانٍ)\n- الإيقاف الصيفي: {summer_cutoff}\n\nمنظمات الحرارة هذه ليس لها وضع «إيقاف»: {trv_without_off_mode}. يستخدم Better Thermostat لها أدنى درجة حرارة بدلًا من «إيقاف».\n\nيمكنك تغيير كل قيمة لاحقًا من «تهيئة».",
+        "data": {
+          "predictive_disturbance": "تعلّم سلوك الغرفة"
+        },
+        "data_description": {
+          "predictive_disturbance": "يتعلّم Better Thermostat الأوقات التي تدفأ فيها الغرفة بانتظام من تلقاء نفسها — مثلًا بسبب أشعة الشمس أو الطهي أو وجود أشخاص في الغرفة — ويخفّض التدفئة مسبقًا حتى لا ترتفع الحرارة أكثر من اللازم. يبدأ تأثير ذلك بعد بضعة أيام من التشغيل العادي؛ ومع وجود كيان طقس تُراعى أشعة الشمس أيضًا."
+        }
       },
       "user": {
         "description": "اضبط Better Thermostat لدمجه مع Home Assistant\n\n**معلومات مفصّلة:** {docs_url}",
@@ -913,16 +925,29 @@
         }
       },
       "trv_operating_status": {
-        "name": "حالة {trv_name}",
+        "name": "إجراء {trv_name}",
         "state": {
-          "offline": "غير متصل",
-          "write_failing": "فشل الكتابة",
-          "setpoint_not_applied": "نقطة الضبط غير مطبّقة",
-          "valve_refused": "موضع الصمام مرفوض",
-          "offset_at_limit": "الإزاحة عند الحد",
-          "initializing": "قيد التهيئة",
-          "released": "مُحرَّر",
-          "ok": "سليم"
+          "cooling": "تبريد",
+          "defrosting": "إذابة الجليد",
+          "drying": "تجفيف",
+          "fan": "مروحة",
+          "heating": "تدفئة",
+          "idle": "خامل",
+          "off": "متوقف",
+          "preheating": "تسخين مسبق"
+        }
+      },
+      "trv_operating_status_no_trv": {
+        "name": "إجراء صمام TRV",
+        "state": {
+          "cooling": "تبريد",
+          "defrosting": "إذابة الجليد",
+          "drying": "تجفيف",
+          "fan": "مروحة",
+          "heating": "تدفئة",
+          "idle": "خامل",
+          "off": "متوقف",
+          "preheating": "تسخين مسبق"
         }
       },
       "trv_battery": {

@@ -76,3 +76,20 @@ def test_the_thermostats_without_an_off_mode_follow_a_list_colon(language):
     description = _step(language, "quick_confirm_no_off_mode")["description"]
 
     assert re.search(r"[:：]\s*\{trv_without_off_mode\}", description)
+
+
+_FORBIDDEN_ALGORITHM_TERMS = re.compile(r"\b(?:MPC|Kalman|QP|PID|TPI)\b", re.IGNORECASE)
+
+
+@pytest.mark.parametrize("step", ["quick_confirm", "quick_confirm_no_off_mode"])
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_the_quick_confirm_room_learning_option_uses_plain_language(language, step):
+    """The room-learning toggle has non-empty plain labels without algorithm jargon."""
+    catalog_step = _step(language, step)
+    label = catalog_step["data"]["predictive_disturbance"]
+    description = catalog_step["data_description"]["predictive_disturbance"]
+
+    assert isinstance(label, str) and label.strip()
+    assert isinstance(description, str) and description.strip()
+    assert not _FORBIDDEN_ALGORITHM_TERMS.search(label)
+    assert not _FORBIDDEN_ALGORITHM_TERMS.search(description)

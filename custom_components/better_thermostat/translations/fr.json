@@ -52,11 +52,23 @@
       },
       "quick_confirm": {
         "title": "Confirmer la configuration simple",
-        "description": "Vous êtes sur le point d'ajouter `{name}` à Home Assistant.\n\nBetter Thermostat a choisi ces réglages.\n\nThermostats (type de calibrage · mode de calibrage · MPC v2 taille de la pièce) :\n{trvs}\n\nPièce :\n- Tolérance : {tolerance}\n- Fenêtre : le thermostat s'éteint après {window_open_delay} et se rallume après {window_close_delay} (minutes:secondes)\n- Porte : le thermostat s'éteint après {door_open_delay} et se rallume après {door_close_delay} (minutes:secondes)\n- Coupure estivale : {summer_cutoff}\n\nVous pourrez modifier chaque valeur plus tard via « Configurer »."
+        "description": "Vous êtes sur le point d'ajouter `{name}` à Home Assistant.\n\nBetter Thermostat a choisi ces réglages.\n\nThermostats (type de calibrage · mode de calibrage · MPC v2 taille de la pièce) :\n{trvs}\n\nPièce :\n- Tolérance : {tolerance}\n- Fenêtre : le thermostat s'éteint après {window_open_delay} et se rallume après {window_close_delay} (minutes:secondes)\n- Porte : le thermostat s'éteint après {door_open_delay} et se rallume après {door_close_delay} (minutes:secondes)\n- Coupure estivale : {summer_cutoff}\n\nVous pourrez modifier chaque valeur plus tard via « Configurer ».",
+        "data": {
+          "predictive_disturbance": "Apprendre le comportement de la pièce"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat apprend à quels moments la pièce se réchauffe régulièrement d'elle-même — par exemple grâce au soleil, à la cuisine ou à la présence de personnes — et réduit le chauffage à l'avance pour éviter qu'il fasse trop chaud. Cela prend effet après quelques jours de fonctionnement normal ; avec une entité météo, l'ensoleillement est également pris en compte."
+        }
       },
       "quick_confirm_no_off_mode": {
         "title": "Confirmer la configuration simple",
-        "description": "Vous êtes sur le point d'ajouter `{name}` à Home Assistant.\n\nBetter Thermostat a choisi ces réglages.\n\nThermostats (type de calibrage · mode de calibrage · MPC v2 taille de la pièce) :\n{trvs}\n\nPièce :\n- Tolérance : {tolerance}\n- Fenêtre : le thermostat s'éteint après {window_open_delay} et se rallume après {window_close_delay} (minutes:secondes)\n- Porte : le thermostat s'éteint après {door_open_delay} et se rallume après {door_close_delay} (minutes:secondes)\n- Coupure estivale : {summer_cutoff}\n\nCes thermostats n'ont pas de mode hors tension : {trv_without_off_mode}. Better Thermostat utilise pour eux la température minimale au lieu de l'arrêt.\n\nVous pourrez modifier chaque valeur plus tard via « Configurer »."
+        "description": "Vous êtes sur le point d'ajouter `{name}` à Home Assistant.\n\nBetter Thermostat a choisi ces réglages.\n\nThermostats (type de calibrage · mode de calibrage · MPC v2 taille de la pièce) :\n{trvs}\n\nPièce :\n- Tolérance : {tolerance}\n- Fenêtre : le thermostat s'éteint après {window_open_delay} et se rallume après {window_close_delay} (minutes:secondes)\n- Porte : le thermostat s'éteint après {door_open_delay} et se rallume après {door_close_delay} (minutes:secondes)\n- Coupure estivale : {summer_cutoff}\n\nCes thermostats n'ont pas de mode hors tension : {trv_without_off_mode}. Better Thermostat utilise pour eux la température minimale au lieu de l'arrêt.\n\nVous pourrez modifier chaque valeur plus tard via « Configurer ».",
+        "data": {
+          "predictive_disturbance": "Apprendre le comportement de la pièce"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat apprend à quels moments la pièce se réchauffe régulièrement d'elle-même — par exemple grâce au soleil, à la cuisine ou à la présence de personnes — et réduit le chauffage à l'avance pour éviter qu'il fasse trop chaud. Cela prend effet après quelques jours de fonctionnement normal ; avec une entité météo, l'ensoleillement est également pris en compte."
+        }
       },
       "user": {
         "description": "Configurez Better Thermostat pour l'intégrer à Home Assistant\n\n**Infos détaillées :** {docs_url}",
@@ -907,16 +919,29 @@
         }
       },
       "trv_operating_status": {
-        "name": "{trv_name} Statut",
+        "name": "{trv_name} Action",
         "state": {
-          "offline": "Offline",
-          "write_failing": "Writes failing",
-          "setpoint_not_applied": "Setpoint not applied",
-          "valve_refused": "Valve position refused",
-          "offset_at_limit": "Offset at limit",
-          "initializing": "Initializing",
-          "released": "Released",
-          "ok": "OK"
+          "cooling": "Refroidissement",
+          "defrosting": "Dégivrage",
+          "drying": "Déshumidification",
+          "fan": "Ventilation",
+          "heating": "Chauffage",
+          "idle": "Inactif",
+          "off": "Éteint",
+          "preheating": "Préchauffage"
+        }
+      },
+      "trv_operating_status_no_trv": {
+        "name": "Action du TRV",
+        "state": {
+          "cooling": "Refroidissement",
+          "defrosting": "Dégivrage",
+          "drying": "Déshumidification",
+          "fan": "Ventilation",
+          "heating": "Chauffage",
+          "idle": "Inactif",
+          "off": "Éteint",
+          "preheating": "Préchauffage"
         }
       },
       "trv_battery": {

@@ -8,6 +8,7 @@ door sensor has nothing to show, so it gets no such sensor.
 from unittest.mock import MagicMock, patch
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass
+from homeassistant.helpers.device_registry import DeviceInfo
 import pytest
 
 from custom_components.better_thermostat import (
@@ -24,8 +25,8 @@ from tests.factories import ThermostatStandIn
 def _climate(*, has_contact_sensor: bool = True, contact_sensed_open: bool = False):
     bt = ThermostatStandIn()
     bt.unique_id = "bt_1"
-    bt.real_trvs = {}
-    bt.device_info = {}
+    bt.real_trvs = dict[str, object]()
+    bt.device_info = DeviceInfo()
     bt._available = True
     bt.has_contact_sensor = has_contact_sensor
     bt.contact_sensed_open = contact_sensed_open

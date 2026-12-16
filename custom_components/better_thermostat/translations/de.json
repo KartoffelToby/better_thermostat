@@ -52,11 +52,23 @@
       },
       "quick_confirm": {
         "title": "Einfaches Setup bestätigen",
-        "description": "Du bist dabei, `{name}` zu Home Assistant hinzuzufügen.\n\nBetter Thermostat hat diese Einstellungen gewählt.\n\nThermostate (Kalibrierungstyp · Kalibrierungsmodus · MPC v2 Raumgröße):\n{trvs}\n\nRaum:\n- Toleranz: {tolerance}\n- Fenster: Das Thermostat schaltet nach {window_open_delay} ab und nach {window_close_delay} wieder an (Minuten:Sekunden)\n- Tür: Das Thermostat schaltet nach {door_open_delay} ab und nach {door_close_delay} wieder an (Minuten:Sekunden)\n- Sommerabschaltung: {summer_cutoff}\n\nDu kannst jeden Wert später unter „Konfigurieren“ ändern."
+        "description": "Du bist dabei, `{name}` zu Home Assistant hinzuzufügen.\n\nBetter Thermostat hat diese Einstellungen gewählt.\n\nThermostate (Kalibrierungstyp · Kalibrierungsmodus · MPC v2 Raumgröße):\n{trvs}\n\nRaum:\n- Toleranz: {tolerance}\n- Fenster: Das Thermostat schaltet nach {window_open_delay} ab und nach {window_close_delay} wieder an (Minuten:Sekunden)\n- Tür: Das Thermostat schaltet nach {door_open_delay} ab und nach {door_close_delay} wieder an (Minuten:Sekunden)\n- Sommerabschaltung: {summer_cutoff}\n\nDu kannst jeden Wert später unter „Konfigurieren“ ändern.",
+        "data": {
+          "predictive_disturbance": "Raumverhalten lernen"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat merkt sich, wann sich der Raum regelmäßig von selbst erwärmt – zum Beispiel durch Sonne, Kochen oder Personen im Raum – und drosselt die Heizung rechtzeitig vorher, damit es nicht zu warm wird. Nach einigen Tagen normalen Betriebs wirkt sich das aus; mit einer Wetter-Entität wird auch Sonnenschein berücksichtigt."
+        }
       },
       "quick_confirm_no_off_mode": {
         "title": "Einfaches Setup bestätigen",
-        "description": "Du bist dabei, `{name}` zu Home Assistant hinzuzufügen.\n\nBetter Thermostat hat diese Einstellungen gewählt.\n\nThermostate (Kalibrierungstyp · Kalibrierungsmodus · MPC v2 Raumgröße):\n{trvs}\n\nRaum:\n- Toleranz: {tolerance}\n- Fenster: Das Thermostat schaltet nach {window_open_delay} ab und nach {window_close_delay} wieder an (Minuten:Sekunden)\n- Tür: Das Thermostat schaltet nach {door_open_delay} ab und nach {door_close_delay} wieder an (Minuten:Sekunden)\n- Sommerabschaltung: {summer_cutoff}\n\nDiese Thermostate haben keinen OFF-Modus: {trv_without_off_mode}. Better Thermostat nutzt für sie die Mindesttemperatur statt „aus“.\n\nDu kannst jeden Wert später unter „Konfigurieren“ ändern."
+        "description": "Du bist dabei, `{name}` zu Home Assistant hinzuzufügen.\n\nBetter Thermostat hat diese Einstellungen gewählt.\n\nThermostate (Kalibrierungstyp · Kalibrierungsmodus · MPC v2 Raumgröße):\n{trvs}\n\nRaum:\n- Toleranz: {tolerance}\n- Fenster: Das Thermostat schaltet nach {window_open_delay} ab und nach {window_close_delay} wieder an (Minuten:Sekunden)\n- Tür: Das Thermostat schaltet nach {door_open_delay} ab und nach {door_close_delay} wieder an (Minuten:Sekunden)\n- Sommerabschaltung: {summer_cutoff}\n\nDiese Thermostate haben keinen OFF-Modus: {trv_without_off_mode}. Better Thermostat nutzt für sie die Mindesttemperatur statt „aus“.\n\nDu kannst jeden Wert später unter „Konfigurieren“ ändern.",
+        "data": {
+          "predictive_disturbance": "Raumverhalten lernen"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat merkt sich, wann sich der Raum regelmäßig von selbst erwärmt – zum Beispiel durch Sonne, Kochen oder Personen im Raum – und drosselt die Heizung rechtzeitig vorher, damit es nicht zu warm wird. Nach einigen Tagen normalen Betriebs wirkt sich das aus; mit einer Wetter-Entität wird auch Sonnenschein berücksichtigt."
+        }
       },
       "user": {
         "description": "Einrichtung von Better Thermostat mit Home Assistant\n\n**Detaillierte Infos:** {docs_url}",
@@ -907,16 +919,29 @@
         }
       },
       "trv_operating_status": {
-        "name": "{trv_name} Status",
+        "name": "{trv_name} Aktion",
         "state": {
-          "offline": "Nicht erreichbar",
-          "write_failing": "Schreiben schlägt fehl",
-          "setpoint_not_applied": "Sollwert nicht übernommen",
-          "valve_refused": "Ventilstellung abgelehnt",
-          "offset_at_limit": "Offset am Anschlag",
-          "initializing": "Wird eingerichtet",
-          "released": "Freigegeben",
-          "ok": "OK"
+          "cooling": "Kühlt",
+          "defrosting": "Abtauen",
+          "drying": "Trocknet",
+          "fan": "Lüfter",
+          "heating": "Heizt",
+          "idle": "Untätig",
+          "off": "Aus",
+          "preheating": "Vorheizen"
+        }
+      },
+      "trv_operating_status_no_trv": {
+        "name": "TRV-Aktion",
+        "state": {
+          "cooling": "Kühlt",
+          "defrosting": "Abtauen",
+          "drying": "Trocknet",
+          "fan": "Lüfter",
+          "heating": "Heizt",
+          "idle": "Untätig",
+          "off": "Aus",
+          "preheating": "Vorheizen"
         }
       },
       "trv_battery": {

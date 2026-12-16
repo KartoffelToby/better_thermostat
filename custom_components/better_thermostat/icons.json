@@ -57,14 +57,11 @@
       "insulation": {
         "default": "mdi:home-thermometer-outline",
         "state": {
-          "additional_loss": "mdi:weather-windy",
-          "not_learned": "mdi:school-outline",
-          "poor": "mdi:home-alert-outline",
-          "good": "mdi:shield-home-outline"
+          "additional_loss": "mdi:weather-windy"
         }
       },
       "additional_heat_source": {
-        "default": "mdi:fire-off",
+        "default": "mdi:heat-wave",
         "state": {
           "weak": "mdi:fire",
           "strong": "mdi:fire-alert"
@@ -77,9 +74,9 @@
         "default": "mdi:thermostat-cog"
       },
       "trv_status": {
-        "default": "mdi:radiator",
+        "default": "mdi:heating-coil",
         "state": {
-          "ok": "mdi:radiator",
+          "ok": "mdi:heating-coil",
           "released": "mdi:hand-back-right",
           "offline": "mdi:radiator-off",
           "write_failing": "mdi:alert-circle",
@@ -90,16 +87,29 @@
         }
       },
       "trv_operating_status": {
-        "default": "mdi:radiator",
+        "default": "mdi:heating-coil",
         "state": {
-          "ok": "mdi:radiator",
-          "released": "mdi:hand-back-right",
-          "offline": "mdi:radiator-off",
-          "write_failing": "mdi:alert-circle",
-          "setpoint_not_applied": "mdi:alert",
-          "valve_refused": "mdi:alert",
-          "offset_at_limit": "mdi:arrow-collapse-vertical",
-          "initializing": "mdi:progress-clock"
+          "heating": "mdi:fire",
+          "idle": "mdi:heating-coil",
+          "off": "mdi:power",
+          "cooling": "mdi:snowflake",
+          "preheating": "mdi:heat-wave",
+          "drying": "mdi:water-percent",
+          "fan": "mdi:fan",
+          "defrosting": "mdi:snowflake-melt"
+        }
+      },
+      "trv_operating_status_no_trv": {
+        "default": "mdi:heating-coil",
+        "state": {
+          "heating": "mdi:fire",
+          "idle": "mdi:heating-coil",
+          "off": "mdi:power",
+          "cooling": "mdi:snowflake",
+          "preheating": "mdi:heat-wave",
+          "drying": "mdi:water-percent",
+          "fan": "mdi:fan",
+          "defrosting": "mdi:snowflake-melt"
         }
       }
     },
@@ -112,16 +122,16 @@
         }
       },
       "window_door": {
-        "default": "mdi:window-closed-variant",
+        "default": "mdi:window-closed",
         "state": {
           "on": "mdi:window-open-variant",
-          "off": "mdi:window-closed-variant"
+          "off": "mdi:window-closed"
         }
       },
       "no_heat_delivery": {
-        "default": "mdi:radiator-off",
+        "default": "mdi:radiator",
         "state": {
-          "on": "mdi:radiator-off",
+          "on": "mdi:radiator-disabled",
           "off": "mdi:radiator"
         }
       },
@@ -213,13 +223,13 @@
       "trigger": "mdi:window-open-variant"
     },
     "window_closed": {
-      "trigger": "mdi:window-closed-variant"
+      "trigger": "mdi:window-closed"
     },
     "additional_heat_source_detected": {
       "trigger": "mdi:fire"
     },
     "no_heat_delivery_detected": {
-      "trigger": "mdi:radiator-off"
+      "trigger": "mdi:radiator-disabled"
     },
     "sustained_heat_loss_detected": {
       "trigger": "mdi:alert-circle-outline"

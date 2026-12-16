@@ -52,11 +52,23 @@
       },
       "quick_confirm": {
         "title": "Potwierdź prostą konfigurację",
-        "description": "Zamierzasz dodać `{name}` do Home Assistant.\n\nBetter Thermostat wybrał te ustawienia.\n\nTermostaty (rodzaj kalibracji · tryb kalibracji · MPC v2 wielkość pomieszczenia):\n{trvs}\n\nPomieszczenie:\n- Tolerancja: {tolerance}\n- Okno: termostat wyłącza się po {window_open_delay} i włącza ponownie po {window_close_delay} (minuty:sekundy)\n- Drzwi: termostat wyłącza się po {door_open_delay} i włącza ponownie po {door_close_delay} (minuty:sekundy)\n- Wyłączenie letnie: {summer_cutoff}\n\nKażdą wartość można później zmienić w „Konfiguruj”."
+        "description": "Zamierzasz dodać `{name}` do Home Assistant.\n\nBetter Thermostat wybrał te ustawienia.\n\nTermostaty (rodzaj kalibracji · tryb kalibracji · MPC v2 wielkość pomieszczenia):\n{trvs}\n\nPomieszczenie:\n- Tolerancja: {tolerance}\n- Okno: termostat wyłącza się po {window_open_delay} i włącza ponownie po {window_close_delay} (minuty:sekundy)\n- Drzwi: termostat wyłącza się po {door_open_delay} i włącza ponownie po {door_close_delay} (minuty:sekundy)\n- Wyłączenie letnie: {summer_cutoff}\n\nKażdą wartość można później zmienić w „Konfiguruj”.",
+        "data": {
+          "predictive_disturbance": "Uczenie zachowania pomieszczenia"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat uczy się, kiedy pomieszczenie regularnie samo się nagrzewa — na przykład od słońca, gotowania czy obecności domowników — i odpowiednio wcześniej ogranicza ogrzewanie, aby nie przegrzać pokoju. Działa to po kilku dniach zwykłej pracy; przy skonfigurowanej encji pogody uwzględniane jest także nasłonecznienie."
+        }
       },
       "quick_confirm_no_off_mode": {
         "title": "Potwierdź prostą konfigurację",
-        "description": "Zamierzasz dodać `{name}` do Home Assistant.\n\nBetter Thermostat wybrał te ustawienia.\n\nTermostaty (rodzaj kalibracji · tryb kalibracji · MPC v2 wielkość pomieszczenia):\n{trvs}\n\nPomieszczenie:\n- Tolerancja: {tolerance}\n- Okno: termostat wyłącza się po {window_open_delay} i włącza ponownie po {window_close_delay} (minuty:sekundy)\n- Drzwi: termostat wyłącza się po {door_open_delay} i włącza ponownie po {door_close_delay} (minuty:sekundy)\n- Wyłączenie letnie: {summer_cutoff}\n\nTe termostaty nie mają trybu wyłączenia: {trv_without_off_mode}. Better Thermostat używa dla nich temperatury minimalnej zamiast wyłączenia.\n\nKażdą wartość można później zmienić w „Konfiguruj”."
+        "description": "Zamierzasz dodać `{name}` do Home Assistant.\n\nBetter Thermostat wybrał te ustawienia.\n\nTermostaty (rodzaj kalibracji · tryb kalibracji · MPC v2 wielkość pomieszczenia):\n{trvs}\n\nPomieszczenie:\n- Tolerancja: {tolerance}\n- Okno: termostat wyłącza się po {window_open_delay} i włącza ponownie po {window_close_delay} (minuty:sekundy)\n- Drzwi: termostat wyłącza się po {door_open_delay} i włącza ponownie po {door_close_delay} (minuty:sekundy)\n- Wyłączenie letnie: {summer_cutoff}\n\nTe termostaty nie mają trybu wyłączenia: {trv_without_off_mode}. Better Thermostat używa dla nich temperatury minimalnej zamiast wyłączenia.\n\nKażdą wartość można później zmienić w „Konfiguruj”.",
+        "data": {
+          "predictive_disturbance": "Uczenie zachowania pomieszczenia"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat uczy się, kiedy pomieszczenie regularnie samo się nagrzewa — na przykład od słońca, gotowania czy obecności domowników — i odpowiednio wcześniej ogranicza ogrzewanie, aby nie przegrzać pokoju. Działa to po kilku dniach zwykłej pracy; przy skonfigurowanej encji pogody uwzględniane jest także nasłonecznienie."
+        }
       },
       "user": {
         "description": "Skonfiguruj swój Better Thermostat do integracji z Home Assistant\n\n**Szczegółowe informacje:** {docs_url}",
@@ -907,16 +919,29 @@
         }
       },
       "trv_operating_status": {
-        "name": "{trv_name} Status",
+        "name": "{trv_name} Działanie",
         "state": {
-          "offline": "Offline",
-          "write_failing": "Writes failing",
-          "setpoint_not_applied": "Setpoint not applied",
-          "valve_refused": "Valve position refused",
-          "offset_at_limit": "Offset at limit",
-          "initializing": "Initializing",
-          "released": "Released",
-          "ok": "OK"
+          "cooling": "Chłodzenie",
+          "defrosting": "Odszranianie",
+          "drying": "Osuszanie",
+          "fan": "Wentylator",
+          "heating": "Grzanie",
+          "idle": "Bezczynny",
+          "off": "Wyłączony",
+          "preheating": "Nagrzewanie wstępne"
+        }
+      },
+      "trv_operating_status_no_trv": {
+        "name": "Działanie TRV",
+        "state": {
+          "cooling": "Chłodzenie",
+          "defrosting": "Odszranianie",
+          "drying": "Osuszanie",
+          "fan": "Wentylator",
+          "heating": "Grzanie",
+          "idle": "Bezczynny",
+          "off": "Wyłączony",
+          "preheating": "Nagrzewanie wstępne"
         }
       },
       "trv_battery": {

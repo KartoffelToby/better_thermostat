@@ -8,7 +8,7 @@ import math
 from time import monotonic
 from typing import TYPE_CHECKING, Final, Literal, override
 
-from homeassistant.components.climate.const import HVACMode
+from homeassistant.components.climate.const import HVACAction, HVACMode
 from homeassistant.components.sensor import (
     RestoreSensor,
     SensorDeviceClass,
@@ -22,7 +22,13 @@ from homeassistant.const import (
     UnitOfTemperature,
     UnitOfTime,
 )
-from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.core import (
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    State,
+    callback,
+)
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.entity_registry import (
@@ -35,7 +41,7 @@ from homeassistant.util.unit_conversion import TemperatureConverter
 from . import BetterThermostatConfigEntry
 from .core.fsm.anomaly import ParasiticLossWatch
 from .core.target_change import ChangeCause, ModeChange, TargetChange
-from .core.trv_status import TrvStatus, trv_status
+from .core.trv_status import TrvStatus
 from .entity import (
     CYCLE_DONE_SIGNAL,
     FollowsThermostat,
@@ -70,6 +76,7 @@ from .utils.helpers import (
     configured_calibration_mode,
     convert_to_float,
 )
+from .utils.hvac_action import parse_hvac_action
 from .utils.target_changes import (
     MODE_CHANGE_ATTRIBUTES,
     TARGET_CHANGE_ATTRIBUTES,
@@ -77,7 +84,8 @@ from .utils.target_changes import (
     mode_change_attributes,
     target_change_attributes,
 )
-from .utils.trv_status import room_trv_statuses, trv_conditions
+from .utils.trv_status import room_trv_statuses
+from .utils.watcher import UNAVAILABLE_OR_UNKNOWN_STATES, is_trv_available
 
 if TYPE_CHECKING:
     from .climate import BetterThermostat
@@ -1433,6 +1441,7 @@ class BetterThermostatModeChangeSensor(_BtSensorBase, RestoreSensor):
 
 
 _TRV_STATUSES: tuple[str, ...] = tuple(status.value for status in TrvStatus)
+_TRV_ACTIONS: tuple[str, ...] = tuple(action.value for action in HVACAction)
 
 
 class _FollowsControlCycles(_BtSensorBase):
@@ -1484,19 +1493,75 @@ class BetterThermostatTrvStatusSensor(_FollowsControlCycles):
         self._attr_extra_state_attributes = {"trvs": details}
 
 
-def trv_diagnostic_sensors(bt_climate: BetterThermostat) -> list[SensorEntity]:
-    """Return the status and battery sensors of each TRV of the thermostat.
+def _trv_hvac_action(
+    bt_climate: BetterThermostat, trv_entity_id: str
+) -> HVACAction | None:
+    """Return the current HVAC action reported by one TRV.
 
-    A single TRV's status is the room's ``trv_status``, so it gets no
-    status sensor of its own.
+    Reads the live Home Assistant state of the TRV first so changes published
+    by the TRV appear without waiting for a control cycle, and falls back to
+    cached TRV attributes and its valve position entity when the climate state
+    carries no ``hvac_action``.
     """
-    several = len(bt_climate.real_trvs) > 1
-    sensors: list[SensorEntity] = []
-    for trv_entity_id in bt_climate.real_trvs:
-        if several:
-            sensors.append(
-                BetterThermostatTrvOperatingStatusSensor(bt_climate, trv_entity_id)
+    trv_state = (
+        bt_climate.hass.states.get(trv_entity_id)
+        if bt_climate.hass is not None
+        else None
+    )
+    if isinstance(trv_state, State):
+        if trv_state.state in UNAVAILABLE_OR_UNKNOWN_STATES:
+            return None
+        raw_action = trv_state.attributes.get("hvac_action")
+        if raw_action is None:
+            raw_action = trv_state.attributes.get("action")
+        if (
+            raw_action is not None
+            and (parsed := parse_hvac_action(raw_action)) is not None
+        ):
+            return parsed
+        if trv_state.state == HVACMode.OFF:
+            return HVACAction.OFF
+        raw_valve = trv_state.attributes.get("valve_position")
+        if isinstance(raw_valve, str | int | float):
+            position = convert_to_float(
+                raw_valve, bt_climate.device_name, "trv_hvac_action"
             )
+            if position is not None:
+                return HVACAction.HEATING if position > 0 else HVACAction.IDLE
+
+    trv = bt_climate.real_trvs.get(trv_entity_id)
+    if trv is None:
+        return None
+    if trv.hvac_action is not None:
+        return trv.hvac_action
+    if trv.hvac_mode == HVACMode.OFF:
+        return HVACAction.OFF
+    if trv.valve_position is not None:
+        return HVACAction.HEATING if trv.valve_position > 0 else HVACAction.IDLE
+    if trv.valve_position_entity is not None and bt_climate.hass is not None:
+        valve_state = bt_climate.hass.states.get(trv.valve_position_entity)
+        if (
+            isinstance(valve_state, State)
+            and valve_state.state not in UNAVAILABLE_OR_UNKNOWN_STATES
+        ):
+            position = convert_to_float(
+                valve_state.state, bt_climate.device_name, "trv_hvac_action"
+            )
+            if position is not None:
+                return HVACAction.HEATING if position > 0 else HVACAction.IDLE
+    return None
+
+
+def trv_diagnostic_sensors(bt_climate: BetterThermostat) -> list[_BtTrvSensorBase]:
+    """Return the action and battery sensors of each TRV of the thermostat."""
+    several = len(bt_climate.real_trvs) > 1
+    sensors: list[_BtTrvSensorBase] = []
+    for trv_entity_id in bt_climate.real_trvs:
+        sensors.append(
+            BetterThermostatTrvOperatingStatusSensor(
+                bt_climate, trv_entity_id, show_trv_name=several
+            )
+        )
         sensors.append(
             BetterThermostatTrvBatterySensor(
                 bt_climate, trv_entity_id, show_trv_name=several
@@ -1508,7 +1573,7 @@ def trv_diagnostic_sensors(bt_climate: BetterThermostat) -> list[SensorEntity]:
 class _BtTrvSensorBase(_BtSensorBase, TrvNamedEntity):
     """Diagnostic sensor of one TRV, named after it while the room has several."""
 
-    _name_translation_key: str
+    _base_translation_key: str
 
     def __init__(
         self, bt_climate: BetterThermostat, trv_entity_id: str, show_trv_name: bool
@@ -1517,12 +1582,12 @@ class _BtTrvSensorBase(_BtSensorBase, TrvNamedEntity):
         super().__init__(bt_climate)
         self._trv_entity_id = trv_entity_id
         if show_trv_name:
-            self._attr_translation_key = self._name_translation_key
+            self._attr_translation_key = self._base_translation_key
             self._attr_translation_placeholders = {
                 "trv_name": current_trv_name(bt_climate.hass, trv_entity_id)
             }
         else:
-            self._attr_translation_key = f"{self._name_translation_key}_no_trv"
+            self._attr_translation_key = f"{self._base_translation_key}_no_trv"
 
     @property
     @override
@@ -1541,24 +1606,41 @@ class _BtTrvSensorBase(_BtSensorBase, TrvNamedEntity):
 
 
 class BetterThermostatTrvOperatingStatusSensor(_FollowsControlCycles, _BtTrvSensorBase):
-    """Whether one TRV of a multi-TRV room takes what Better Thermostat writes."""
+    """Current HVAC action reported by one TRV (heating, idle, off, and similar)."""
 
-    _name_translation_key = "trv_operating_status"
+    _base_translation_key = "trv_operating_status"
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_state_class = None
-    _attr_options = list(_TRV_STATUSES)
+    _attr_options = list(_TRV_ACTIONS)
     _unique_id_suffix = "operating_status"
 
-    def __init__(self, bt_climate: BetterThermostat, trv_entity_id: str) -> None:
-        """Initialize the sensor; it exists only where the room has several TRVs."""
-        super().__init__(bt_climate, trv_entity_id, show_trv_name=True)
+    @property
+    @override
+    def available(self) -> bool:
+        """Return whether the underlying TRV is available."""
+        return is_trv_available(self._bt_climate, self._trv_entity_id)
+
+    @override
+    async def async_added_to_hass(self) -> None:
+        """Follow the thermostat, control cycles, and the TRV's own state."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            async_track_state_change_event(
+                self.hass, [self._trv_entity_id], self._on_trv_update
+            )
+        )
+
+    @callback
+    def _on_trv_update(self, event: Event[EventStateChangedData]) -> None:
+        """Publish when the TRV itself reports a new action or availability."""
+        self._update_state()
+        self.async_write_ha_state()
 
     @override
     def _update_state(self) -> None:
-        """Read the TRV's state from the thermostat."""
-        trv = self._bt_climate.real_trvs[self._trv_entity_id]
-        conditions = trv_conditions(self._bt_climate, self._trv_entity_id, trv)
-        self._attr_native_value = trv_status(conditions).value
+        """Read the TRV's current HVAC action from the thermostat."""
+        action = _trv_hvac_action(self._bt_climate, self._trv_entity_id)
+        self._attr_native_value = None if action is None else action.value
 
 
 class BetterThermostatTrvBatterySensor(_BtTrvSensorBase):
@@ -1569,7 +1651,7 @@ class BetterThermostatTrvBatterySensor(_BtTrvSensorBase):
     TRV without a battery.
     """
 
-    _name_translation_key = "trv_battery"
+    _base_translation_key = "trv_battery"
     _attr_device_class = SensorDeviceClass.BATTERY
     _attr_native_unit_of_measurement = PERCENTAGE
     _unique_id_suffix = "battery"
