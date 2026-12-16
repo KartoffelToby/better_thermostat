@@ -186,8 +186,9 @@ controllers from its interval.
   so their rows depend on the TRV motor's deadband, 5 % of the stroke,
   which nobody has measured. At 2, 5 and 10 % `default` scores 0.668,
   0.699 and 0.691 and `no_calibration` 0.629, 0.616 and 0.601
-  (training rooms, DESIGN.md §6); read their distance to the
-  controller modes as conditional on it.
+  (training rooms, DESIGN.md §6). Their scores are provisional until a
+  measured deadband replaces the 5 %, and so is their distance to the
+  controller modes.
 * **Read the columns, not the overall alone.** `no_calibration` keeps
   a fairly still valve (actuator 0.83) while it leaves the room cold
   (comfort 0.34); `aggressive` scores near the bottom the other way
