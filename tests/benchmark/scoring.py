@@ -55,8 +55,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 import math
 
-from custom_components.better_thermostat.core.watchdog import CONTROL_TICK_S
-
 from .metrics import MetricValues
 
 
@@ -242,10 +240,13 @@ def comfort_score(metrics: MetricValues, oracle: MetricValues) -> float:
 MOTOR_START_COST_PCT = 2.0
 
 #: Motor starts per day above which the reference's starts no longer set
-#: the yardstick: one per control tick of Better Thermostat. The reference
-#: commands its valve without a cost per command and may move it at every
-#: step of its plan; BT reaches the valve once per control cycle.
-MAX_REFERENCE_STARTS_PER_DAY = 86400.0 / CONTROL_TICK_S
+#: the yardstick: one per 300 s control tick of Better Thermostat. The
+#: reference commands its valve without a cost per command and may move it
+#: at every step of its plan; BT reaches the valve once per control cycle.
+#: The value is fixed here rather than derived from the integration, so a
+#: change of the integration's tick changes no score;
+#: ``test_scoring.py`` flags when the two part.
+MAX_REFERENCE_STARTS_PER_DAY = 288.0
 
 #: Actuator cost per day (valve travel plus motor starts at
 #: :data:`MOTOR_START_COST_PCT`, percent a day) by which every cost is

@@ -306,7 +306,6 @@ def test_the_reference_starts_count_at_most_once_per_control_tick():
         total_valve_travel_percent=50.0,
         motor_starts_per_day=MAX_REFERENCE_STARTS_PER_DAY,
     )
-    assert MAX_REFERENCE_STARTS_PER_DAY == pytest.approx(86400.0 / CONTROL_TICK_S)
     assert actuator_yardstick_per_day(busy) == pytest.approx(
         actuator_yardstick_per_day(capped)
     )
@@ -574,3 +573,15 @@ def test_a_run_beats_the_reference_on_settling_only_where_settling_is_scored(
     )
     ahead = _zero_metrics(settling_window_min=480.0, settling_error_K_h=0.0)
     assert beaten_components(ahead, reference) == beaten
+
+
+def test_the_reference_start_cap_matches_the_integrations_control_tick():
+    """The cap on the reference's starts is one per control tick of the integration.
+
+    The cap is a constant of its own, so a change of the tick changes no
+    score until the cap follows it.
+    """
+    assert MAX_REFERENCE_STARTS_PER_DAY == pytest.approx(86400.0 / CONTROL_TICK_S), (
+        "CONTROL_TICK_S changed: update MAX_REFERENCE_STARTS_PER_DAY and "
+        "re-measure the documented scores"
+    )
