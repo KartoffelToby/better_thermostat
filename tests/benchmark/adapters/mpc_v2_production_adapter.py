@@ -34,8 +34,8 @@ This is benchmark-only code: never imported by production.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import replace
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from itertools import count
 import math
@@ -62,9 +62,13 @@ from custom_components.better_thermostat.utils.calibration.mpc_v2.prior import (
 from custom_components.better_thermostat.utils.calibration.mpc_v2.reid import (
     MpcV2ReidData,
     MpcV2ReidRuntime,
+    ReidConfig,
+    ReidOutcome,
+    ReidSample,
     ReidStatus,
     build_reid_sample,
     claim_reid_fit,
+    extract_segments,
     reid_fits_flow,
     reid_result_from_outcome,
 )
@@ -135,6 +139,101 @@ class LearningTracePoint(NamedTuple):
     # The outcome of the fit this cycle ran, or None when it ran none.
     fit_status: ReidStatus | None
     bucket_tag: str
+
+
+@dataclass(frozen=True)
+class ReidAttempt:
+    """One re-identification fit the thermostat ran, and why it ended as it did.
+
+    Attributes
+    ----------
+    t_s : float
+        Scenario seconds at which the fit ran.
+    status : ReidStatus
+        The fit's outcome; ``accepted`` is adopted.
+    reason : str
+        Why a fit was not accepted, empty for an accepted one.
+    heatups, cooldowns : int
+        The heat-up and cool-down segments cut from the buffer.
+    longest_heating_minutes : float
+        The longest run of samples with the valve at or above the heating
+        threshold, closed window and an outdoor reading, in minutes; a
+        heat-up segment needs ``ReidConfig.min_duration_s`` of it.
+    longest_heating_rise_kelvin : float
+        How far the room rose over that run.
+    tau_room_min, gain_heater : float | None
+        The fitted parameters, ``None`` when no fit ran.
+    """
+
+    t_s: float
+    status: ReidStatus
+    reason: str
+    heatups: int
+    cooldowns: int
+    longest_heating_minutes: float
+    longest_heating_rise_kelvin: float
+    tau_room_min: float | None
+    gain_heater: float | None
+
+
+def _longest_heating_run(
+    samples: Sequence[ReidSample], config: ReidConfig
+) -> tuple[float, float]:
+    """Return the longest heating run's length in minutes and its rise in kelvin.
+
+    A run is cut where ``extract_segments`` cuts one: at an open window, a
+    paused or outdoor-less sample, a sample below the heating threshold and
+    a gap above ``config.max_gap_s``.
+    """
+    best = (0.0, 0.0)
+    run: list[ReidSample] = []
+    for sample in [*samples, None]:
+        heating = (
+            sample is not None
+            and not sample.window_open
+            and not sample.learning_paused
+            and sample.T_outdoor is not None
+            and sample.u_frac >= config.u_heating_frac
+        )
+        if heating and run and sample is not None:
+            if sample.t_s - run[-1].t_s <= config.max_gap_s:
+                run.append(sample)
+                continue
+        if run and (minutes := (run[-1].t_s - run[0].t_s) / 60.0) > best[0]:
+            best = (minutes, run[-1].T_room - run[0].T_room)
+        run = [sample] if heating and sample is not None else []
+    return best
+
+
+def describe_reid_attempt(
+    t_s: float, samples: Sequence[ReidSample], outcome: ReidOutcome
+) -> ReidAttempt:
+    """Return what one fit on ``samples`` saw and why it ended in ``outcome``."""
+    config = ReidConfig()
+    segments = extract_segments(list(samples), config)
+    heatups = sum(1 for s in segments if s.kind == "heatup")
+    cooldowns = len(segments) - heatups
+    if outcome.status == "accepted":
+        reason = ""
+    elif outcome.status == "rejected":
+        reason = "fit does not beat the prior on the holdout"
+    elif outcome.n_segments < config.min_segments:
+        reason = f"{outcome.n_segments} of {config.min_segments} segments"
+    else:
+        reason = "no heat-up before the holdout"
+    minutes, rise = _longest_heating_run(samples, config)
+    fit = outcome.fit
+    return ReidAttempt(
+        t_s=t_s,
+        status=outcome.status,
+        reason=reason,
+        heatups=heatups,
+        cooldowns=cooldowns,
+        longest_heating_minutes=minutes,
+        longest_heating_rise_kelvin=rise,
+        tau_room_min=fit.tau_room_min if fit is not None else None,
+        gain_heater=fit.gain_heater if fit is not None else None,
+    )
 
 
 def _payload_of(data: MpcV2StateData) -> MpcV2Payload:
@@ -256,6 +355,7 @@ class MpcV2ProductionAdapter(ControlCycleGate):
         restored through the same readers and clamps. The sample buffer and
         the time of the last fit attempt live in memory only and start
         over, as do the trackers' cycles in progress and the hysteresis.
+        The record of fit attempts (:meth:`reid_attempts`) spans a restart.
         """
         self._held = None
         self._hysteresis = ToleranceHysteresis()
@@ -269,6 +369,8 @@ class MpcV2ProductionAdapter(ControlCycleGate):
         self._trace: list[LearningTracePoint] = []
         if prior:
             self._restore(prior)
+        else:
+            self._attempts: list[ReidAttempt] = []
 
     def _restore(self, prior: Mapping[str, Any]) -> None:
         stored = prior.get("mpc_v2")
@@ -358,7 +460,9 @@ class MpcV2ProductionAdapter(ControlCycleGate):
                 self._stored[key] = entry
         self._reid_result = result
 
-    def _maybe_fit(self, params: MpcV2Params, wall_seconds: float) -> ReidStatus | None:
+    def _maybe_fit(
+        self, params: MpcV2Params, t_s: float, wall_seconds: float
+    ) -> ReidStatus | None:
         """Run a fit when one is due and adopt its result; return its outcome."""
         samples = claim_reid_fit(
             self._reid_runtime, now_seconds=self._monotonic_seconds, learning_held=False
@@ -370,6 +474,7 @@ class MpcV2ProductionAdapter(ControlCycleGate):
             outcome = run_reid_fit(samples, prior)
         finally:
             self._reid_runtime.fit_inflight = False
+        self._attempts.append(describe_reid_attempt(t_s, samples, outcome))
         result = reid_result_from_outcome(
             outcome, fitted_at_seconds=wall_seconds, flow_temperature=prior.T_water
         )
@@ -452,7 +557,7 @@ class MpcV2ProductionAdapter(ControlCycleGate):
             )
             if sample is not None:
                 self._reid_runtime.buffer.append(sample)
-            fit_status = self._maybe_fit(params, now.timestamp())
+            fit_status = self._maybe_fit(params, ctx.t, now.timestamp())
 
         self._trace.append(
             LearningTracePoint(
@@ -486,6 +591,10 @@ class MpcV2ProductionAdapter(ControlCycleGate):
         """Return the live controller of ``target_temperature``'s bucket, if any."""
         live = self._live.get(self._state_key(target_temperature))
         return live.controller if live is not None else None
+
+    def reid_attempts(self) -> list[ReidAttempt]:
+        """Return every fit this thermostat ran, a restart's included."""
+        return list(self._attempts)
 
     def learning_trace(self) -> list[LearningTracePoint]:
         """Return what the room had learned at every control cycle so far."""
