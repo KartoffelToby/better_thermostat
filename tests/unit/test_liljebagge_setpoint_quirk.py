@@ -29,12 +29,23 @@ from custom_components.better_thermostat.calibration import (
     calculate_calibration_setpoint,
 )
 from custom_components.better_thermostat.core.clock import FakeClock
+from custom_components.better_thermostat.model_fixes.types import ModelQuirks
 from custom_components.better_thermostat.utils.const import CalibrationMode
 from tests.factories import ThermostatStandIn, make_state, trv_record
 
-LILJEBAGGE: ModuleType = importlib.import_module(
+LILJEBAGGE_MODULE: ModuleType = importlib.import_module(
     "custom_components.better_thermostat.model_fixes.20480"
 )
+MIN_STATE_HOLD_SECONDS: float = LILJEBAGGE_MODULE.MIN_STATE_HOLD_SECONDS
+
+
+def _as_model_quirks(module: object) -> ModelQuirks:
+    """Narrow a quirk module to the surface the TRV record takes."""
+    assert isinstance(module, ModelQuirks)
+    return module
+
+
+LILJEBAGGE = _as_model_quirks(LILJEBAGGE_MODULE)
 
 ENTITY_ID = "climate.liljebagge_radiator_thermostat"
 _CAL = "custom_components.better_thermostat.calibration"
@@ -108,7 +119,7 @@ def _controller_reports(percent: float):
 
 def _at(seconds: float):
     """Patch the quirk's monotonic clock to read ``seconds``."""
-    return patch.object(LILJEBAGGE, "monotonic", return_value=seconds)
+    return patch.object(LILJEBAGGE_MODULE, "monotonic", return_value=seconds)
 
 
 def _cycle(bt: ThermostatStandIn, *, at: float, percent: float = 0.0) -> float | None:
@@ -176,7 +187,7 @@ def test_a_close_shortly_after_heat_started_waits_while_the_room_is_below_target
     bt.room_temperature = 20.8
     with _at(1100.0):
         held = LILJEBAGGE.fix_target_temperature_calibration(bt, ENTITY_ID, 19.0)
-    with _at(1000.0 + LILJEBAGGE.MIN_STATE_HOLD_SECONDS):
+    with _at(1000.0 + MIN_STATE_HOLD_SECONDS):
         released = LILJEBAGGE.fix_target_temperature_calibration(bt, ENTITY_ID, 19.0)
 
     assert held == pytest.approx(HIGHEST)
@@ -207,7 +218,7 @@ def test_heat_shortly_after_a_close_waits_for_the_hold():
     bt.room_temperature = 20.5
     with _at(1100.0):
         held = LILJEBAGGE.fix_target_temperature_calibration(bt, ENTITY_ID, 22.0)
-    with _at(1000.0 + LILJEBAGGE.MIN_STATE_HOLD_SECONDS):
+    with _at(1000.0 + MIN_STATE_HOLD_SECONDS):
         released = LILJEBAGGE.fix_target_temperature_calibration(bt, ENTITY_ID, 22.0)
 
     assert held == pytest.approx(LOWEST)
