@@ -266,7 +266,6 @@ from .utils.hvac_action import (
     HvacActionResult,
     ToleranceHysteresis,
     compute_hvac_action,
-    should_heat_with_tolerance,
 )
 from .utils.migrate_v0_stores import migrate_v0_stores
 from .utils.preset_manager import PresetManager
@@ -5120,14 +5119,6 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         if self.attr_hvac_action is None:
             self.attr_hvac_action = self._compute_hvac_action_pure().action
         return self.attr_hvac_action
-
-    def _should_heat_with_tolerance(
-        self, previous_action: HVACAction | None, tol: float
-    ) -> bool:
-        """Apply hysteresis so heating restarts only below target - tolerance."""
-        return should_heat_with_tolerance(
-            self.room_temperature, self.heat_target_temperature, tol, previous_action
-        )
 
     def _compute_hvac_action(self) -> HVACAction:
         """Return the current HVAC action enum value."""
