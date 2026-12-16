@@ -18,25 +18,34 @@ from custom_components.better_thermostat import (
     number as number_platform,
     switch as switch_platform,
 )
+from custom_components.better_thermostat.binary_sensor import (
+    BetterThermostatNoHeatDeliveryBinarySensor,
+    BetterThermostatSuspectedOpenWindowBinarySensor,
+    BetterThermostatValveStuckOpenBinarySensor,
+)
 from custom_components.better_thermostat.number import (
     BetterThermostatPIDNumber,
     BetterThermostatPresetCoolNumber,
     BetterThermostatPresetNumber,
 )
 from custom_components.better_thermostat.sensor import (
+    BetterThermostatAdditionalHeatSourceSensor,
     BetterThermostatExternalTemp1hEMASensor,
     BetterThermostatExternalTempSensor,
     BetterThermostatHeatingPowerSensor,
     BetterThermostatHeatLossSensor,
+    BetterThermostatInsulationSensor,
     BetterThermostatMpcGainSensor,
     BetterThermostatMpcKaSensor,
     BetterThermostatMpcLossSensor,
     BetterThermostatMpcV2CouplingSensor,
     BetterThermostatMpcV2DisturbanceSensor,
+    BetterThermostatMpcV2PredictedDisturbanceSensor,
     BetterThermostatMpcV2RoomTimeConstantSensor,
     BetterThermostatMpcV2VirtualTempSensor,
     BetterThermostatPidErrorSensor,
     BetterThermostatPidOutputSensor,
+    BetterThermostatSustainedHeatLossDetectionSensor,
     BetterThermostatTempSlopeSensor,
     BetterThermostatVirtualTempSensor,
     _cleanup_pid_number_entities,
@@ -106,9 +115,22 @@ def _bt_climate() -> ThermostatStandIn:
         (BetterThermostatMpcV2VirtualTempSensor, "bt_1_mpc_v2_virtual_temp"),
         (BetterThermostatMpcV2CouplingSensor, "bt_1_mpc_v2_coupling"),
         (BetterThermostatMpcV2DisturbanceSensor, "bt_1_mpc_v2_disturbance"),
+        (
+            BetterThermostatMpcV2PredictedDisturbanceSensor,
+            "bt_1_mpc_v2_predicted_disturbance",
+        ),
         (BetterThermostatMpcV2RoomTimeConstantSensor, "bt_1_mpc_v2_room_time_constant"),
         (BetterThermostatPidOutputSensor, "bt_1_pid_output"),
         (BetterThermostatPidErrorSensor, "bt_1_pid_error"),
+        (
+            BetterThermostatSustainedHeatLossDetectionSensor,
+            "bt_1_sustained_heat_loss_detection",
+        ),
+        (BetterThermostatInsulationSensor, "bt_1_insulation"),
+        (BetterThermostatAdditionalHeatSourceSensor, "bt_1_additional_heat_source"),
+        (BetterThermostatSuspectedOpenWindowBinarySensor, "bt_1_suspected_open_window"),
+        (BetterThermostatNoHeatDeliveryBinarySensor, "bt_1_no_heat_delivery"),
+        (BetterThermostatValveStuckOpenBinarySensor, "bt_1_valve_stuck_open"),
     ],
 )
 def test_entity_unique_id_is_spelled_as_registered(entity, expected):

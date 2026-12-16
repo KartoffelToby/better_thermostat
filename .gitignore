@@ -59,6 +59,7 @@ htmlcov/
 ehthumbs.db
 Thumbs.db
 Desktop.ini
+.coverage*
 
 # Home Assistant
 custom_components/hacs

@@ -116,7 +116,11 @@ StoredTpiState = TypedDict(  # noqa: UP013
 
 StoredThermalStats = TypedDict(  # noqa: UP013
     "StoredThermalStats",
-    {"heating_power": float | None, "heat_loss_rate": float | None},
+    {
+        "heating_power": float | None,
+        "heat_loss_rate": float | None,
+        "cooling_time_constant_minutes": float | None,
+    },
 )
 
 StoredFilterState = TypedDict(  # noqa: UP013
@@ -128,6 +132,17 @@ StoredFilterState = TypedDict(  # noqa: UP013
     },
 )
 
+StoredDisturbanceProfile = TypedDict(  # noqa: UP013
+    "StoredDisturbanceProfile",
+    {
+        "routine_gain_kelvin_per_min": list[float],
+        "solar_gain_kelvin_per_min": list[float],
+        "routine_samples": list[float],
+        "solar_samples": list[float],
+        "last_learned_ts": float | None,
+    },
+)
+
 StoredRuntimeState = TypedDict(  # noqa: UP013
     "StoredRuntimeState",
     {
@@ -135,6 +150,7 @@ StoredRuntimeState = TypedDict(  # noqa: UP013
         "mpc": dict[str, StoredMpcState],
         "mpc_v2": dict[str, StoredMpcV2State],
         "mpc_v2_reid": dict[str, StoredMpcV2Reid],
+        "disturbance_profile": dict[str, StoredDisturbanceProfile],
         "pid": dict[str, StoredPidState],
         "tpi": dict[str, StoredTpiState],
         "thermal": StoredThermalStats,

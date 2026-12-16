@@ -27,6 +27,7 @@ class TimeSeries:
     # (the radiator term of dT_room/dt), so energy follows the plant and
     # not the command.
     heat_to_room_K_per_min: Sequence[float]
+    anomalies: Sequence[tuple[str, ...]] = ()
     # Whether a window was open at each sample. Empty means closed
     # throughout. While it is open Better Thermostat switches the TRV off
     # with a mode write, so those samples carry no valve write.

@@ -27,7 +27,7 @@ Choose **`Easy (recommended)`** on the first dialog to skip Screen 1 and Screen 
 4. **`Room type`**: `Living room or office`, `Bedroom or nursery`, `Bathroom`, `Kitchen` or `Hallway or other`.
 5. **`Room size`**: `Small (under 12 m²)`, `Medium (12–25 m²)`, `Large (over 25 m²)` or `Learn automatically`. The preselected value is `Learn automatically`.
 
-Then a confirm step lists, per thermostat, the calibration type, the calibration mode and the `MPC v2 room size`. It also lists the tolerance, the window and door delays and the summer cutoff.
+Then a confirm step lists, per thermostat, the calibration type, the calibration mode and the `MPC v2 room size`. It also lists the tolerance, the window and door delays and the summer cutoff. When Easy selects MPC v2 for at least one thermostat in the room, the confirm step also offers **`Learn room behavior`** (off by default), which sets *Predictive disturbance learning* so Better Thermostat learns recurring heat gains such as sunlight, cooking, or occupancy and reduces heating ahead of time.
 
 ### What Easy chooses per thermostat
 

@@ -34,7 +34,7 @@ from pathlib import Path
 import sys
 import sysconfig
 import tempfile
-from typing import Any, get_type_hints
+from typing import Any, get_args, get_type_hints
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -173,6 +173,9 @@ def _decoded(data: Any, result_type: type | None) -> Any:
     values = {}
     for name, expected in types.items():
         value = data[name]
+        if value is None and type(None) in get_args(expected):
+            values[name] = None
+            continue
         if dataclasses.is_dataclass(expected):
             value = _decoded(value, expected)
         elif expected is float:

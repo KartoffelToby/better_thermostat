@@ -113,6 +113,7 @@ class MpcV2Adapter(ControlCycleGate):
             applied_valve_percent=(
                 ctx.last_valve_percent if self._applied_valve_known else None
             ),
+            learning_paused=ctx.learning_paused,
             bt_name="benchmark",
             entity_id="bench_trv",
         )

@@ -193,7 +193,7 @@ When using a `weather.*` entity for [Summer mode](/deep-explanations/summer-mode
 
 ### 7. Fahrenheit systems: rate sensors stay in Kelvin & Celsius TRVs round to whole `°F`
 
-- Diagnostic rate and error sensors (`Temperature Slope`, `Heating Power`, `Heat Loss`, `MPC Gain`, `MPC Loss`, `MPC v2 Disturbance` in `K/min`, and `PID Error` in `K`) always report temperature *differences* in **Kelvin** (`1 K = 1.8 °F`) ([Entities & attributes](/setup/entities/)).
+- Diagnostic rate and error sensors (`Temperature Slope`, `Learned heating rate`, `Learned cooling rate`, `MPC Gain`, `MPC Loss`, `MPC v2 Disturbance` in `K/min`, and `PID Error` in `K`) always report temperature *differences* in **Kelvin** (`1 K = 1.8 °F`) ([Entities & attributes](/setup/entities/)).
 - Most Zigbee TRVs work natively in `0.5 °C` (`0.9 °F`) steps and round Fahrenheit states in Home Assistant to whole degrees (`70 °F`, `71 °F`). To prevent endless reconciliation retries when `71.5 °F` echoes back as `71 °F` or `72 °F`, Better Thermostat keeps your room target at `71.5 °F` while rounding outbound commands onto the device's whole-degree `°F` grid.
 
 ### 8. Learning algorithms improve over days, not minutes

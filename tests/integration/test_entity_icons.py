@@ -19,8 +19,13 @@ from custom_components.better_thermostat.utils.const import CalibrationMode
 from .conftest import DOMAIN, make_entry, set_room_sensor, setup_entry, wait_for_startup
 from .device_profiles import GENERIC_HEAT_TRV, GROUP_OF_THREE
 
-# The smoothed room temperature sensors keep the icon of their device class.
-_DEVICE_CLASS_ICONS = {"external_temp_ema", "external_temp_ema_1h"}
+# Sensors whose icon comes from their device class.
+_DEVICE_CLASS_ICONS = {
+    "external_temp_ema",
+    "external_temp_ema_1h",
+    "trv_battery",
+    "trv_battery_no_trv",
+}
 
 
 def _state_icon(
@@ -112,3 +117,40 @@ async def test_every_group_child_lock_shows_an_open_lock_when_off(hass, trv_grou
     assert await _child_lock_icons(hass, entry) == {
         "child_lock": {"mdi:account-lock-open"}
     }
+
+
+async def test_requested_entity_and_state_icons(hass, fake_trv):
+    """The updated entity icons match the requested defaults and state icons."""
+    set_room_sensor(hass, 19.0)
+    entry = make_entry(fake_trv.profile)
+    await setup_entry(hass, entry)
+    await wait_for_startup(hass, entry)
+    icons = (await async_get_icons(hass, "entity", integrations={DOMAIN}))[DOMAIN]
+
+    assert _state_icon(icons, "sensor", "additional_heat_source", "none") == (
+        "mdi:heat-wave"
+    )
+    for grade in ("not_learned", "poor", "average", "good"):
+        assert _state_icon(icons, "sensor", "insulation", grade) == (
+            "mdi:home-thermometer-outline"
+        )
+    assert _state_icon(icons, "sensor", "insulation", "additional_loss") == (
+        "mdi:weather-windy"
+    )
+    assert _state_icon(icons, "binary_sensor", "window_door", "off") == (
+        "mdi:window-closed"
+    )
+    assert _state_icon(icons, "binary_sensor", "window_door", "on") == (
+        "mdi:window-open-variant"
+    )
+    assert _state_icon(icons, "binary_sensor", "no_heat_delivery", "off") == (
+        "mdi:radiator"
+    )
+    assert _state_icon(icons, "binary_sensor", "no_heat_delivery", "on") == (
+        "mdi:radiator-disabled"
+    )
+    assert _state_icon(icons, "sensor", "trv_status", "ok") == "mdi:heating-coil"
+    for key in ("trv_operating_status", "trv_operating_status_no_trv"):
+        assert _state_icon(icons, "sensor", key, "heating") == "mdi:fire"
+        assert _state_icon(icons, "sensor", key, "idle") == "mdi:heating-coil"
+        assert _state_icon(icons, "sensor", key, "off") == "mdi:power"

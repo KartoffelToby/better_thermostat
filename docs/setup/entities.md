@@ -13,6 +13,8 @@ The thermostat entity carries the name of the device. You set the target tempera
 
 You can change the thermostat's entity ID in the entity settings. Better Thermostat then reloads the device and carries on under the new ID with the same targets, preset and learned state.
 
+The `trv_entities` attribute lists the entity IDs of the TRVs the thermostat controls. With a single TRV, the device page also shows that TRV's device under *Connected via*. Home Assistant links a device through one other device only, so a device with more than one TRV shows no *Connected via*, and the attribute is the place to see its TRVs. The attribute is not recorded in the history.
+
 ### Why the room is not heated
 
 The thermostat's `heating_blocked_by` attribute names what keeps Better Thermostat from heating the room. It comes from the same decision that sets the TRVs, so it changes when the TRVs are told to, and it holds one of these values:
@@ -105,6 +107,8 @@ Set them from an automation to change several devices at once, for example to fo
 
 ## Sensors
 
+The device page lists what a user reads of the room on its **Sensors** card: the anomaly binary sensors, **Sustained heat loss**, **Insulation**, **Additional heat source** and **TRV status**. Every other sensor stands on the **Diagnostic** card.
+
 These sensors exist for every device.
 
 | Sensor | Unit | What it shows |
@@ -112,11 +116,18 @@ These sensors exist for every device.
 | Temperature EMA | system temperature unit | The room temperature after smoothing: an exponential moving average of your temperature sensor with a time constant of five minutes, updated with every accepted reading and once a minute; a new value shows when it moves by at least 0.01 °C. |
 | Temperature EMA 1h | system temperature unit | The same room temperature smoothed again with a time constant of one hour. The sensor computes it itself and starts over from the current temperature after a restart. |
 | Temperature Slope | K/min | How fast the smoothed room temperature changes, in kelvin per minute. Positive while the room warms up, negative while it cools down. |
-| Heating Power | K/min | How fast the room warms up while it heats, as learned from past heating cycles. |
-| Heat Loss | K/min | How fast the room cools down while it does not heat, as learned from past idle periods. |
+| Learned heating rate | K/min | How fast the room warms up while it heats, as learned from past heating cycles. |
+| Learned cooling rate | K/min | How fast the room cools down while it does not heat, as learned from past idle periods. |
 | Last target change | none | What last moved the thermostat's target temperature. See [Why the target changed](#why-the-target-changed). |
 | Last mode change | none | What last switched the thermostat's HVAC mode or preset. See [Why the mode changed](#why-the-mode-changed). |
 | TRV status | none | Whether the TRVs take what Better Thermostat writes to them. See [Whether the TRVs follow](#whether-the-trvs-follow). |
+
+These diagnostic sensors exist for each TRV, as *Living room left Action* and *Living room left Battery*. With a single TRV, the names are *TRV Action* and *TRV Battery*.
+
+| Sensor | Unit | Exists | What it shows |
+| --- | --- | --- | --- |
+| Action | none | for each TRV | What this TRV reports it is doing right now, such as heating, idle or off, read from its HVAC action or valve position. Unavailable while the TRV itself is unavailable. |
+| Battery | % | for each TRV | The battery level Better Thermostat last read from the battery entity on the TRV's device. It is unavailable while Better Thermostat knows no battery entity for the TRV: for a TRV without one, and for about 15 seconds after a startup. It is unknown until the first reading, and for a battery entity that reports no number. |
 
 ### Why the target changed
 
@@ -216,6 +227,70 @@ A TRV that is only `released`, `initializing`, `valve_refused` or `offset_at_lim
 
 The thermostat's `errors` attribute lists the TRVs that are `offline` or `setpoint_not_applied`, and the `device_error` device trigger fires on it. The sensor adds the reason for the others. It shows every TRV that is unreachable and not released as `offline`, also where `errors` stays empty on purpose: during the grace period after a restart, and while an [availability guard](/faq/missing-entity/) says the heating is switched off. The diagnostics download carries the sensor's state as well.
 
+### Sustained heat loss
+
+**Sustained heat loss** shows the finding of the sustained heat loss detector and, while it reports nothing, why. A detector that reports nothing can mean three things, and this sensor tells them apart. It stands on the **Sensors** card. It exists only while at least one TRV of the device uses the MPC v2 calibration mode, and it is unavailable while the **Anomaly Detection** switch is off. An automation can act on the state `detected`.
+
+| State | What it means |
+| --- | --- |
+| Monitoring | The detector reads the room and sees no loss. |
+| Paused | The detector does not read the room. A window or door is open, or was within the last 15 minutes; an open window was suspected within the last 15 minutes; Better Thermostat is starting; the devices are released; a sensor the thermostat needs is unavailable; or the MPC v2 observer has no fresh reading. |
+| Loss seen, room above target | The observer reads a loss, and the room is more than 0.1 K above its target. Such a room is not short of heat, so the loss is not counted: it is the room cooling toward its target, or a wall taking up heat. A loss that is still there once the room is back at its target is checked then. A door that is opened during a setback is therefore found only after the room has cooled to its new target. |
+| Loss seen, room warmed up recently | The observer reads a loss, and the room stands more than 0.3 K above its average of the last six hours. After a warm-up the walls take up heat for hours, and the observer, which models room air and radiator only, reads that as a loss. The loss is not counted until the room has been held long enough for its average to catch up. A room that warms back after an open window counts as warmed up too. |
+| Checking | A loss is suspected. It is reported once it has lasted 15 minutes. |
+| Detected | The room loses more heat than usual over a longer time, as through an open door to a colder room. The thermostat lists `sustained_parasitic_loss` in its `anomalies` attribute. |
+
+### Insulation
+
+**Insulation** says how well the room holds its heat. It stands on the **Sensors** card. It exists only while at least one TRV of the device uses the MPC v2 calibration mode, and it is unavailable while the MPC v2 observer has no fresh reading.
+
+| State | What it means |
+| --- | --- |
+| Additional loss | The room loses more heat than it usually does: an open window, a draught, an open door to a colder room. This state stands in front of the grade for as long as the loss lasts. |
+| Not learned | The room has taught no time constant yet. A new room stays here until its first idle cooling period with a known outdoor temperature has ended. A room without an **Outdoor temperature sensor** and without a **Weather entity** stays here until MPC v2 has accepted a fit of the room. |
+| Poor | The room time constant is below 8 hours. The room follows the outdoor temperature quickly. |
+| Average | The room time constant is between 8 and 16 hours. |
+| Good | The room time constant is 16 hours or more. The room holds its heat for a long time. |
+
+The room time constant is the time the room takes to follow the outdoor temperature, so it holds the walls' heat capacity as well as the insulation: a light room and a heavy room with the same insulation get different grades. The measured rooms the limits come from range from about 4 to 22 hours. The sensor takes the time constant from one of two sources:
+
+1. **The accepted fit of the room.** MPC v2 fits its room model to the recorded heating and cooling of a room with a single TRV whose **MPC v2 room size** is `Auto`. Once a fit is accepted, the grade reads it.
+2. **The idle cooling of the room.** Every room learns a time constant from its idle cooling periods: the difference between room and outdoor temperature, divided by the rate the room fell at. Dividing by the difference takes the weather out of the cooling rate, so a cold week does not lower the grade. A period counts only when the outdoor temperature is known and the room stood at least 5 K above it. This is the source for a room with several TRVs, for a room with a fixed room size, and for a single TRV until its first fit is accepted. It is the rougher of the two: a radiator that is still warm and walls that give heat back both slow the fall and raise the grade.
+
+### Additional heat source
+
+**Additional heat source** says whether something other than the radiator heats the room, and how strongly. The MPC v2 observer measures the heat gain against the room's own baseline. It cannot tell where the heat comes from: the sun through a window, a stove, a second heater, cooking and an open door to a warmer room all read the same. It stands on the **Sensors** card. It exists only while at least one TRV of the device uses the MPC v2 calibration mode, and it is unavailable while the observer has no fresh reading.
+
+| State | What it means |
+| --- | --- |
+| None | The room gains no more heat than it usually does. |
+| Weak | The room gains at least 0.3 K per hour more than usual, as from the sun through a window. |
+| Strong | The room gains at least 0.9 K per hour more than usual, as from a stove or a second heater. |
+
+A heat source that has been there for days is part of the baseline and no longer counts. One that appears now is reported until the baseline has caught up with it. The same holds for the additional loss of the **Insulation** sensor.
+
+## Binary sensors
+
+### Window/door
+
+**Window/door** exists only for a device with a window or a door sensor. It stands on the **Sensors** card and shows *Open* while Better Thermostat counts a window or a door of the room as open, and *Closed* otherwise. The state follows the contact sensors after the delays you configured, so it changes when the thermostat reacts and not at the moment the contact opens. It holds also while the **Window Detection** switch is off: the thermostat then keeps heating, but the sensor still shows the open window.
+
+### Anomalies
+
+These sensors show what [anomaly detection](/faq/anomaly-detection/) found, one sensor for each anomaly; the sustained heat loss is the [Sustained heat loss](#sustained-heat-loss) sensor. They stand on the **Sensors** card. A sensor is on while the thermostat lists its anomaly in the `anomalies` attribute. While the **Anomaly Detection** switch is off nothing watches the room and the sensors are unavailable: off would read as a room without a problem.
+
+| Sensor | On while | Attributes |
+| --- | --- | --- |
+| Suspected open window | The room loses heat far faster than it does on its own, and no window or door sensor explains it. | `phase`, `since` |
+| No heat delivery | Heating is asked for and does not arrive: the whole room stays cold, or one radiator does while another warms up. | `trvs`, `since` |
+| Valve stuck open | A radiator keeps heating the room although its valve is shut. | `trvs`, `since` |
+
+`since` is the moment the anomaly was first reported, and empty while the sensor is off. It does not survive a restart of Home Assistant: the detectors start over then, and a problem that is still there is found again.
+
+`phase` is the state of the detector: `clear`, `suspect` while a finding is being checked, `active`, `recovering` once the signs of it are gone, and `expired`. An expired anomaly stays listed and no longer holds learning or pauses heating.
+
+`trvs` lists the TRVs the anomaly was found on. For **No heat delivery** an empty list means the whole room: look at the heat source, not at a single radiator.
+
 ## Algorithm sensors
 
 These sensors show the internal values of a calibration algorithm. They exist only while at least one TRV of the device uses that algorithm, and switching the last TRV away from it removes them. There is one set per device; with several TRVs on the same algorithm, the sensor shows the value of the first TRV that reports one. While a window or door is open, the thermostat is off or Better Thermostat itself is unavailable, they are unavailable.
@@ -238,6 +313,7 @@ On new installations these sensors start disabled. Enable the ones you want to w
 | MPC v2 Virtual Temperature | system temperature unit | The room temperature the MPC v2 observer estimates from the sensor readings and its room model. |
 | MPC v2 Coupling | none | How strongly the radiator heats the room, relative to how strongly the room loses heat to the outside. The room model starts at 1. |
 | MPC v2 Disturbance | K/min | Heat the room model does not explain, such as sun, people or cooking. Positive values mean extra heat, negative values extra loss. |
+| MPC v2 Predicted Disturbance | K/min | The gain the learned disturbance profile expects for the current step, including the solar part from the weather forecast. Empty while *Predictive disturbance learning* is off. |
 | MPC v2 Room Time Constant | min | How slowly the room follows a change in heating. A larger room, or one that holds its heat better, has a longer time constant. The *MPC v2 room size* option sets where it starts. Under `Auto`, re-identification can change it later; under `Small`, `Medium` or `Large` it stays fixed. |
 
 ### PID Controller
