@@ -434,26 +434,26 @@ training rooms with its 95 % interval, and the holdout mean:
 
 | controller | symmetric [95 %] | asymmetric | heterogeneous | holdout, symmetric |
 |---|---|---|---|---|
-| `mpc_v2` | 0.826 [0.782, 0.871] | 0.826 | 0.827 | 0.835 |
-| `pid` | 0.776 [0.709, 0.846] | 0.776 | 0.774 | 0.779 |
-| `tpi` | 0.743 [0.711, 0.775] | 0.744 | 0.758 | 0.727 |
-| `heating_power` | 0.723 [0.689, 0.757] | 0.724 | 0.726 | 0.734 |
-| `mpc` | 0.722 [0.683, 0.767] | 0.722 | 0.723 | 0.748 |
-| `default` | 0.700 [0.668, 0.732] | 0.700 | 0.680 | 0.722 |
-| `no_calibration` | 0.616 [0.587, 0.652] | 0.616 | 0.626 | 0.629 |
-| `bangbang` | 0.594 [0.504, 0.687] | 0.593 | 0.597 | 0.621 |
+| `mpc_v2` | 0.826 [0.782, 0.871] | 0.826 | 0.832 | 0.835 |
+| `pid` | 0.776 [0.709, 0.846] | 0.776 | 0.780 | 0.779 |
+| `tpi` | 0.743 [0.711, 0.775] | 0.744 | 0.763 | 0.727 |
+| `heating_power` | 0.723 [0.689, 0.757] | 0.724 | 0.731 | 0.734 |
+| `mpc` | 0.722 [0.683, 0.767] | 0.722 | 0.729 | 0.748 |
+| `default` | 0.700 [0.668, 0.732] | 0.700 | 0.681 | 0.722 |
+| `no_calibration` | 0.616 [0.587, 0.652] | 0.616 | 0.628 | 0.629 |
+| `bangbang` | 0.594 [0.504, 0.687] | 0.593 | 0.606 | 0.621 |
 
 In the symmetric and asymmetric layouts every controller scores within
 0.004 of its single-TRV score. The verdicts among MPC v2, PID and TPI
 are the single-TRV ones in the training rooms in every layout: MPC v2 is
 ahead of PID (symmetric: +0.050 [+0.009, +0.098]; `heterogeneous`:
-+0.053 [+0.010, +0.105]), and PID against TPI cannot be told apart. In
++0.052 [+0.010, +0.103]), and PID against TPI cannot be told apart. In
 the holdout rooms the verdicts are the single-TRV ones in every layout
 too: MPC v2 ahead of PID (symmetric: +0.057 [+0.005, +0.113]), PID and
 TPI not distinguishable. Per dimension PID and TPI cannot be told apart in
 actuator either (symmetric: +0.053 [−0.006, +0.116]). The deadband of
-`heterogeneous` helps TPI most (+0.015 against `symmetric`) and costs
-`default` most (−0.020).
+`heterogeneous` helps TPI most (+0.020 against `symmetric`) and costs
+`default` most (−0.019).
 
 The room is one node, so the plant cannot show a TRV in a colder part of
 the room. BT offers a split of the opening by the TRVs' own readings as

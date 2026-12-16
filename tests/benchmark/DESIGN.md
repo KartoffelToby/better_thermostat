@@ -289,10 +289,13 @@ TRV the plan is the single-TRV reference's (`test_multi_trv.py`).
 Over the multi-TRV training matrix, the 26 training rooms, the 29
 scenarios that run in every room, the three layouts and eight
 controllers (`mpc_v2`, `pid`, `tpi`, `heating_power`, `mpc`, `default`,
-`no_calibration`, `bangbang`; 18 096 runs), no
-candidate beats the reference in any component beyond its tolerance.
-The most a candidate comes out ahead is 0.0025 K of discomfort and
-0.041 K of overshoot. In the same matrix in the holdout rooms three runs
+`no_calibration`, `bangbang`; 18 096 runs), one run beats the reference
+beyond its tolerance: PID in S09 in `ideal_106_bedroom1088` in the
+`heterogeneous` layout, ahead on discomfort by 0.0053 K against a
+tolerance of 0.005 K. The next leads on discomfort are 0.0039 K (PID
+in S07) and 0.0037 K (`bangbang` in S24), both in `heterogeneous`; in the
+other two layouts no lead exceeds 0.0025 K. The most a candidate comes
+out ahead on overshoot is 0.041 K. In the same matrix in the holdout rooms three runs
 come out ahead beyond the tolerance, all `bangbang` in S21 in
 `ideal_169_hall1550`, one per layout, by 0.0058 K of discomfort against
 a tolerance of 0.005 K: the single-TRV case above, on three radiators.
