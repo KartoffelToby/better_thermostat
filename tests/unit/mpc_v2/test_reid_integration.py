@@ -53,7 +53,7 @@ from custom_components.better_thermostat.utils.state_manager import (
 from tests.factories import trv_record
 
 _REID = MpcV2ReidData(
-    tau_room_minutes=240.0,
+    tau_room_minutes=333.0,
     gain_heater=3.0,
     fitted_ts=1000.0,
     rmse_prior_kelvin=0.4,
@@ -124,7 +124,7 @@ def test_adopt_marks_dirty_and_result_readable() -> None:
     assert mgr.dirty is True
     stored = mgr.get_mpc_v2_reid("k")
     assert stored is not None
-    assert stored.tau_room_minutes == 240.0
+    assert stored.tau_room_minutes == 333.0
 
 
 def test_reid_result_survives_serialization_round_trip() -> None:
@@ -133,7 +133,7 @@ def test_reid_result_survives_serialization_round_trip() -> None:
     mgr.adopt_mpc_v2_reid("k", _REID)
     raw = _serialize(mgr.state)
     restored = _deserialize(raw)
-    assert restored.mpc_v2_reid["k"].tau_room_minutes == 240.0
+    assert restored.mpc_v2_reid["k"].tau_room_minutes == 333.0
     assert restored.mpc_v2_reid["k"].gain_heater == 3.0
     assert restored.mpc_v2_reid["k"].n_segments == 4
 
@@ -197,7 +197,7 @@ def _make_bt(preset: StoredChoice = MpcV2PlantPreset.AUTO) -> Any:
 
 
 def test_auto_prior_uses_adopted_reid_result() -> None:
-    """Under AUTO, an adopted re-ID result overrides the heat-loss heuristic."""
+    """Under AUTO, an adopted re-ID result replaces the start prior."""
     bt = _make_bt()
     out, _ = _compute_mpc_v2_balance(bt, "climate.x")
     assert out is not None
@@ -613,7 +613,7 @@ def test_shared_reid_key_survives_serialization_round_trip() -> None:
     mgr = _make_manager()
     mgr.adopt_mpc_v2_reid("uid:reid", _REID)
     restored = _deserialize(_serialize(mgr.state))
-    assert restored.mpc_v2_reid["uid:reid"].tau_room_minutes == 240.0
+    assert restored.mpc_v2_reid["uid:reid"].tau_room_minutes == 333.0
 
 
 def test_prior_lookup_falls_back_to_legacy_bucket_keys() -> None:
@@ -945,7 +945,7 @@ def test_a_fit_seeds_the_prior_only_under_the_modelled_flow_temperature(
     """A gain fitted under another flow temperature misstates the room.
 
     A result fitted under the flow temperature the plant models seeds the
-    prior. One fitted under another leaves the room on the heat-loss prior
+    prior. One fitted under another leaves the room on the AUTO start prior
     until a new fit is adopted, wherever the old result is stored.
     """
     from custom_components.better_thermostat import calibration as cal

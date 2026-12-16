@@ -10,7 +10,7 @@ from typing import Final
 from ..mpc_v2_internals.dob import DobParams
 from ..mpc_v2_internals.governor import GovernorParams
 from ..mpc_v2_internals.kalman import KalmanParams
-from ..mpc_v2_internals.plant import TAU_ROOM_BOUNDS_MIN, PlantParams
+from ..mpc_v2_internals.plant import PlantParams
 from ..mpc_v2_internals.qp_optimiser import QpParams
 from ..plant_preset import MpcV2PlantPreset
 
@@ -33,8 +33,8 @@ class MpcV2Params:
     plant_step_s: float = 30.0
 
 
-# Static plant priors as an alternative to the AUTO path (which derives
-# ``tau_room_min`` from BT's online learnings). The presets differ only in
+# Static plant priors as an alternative to the AUTO path (which learns the
+# room model by re-identification). The presets differ only in
 # ``tau_room_min`` — the envelope speed that tracks room size. Gain, radiator
 # time constant and coupling stay at the robust default: across realistic
 # plant profiles ``gain_heater`` does not correlate with room size, so a
@@ -61,29 +61,13 @@ PLANT_PRESETS: Final[Mapping[MpcV2PlantPreset, PlantParams]] = MappingProxyType(
 AUTO_START_TAU_ROOM_MIN: Final = 120.0
 
 
-def make_plant_prior(
-    heating_power: float | None = None,
-    heat_loss_rate: float | None = None,
-    typical_delta_K: float = 15.0,
-    preset: MpcV2PlantPreset | None = None,
-) -> PlantParams:
-    """Build an RC2 plant prior.
+def make_plant_prior(preset: MpcV2PlantPreset | None = None) -> PlantParams:
+    """Return the static RC2 plant prior for ``preset``.
 
-    Resolution order:
-
-    1. If ``preset`` is one of :data:`PLANT_PRESETS`, return that prior
-       verbatim — the user explicitly opted out of auto-derivation.
-       ``MpcV2PlantPreset.AUTO`` and ``None`` continue below.
-    2. Otherwise derive ``tau_room_min`` from ``heat_loss_rate`` (assumed
-       at ``typical_delta_K`` outdoor delta), clamped to a plausible range.
-    3. Fall back to ``PlantParams()`` defaults when neither input applies.
+    A preset of :data:`PLANT_PRESETS` yields an independent copy of its
+    entry. ``MpcV2PlantPreset.AUTO`` and ``None`` have no static entry and
+    yield the ``PlantParams()`` defaults.
     """
     if preset is not None and preset in PLANT_PRESETS:
         return replace(PLANT_PRESETS[preset])
-    params = PlantParams()
-    if heat_loss_rate is not None and heat_loss_rate > 0.0:
-        low, high = TAU_ROOM_BOUNDS_MIN
-        params.tau_room_min = max(low, min(high, typical_delta_K / heat_loss_rate))
-    # heating_power not mapped yet — the gain stays at the prior default.
-    _ = heating_power
-    return params
+    return PlantParams()
