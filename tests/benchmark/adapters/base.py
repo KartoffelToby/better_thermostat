@@ -76,6 +76,10 @@ class BenchmarkOutput:
     # plant, from a reference that commands each TRV on its own;
     # ``valve_percent`` then carries their mean.
     valve_percent_per_trv: tuple[float, ...] | None = None
+    # The setpoint Better Thermostat sends a TRV that regulates itself at
+    # this step, for an adapter whose ``radio_channel`` is ``"setpoint"``;
+    # ``None`` where it sends none, as while a window is open.
+    sent_setpoint: float | None = None
 
     def __post_init__(self) -> None:
         """Validate the one-output contract at the adapter boundary.
@@ -132,6 +136,23 @@ class BenchmarkOutput:
 
 
 ControllerFamily = Literal["valve", "offset", "duty"]
+
+#: What Better Thermostat writes to a TRV for a mode: the valve opening,
+#: the setpoint of a TRV that regulates itself, or the calibration offset.
+RadioChannel = Literal["valve", "setpoint", "offset"]
+
+
+def radio_channel_of(adapter: object) -> RadioChannel:
+    """Return what BT writes to the TRV under ``adapter``; ``"valve"`` unless it says.
+
+    The benchmark records the radio commands of the valve and setpoint
+    channels; an offset mode's writes follow the TRV's own reading, which
+    it does not simulate, so they go unrecorded.
+    """
+    channel = getattr(adapter, "radio_channel", "valve")
+    if channel not in ("valve", "setpoint", "offset"):
+        raise ValueError(f"unknown radio channel {channel!r}")
+    return channel
 
 
 class ControllerAdapter(Protocol):

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import fields
 import json
+import math
 from pathlib import Path
 import subprocess
 import sys
@@ -11,6 +13,9 @@ import pytest
 
 from tests.benchmark import cell_cache, runner
 from tests.benchmark.cell_cache import REPO_ROOT, CellCache
+from tests.benchmark.metrics import MetricValues
+from tests.benchmark.reporter import ScenarioResult
+from tests.benchmark.scoring import DimensionScores
 
 _REFERENCE_MODULES = (
     "tests.benchmark.actuator",
@@ -135,3 +140,51 @@ def test_a_stored_run_reads_back_equal(tmp_path: Path) -> None:
     assert cache.hits == len(cells)
     for cell in cells:
         assert stored[cell].metrics == fresh[cell].metrics
+
+
+def test_no_key_covers_the_scoring() -> None:
+    """A change to the scoring re-scores the stored runs instead of running them."""
+    for with_controllers in (False, True):
+        files = set(cell_cache._benchmark_files(with_controllers=with_controllers))
+        for name in cell_cache.SCORING_SOURCES:
+            assert cell_cache.BENCHMARK_DIR / name not in files
+        assert cell_cache.BENCHMARK_DIR / "metrics.py" in files
+        assert cell_cache.BENCHMARK_DIR / "reporter.py" in files
+
+
+def test_a_stored_run_carries_no_score(tmp_path: Path) -> None:
+    """What the cache stores is the run's metrics; no object of the scoring is in it.
+
+    The scoring may stay out of every key only while this holds: a stored
+    score would outlive a change to it.
+    """
+    room = next(iter(runner.ROOM_SETS["gate"]))
+    cells = [
+        runner._Cell(label, "S07_outdoor_step_cold", room, 0, False, (), 60.0, False)
+        for label in (runner.ORACLE, "pid", "default", "pid+indirect_tado")
+    ]
+    score_fields = {f.name for f in fields(DimensionScores)}
+    for cell in cells:
+        result = runner._run_cell(cell)
+        assert type(result) is ScenarioResult
+        assert {f.name for f in fields(result)} == {"controller", "scenario", "metrics"}
+        assert type(result.metrics) is MetricValues
+        cache = CellCache(tmp_path)
+        cache.put(cell, result, reference=False)
+        entry = json.loads(cache._path(cell, reference=False).read_text())
+        assert set(entry) == {"format", "result"}
+        assert set(entry["result"]) == {"controller", "scenario", "metrics"}
+        assert set(entry["result"]["metrics"]) == {f.name for f in fields(MetricValues)}
+        assert not set(entry["result"]["metrics"]) & score_fields
+        stored = cache.get(cell, reference=False, result_type=ScenarioResult)
+        assert stored is not None
+        assert stored.metrics.radio_write_count == result.metrics.radio_write_count or (
+            math.isnan(stored.metrics.radio_write_count)
+            and math.isnan(result.metrics.radio_write_count)
+        )
+
+
+def test_no_metric_is_a_score() -> None:
+    """The stored metrics name no score field."""
+    names = {f.name for f in fields(MetricValues)}
+    assert not names & {f.name for f in fields(DimensionScores)}

@@ -16,6 +16,7 @@ from tests.benchmark.adapters.base import (
     BenchmarkContext,
     BenchmarkOutput,
     ControllerFamily,
+    radio_channel_of,
 )
 from tests.benchmark.adapters.indirect_trv import (
     BOSCH_PARAMS,
@@ -27,6 +28,7 @@ from tests.benchmark.adapters.indirect_trv import (
 )
 from tests.benchmark.adapters.mpc_v2_adapter import MpcV2Adapter
 from tests.benchmark.adapters.pid_adapter import PidAdapter
+from tests.benchmark.adapters.trv_motor import MOTOR_DEADBAND_PERCENT
 from tests.benchmark.runner import ADAPTER_FACTORIES
 from tests.benchmark.sensor import SensorParams
 
@@ -505,3 +507,81 @@ def test_the_room_sensor_reaches_the_wrapped_controller() -> None:
     controller = inner._state.controller
     assert controller is not None
     assert controller.report_band.threshold_K == pytest.approx(0.5)
+
+
+def test_every_family_shares_the_one_motor_deadband():
+    """The vendor presets differ in their loop, not in their motor."""
+    deadbands = {
+        p.motor_deadband_percent
+        for p in (TADO_PARAMS, BOSCH_PARAMS, TUYA_PARAMS, SONOFF_TRVZB_PARAMS)
+    }
+    assert deadbands == {MOTOR_DEADBAND_PERCENT}
+
+
+def test_the_trv_motor_holds_the_valve_while_its_loop_drifts():
+    """The TRV's own loop drifts with its reading; the motor waits a deadband."""
+    params = replace(TADO_PARAMS, motor_deadband_percent=5.0)
+    adapter = IndirectTrvAdapter(_FakeValveAdapter(30.0), params)
+
+    def at(internal: float) -> float | None:
+        ctx = replace(
+            _ctx(target=21.0, current=20.0), trv_internal_temperature=internal
+        )
+        return adapter.step(ctx).valve_percent
+
+    first = at(20.0)
+    # The setpoint stays at 21.5 °C; 0.1 K warmer is 3 % less at 30 %/K.
+    assert first == pytest.approx(45.0)
+    assert at(20.1) == first
+    # 0.3 K warmer is 9 % less: the motor moves.
+    assert at(20.3) == pytest.approx(36.0)
+
+
+def test_a_motor_without_deadband_follows_every_drift():
+    params = replace(
+        TADO_PARAMS, setpoint_mapping="inversion", motor_deadband_percent=0.0
+    )
+    adapter = IndirectTrvAdapter(_FakeValveAdapter(30.0), params)
+    first = adapter.step(_ctx(target=21.0, current=20.0)).valve_percent
+    moved = adapter.step(
+        replace(_ctx(target=21.0, current=20.0), room_temperature=20.1)
+    ).valve_percent
+    assert moved != first
+
+
+def test_the_sent_setpoint_is_the_radio_command():
+    """BT's setpoint goes out every step it is computed; not while a window is open."""
+    adapter = IndirectTrvAdapter(_FakeValveAdapter(50.0), TADO_PARAMS)
+    out = adapter.step(_ctx(target=21.0, current=20.0))
+    assert radio_channel_of(adapter) == "setpoint"
+    assert out.sent_setpoint == out.diagnostics["indirect_setpoint"]
+    window = adapter.step(replace(_ctx(target=21.0, current=20.0), window_open=True))
+    assert window.sent_setpoint is None
+    assert window.valve_percent == 0.0
+
+
+def test_the_sent_setpoint_leads_the_latency_queue():
+    """A slow TRV acts on an older setpoint; BT has already sent the new one."""
+    params = replace(TADO_PARAMS, setpoint_mapping="heuristic", command_latency_steps=2)
+    inner = _FakeValveAdapter(0.0)
+    adapter = IndirectTrvAdapter(inner, params)
+    adapter.step(_ctx())
+    inner.percent = 100.0
+    out = adapter.step(_ctx())
+    assert out.sent_setpoint == pytest.approx(21.0 + params.max_calibration_headroom_K)
+    assert out.diagnostics["indirect_setpoint"] == pytest.approx(21.0)
+
+
+def test_the_motor_position_survives_a_restart():
+    adapter = IndirectTrvAdapter(_FakeValveAdapter(40.0), TADO_PARAMS)
+    out = adapter.step(_ctx())
+    snapshot = adapter.export_state()
+    assert snapshot["motor_position"] == out.valve_percent
+    restored = IndirectTrvAdapter(_FakeValveAdapter(40.0), TADO_PARAMS)
+    restored.reset(prior=snapshot)
+    assert restored.export_state()["motor_position"] == out.valve_percent
+
+
+def test_a_negative_motor_deadband_is_rejected():
+    with pytest.raises(ValueError, match="motor_deadband_percent"):
+        IndirectTrvParams(motor_deadband_percent=-1.0)

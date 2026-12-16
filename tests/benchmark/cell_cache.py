@@ -12,8 +12,14 @@ controller. Its key therefore leaves out the controller code
 cached, and only the candidates run again. A candidate's key covers the whole
 benchmark and the whole integration.
 
+No key covers the scoring (:data:`SCORING_SOURCES`): a stored run holds the
+run's metrics (``reporter.ScenarioResult``), never a score, and every score
+is computed afresh from them, so a change to the scoring re-scores the stored
+runs without simulating them again.
+
 ``tests/benchmark/tests/test_cell_cache.py`` holds the reference path to that
-claim: importing the modules a reference run uses loads no controller file.
+claim: importing the modules a reference run uses loads no controller file;
+and that a stored run carries no score.
 
 An entry is JSON data under :data:`FORMAT_VERSION`. The cache is optional: an
 entry it cannot read is a run to simulate, and a directory it cannot write
@@ -60,10 +66,13 @@ CONTROLLER_SOURCES: tuple[str, ...] = (
 REFERENCE_ADAPTERS: tuple[str, ...] = ("__init__.py", "base.py", "oracle.py")
 """The benchmark adapters a reference run uses; every other adapter is a controller's."""
 
+SCORING_SOURCES: tuple[str, ...] = ("scoring.py",)
+"""Benchmark files that turn stored metrics into scores; no run depends on them."""
+
 SOLVER = "daqp"
 """The package that solves the oracle's plans and MPC v2's; its build shapes their results."""
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 """The layout of an entry; an entry of another version is simulated again."""
 
 _SOURCE_SUFFIXES = (".py", ".csv", ".json", ".gz", ".toml")
@@ -78,6 +87,8 @@ def _benchmark_files(*, with_controllers: bool) -> list[Path]:
             continue
         parts = path.relative_to(BENCHMARK_DIR).parts
         if any(part in _SKIPPED_DIRS for part in parts[:-1]):
+            continue
+        if len(parts) == 1 and parts[0] in SCORING_SOURCES:
             continue
         if (
             not with_controllers
