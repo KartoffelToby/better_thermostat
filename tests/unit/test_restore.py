@@ -18,6 +18,7 @@ from custom_components.better_thermostat.utils.restore import (
     clamp_heat_loss,
     clamp_heating_power,
     mean_trv_target,
+    offset_in_trv_setpoints,
     restore_cooling_target,
     restore_target_temperature,
     saved_cooling_target,
@@ -535,3 +536,103 @@ class TestRestoreCoolingTarget:
         assert restore_cooling_target(
             77.0, DEV, UnitOfTemperature.FAHRENHEIT
         ) == pytest.approx(25.0)
+
+
+class TestTargetOffsetInTrvSetpoints:
+    """The TRV setpoints of a restart carry the offset they were written with."""
+
+    def test_mean_target_is_returned_without_the_offset(self):
+        """The mean of the TRV setpoints comes back as the selected target."""
+        mean = mean_trv_target(
+            [_trv(20.0), _trv(24.0)],
+            DEV,
+            system_unit=UnitOfTemperature.CELSIUS,
+            target_offset=1.5,
+        )
+        assert mean == 20.5
+
+    def test_fallback_without_a_saved_target_removes_the_offset(self):
+        """A missing saved target falls back to the TRV mean less the offset."""
+        restored = restore_target_temperature(
+            None,
+            [_trv(22.0)],
+            5.0,
+            30.0,
+            DEV,
+            UnitOfTemperature.CELSIUS,
+            target_offset=1.0,
+        )
+        assert restored == 21.0
+
+    def test_fallback_from_an_unreadable_target_removes_the_offset(self):
+        """A saved target that is no number falls back to the TRV mean less it."""
+        restored = restore_target_temperature(
+            "n/a",
+            [_trv(22.0)],
+            5.0,
+            30.0,
+            DEV,
+            UnitOfTemperature.CELSIUS,
+            target_offset=1.0,
+        )
+        assert restored == 21.0
+
+    def test_a_released_trv_keeps_its_setpoint(self):
+        """A TRV BT sent no setpoint holds no offset, so it is not corrected."""
+        mean = mean_trv_target(
+            [
+                _trv(22.0, entity_id="climate.sent"),
+                _trv(22.0, entity_id="climate.released"),
+            ],
+            DEV,
+            system_unit=UnitOfTemperature.CELSIUS,
+            target_offset=1.0,
+            unshifted={"climate.released"},
+        )
+        assert mean == 21.5
+
+    def test_fallback_keeps_the_setpoints_of_released_trvs(self):
+        """The restore fallback passes the released TRVs on unchanged."""
+        restored = restore_target_temperature(
+            None,
+            [_trv(22.0, entity_id="climate.released")],
+            5.0,
+            30.0,
+            DEV,
+            UnitOfTemperature.CELSIUS,
+            target_offset=1.0,
+            unshifted={"climate.released"},
+        )
+        assert restored == 22.0
+
+    def test_a_saved_target_is_not_shifted(self):
+        """A saved target is already the selected one, whatever the offset."""
+        restored = restore_target_temperature(
+            23.0,
+            [_trv(22.0)],
+            5.0,
+            30.0,
+            DEV,
+            UnitOfTemperature.CELSIUS,
+            target_offset=1.0,
+        )
+        assert restored == 23.0
+
+    @pytest.mark.parametrize(
+        ("attributes", "expected"),
+        [
+            ({"target_offset": 1.5}, 1.5),
+            ({"target_offset": -0.5}, -0.5),
+            ({"target_offset": "n/a"}, 0.25),
+            ({"target_offset": True}, 0.25),
+            ({"target_offset": float("nan")}, 0.25),
+            ({}, 0.25),
+            (None, 0.25),
+        ],
+        ids=["saved", "negative", "text", "bool", "nan", "missing", "no_state"],
+    )
+    def test_offset_comes_from_the_saved_state_else_the_current_one(
+        self, attributes, expected
+    ):
+        """The published offset wins; anything unusable leaves the current one."""
+        assert offset_in_trv_setpoints(attributes, 0.25) == expected

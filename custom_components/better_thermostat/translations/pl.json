@@ -607,6 +607,9 @@
       },
       "tolerance": {
         "name": "Tolerancja"
+      },
+      "target_offset": {
+        "name": "Przesunięcie temperatury docelowej"
       }
     },
     "switch": {

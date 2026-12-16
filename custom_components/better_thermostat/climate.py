@@ -167,8 +167,10 @@ from .utils.const import (
     ATTR_STATE_PRESET_COOL_TEMPERATURES,
     ATTR_STATE_PRESET_HEAT_TEMPERATURES,
     ATTR_STATE_PRESET_TEMPERATURE,
+    ATTR_STATE_REGULATION_TARGET,
     ATTR_STATE_RELEASED_TRVS,
     ATTR_STATE_ROOM_TEMPERATURE_FILTERED,
+    ATTR_STATE_TARGET_OFFSET,
     ATTR_STATE_WINDOW_DETECTION,
     ATTR_STATE_WINDOW_OPEN,
     CONF_AVAILABILITY_GUARD,
@@ -255,12 +257,14 @@ from .utils.helpers import (
     normalize_step,
     read_bound_celsius,
     read_setpoint_celsius,
+    regulation_target,
     remote_sensing_entity,
     reported_setpoint_step_celsius,
     resolve_inbound_setpoint,
     room_mode_intent,
     round_by_step,
     state_is_live,
+    target_offset_of,
 )
 from .utils.hvac_action import (
     HvacActionResult,
@@ -274,6 +278,7 @@ from .utils.restore import (
     clamp_heat_loss,
     clamp_heating_power,
     mean_trv_target,
+    offset_in_trv_setpoints,
     restore_cooling_target,
     restore_target_temperature,
     saved_cooling_target,
@@ -1589,6 +1594,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         # apply_live_settings replaces the configuration as a whole.
         self.config = config
         self.runtime = BtRuntime(heat_target_temperature=DEFAULT_TARGET_TEMP)
+        self.target_offset = 0.0
         self._unique_id = unique_id
         self._unit: UnitOfTemperature = unit
         self._device_class = device_class
@@ -2923,6 +2929,13 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             and state.state not in _MODES_WITHOUT_A_HEATING_SETPOINT
             and not member_counts_as_off(self, state.entity_id, state)
         ]
+        # BT sends a released device no setpoint, so what it holds carries no
+        # target offset.
+        _released_heads = {
+            state.entity_id
+            for state in head_states
+            if device_released(self, state.entity_id)
+        }
         if old_state is not None:
             _LOGGER.debug("better_thermostat %s: restoring state...", self.device_name)
             _LOGGER.debug(
@@ -2937,6 +2950,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 self.bt_max_temp,
                 self.device_name,
                 self.hass.config.units.temperature_unit,
+                target_offset=offset_in_trv_setpoints(
+                    old_state.attributes, target_offset_of(self)
+                ),
+                unshifted=_released_heads,
             )
             self.heat_target_temperature = self._bound_target_to_range(
                 DEFAULT_TARGET_TEMP if _restored_target is None else _restored_target
@@ -3149,6 +3166,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 head_states,
                 self.device_name,
                 system_unit=self.hass.config.units.temperature_unit,
+                unshifted=_released_heads,
+                target_offset=target_offset_of(self),
             )
             self.heat_target_temperature = self._bound_target_to_range(
                 DEFAULT_TARGET_TEMP if _restored_target is None else _restored_target
@@ -4702,7 +4721,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             self.room_temperature,
             current_action,
             self.clock.utcnow(),
-            heat_target_temperature=self.heat_target_temperature,
+            heat_target_temperature=regulation_target(self),
             outdoor_temperature=outdoor_temperature,
             learning_paused=self.learning_held,
         )
@@ -4859,6 +4878,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 Attribute dictionary for the extra device specific state attributes.
         """
         dev_specific: dict[str, object] = {
+            ATTR_STATE_TARGET_OFFSET: round(target_offset_of(self), 2),
+            ATTR_STATE_REGULATION_TARGET: round(regulation_target(self), 2),
             ATTR_STATE_WINDOW_OPEN: self.window_open,
             ATTR_STATE_DOOR_OPEN: self.door_open,
             ATTR_STATE_CALL_FOR_HEAT: self.call_for_heat,
@@ -5151,7 +5172,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         return compute_hvac_action(
             hysteresis=self._hysteresis,
             room_temperature=self.room_temperature,
-            heat_target_temperature=self.heat_target_temperature,
+            heat_target_temperature=regulation_target(self),
             cool_target_temperature=self.cool_target_temperature,
             hvac_mode=self.hvac_mode,
             bt_hvac_mode=self.bt_hvac_mode,
@@ -6432,7 +6453,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         Clears every cached PIDState entry of this entity (all TRVs and
         buckets) and schedules a save. With ``apply_pid_defaults`` it then
         seeds the given gains, or the PIDParams defaults, into the bucket of
-        the current target and its ±0.5 °C neighbours on every TRV.
+        the current regulation target and its ±0.5 °C neighbours on every TRV.
 
         Raises
         ------
@@ -6452,7 +6473,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             )
         buckets: list[str] = []
         if apply_pid_defaults:
-            target = self.heat_target_temperature
+            target = regulation_target(self)
             if not math.isfinite(target):
                 raise ServiceValidationError(
                     translation_domain=DOMAIN,
