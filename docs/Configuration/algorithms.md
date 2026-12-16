@@ -139,10 +139,10 @@ Still unsure? Run the **[Interactive Configurator](/setup/configurator/)** for a
 
 ---
 
-### 2. `TPI Controller` *(Time-Proportional-Integral)*
+### 2. `TPI Controller` *(Time Proportional Integral)*
 
 - **In plain English:**
-  TPI (Time Proportional Integral) turns the distance from your target (plus, when an outdoor temperature is available, the difference between target and outdoor temperature) into a duty cycle between 0 and 100 %. Better Thermostat uses that duty cycle as a steady valve opening: at 60 % demand the valve is held 60 % open.
+  TPI (Time Proportional Integral) turns the distance from your target (plus, when an outdoor temperature is available, the difference between target and outdoor temperature) into a duty cycle between 0 and 100 %. Better Thermostat uses that duty cycle as a steady valve opening: at 60 % demand the valve is held 60 % open. Despite its name, the controller has no integral term: the opening follows the current gap alone, so it acts as a proportional controller with a fixed gain.
 - **Important clarification (no noisy on/off clicking!):** Classic electric TPI thermostats click a relay 100 % ON and 0 % OFF every few minutes. **Better Thermostat does NOT pulse your radiator valve open and shut.** Instead, it holds TPI's calculated percentage as a **steady proportional valve opening**, saving motor gears and batteries.
 - **How it works (concrete numbers):**
   TPI combines `60 %` per `°C` of indoor temperature gap (`coef_int = 0.6`) with `1 %` per `°C` of indoor-to-outdoor temperature difference (`coef_ext = 0.01`).
@@ -152,11 +152,12 @@ Still unsure? Run the **[Interactive Configurator](/setup/configurator/)** for a
   |---|---|---|---|
   | **`19.5 °C`** | `1.5 °C` too cold | **`100 %`** (`90 % + 16 %`, capped) | Full heat-up power |
   | **`20.5 °C`** | `0.5 °C` below target | **`46 %`** (`30 % + 16 %`) | Gently throttles down *before* hitting `21.0 °C` |
-  | **`21.0 °C`** | `0.0 °C` (right on target!) | **`16 %`** (`0 % + 16 %`) | Holds a tiny steady trickle matching heat escaping outdoors—no sawtooth cycling. Note that at target the room's `hvac_action` is `idle`, so if your boiler is switched off whenever no room reports heating, this `16 %` request receives no hot water. |
+  | **`21.0 °C`** | `0.0 °C` (right on target!) | **`16 %`** (`0 % + 16 %`) | Holds a small steady opening for the heat escaping outdoors. Note that at target the room's `hvac_action` is `idle`, so if your boiler is switched off whenever no room reports heating, this `16 %` request receives no hot water. |
   | **`21.3 °C`** | `0.3 °C` above target | **`0 %`** | Shuts completely if sunlight or body heat warms the room |
 
   *(Without an outdoor sensor or weather entity, TPI still works great using just the `60 %` per `°C` indoor term, closing to `0 %` at `21.0 °C`.)*
-- **Best for:** Bedrooms (ultra-quiet), well-insulated modern homes, rooms with 2+ radiators, and any room that overshoots with `(AI) Time Based` or `Aggressive`.
+- **Limits:** The two coefficients are fixed. In a room that heats up quickly, for example by `0.8 °C` in `20–30` minutes, the `60 %` per `°C` gain and the cut to `0 %` at `0.3 °C` above target can make the room swing around its target. For such a room, use `MPC v2` with the room size `Small`.
+- **Best for:** Bedrooms (ultra-quiet), well-insulated modern homes, rooms with 2+ radiators, and rooms that heat up slowly or moderately and overshoot with `(AI) Time Based` or `Aggressive`.
 
 ---
 
@@ -170,8 +171,8 @@ MPC v2 is an experimental predictive controller. It estimates the room's state w
   - **Smooth quadratic-program (QP) horizon:** Penalizes both temperature error *and* unnecessary valve travel, keeping motors quiet.
   - **Automatic disturbance & parameter adaptation:** Tracks unmodeled heat gains like sunshine or people (`MPC v2 Disturbance`) under every room size. With `MPC v2 room size` on `Auto`, it also refits the room time constant (`MPC v2 Room Time Constant`) and the radiator's heating gain in the background once enough history accumulates.
 - **Choosing `MPC v2 room size` (Screen 2):** This choice decides whether MPC v2 learns its room model from your room's data.
-  - **`Auto` (Default): learns the room model.** It starts from a room time constant derived from the learned heat-loss rate (about `8 h` until a heat-loss rate is learned). Every 6 hours it tries to refit the room time constant and the heating gain to recorded heat-up and cool-down phases (re-identification), and switches to the fit only when it predicts the room clearly better than the current model. A fit needs at least 4 hours of history, at least three usable heat-up or cool-down phases and an outdoor temperature from an outdoor sensor or weather entity, so the first one usually arrives after several days. Re-identification runs for a single TRV only; a group of TRVs in one room keeps the model derived from the heat-loss rate.
-  - **`Small` / `Medium` / `Large`: fixed room model, no learning.** The room time constant stays at the preset value (`Small`: about `3 h`; `Medium`: about `8 h`; `Large`: about `12 h`) for as long as the option is set. These presets switch re-identification off: Better Thermostat records no data for it, and a fit learned earlier under `Auto` is ignored until you switch back. The disturbance estimate and the controller's error integral still adapt, so the room still settles on its target; only the room model does not change. Pick a preset only when you want the room model to stay fixed.
+  - **`Auto` (Default): learns the room model.** It starts from a room time constant derived from the learned heat-loss rate (about `25 h` until a heat-loss rate is learned, which suits a slow room). Every 6 hours it tries to refit the room time constant and the heating gain to recorded heat-up and cool-down phases (re-identification), and switches to the fit only when it predicts the room clearly better than the current model. A fit needs at least 4 hours of history, at least three usable heat-up or cool-down phases and an outdoor temperature from an outdoor sensor or weather entity, so the first one usually arrives after several days. Re-identification runs for a single TRV only; a group of TRVs in one room keeps the model derived from the heat-loss rate.
+  - **`Small` / `Medium` / `Large`: fixed room model, no learning.** The room time constant stays at the preset value (`Small`: about `3 h`; `Medium`: about `8 h`; `Large`: about `12 h`) for as long as the option is set. These presets switch re-identification off: Better Thermostat records no data for it, and a fit learned earlier under `Auto` is ignored until you switch back. The disturbance estimate and the controller's error integral still adapt, so the room still settles on its target; only the room model does not change. Pick a preset when you want the room model to stay fixed, or when the room heats up much faster than the `Auto` start assumes: there, `Auto` can swing around the target before its first fit arrives, and `Small` holds it steadier from the start.
 - **Diagnostic entities:** Enable the 4 opt-in sensors (`MPC v2 Virtual Temperature`, `MPC v2 Coupling`, `MPC v2 Disturbance`, `MPC v2 Room Time Constant`) on the device page if you want to inspect the live model ([Entities & attributes](/setup/entities/)).
 - **Best for:** Rooms with **`Direct Valve Based`** TRVs (Sonoff TRVZB, Shelly BLU TRV, Eurotronic Spirit) where you want tight comfort with minimal overshoot. *(On `Offset Based` or `Target Temperature Based` TRVs, its fine 1–2 % valve adjustments get rounded by the TRV's `0.5 °C` setpoint grid—use `TPI Controller` or `(AI) Time Based` there instead.)*
 
