@@ -632,7 +632,7 @@ async def test_find_local_calibration_entity_accepts_select_domain():
     [
         (None, "TRVZB", False),
         ("TRVZB", "Zigbee thermostatic radiator valve", False),
-        (None, "Zigbee thermostatic radiator valve (TRVZB)", False),
+        (None, "Zigbee thermostatic radiator valve (TRVZB)", True),
         (None, "TRVZB (Thermostatic radiator valve)", False),
         (None, "SNZB-02D", True),
     ],
@@ -645,7 +645,9 @@ async def test_a_trvzb_opening_degree_is_read_back_but_not_written(
 
     The adapter's channel would write the opening degree alone and leave
     the closing degree at its old value, so on a TRVZB the opening degree
-    is offered as the valve to read back, never as one to write.
+    is offered as the valve to read back, never as one to write. A model
+    named only in trailing parentheses loads no TRVZB quirk, so there the
+    adapter keeps the opening degree as the valve it writes.
     """
     bt_instance = _make_bt_instance()
     device_id = "device_123"
