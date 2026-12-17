@@ -19,6 +19,7 @@ from collections.abc import Sequence
 import importlib.abc
 import importlib.machinery
 import json
+import os
 from pathlib import Path
 import sys
 from types import CodeType, ModuleType
@@ -112,8 +113,8 @@ def main() -> None:
     opened: set[Path] = set()
 
     def audit(event: str, args: tuple[Any, ...]) -> None:
-        if event == "open" and isinstance(args[0], str | Path):
-            path = _in_repository(str(args[0]))
+        if event == "open" and isinstance(args[0], str | bytes | Path):
+            path = _in_repository(os.fsdecode(args[0]))
             if path is not None:
                 opened.add(path)
 

@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from tests.benchmark import cell_cache, runner
-from tests.benchmark.cell_cache import CellCache
+from tests.benchmark.cell_cache import CellCache, code_fingerprint
 from tests.benchmark.metrics import MetricValues
 from tests.benchmark.reporter import ScenarioResult
 
@@ -31,7 +31,7 @@ def _result(**metrics: float) -> ScenarioResult:
 
 
 _CELL = runner._Cell("pid", "S01_setpoint_step_small", None, 0, False, (), 30.0, False)
-_CODE = runner._cell_code(_CELL)
+_CODE = code_fingerprint("pid")
 
 
 def _installed(monkeypatch: pytest.MonkeyPatch, version: str, platform: str) -> str:

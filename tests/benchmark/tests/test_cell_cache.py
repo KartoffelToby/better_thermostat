@@ -112,7 +112,7 @@ def test_a_run_uses_no_file_outside_its_key(label: str) -> None:
     assert out.returncode == 0, out.stderr
     used = json.loads(out.stdout)
     executed = {Path(name) for name in used["executed"]}
-    opened = {Path(name) for name in used["opened"] if not name.endswith(".py")}
+    opened = {Path(name) for name in used["opened"]}
     assert executed, "the trace saw no code run"
     assert sorted(executed - key) == []
     assert sorted(opened - key) == []
@@ -159,25 +159,35 @@ def test_a_controller_key_holds_its_own_code_and_no_other_adapter() -> None:
     assert not [p for p in default if p.is_relative_to(_CALIBRATION / "mpc_v2")]
 
 
-def test_a_label_without_its_registered_factory_gets_the_whole_runner() -> None:
-    whole = cell_cache.code_files("pid", registered=False)
-    assert cell_cache.code_files("an unregistered label") == whole
-    for label in runner.ADAPTER_FACTORIES:
-        assert cell_cache.code_files(label) <= whole
-    assert _ADAPTERS / "mpc_v2_adapter.py" in whole
+def test_a_label_the_literal_does_not_name_has_no_key() -> None:
+    with pytest.raises(KeyError):
+        cell_cache.code_files("an unregistered label")
 
 
-def test_a_replaced_factory_is_keyed_by_the_whole_runner(
-    monkeypatch: pytest.MonkeyPatch,
+def test_a_replaced_or_added_factory_bypasses_the_cache(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """A run whose factory is not the registered one is neither read nor stored."""
     cell = runner._Cell(
         "pid", "S07_outdoor_step_cold", _ROOM, 0, False, (), 60.0, False
     )
     assert runner._cell_code(cell) == cell_cache.code_fingerprint("pid")
     monkeypatch.setitem(runner.ADAPTER_FACTORIES, "pid", runner.TpiAdapter)
-    assert runner._cell_code(cell) == cell_cache.code_fingerprint(
-        "pid", registered=False
-    )
+    assert runner._cell_code(cell) is None
+    monkeypatch.setitem(runner.ADAPTER_FACTORIES, "added", runner.TpiAdapter)
+    assert runner._cell_code(dataclasses.replace(cell, controller="added")) is None
+
+    cache = cell_cache.CellCache(tmp_path)
+    computed: list[object] = []
+
+    def compute(missing: list[object]) -> dict[object, object]:
+        computed.extend(missing)
+        return {item: {"run": len(computed)} for item in missing}
+
+    for _ in range(2):
+        cache.run(["cell"], compute, lambda _cell: None)
+    assert computed == ["cell", "cell"]
+    assert not any(tmp_path.rglob("*.json"))
 
 
 def _fingerprints_after_editing(
@@ -303,6 +313,7 @@ def test_a_stored_run_carries_no_score(tmp_path: Path) -> None:
         assert type(result.metrics) is MetricValues
         cache = CellCache(tmp_path)
         code = runner._cell_code(cell)
+        assert code is not None
         cache.put(cell, result, code=code)
         entry = json.loads(cache._path(cell, code=code).read_text())
         assert set(entry) == {"format", "result"}

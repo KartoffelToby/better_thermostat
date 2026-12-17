@@ -165,8 +165,8 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     ),
 }
 
-#: The factories as the source registers them; the cache keys a label by
-#: its registered factory's code only while the label still maps to it.
+#: The factories as the source registers them; the cache stores a label's
+#: runs only while the label still maps to its registered factory.
 _REGISTERED_FACTORIES = dict(ADAPTER_FACTORIES)
 
 PLANT_PROFILES: dict[str, PlantParams] = {
@@ -1243,20 +1243,20 @@ def _run_cells(
     )
 
 
-def _cell_code(cell: _Cell) -> str:
+def _cell_code(cell: _Cell) -> str | None:
     """Return the fingerprint of the code a cell's run depends on.
 
     A reference run builds no controller; a candidate run depends on its
-    own factory's code, unless the label's factory was replaced after the
-    runner registered it.
+    own factory's code. A label added or replaced after the runner
+    registered its factories has no fingerprint, as the code of its
+    factory is unknown, and its runs bypass the cache.
     """
     if oracle_objective(cell.controller) is not None:
         return code_fingerprint(None)
     factory = ADAPTER_FACTORIES.get(cell.controller)
-    registered = factory is not None and factory is _REGISTERED_FACTORIES.get(
-        cell.controller
-    )
-    return code_fingerprint(cell.controller, registered=registered)
+    if factory is None or factory is not _REGISTERED_FACTORIES.get(cell.controller):
+        return None
+    return code_fingerprint(cell.controller)
 
 
 @dataclass(frozen=True)

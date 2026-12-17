@@ -714,7 +714,8 @@ the adapter at the top of `runner.py` and naming it only in its factory:
 
 The cache reads the literal: its runs are keyed on the adapter's module
 and what that imports. A label added at runtime, or one whose factory is
-replaced at runtime, is keyed on everything the runner can reach.
+replaced at runtime, bypasses the cache: its runs are simulated every
+time and never stored.
 
 Existing wrappers under `adapters/` (`mpc_v2_adapter`, `mpc_adapter`,
 `pid_adapter`, `tpi_adapter`) serve as templates.

@@ -383,26 +383,22 @@ def _factory_registry() -> _FactoryRegistry:
     )
 
 
-def code_files(controller: str | None, *, registered: bool = True) -> frozenset[Path]:
+def code_files(controller: str | None) -> frozenset[Path]:
     """Return the repository files a run of ``controller`` can depend on.
 
     ``None`` is a reference run, which builds no controller from the
-    factories. A label the factory dict literal does not name, or one whose
-    factory was replaced at runtime (``registered=False``), gets the whole
-    closure of the runner.
+    factories. A label the factory dict literal does not name has no key
+    (:class:`KeyError`): its factory's code is unknown.
     """
     registry = _factory_registry()
-    runner = frozenset({RUNNER})
-    if controller is not None and (
-        not registered or controller not in registry.modules
-    ):
-        files = _closure(runner, frozenset())
-    else:
-        files = _closure(
-            runner, frozenset((RUNNER, module) for module in registry.factory_only)
-        )
-        if controller is not None:
-            files |= _closure(registry.modules[controller], frozenset())
+    if controller is not None and controller not in registry.modules:
+        raise KeyError(f"{controller!r} is not in the runner's {FACTORY_REGISTRY}")
+    files = _closure(
+        frozenset({RUNNER}),
+        frozenset((RUNNER, module) for module in registry.factory_only),
+    )
+    if controller is not None:
+        files |= _closure(registry.modules[controller], frozenset())
     scoring = {BENCHMARK_DIR / name for name in SCORING_SOURCES}
     return frozenset(files - scoring) | frozenset(data_files())
 
@@ -436,9 +432,9 @@ def _digest(files: Iterable[Path]) -> str:
 
 
 @cache
-def code_fingerprint(controller: str | None, *, registered: bool = True) -> str:
+def code_fingerprint(controller: str | None) -> str:
     """Return the hash of every file a run of ``controller`` can depend on (:func:`code_files`)."""
-    return _digest(code_files(controller, registered=registered))
+    return _digest(code_files(controller))
 
 
 def _encoded(result: object) -> Any:
@@ -556,20 +552,27 @@ class CellCache:
         self,
         cells: list[Any],
         compute: Callable[[list[Any]], dict[Any, Any]],
-        code_of: Callable[[Any], str],
+        code_of: Callable[[Any], str | None],
         result_type: type | None = None,
     ) -> dict[Any, Any]:
         """Return a result per cell, computing only the cells not stored yet.
 
         ``code_of`` returns the fingerprint of the code a cell's run
-        depends on (:func:`code_fingerprint`). ``result_type`` is the
-        dataclass a stored result has to be (:meth:`get`). Results the directory does not take are returned
+        depends on (:func:`code_fingerprint`), or ``None`` where that code
+        is unknown: such a cell is simulated and not stored. ``result_type``
+        is the dataclass a stored result has to be (:meth:`get`). Results
+        the directory does not take are returned
         like the others, and a warning names how many and why.
         """
         results: dict[Any, Any] = {}
         missing = []
         for cell in cells:
-            stored = self.get(cell, code=code_of(cell), result_type=result_type)
+            code = code_of(cell)
+            stored = (
+                None
+                if code is None
+                else self.get(cell, code=code, result_type=result_type)
+            )
             if stored is None:
                 missing.append(cell)
             else:
@@ -580,7 +583,9 @@ class CellCache:
             computed = compute(missing)
             unstored = self.unstored
             for cell, result in computed.items():
-                self.put(cell, result, code=code_of(cell))
+                code = code_of(cell)
+                if code is not None:
+                    self.put(cell, result, code=code)
             if self.unstored > unstored:
                 _LOGGER.warning(
                     "cache %s: %d of %d runs not stored: %s",
