@@ -2,6 +2,62 @@
   "title": "Better Thermostat",
   "config": {
     "step": {
+      "menu": {
+        "title": "Podesite Better Thermostat",
+        "description": "**Jednostavno** traži uređaje i prostoriju, a ostala podešavanja bira umesto vas. **Napredno** traži svako pojedinačno podešavanje. Svako podešavanje možete kasnije izmeniti u odeljku \"Konfiguriši\".",
+        "menu_options": {
+          "quick": "Jednostavno (preporučeno)",
+          "full": "Napredno"
+        }
+      },
+      "quick": {
+        "title": "Jednostavno podešavanje",
+        "description": "Izaberite uređaje u ovoj prostoriji i opišite prostoriju. Better Thermostat bira kalibraciju na osnovu mogućnosti svakog termostata. Svako podešavanje možete kasnije izmeniti u odeljku \"Konfiguriši\".\n\n**Detaljne informacije:** {docs_url}",
+        "data": {
+          "name": "Naziv",
+          "thermostat": "Stvarni termostat",
+          "cooler": "Uređaj za hlađenje (opciono)",
+          "temperature_sensor": "Senzor sobne temperature",
+          "room_type": "Tip prostorije",
+          "room_size": "Veličina prostorije"
+        },
+        "data_description": {
+          "name": "Naziv ovog termostata i njegovog uređaja u sistemu Home Assistant.",
+          "thermostat": "Termostatske radijatorske glave (TRV) u ovoj prostoriji. Better Thermostat upravlja svima zajedno.",
+          "cooler": "Opciono. Klima-uređaj ili drugi klimatizacioni entitet koji hladi ovu prostoriju zajedno sa termostatima.",
+          "temperature_sensor": "Senzor sobne temperature na osnovu kog Better Thermostat vrši regulaciju. Postavite ga dalje od radijatora.",
+          "room_type": "Namena prostorije.\n***Dnevna soba ili kancelarija***: Prostorija u kojoj provodite dan.\n***Spavaća ili dečja soba***: Prostorija u kojoj spavate.\n***Kupatilo***: Prostorija koja mora brzo da se zagreje nakon provetravanja.\n***Kuhinja***: Prostorija koju dodatno zagreva i kuvanje.\n***Hodnik ili ostalo***: Sve ostale prostorije.",
+          "room_size": "Približna površina poda. Određuje model prostorije od kog polazi MPC v2 kalibracija.\n***Mala (ispod 12 m²)***: Prostorija koja se brzo zagreva.\n***Srednja (12–25 m²)***: Prosečna prostorija.\n***Velika (preko 25 m²)***: Prostorija koja se sporo zagreva.\n***Automatsko učenje***: Better Thermostat sam uči kako se prostorija zagreva. Izaberite ovo ako niste sigurni."
+        },
+        "sections": {
+          "sensors": {
+            "name": "Opcioni senzori",
+            "description": "Senzori prozora, vrata, vlažnosti vazduha i spoljašnje temperature dodatno preciziraju podešavanja. Svako polje može ostati prazno.",
+            "data": {
+              "humidity_sensor": "Senzor vlažnosti vazduha",
+              "window_sensors": "Senzor prozora",
+              "door_sensors": "Senzor vrata",
+              "outdoor_sensor": "Senzor spoljašnje temperature",
+              "weather": "Entitet vremenske prognoze za očitavanje spoljašnje temperature"
+            },
+            "data_description": {
+              "humidity_sensor": "Opciono. Njegovo očitavanje se prikazuje na termostatu i koristi se u okidačima uređaja za vlažnost vazduha.",
+              "window_sensors": "Opciono. Senzor ili grupa koja prijavljuje otvoren prozor; dok je prozor otvoren, grejanje je pauzirano.",
+              "door_sensors": "Opciono. Radi na isti način kao senzor prozora, sa sopstvenim vremenima odlaganja.",
+              "outdoor_sensor": "Opciono. Pruža podatak o spoljašnjoj temperaturi za spoljašnji prag i ima prednost u odnosu na entitet vremenske prognoze.",
+              "weather": "Opciono. Pruža podatak o spoljašnjoj temperaturi kada nije izabran nijedan spoljašnji senzor."
+            }
+          }
+        }
+      },
+      "quick_confirm": {
+        "title": "Potvrdite jednostavno podešavanje",
+        "description": "Dodajete `{name}` u Home Assistant.\n\nBetter Thermostat je izabrao ova podešavanja.\n\nTermostati (tip kalibracije · režim kalibracije · veličina prostorije za MPC v2):\n{trvs}\n\nProstorija:\n- Tolerancija: {tolerance}\n- Prozor: termostat se isključuje nakon {window_open_delay}, a ponovo uključuje nakon {window_close_delay} (minuti:sekunde)\n- Vrata: termostat se isključuje nakon {door_open_delay}, a ponovo uključuje nakon {door_close_delay} (minuti:sekunde)\n- Letnji prag isključenja: {summer_cutoff}\n\nSvaku vrednost možete kasnije izmeniti u odeljku \"Konfiguriši\"."
+      },
+      "quick_confirm_no_off_mode": {
+        "title": "Potvrdite jednostavno podešavanje",
+        "description": "Dodajete `{name}` u Home Assistant.\n\nBetter Thermostat je izabrao ova podešavanja.\n\nTermostati (tip kalibracije · režim kalibracije · veličina prostorije za MPC v2):\n{trvs}\n\nProstorija:\n- Tolerancija: {tolerance}\n- Prozor: termostat se isključuje nakon {window_open_delay}, a ponovo uključuje nakon {window_close_delay} (minuti:sekunde)\n- Vrata: termostat se isključuje nakon {door_open_delay}, a ponovo uključuje nakon {door_close_delay} (minuti:sekunde)\n- Letnji prag isključenja: {summer_cutoff}\n\nOvi termostati nemaju režim isključivanja: {trv_without_off_mode}. Better Thermostat za njih koristi minimalnu temperaturu umesto isključivanja.\n\nSvaku vrednost možete kasnije izmeniti u odeljku \"Konfiguriši\"."
+      },
       "user": {
         "description": "Podesite svoj Better Thermostat za integraciju sa sistemom Home Assistant\n\n**Detaljne informacije:** {docs_url}",
         "data": {
@@ -336,7 +392,7 @@
     },
     "target_temp_max": {
       "options": {
-        "auto": "Auto",
+        "auto": "Automatski",
         "min_max_0": "0 °C",
         "min_max_1": "1 °C",
         "min_max_2": "2 °C",
@@ -416,6 +472,23 @@
         "small_room": "Mala prostorija (~10 m², brz odziv)",
         "medium_room": "Srednja prostorija (~20 m², standardno)",
         "large_room": "Velika prostorija (~40 m², spora dinamika)"
+      }
+    },
+    "room_type": {
+      "options": {
+        "living": "Dnevna soba ili kancelarija",
+        "bedroom": "Spavaća ili dečja soba",
+        "bathroom": "Kupatilo",
+        "kitchen": "Kuhinja",
+        "other": "Hodnik ili ostalo"
+      }
+    },
+    "room_size": {
+      "options": {
+        "small": "Mala (ispod 12 m²)",
+        "medium": "Srednja (12–25 m²)",
+        "large": "Velika (preko 25 m²)",
+        "auto": "Automatsko učenje"
       }
     }
   },
@@ -540,6 +613,9 @@
       },
       "tolerance": {
         "name": "Tolerancija"
+      },
+      "target_offset": {
+        "name": "Ciljni ofset"
       }
     },
     "switch": {
@@ -582,7 +658,11 @@
           "degraded_mode_entered": "prešlo u ograničeni režim jer su neki senzori nedostupni",
           "degraded_mode_resolved": "izašlo iz ograničenog režima jer su svi senzori ponovo dostupni",
           "door_open": "isključeno jer su otvorena vrata",
-          "door_close": "grejanje nastavljeno jer su vrata zatvorena"
+          "door_close": "grejanje nastavljeno jer su vrata zatvorena",
+          "target_changed": "promenilo ciljnu temperaturu",
+          "cooling_target_changed": "promenilo ciljnu temperaturu hlađenja",
+          "mode_changed": "promenilo režim rada",
+          "preset_changed": "promenilo unapred definisano podešavanje"
         }
       },
       "external_temp_ema": {
@@ -629,6 +709,125 @@
       },
       "pid_error": {
         "name": "PID greška"
+      },
+      "target_change": {
+        "name": "Poslednja promena ciljne temperature",
+        "state": {
+          "set_temperature": "Ciljna temperatura postavljena",
+          "set_hvac_mode": "Režim postavljen",
+          "preset": "Unapred definisano podešavanje",
+          "preset_temperature": "Temperatura podešavanja",
+          "trv": "Termostatska glava",
+          "cooler": "Uređaj za hlađenje",
+          "range": "Opseg uređaja",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "Promenio",
+            "state": {
+              "user": "Korisnik",
+              "automation": "Automatizacija",
+              "service": "Poziv servisa",
+              "device": "Uređaj",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "Vreme promene"
+          },
+          "heat_target_before": {
+            "name": "Cilj grejanja pre promene"
+          },
+          "heat_target_after": {
+            "name": "Cilj grejanja posle promene"
+          },
+          "cool_target_before": {
+            "name": "Cilj hlađenja pre promene"
+          },
+          "cool_target_after": {
+            "name": "Cilj hlađenja posle promene"
+          },
+          "source_entity_id": {
+            "name": "Izvorni uređaj"
+          },
+          "user_id": {
+            "name": "ID korisnika"
+          },
+          "context_id": {
+            "name": "ID konteksta"
+          },
+          "temperature_unit": {
+            "name": "Jedinica temperature"
+          }
+        }
+      },
+      "mode_change": {
+        "name": "Poslednja promena režima",
+        "state": {
+          "set_temperature": "Ciljna temperatura postavljena",
+          "set_hvac_mode": "Režim postavljen",
+          "preset": "Unapred definisano podešavanje",
+          "preset_temperature": "Temperatura podešavanja",
+          "trv": "Termostatska glava",
+          "cooler": "Uređaj za hlađenje",
+          "range": "Opseg uređaja",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "Promenio",
+            "state": {
+              "user": "Korisnik",
+              "automation": "Automatizacija",
+              "service": "Poziv servisa",
+              "device": "Uređaj",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "Vreme promene"
+          },
+          "hvac_mode_before": {
+            "name": "Režim pre promene"
+          },
+          "hvac_mode_after": {
+            "name": "Režim posle promene"
+          },
+          "preset_before": {
+            "name": "Podešavanje pre promene"
+          },
+          "preset_after": {
+            "name": "Podešavanje posle promene"
+          },
+          "source_entity_id": {
+            "name": "Izvorni uređaj"
+          },
+          "user_id": {
+            "name": "ID korisnika"
+          },
+          "context_id": {
+            "name": "ID konteksta"
+          }
+        }
+      },
+      "trv_status": {
+        "name": "Status TRV glave",
+        "state": {
+          "offline": "Van mreže",
+          "write_failing": "Upis neuspešan",
+          "setpoint_not_applied": "Ciljna temperatura nije primenjena",
+          "valve_refused": "Položaj ventila odbijen",
+          "offset_at_limit": "Ofset na granici",
+          "initializing": "Pokretanje",
+          "released": "Premošćeno",
+          "ok": "U redu"
+        },
+        "state_attributes": {
+          "trvs": {
+            "name": "TRV glave"
+          }
+        }
       }
     }
   },
