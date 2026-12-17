@@ -21,8 +21,8 @@ reset_pid_learnings:
     apply_pid_defaults:
       name: Apply PID defaults after reset
       description: >-
-        If enabled, seeds the current target bucket(s) with PID default gains
-        (kp/ki/kd). You can override defaults below.
+        If enabled, sets the PID gains (kp/ki/kd) of every TRV to the defaults
+        after the reset. You can override the defaults below.
       required: false
       default: false
       selector:

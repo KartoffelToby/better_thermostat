@@ -315,7 +315,7 @@
       "fields": {
         "apply_pid_defaults": {
           "name": "重置后应用 PID 默认值",
-          "description": "如果启用，将使用 PID 默认增益（kp/ki/kd）初始化当前目标桶。你可以在下方覆盖默认值。"
+          "description": "如果启用，重置后会将每个温控阀的 PID 增益（kp/ki/kd）设为默认值。你可以在下方覆盖默认值。"
         },
         "defaults_kp": {
           "name": "默认 kp",
@@ -628,12 +628,6 @@
       "release_trv_no_trv": {
         "name": "TRV 释放"
       },
-      "pid_auto_tune": {
-        "name": "{trv_name} PID 自动调参"
-      },
-      "pid_auto_tune_no_trv": {
-        "name": "PID 自动调参"
-      },
       "child_lock": {
         "name": "{trv_name} 童锁"
       },
@@ -872,9 +866,6 @@
     },
     "pid_state_not_ready": {
       "message": "{device_name} 尚未加载其学习状态。请在其启动后重试。"
-    },
-    "pid_defaults_without_target": {
-      "message": "{device_name} 没有可应用 PID 默认值的目标温度。未重置任何内容。"
     },
     "pid_reset_failed": {
       "message": "重置 {device_name} 的 PID 学习数据失败。日志中有详细信息。"

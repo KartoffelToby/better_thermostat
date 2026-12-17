@@ -133,7 +133,7 @@ Chooses one of the **8 control algorithms**—see **[Calibration types & algorit
 - **`(AI) Time Based (Default)`** — Self-learning room heating-speed controller (recommended default).
 - **`TPI Controller`** — Zero-learning proportional controller; very gentle on batteries, minimal overshoot, great for bedrooms & multi-TRV rooms.
 - **`(AI) MPC v2 (QP + Kalman, experimental)`** — Predictive physics controller; writes the valve directly with `Direct Valve Based`, and otherwise steers through the target temperature or the offset depending on `Calibration type`.
-- **`PID Controller`** — Responsive P+I+D loop with Auto-Tune; great for sunny rooms/kitchens with `Direct Valve Based` and `0.1 °C` room sensors.
+- **`PID Controller`** — Responsive P+I+D loop with fixed, adjustable gains; great for sunny rooms/kitchens with `Direct Valve Based` and `0.1 °C` room sensors.
 - **`Aggressive`** — Adds an immediate `+2.5 °C` boost while heating for cold/drafty rooms (non-direct-valve).
 - **`External Sensor Offset Only`** — Pure 1:1 sensor correction with no tolerance band or extra controller math.
 - **`MPC Predictive (Beta)`** — Earlier 30-min predictive beta (higher valve wear; prefer `TPI` or `MPC v2`).

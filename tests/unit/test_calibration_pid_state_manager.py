@@ -7,7 +7,6 @@ import pytest
 from custom_components.better_thermostat.calibration import _compute_pid_balance
 from custom_components.better_thermostat.core.clock import FakeClock
 from custom_components.better_thermostat.utils.calibration.pid import (
-    DEFAULT_PID_KP,
     PIDState,
     build_pid_key,
     build_pid_loop_key,
@@ -33,6 +32,13 @@ class _PidStateStub:
     def set_pid(self, key: str, pid: PIDState) -> None:
         """Store ``pid`` under ``key``."""
         self.pid[key] = pid
+
+    def reset_pid_states(self, prefix: str) -> int:
+        """Drop the stored states whose key starts with ``prefix``."""
+        keys = [key for key in self.pid if key.startswith(prefix)]
+        for key in keys:
+            del self.pid[key]
+        return len(keys)
 
 
 def _make_bt(state_mgr: _PidStateStub) -> ThermostatStandIn:
@@ -64,7 +70,10 @@ def _make_bt(state_mgr: _PidStateStub) -> ThermostatStandIn:
 
 
 def test_pid_balance_persists_learned_state_in_state_manager() -> None:
-    """The loop state lands under the TRV's key, the gains under the bucket's."""
+    """The cycle's state lands under the TRV's loop key and nowhere else.
+
+    A gain at its default stays unset on the loop entry.
+    """
     state_mgr = _PidStateStub()
     bt = _make_bt(state_mgr)
 
@@ -73,7 +82,54 @@ def test_pid_balance_persists_learned_state_in_state_manager() -> None:
     loop = state_mgr.pid[build_pid_loop_key(bt, "climate.trv")]
     # error = |target - current| = |22.0 - 20.0|
     assert loop.last_abs_error == 2.0
-    assert state_mgr.pid[build_pid_key(bt, "climate.trv")].pid_kp is not None
+    assert loop.pid_kp is None
+    assert set(state_mgr.pid) == {build_pid_loop_key(bt, "climate.trv")}
+
+
+def _store_with_buckets(bt: ThermostatStandIn, state_mgr: _PidStateStub) -> None:
+    """Fill the store with bucket entries an older release kept."""
+    state_mgr.pid[build_pid_key(bt, "climate.trv")] = PIDState(
+        auto_tune=True, pid_kp=180.0, pid_integral=30.0, pid_last_time=900.0
+    )
+    state_mgr.pid["uid:climate.trv:t19.0"] = PIDState(
+        auto_tune=True, pid_kp=150.0, pid_last_time=500.0
+    )
+    state_mgr.pid["uid:climate.other:t22.0"] = PIDState(pid_kp=90.0)
+
+
+def test_a_cycle_drops_the_bucket_entries_of_its_trv() -> None:
+    """The first cycle moves a TRV onto its loop entry and drops its buckets.
+
+    The integral carries over, a gain auto-tuning learned does not, and
+    another TRV's entries stay.
+    """
+    state_mgr = _PidStateStub()
+    bt = _make_bt(state_mgr)
+    _store_with_buckets(bt, state_mgr)
+
+    _compute_pid_balance(bt, "climate.trv")
+
+    loop_key = build_pid_loop_key(bt, "climate.trv")
+    assert set(state_mgr.pid) == {loop_key, "uid:climate.other:t22.0"}
+    assert state_mgr.pid[loop_key].pid_kp is None
+    assert state_mgr.pid[loop_key].pid_integral != 0.0
+    assert state_mgr.pid[loop_key].auto_tune is False
+    assert state_mgr.pid["uid:climate.other:t22.0"].auto_tune is not False
+
+
+def test_a_standby_cycle_drops_the_bucket_entries_of_its_trv() -> None:
+    """A TRV in standby moves onto its loop entry as well."""
+    state_mgr = _PidStateStub()
+    bt = _make_bt(state_mgr)
+    bt.contact_open = True
+    _store_with_buckets(bt, state_mgr)
+
+    _compute_pid_balance(bt, "climate.trv")
+
+    loop_key = build_pid_loop_key(bt, "climate.trv")
+    assert set(state_mgr.pid) == {loop_key, "uid:climate.other:t22.0"}
+    assert state_mgr.pid[loop_key].pid_integral == 30.0
+    assert state_mgr.pid[loop_key].auto_tune is False
 
 
 def test_pid_balance_threads_the_same_state_across_calls() -> None:
@@ -109,11 +165,11 @@ def test_pid_sanitized_state_is_persisted_when_compute_raises() -> None:
     assert stored.pid_integral == 0.0  # sanitized default, not NaN
 
 
-def test_pid_healed_bucket_gains_are_persisted_when_compute_raises() -> None:
-    """Runaway gains learned at a target are healed on disk on a failure too."""
+def test_pid_healed_gains_are_persisted_when_compute_raises() -> None:
+    """Runaway gains on the loop entry are healed on disk on a failure too."""
     state_mgr = _PidStateStub()
     bt = _make_bt(state_mgr)
-    key = build_pid_key(bt, "climate.trv")
+    key = build_pid_loop_key(bt, "climate.trv")
     state_mgr.pid[key] = PIDState(pid_kp=1e9)
     state_mgr.set_pid = MagicMock(wraps=state_mgr.set_pid)
 
@@ -215,24 +271,3 @@ def test_after_a_target_raise_the_room_warms_without_dipping() -> None:
     rooms = [room for _, room in trace]
     assert min(rooms) >= start - 0.01
     assert max(rooms) > 21.4
-
-
-def test_lowering_the_target_to_the_room_is_no_overshoot() -> None:
-    """A lower target the room already sits at leaves the gains learned there.
-
-    Errors measured against the previous target are not compared with the
-    first error at the new one, so the drop from 1 K to 0 K is not read as
-    an overshoot that would lower Kp at the new target.
-    """
-    state_mgr = _PidStateStub()
-    bt = _make_bt(state_mgr)
-    bt.room_temperature = 21.0
-    bt.heat_target_temperature = 22.0
-    for _ in range(2):
-        _compute_pid_balance(bt, "climate.trv")
-        bt.clock.advance(_CYCLE_S)
-
-    bt.heat_target_temperature = 21.0
-    _compute_pid_balance(bt, "climate.trv")
-
-    assert state_mgr.pid[build_pid_key(bt, "climate.trv")].pid_kp == DEFAULT_PID_KP

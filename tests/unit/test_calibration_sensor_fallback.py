@@ -72,6 +72,13 @@ class _StateStub:
         """Store ``pid`` under ``key``."""
         self.pid[key] = pid
 
+    def reset_pid_states(self, prefix: str) -> int:
+        """Drop the PID states whose key starts with ``prefix``."""
+        keys = [key for key in self.pid if key.startswith(prefix)]
+        for key in keys:
+            del self.pid[key]
+        return len(keys)
+
     def get_tpi(self, key: str) -> TpiState:
         """Return the stored TPI state for ``key``, creating it on first access."""
         return self.tpi.setdefault(key, TpiState())

@@ -381,9 +381,13 @@ def write_pid_state(state: PIDState) -> StoredPidState:
         "pid_kp": state.pid_kp,
         "pid_ki": state.pid_ki,
         "pid_kd": state.pid_kd,
+        # The three auto-tuning keys stay in the stored format so an older
+        # release reads the entry. A loop entry carries the flag off, so
+        # such a release keeps the gains set by hand instead of tuning them;
+        # a bucket entry not yet carried over keeps the flag it was read with.
         "auto_tune": state.auto_tune,
-        "last_tune_ts": state.last_tune_ts,
-        "last_delta_sign": state.last_delta_sign,
+        "last_tune_ts": 0.0,
+        "last_delta_sign": None,
         "last_error_sign": state.last_error_sign,
         "previous_abs_error": state.previous_abs_error,
         "last_abs_error": state.last_abs_error,
@@ -1048,15 +1052,15 @@ def deserialize_pid(
 
     A non-finite number in a float field rejects the whole entry: learning
     restarts from defaults rather than continuing on corrupt math. This
-    state's two integer fields record a direction and are read as integers
+    state's integer field records a direction and is read as an integer
     instead, so a value ``int()`` cannot make sense of — ``"NaN"`` and
     ``"Infinity"`` among them, the spellings a stored file delivers a
     non-finite number in — keeps its default and leaves the rest of the
     entry standing.
 
     A stored ``null`` rejects the entry wherever the field's type has no
-    ``None``, because that is the shape a saved NaN comes back in; both
-    direction fields are declared ``int | None`` and keep theirs.
+    ``None``, because that is the shape a saved NaN comes back in; the
+    direction field is declared ``int | None`` and keeps its own.
 
     Parameters
     ----------
@@ -1082,10 +1086,6 @@ def deserialize_pid(
             pid_ki=read.optional("pid_ki", number, held.pid_ki),
             pid_kd=read.optional("pid_kd", number, held.pid_kd),
             auto_tune=read.optional("auto_tune", _stored_flag, held.auto_tune),
-            last_tune_ts=read.required("last_tune_ts", number, held.last_tune_ts),
-            last_delta_sign=read.optional(
-                "last_delta_sign", _stored_direction, held.last_delta_sign
-            ),
             last_error_sign=read.optional(
                 "last_error_sign", _stored_direction, held.last_error_sign
             ),

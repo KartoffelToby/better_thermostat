@@ -1357,7 +1357,7 @@ export class BtConfigurator extends LitElement {
       priority === 'comfort_first'
     ) {
       setPid(
-        'Your room sees sudden external heat or cold spikes (cooking, sun, or door drafts) and has a fast 0.1–0.2 °C thermometer. PID’s derivative brake reacts rapidly to sudden slopes and auto-tunes Kp, Ki, and Kd during its first full heating cycle.',
+        'Your room sees sudden external heat or cold spikes (cooking, sun, or door drafts) and has a fast 0.1–0.2 °C thermometer. PID answers every change of the room temperature within one control cycle and runs with fixed gains you can adjust.',
         'TPI Controller'
       );
     } else if (

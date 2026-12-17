@@ -51,6 +51,12 @@ class _Store:
     def set_pid(self, key, value):
         self.pid[key] = value
 
+    def reset_pid_states(self, prefix):
+        keys = [key for key in self.pid if key.startswith(prefix)]
+        for key in keys:
+            del self.pid[key]
+        return len(keys)
+
     def get_mpc_v2_live(self, key, params):
         return self._mpc_v2.setdefault(key, MpcV2State())
 

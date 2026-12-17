@@ -43,11 +43,11 @@ from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
 )
 from custom_components.better_thermostat.utils.calibration.pid import (
     PIDParams,
-    PIDState,
     build_pid_key,
     build_pid_loop_key,
     compute_pid,
     observe_standby as pid_observe_standby,
+    pid_bucket_prefix,
     pid_cycle_params,
     pid_cycle_state,
     pid_loop_state,
@@ -1119,34 +1119,26 @@ def _compute_pid_balance(
                 else None
             ),
         )
+        loop.auto_tune = False
         state_mgr.set_pid(loop_key, loop)
+        # The loop entry now holds what the TRV's bucket entries from an
+        # older release carried over.
+        state_mgr.reset_pid_states(pid_bucket_prefix(loop_key))
         trv_state.calibration_balance = None
         return None, False
 
-    # The loop entry carries the integral, the measurement chain and the
-    # output across target changes; the bucket entry of the current target
-    # carries the gains learned there.
+    # The loop entry carries the integral, the measurement chain, the output
+    # and the gains set by hand across target changes.
     loop_key = build_pid_loop_key(self, entity_id)
-    bucket_key = build_pid_key(self, entity_id)
-    loop = pid_loop_state(state_mgr.state.pid, loop_key, bucket_key)
-    bucket = state_mgr.state.pid.get(bucket_key)
-    if bucket is None:
-        bucket = PIDState()
+    loop = pid_loop_state(state_mgr.state.pid, loop_key, build_pid_key(self, entity_id))
 
     # Self-heal a poisoned state (non-finite values, runaway gains,
     # wound-up integrator) before it reaches the controller.
-    loop, _loop_health = sanitize_pid_state(loop, PIDParams())
-    bucket, _bucket_health = sanitize_pid_state(bucket, PIDParams())
-    _pid_health = (
-        _loop_health if _loop_health != CalibratorHealth.HEALTHY else _bucket_health
-    )
+    loop, _pid_health = sanitize_pid_state(loop, PIDParams())
     annunciate_health(self, entity_id, _pid_health)
 
-    params = pid_cycle_params(loop, bucket)
-    if self.learning_held:
-        # The gains in use stay as they are; no bucket takes any.
-        params = replace(params, auto_tune=False)
-    cycle = pid_cycle_state(loop, params, regulation_target(self))
+    params = pid_cycle_params(loop)
+    cycle = pid_cycle_state(loop, params)
 
     _LOGGER.debug(
         "better_thermostat %s: Running PID calibration for %s",
@@ -1161,7 +1153,7 @@ def _compute_pid_balance(
             _pid_room_temperature,
             trv_state.current_temperature,
             self.temperature_slope,
-            bucket_key,
+            loop_key,
             inp_room_temperature_filtered=(
                 self.room_temperature_filtered
                 if _pid_room_temperature is self.room_temperature
@@ -1172,17 +1164,14 @@ def _compute_pid_balance(
             now=self.clock.monotonic(),
             learning_paused=self.learning_held,
         )
-        state_mgr.set_pid(loop_key, settle_pid_cycle(loop, bucket, cycle, params))
-        if params.auto_tune or _bucket_health != CalibratorHealth.HEALTHY:
-            state_mgr.set_pid(bucket_key, bucket)
+        state_mgr.set_pid(loop_key, settle_pid_cycle(loop, cycle))
+        state_mgr.reset_pid_states(pid_bucket_prefix(loop_key))
     except (ValueError, TypeError, ZeroDivisionError) as err:
         # A healed (sanitized) state must reach the store even when the
         # compute fails, otherwise the poisoned version stays on disk and
         # is re-healed every cycle.
-        if _loop_health != CalibratorHealth.HEALTHY:
+        if _pid_health != CalibratorHealth.HEALTHY:
             state_mgr.set_pid(loop_key, loop)
-        if _bucket_health != CalibratorHealth.HEALTHY:
-            state_mgr.set_pid(bucket_key, bucket)
         _LOGGER.debug(
             "better_thermostat %s: PID calibration compute failed for %s: %s",
             self.device_name,

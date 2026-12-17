@@ -188,7 +188,7 @@ class TestPIDStateDefaults:
         assert s.pid_integral == 0.0
         assert s.pid_last_meas is None
         assert s.auto_tune is None
-        assert s.last_delta_sign is None
+        assert s.last_error_sign is None
 
 
 class TestTpiStateDefaults:
@@ -243,7 +243,7 @@ class TestSerializeDeserializeRoundtrip:
     def test_pid_roundtrip(self):
         """PID state with int, bool, and float fields survives roundtrip."""
         original = RuntimeState()
-        pid = PIDState(pid_integral=1.5, auto_tune=True, last_delta_sign=-1)
+        pid = PIDState(pid_integral=1.5, last_error_sign=-1)
         original.pid["trv1"] = pid
 
         raw = _serialize(original)
@@ -251,8 +251,7 @@ class TestSerializeDeserializeRoundtrip:
 
         r_pid = restored.pid["trv1"]
         assert r_pid.pid_integral == 1.5
-        assert r_pid.auto_tune is True
-        assert r_pid.last_delta_sign == -1
+        assert r_pid.last_error_sign == -1
 
     def test_tpi_roundtrip(self):
         """TPI state survives roundtrip."""
@@ -504,10 +503,8 @@ class TestDeserializePidTypeCoercion:
 
     def test_int_field_from_float(self):
         """Float values in int fields are truncated to int."""
-        raw = {"last_delta_sign": -1.0, "last_error_sign": 1.9}
-        pid = deserialize_pid(raw)
-        assert pid.last_delta_sign == -1
-        assert pid.last_error_sign == 1
+        assert deserialize_pid({"last_error_sign": -1.0}).last_error_sign == -1
+        assert deserialize_pid({"last_error_sign": 1.9}).last_error_sign == 1
 
     def test_bool_field(self):
         """Integer value in auto_tune is coerced to bool."""
@@ -814,7 +811,7 @@ class TestStoredIntegerFields:
 
     def test_negative_sign_is_kept(self):
         """A direction is signed, so the count rule must not reach it."""
-        assert deserialize_pid({"last_delta_sign": -1}).last_delta_sign == -1
+        assert deserialize_pid({"last_error_sign": -1}).last_error_sign == -1
 
     def test_oversized_count_cannot_break_the_next_save(self):
         """A store number too wide for JSON must not disable persistence.
@@ -869,7 +866,7 @@ class TestNullableFieldSets:
         assert "gain_est" in _MPC_NULLABLE_FIELDS
         assert "last_percent" in _MPC_V2_NULLABLE_FIELDS
         assert "pid_kp" in _PID_NULLABLE_FIELDS
-        assert "last_delta_sign" in _PID_NULLABLE_FIELDS
+        assert "last_error_sign" in _PID_NULLABLE_FIELDS
         assert "last_percent" in _TPI_NULLABLE_FIELDS
 
     def test_fields_declared_without_none_are_not_nullable(self):
@@ -971,9 +968,9 @@ class TestStoredNulls:
         assert pid == PIDState()
 
     def test_pid_null_sign_field_is_restored(self):
-        """``last_delta_sign`` is typed ``int | None``, so its null is a value."""
-        pid = deserialize_pid({"last_delta_sign": None, "pid_integral": 2.0})
-        assert pid.last_delta_sign is None
+        """``last_error_sign`` is typed ``int | None``, so its null is a value."""
+        pid = deserialize_pid({"last_error_sign": None, "pid_integral": 2.0})
+        assert pid.last_error_sign is None
         assert pid.pid_integral == 2.0
 
     def test_tpi_null_timestamp_resets_the_entry(self):

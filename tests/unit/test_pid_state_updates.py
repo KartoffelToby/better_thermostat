@@ -18,7 +18,7 @@ from custom_components.better_thermostat.utils.calibration.pid import (
 )
 
 _PID_LOGGER = "custom_components.better_thermostat.utils.calibration.pid"
-_PARAMS = PIDParams(auto_tune=False, min_hold_time_s=0.0)
+_PARAMS = PIDParams(min_hold_time_s=0.0)
 
 
 class _RefusesSlopeWrite(PIDState):
@@ -141,7 +141,7 @@ class TestStandbyObservation:
 
     def test_derivative_on_error_takes_the_reading_unsmoothed(self):
         """With the D channel on the error, standby stores the reading as is."""
-        params = PIDParams(auto_tune=False, d_on_measurement=False)
+        params = PIDParams(d_on_measurement=False)
         state = PIDState(pid_last_meas=20.0, pid_last_time=900.0)
 
         observe_standby(params, state, 21.0, now=1000.0)
@@ -150,7 +150,7 @@ class TestStandbyObservation:
 
     def test_the_smoothing_factor_weights_the_new_reading(self):
         """A valid smoothing factor sets the weight of the new reading."""
-        params = PIDParams(auto_tune=False, d_smoothing_alpha=0.25)
+        params = PIDParams(d_smoothing_alpha=0.25)
         state = PIDState(pid_last_meas=20.0, pid_last_time=900.0)
 
         observe_standby(params, state, 21.0, now=900.0 + D_SMOOTHING_INTERVAL_S)
@@ -159,7 +159,7 @@ class TestStandbyObservation:
 
     def test_a_reading_a_second_later_moves_the_smoothed_value_a_second_s_worth(self):
         """The weight of a reading follows the time since the previous one."""
-        params = PIDParams(auto_tune=False, d_smoothing_alpha=0.5)
+        params = PIDParams(d_smoothing_alpha=0.5)
         state = PIDState(pid_last_meas=20.0, pid_last_time=900.0)
 
         observe_standby(params, state, 21.0, now=901.0)
@@ -169,25 +169,13 @@ class TestStandbyObservation:
 
     def test_a_reading_a_tenth_of_a_second_later_moves_it_a_tenth_s_worth(self):
         """An interval shorter than a second is not rounded up to one."""
-        params = PIDParams(auto_tune=False, d_smoothing_alpha=0.5)
+        params = PIDParams(d_smoothing_alpha=0.5)
         state = PIDState(pid_last_meas=20.0, pid_last_time=900.0)
 
         observe_standby(params, state, 21.0, now=900.1)
 
         weight = 1.0 - 0.5 ** (0.1 / D_SMOOTHING_INTERVAL_S)
         assert state.pid_last_meas == pytest.approx(20.0 + weight)
-
-    def test_standby_starts_auto_tuning_over(self):
-        """A side of the target seen before standby is no overshoot after it.
-
-        The tuning interval restarts as well, so a long standby does not
-        let the first cycle after it tune at once.
-        """
-        state = PIDState(pid_last_time=900.0, last_delta_sign=1, last_tune_ts=0.0)
-
-        observe_standby(_PARAMS, state, 21.0, now=86_400.0)
-
-        assert (state.last_delta_sign, state.last_tune_ts) == (None, 86_400.0)
 
 
 class TestDebugRecord:
@@ -199,7 +187,7 @@ class TestDebugRecord:
         The cycle still computes its output; only the debug record falls back
         to saying it could not be built.
         """
-        params = PIDParams(auto_tune=False, min_hold_time_s=float("inf"))
+        params = PIDParams(min_hold_time_s=float("inf"))
 
         percent, debug, state = _compute(params, PIDState())
 

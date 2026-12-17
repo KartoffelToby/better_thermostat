@@ -106,7 +106,7 @@ else is annunciation only:
 | Pathology | Reaction | Threshold anchor |
 |---|---|---|
 | Non-finite values in learned state | Discard state, relearn from live data | none needed (NaN/Inf) |
-| Runaway auto-tuned gains (PID) | Reset gains to defaults | configured gain ranges |
+| Stored gains out of range (PID) | Reset gains to defaults | configured gain ranges |
 | Wound-up integrator (PID) | Reset integrator | actuator-derived integrator limits |
 | Oscillating output | **Annunciate only** | ≥4 reversals between ≥20-point swings in the last 10 outputs |
 

@@ -172,8 +172,6 @@ def _populated_state() -> RuntimeState:
                 pid_ki=0.012,
                 pid_kd=1800.0,
                 auto_tune=True,
-                last_tune_ts=1700000013.0,
-                last_delta_sign=-1,
                 last_error_sign=1,
                 previous_abs_error=0.8,
                 last_abs_error=0.6,
@@ -259,6 +257,11 @@ _SECTIONS: list[tuple[type, type, Mapping[str, str]]] = [
     (RuntimeState, StoredRuntimeState, {}),
 ]
 
+# Stored keys no field holds: they keep a format an older release reads.
+_WRITE_ONLY_KEYS: Mapping[type, frozenset[str]] = {
+    PIDState: frozenset({"last_tune_ts", "last_delta_sign"})
+}
+
 
 @pytest.mark.parametrize(
     ("persisted", "stored", "renamed"),
@@ -274,6 +277,7 @@ def test_every_dataclass_field_has_exactly_one_stored_key(
     substituted, and every key is required.
     """
     expected = {renamed.get(f.name, f.name) for f in fields(persisted)}
+    expected |= _WRITE_ONLY_KEYS.get(persisted, frozenset())
     assert set(renamed) <= {f.name for f in fields(persisted)}
     assert stored.__required_keys__ == expected
     assert stored.__optional_keys__ == frozenset()
@@ -299,3 +303,15 @@ def test_each_writer_emits_exactly_its_stored_keys(
 ):
     """A writer produces every key of its on-disk shape and nothing else."""
     assert set(write()) == stored.__required_keys__
+
+
+def test_the_auto_tuning_flag_is_written_as_the_entry_holds_it():
+    """A loop entry writes its flag off; a bucket entry not carried over keeps its own."""
+    assert write_pid_state(PIDState(auto_tune=False))["auto_tune"] is False
+    assert write_pid_state(PIDState(auto_tune=True))["auto_tune"] is True
+
+
+def test_the_auto_tuning_keys_are_written_as_a_cycle_never_tuned():
+    """The two auto-tuning stamps no field holds go out at their resting values."""
+    written = write_pid_state(PIDState(pid_last_time=1700000012.0))
+    assert (written["last_tune_ts"], written["last_delta_sign"]) == (0.0, None)

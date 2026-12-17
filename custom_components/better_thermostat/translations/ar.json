@@ -315,7 +315,7 @@
       "fields": {
         "apply_pid_defaults": {
           "name": "تطبيق قيم PID الافتراضية بعد إعادة الضبط",
-          "description": "عند التفعيل، تُملأ فئات الهدف الحالية بمعاملات PID الافتراضية (kp/ki/kd). يمكنك تجاوز القيم الافتراضية أدناه."
+          "description": "عند التفعيل، تُضبط معاملات PID ‏(kp/ki/kd) لكل منظم حرارة على القيم الافتراضية بعد إعادة التعيين. يمكنك تجاوز القيم الافتراضية أدناه."
         },
         "defaults_kp": {
           "name": "قيمة kp الافتراضية",
@@ -628,12 +628,6 @@
       "release_trv_no_trv": {
         "name": "تحرير صمام TRV"
       },
-      "pid_auto_tune": {
-        "name": "ضبط PID التلقائي لـ {trv_name}"
-      },
-      "pid_auto_tune_no_trv": {
-        "name": "ضبط PID التلقائي"
-      },
       "child_lock": {
         "name": "قفل الأطفال في {trv_name}"
       },
@@ -872,9 +866,6 @@
     },
     "pid_state_not_ready": {
       "message": "لم يحمّل {device_name} حالته المُتعلَّمة بعد. حاول مجددًا بعد اكتمال بدء تشغيله."
-    },
-    "pid_defaults_without_target": {
-      "message": "ليس لدى {device_name} درجة حرارة مستهدفة لتطبيق قيم PID الافتراضية عليها. لم يُعَد ضبط أي شيء."
     },
     "pid_reset_failed": {
       "message": "تعذّرت إعادة ضبط ما تعلّمه PID في {device_name}. التفاصيل في السجل."

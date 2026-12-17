@@ -16,7 +16,7 @@ user inputs Home Assistant restores on its own sit outside that line.
 | Configuration (sensors, delays, tolerances) | set once at setup | config entry → `BtConfig` |
 | Live operating values (temperatures, computed setpoints, flags) | rebuilt per observation | `BtRuntime` + the regions |
 | Controller state (PID/MPC/TPI), thermal stats, filters | learned, persists | `StateManager` (HA Store) |
-| PID parameters and the PID auto-tune switch | persists | `StateManager` (HA Store), inside the PID controller state |
+| PID parameters | persists | `StateManager` (HA Store), inside the PID controller state |
 | Climate target and HVAC mode | persists | `RestoreEntity` (HA-owned) |
 | Release devices switch | persists | `RestoreEntity` of the climate entity, as its `devices_released` attribute, read before startup writes to any device |
 | Release switch of each TRV | persists | `RestoreEntity` of the climate entity, as its `released_trvs` attribute (a list of entity ids), read before startup writes to any device; a TRV no longer configured drops out |
@@ -47,10 +47,10 @@ only when the stop was shorter than the EMA's time constant. A filter
 stored without that time has an unknown age and is not restored; the
 first live reading seeds it.
 
-The PID parameter numbers and the PID auto-tune switch read their value
-from the PID controller state in the store and write changes back
-through it; they do not restore Home Assistant's last state, so their
-values come back once the climate entity has loaded the store.
+The PID parameter numbers read their value from the PID controller state
+in the store and write changes back through it; they do not restore Home
+Assistant's last state, so their values come back once the climate entity
+has loaded the store.
 
 `RestoreEntity` remains only for data Home Assistant owns itself:
 the climate entity's target/mode and the user inputs on the preset,

@@ -91,12 +91,6 @@
           "off": "mdi:account-lock-open"
         }
       },
-      "pid_auto_tune": {
-        "default": "mdi:magic-staff"
-      },
-      "pid_auto_tune_no_trv": {
-        "default": "mdi:magic-staff"
-      },
       "pause_learning": {
         "default": "mdi:school",
         "state": {

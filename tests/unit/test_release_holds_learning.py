@@ -30,10 +30,7 @@ from custom_components.better_thermostat.utils.calibration.mpc import build_mpc_
 from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
     compute as mpc_v2_compute,
 )
-from custom_components.better_thermostat.utils.calibration.pid import (
-    build_pid_key,
-    build_pid_loop_key,
-)
+from custom_components.better_thermostat.utils.calibration.pid import build_pid_loop_key
 from custom_components.better_thermostat.utils.const import CalibrationMode
 from custom_components.better_thermostat.utils.controlling import control_queue
 from tests.factories import RELEASE_SCOPES, trv_record
@@ -266,18 +263,17 @@ async def _release_for_a_while(
     "released", ["room", "trv", None], ids=["released", "trv_released", "controlled"]
 )
 @pytest.mark.asyncio
-async def test_the_take_back_cycle_neither_integrates_nor_tunes_the_pid(released):
+async def test_the_take_back_cycle_does_not_integrate_the_pid(released):
     """The PID cycle after a take-back adds nothing for the time released.
 
     The counterpart runs the same cycle after the same time under control,
-    where it integrates the error and stores what it tuned.
+    where it integrates the error.
     """
     bt = _make_releasable(_pid_bt(paused=False))
     loop_key = build_pid_loop_key(bt, ENTITY_ID)
     store = bt.state_mgr.state.pid
     _compute_pid_balance(bt, ENTITY_ID)
     integral = store[loop_key].pid_integral
-    bucket = store.get(build_pid_key(bt, ENTITY_ID))
 
     if released:
         await _release_for_a_while(bt, bt.clock.advance, released)
@@ -286,10 +282,7 @@ async def test_the_take_back_cycle_neither_integrates_nor_tunes_the_pid(released
     percent, _ = _compute_pid_balance(bt, ENTITY_ID)
 
     assert percent is not None and percent > 0
-    learned = (store[loop_key].pid_integral, store.get(build_pid_key(bt, ENTITY_ID)))
-    assert (learned == (integral, bucket)) is (released is not None)
-    if released:
-        assert store[loop_key].last_tune_ts == bt.clock.monotonic()
+    assert (store[loop_key].pid_integral == integral) is (released is not None)
 
 
 @pytest.mark.parametrize(

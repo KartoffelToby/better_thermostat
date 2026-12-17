@@ -38,9 +38,9 @@ from custom_components.better_thermostat.sensor import (
     _BtSensorBase,
     _BtSimpleAttributeSensor,
     _cleanup_pid_number_entities,
-    _cleanup_pid_switch_entities,
     _cleanup_preset_number_entities,
     _cleanup_stale_algorithm_entities,
+    _cleanup_trv_switch_entities,
     _debug_number,
     _get_active_algorithms,
     _get_filtered_temperature,
@@ -1549,35 +1549,12 @@ class TestCleanupPidNumberEntities:
 
 
 # ===========================================================================
-# 13. _cleanup_pid_switch_entities
+# 13. _cleanup_trv_switch_entities
 # ===========================================================================
 
 
-class TestCleanupPidSwitchEntities:
-    """Tests for _cleanup_pid_switch_entities."""
-
-    @pytest.mark.asyncio
-    async def test_removes_pid_autotune_for_non_pid_trv(self):
-        """Removes pid autotune for non pid trv."""
-        tracked = TrackedEntities()
-        reg = _make_entity_registry()
-        reg.async_get_entity_id.return_value = "switch.pid_auto_tune"
-
-        tracked.switches = {
-            "uid_autotune": SwitchRef("trv_1", SwitchKind.PID_AUTO_TUNE)
-        }
-        bt = _make_bt_climate(
-            real_trvs={
-                "trv_1": trv_record(
-                    entity_id="trv_1",
-                    advanced={CONF_CALIBRATION_MODE: CalibrationMode.DEFAULT},
-                )
-            }
-        )
-        await _cleanup_pid_switch_entities(
-            hass=MagicMock(), entity_registry=reg, tracked=tracked, bt_climate=bt
-        )
-        reg.async_remove.assert_called_once()
+class TestCleanupTrvSwitchEntities:
+    """Tests for _cleanup_trv_switch_entities."""
 
     @pytest.mark.asyncio
     async def test_removes_child_lock_for_removed_trv(self):
@@ -1595,7 +1572,7 @@ class TestCleanupPidSwitchEntities:
                 )
             }
         )
-        await _cleanup_pid_switch_entities(
+        await _cleanup_trv_switch_entities(
             hass=MagicMock(), entity_registry=reg, tracked=tracked, bt_climate=bt
         )
         reg.async_remove.assert_called_once()
@@ -1618,7 +1595,7 @@ class TestCleanupPidSwitchEntities:
                 )
             }
         )
-        await _cleanup_pid_switch_entities(
+        await _cleanup_trv_switch_entities(
             hass=MagicMock(), entity_registry=reg, tracked=tracked, bt_climate=bt
         )
         assert reg.async_remove.called is removed
@@ -1637,7 +1614,7 @@ class TestCleanupPidSwitchEntities:
                 )
             }
         )
-        await _cleanup_pid_switch_entities(
+        await _cleanup_trv_switch_entities(
             hass=MagicMock(), entity_registry=reg, tracked=tracked, bt_climate=bt
         )
         reg.async_remove.assert_not_called()
@@ -1655,17 +1632,13 @@ class TestCleanupPidSwitchEntities:
                 )
             }
         )
-        await _cleanup_pid_switch_entities(
+        await _cleanup_trv_switch_entities(
             hass=MagicMock(), entity_registry=reg, tracked=tracked, bt_climate=bt
         )
         tracked_switches = tracked.switches
-        # Should have pid_auto_tune + child_lock + release for trv_1
+        # A PID TRV has the child lock and release switches, as every TRV has
         kinds = {v.kind for v in tracked_switches.values() if v.trv == "trv_1"}
-        assert kinds == {
-            SwitchKind.PID_AUTO_TUNE,
-            SwitchKind.CHILD_LOCK,
-            SwitchKind.RELEASE_TRV,
-        }
+        assert kinds == {SwitchKind.CHILD_LOCK, SwitchKind.RELEASE_TRV}
 
     @pytest.mark.asyncio
     async def test_child_lock_for_no_real_trvs(self):
@@ -1676,7 +1649,7 @@ class TestCleanupPidSwitchEntities:
 
         tracked.switches = {"uid_lock": SwitchRef("trv_1", SwitchKind.CHILD_LOCK)}
         bt = _make_bt_climate(real_trvs=None)
-        await _cleanup_pid_switch_entities(
+        await _cleanup_trv_switch_entities(
             hass=MagicMock(), entity_registry=reg, tracked=tracked, bt_climate=bt
         )
         reg.async_remove.assert_called_once()

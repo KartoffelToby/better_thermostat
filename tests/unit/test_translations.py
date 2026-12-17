@@ -16,7 +16,7 @@ import yaml
 
 from custom_components.better_thermostat.climate import BetterThermostat
 from custom_components.better_thermostat.core.desired import HeatingBlock
-from custom_components.better_thermostat.utils.calibration.pid import PIDParams
+from custom_components.better_thermostat.utils.calibration.pid import PID_GAIN_LIMITS
 from custom_components.better_thermostat.utils.const import (
     ATTR_STATE_ACTIVE_OVERRIDES,
     ATTR_STATE_HEATING_BLOCKED_BY,
@@ -81,8 +81,6 @@ ENTITY_TRANSLATION_KEYS = {
         "release_devices",
         "release_trv",
         "release_trv_no_trv",
-        "pid_auto_tune",
-        "pid_auto_tune_no_trv",
         "child_lock",
         "child_lock_no_trv",
         "pause_learning",
@@ -590,16 +588,18 @@ def test_option_help_text_explains_every_option(
     )
 
 
-def test_reset_pid_learnings_gain_selectors_reach_the_pid_limits():
-    """The action UI accepts every gain the PID controller can learn."""
+def test_reset_pid_learnings_gain_selectors_stay_within_the_pid_limits():
+    """The action UI offers only gains the store keeps as set.
+
+    A gain outside the limits is read as a poisoned state and goes back to
+    its default.
+    """
     services = yaml.safe_load((COMPONENT / "services.yaml").read_text(encoding="utf-8"))
     fields = services["reset_pid_learnings"]["fields"]
-    limits = PIDParams()
 
-    for gain in ("kp", "ki", "kd"):
+    for gain, (low, high) in PID_GAIN_LIMITS.items():
         number = fields[f"defaults_{gain}"]["selector"]["number"]
-        assert number["min"] <= getattr(limits, f"{gain}_min")
-        assert number["max"] >= getattr(limits, f"{gain}_max"), gain
+        assert low <= number["min"] <= number["max"] <= high, gain
 
 
 @pytest.mark.parametrize("lang", ALL_LANGUAGES)
