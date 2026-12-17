@@ -6,6 +6,15 @@ slug: calibration_algorithms
 
 When configuring a radiator valve in Better Thermostat (Screen 2), you make **two separate choices** whose names sound similar:
 
+The **Target Offset** number shifts the heating target used internally without
+changing the displayed target or stored presets. For example, a target of
+19 °C with an offset of +0.5 °C regulates toward 19.5 °C. The setting restores
+after a restart and accepts differences from -10 to +10 °C (or -18 to +18 °F).
+The effective target remains subject to each device's supported range. In a
+room with cooling, the effective target stops one step below the cooling target,
+which the offset never changes. The `target_offset` and `regulation_target_temp`
+attributes publish the offset and the effective target in °C.
+
 1. **`Calibration mode` (The Control Brain):** *How much heat does the room need right now?* (8 algorithms to choose from)
 2. **`Calibration type` (The Hardware Channel):** *How should Better Thermostat transmit that heat demand to your specific TRV?* (3 hardware methods)
 
@@ -139,10 +148,10 @@ Still unsure? Run the **[Interactive Configurator](/setup/configurator/)** for a
 
 ---
 
-### 2. `TPI Controller` *(Time-Proportional-Integral)*
+### 2. `TPI Controller` *(Time Proportional Integral)*
 
 - **In plain English:**
-  TPI (Time Proportional Integral) turns the distance from your target (plus, when an outdoor temperature is available, the difference between target and outdoor temperature) into a duty cycle between 0 and 100 %. Better Thermostat uses that duty cycle as a steady valve opening: at 60 % demand the valve is held 60 % open.
+  TPI (Time Proportional Integral) turns the distance from your target (plus, when an outdoor temperature is available, the difference between target and outdoor temperature) into a duty cycle between 0 and 100 %. Better Thermostat uses that duty cycle as a steady valve opening: at 60 % demand the valve is held 60 % open. Despite its name, the controller has no integral term: the opening follows the current gap alone, so it acts as a proportional controller with a fixed gain.
 - **Important clarification (no noisy on/off clicking!):** Classic electric TPI thermostats click a relay 100 % ON and 0 % OFF every few minutes. **Better Thermostat does NOT pulse your radiator valve open and shut.** Instead, it holds TPI's calculated percentage as a **steady proportional valve opening**, saving motor gears and batteries.
 - **How it works (concrete numbers):**
   TPI combines `60 %` per `°C` of indoor temperature gap (`coef_int = 0.6`) with `1 %` per `°C` of indoor-to-outdoor temperature difference (`coef_ext = 0.01`).
@@ -152,11 +161,12 @@ Still unsure? Run the **[Interactive Configurator](/setup/configurator/)** for a
   |---|---|---|---|
   | **`19.5 °C`** | `1.5 °C` too cold | **`100 %`** (`90 % + 16 %`, capped) | Full heat-up power |
   | **`20.5 °C`** | `0.5 °C` below target | **`46 %`** (`30 % + 16 %`) | Gently throttles down *before* hitting `21.0 °C` |
-  | **`21.0 °C`** | `0.0 °C` (right on target!) | **`16 %`** (`0 % + 16 %`) | Holds a tiny steady trickle matching heat escaping outdoors—no sawtooth cycling. Note that at target the room's `hvac_action` is `idle`, so if your boiler is switched off whenever no room reports heating, this `16 %` request receives no hot water. |
+  | **`21.0 °C`** | `0.0 °C` (right on target!) | **`16 %`** (`0 % + 16 %`) | Holds a small steady opening for the heat escaping outdoors. Note that at target the room's `hvac_action` is `idle`, so if your boiler is switched off whenever no room reports heating, this `16 %` request receives no hot water. |
   | **`21.3 °C`** | `0.3 °C` above target | **`0 %`** | Shuts completely if sunlight or body heat warms the room |
 
   *(Without an outdoor sensor or weather entity, TPI still works great using just the `60 %` per `°C` indoor term, closing to `0 %` at `21.0 °C`.)*
-- **Best for:** Bedrooms (ultra-quiet), well-insulated modern homes, rooms with 2+ radiators, and any room that overshoots with `(AI) Time Based` or `Aggressive`.
+- **Limits:** The two coefficients are fixed. In a room that heats up quickly, for example by `0.8 °C` in `20–30` minutes, the `60 %` per `°C` gain and the cut to `0 %` at `0.3 °C` above target can make the room swing around its target. For such a room, use `MPC v2` with the room size `Small` on a `Direct Valve Based` TRV, and `(AI) Time Based` on an `Offset Based` or `Target Temperature Based` TRV, whose setpoint grid rounds MPC v2's fine adjustments away.
+- **Best for:** Bedrooms (ultra-quiet), well-insulated modern homes, rooms with 2+ radiators, and rooms that heat up slowly or moderately and overshoot with `(AI) Time Based` or `Aggressive`.
 
 ---
 
