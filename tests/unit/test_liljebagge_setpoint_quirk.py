@@ -122,6 +122,16 @@ def _at(seconds: float):
     return patch.object(LILJEBAGGE_MODULE, "monotonic", return_value=seconds)
 
 
+def _sent(bt: ThermostatStandIn, *, at: float, temperature: float) -> float:
+    """Run the quirk at monotonic time ``at`` and send the setpoint it returns."""
+    with _at(at):
+        setpoint = LILJEBAGGE.fix_target_temperature_calibration(
+            bt, ENTITY_ID, temperature
+        )
+    bt.real_trvs[ENTITY_ID].commanded_setpoint = setpoint
+    return setpoint
+
+
 def _cycle(bt: ThermostatStandIn, *, at: float, percent: float = 0.0) -> float | None:
     """Run one setpoint calibration at monotonic time ``at``."""
     with _at(at), _controller_reports(percent):
@@ -179,16 +189,11 @@ def test_the_setpoint_stays_put_while_the_heat_demand_changes(mode):
 def test_a_close_shortly_after_heat_started_waits_while_the_room_is_below_target():
     """A demand that drops out for a moment does not move the motor twice."""
     bt = _make_bt()
-    with _at(1000.0):
-        assert LILJEBAGGE.fix_target_temperature_calibration(
-            bt, ENTITY_ID, 22.0
-        ) == pytest.approx(HIGHEST)
+    assert _sent(bt, at=1000.0, temperature=22.0) == pytest.approx(HIGHEST)
 
     bt.room_temperature = 20.8
-    with _at(1100.0):
-        held = LILJEBAGGE.fix_target_temperature_calibration(bt, ENTITY_ID, 19.0)
-    with _at(1000.0 + MIN_STATE_HOLD_SECONDS):
-        released = LILJEBAGGE.fix_target_temperature_calibration(bt, ENTITY_ID, 19.0)
+    held = _sent(bt, at=1100.0, temperature=19.0)
+    released = _sent(bt, at=1000.0 + MIN_STATE_HOLD_SECONDS, temperature=19.0)
 
     assert held == pytest.approx(HIGHEST)
     assert released == pytest.approx(LOWEST)
@@ -197,12 +202,10 @@ def test_a_close_shortly_after_heat_started_waits_while_the_room_is_below_target
 def test_a_room_at_its_target_closes_the_valve_at_once():
     """Reaching the target ends the heating hold so the room does not overheat."""
     bt = _make_bt()
-    with _at(1000.0):
-        LILJEBAGGE.fix_target_temperature_calibration(bt, ENTITY_ID, 22.0)
+    _sent(bt, at=1000.0, temperature=22.0)
 
     bt.room_temperature = TARGET
-    with _at(1060.0):
-        setpoint = LILJEBAGGE.fix_target_temperature_calibration(bt, ENTITY_ID, 19.0)
+    setpoint = _sent(bt, at=1060.0, temperature=19.0)
 
     assert setpoint == pytest.approx(LOWEST)
 
@@ -224,12 +227,10 @@ def test_the_hold_ends_at_the_target_shifted_by_the_offset(
     """The target the room has to reach is the one the offset regulates to."""
     bt = _make_bt()
     bt.target_offset = target_offset
-    with _at(1000.0):
-        LILJEBAGGE.fix_target_temperature_calibration(bt, ENTITY_ID, 22.0)
+    _sent(bt, at=1000.0, temperature=22.0)
 
     bt.room_temperature = TARGET + room_offset
-    with _at(1060.0):
-        setpoint = LILJEBAGGE.fix_target_temperature_calibration(bt, ENTITY_ID, 19.0)
+    setpoint = _sent(bt, at=1060.0, temperature=19.0)
 
     assert setpoint == pytest.approx(LOWEST if closes_at_once else HIGHEST)
 
@@ -237,16 +238,11 @@ def test_the_hold_ends_at_the_target_shifted_by_the_offset(
 def test_heat_shortly_after_a_close_waits_for_the_hold():
     """A demand that comes back at once does not reopen the valve straight away."""
     bt = _make_bt(room_temperature=WARM_ROOM)
-    with _at(1000.0):
-        assert LILJEBAGGE.fix_target_temperature_calibration(
-            bt, ENTITY_ID, 19.0
-        ) == pytest.approx(LOWEST)
+    assert _sent(bt, at=1000.0, temperature=19.0) == pytest.approx(LOWEST)
 
     bt.room_temperature = 20.5
-    with _at(1100.0):
-        held = LILJEBAGGE.fix_target_temperature_calibration(bt, ENTITY_ID, 22.0)
-    with _at(1000.0 + MIN_STATE_HOLD_SECONDS):
-        released = LILJEBAGGE.fix_target_temperature_calibration(bt, ENTITY_ID, 22.0)
+    held = _sent(bt, at=1100.0, temperature=22.0)
+    released = _sent(bt, at=1000.0 + MIN_STATE_HOLD_SECONDS, temperature=22.0)
 
     assert held == pytest.approx(LOWEST)
     assert released == pytest.approx(HIGHEST)
@@ -256,7 +252,48 @@ def test_without_a_trv_reading_the_setpoint_passes_through():
     """Without the head's reading there is no demand to read; nothing is changed."""
     bt = _make_bt(trv_temperature=None)
 
-    with _at(1000.0):
-        setpoint = LILJEBAGGE.fix_target_temperature_calibration(bt, ENTITY_ID, 22.5)
+    setpoint = _sent(bt, at=1000.0, temperature=22.5)
 
     assert setpoint == pytest.approx(22.5)
+
+
+def test_a_close_computed_but_not_sent_holds_nothing():
+    """A cycle that sends no setpoint, as one in OFF, starts no hold.
+
+    The head still holds the heating setpoint, so heat asked for right after
+    is that setpoint and no motor move.
+    """
+    bt = _make_bt(room_temperature=WARM_ROOM)
+    _sent(bt, at=0.0, temperature=22.0)
+    with _at(1000.0):
+        LILJEBAGGE.fix_target_temperature_calibration(bt, ENTITY_ID, 19.0)
+
+    bt.room_temperature = 20.5
+    setpoint = _sent(bt, at=1100.0, temperature=24.0)
+
+    assert setpoint == pytest.approx(HIGHEST)
+
+
+def test_heat_computed_but_not_sent_holds_nothing():
+    """A heating setpoint the cycle did not send does not keep the head open later."""
+    bt = _make_bt()
+    _sent(bt, at=0.0, temperature=19.0)
+    with _at(1000.0):
+        LILJEBAGGE.fix_target_temperature_calibration(bt, ENTITY_ID, 22.0)
+
+    setpoint = _sent(bt, at=1100.0, temperature=19.0)
+
+    assert setpoint == pytest.approx(LOWEST)
+
+
+def test_a_take_back_ends_the_hold_of_the_ownership_before():
+    """A TRV taken back is driven by the demand of now, not by an earlier close."""
+    bt = _make_bt(room_temperature=WARM_ROOM)
+    _sent(bt, at=1000.0, temperature=19.0)
+    trv = bt.real_trvs[ENTITY_ID]
+    trv.handovers += 2
+
+    bt.room_temperature = COLD_ROOM
+    setpoint = _sent(bt, at=1100.0, temperature=24.0)
+
+    assert setpoint == pytest.approx(HIGHEST)

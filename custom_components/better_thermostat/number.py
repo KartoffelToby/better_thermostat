@@ -20,7 +20,7 @@ from homeassistant.components.climate.const import (
 )
 from homeassistant.components.number import NumberDeviceClass, NumberEntity, NumberMode
 from homeassistant.const import EntityCategory, Platform, UnitOfTemperature
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -320,10 +320,14 @@ class BetterThermostatTargetOffsetNumber(
     @override
     async def async_set_native_value(self, value: float) -> None:
         """Set the offset and request a new control cycle."""
-        self._apply_offset(value / self._per_kelvin)
+        self._apply_offset(value / self._per_kelvin, origin=call_context(self))
 
-    def _apply_offset(self, value: float) -> None:
-        """Apply a finite, in-range offset in kelvin."""
+    def _apply_offset(self, value: float, *, origin: Context | None = None) -> None:
+        """Apply a finite, in-range offset in kelvin.
+
+        ``origin`` is the call that sets it, which the control cycle the
+        offset asks for answers; a restored offset answers none.
+        """
         if not _is_usable_setting(self._bt_climate, value, "target offset"):
             return
         if not -10.0 <= value <= 10.0:
@@ -337,7 +341,7 @@ class BetterThermostatTargetOffsetNumber(
             not self._bt_climate.startup_running
             and self._bt_climate.bt_hvac_mode != HVACMode.OFF
         ):
-            request_control_cycle(self._bt_climate)
+            request_control_cycle(self._bt_climate, origin=origin)
         self.async_write_ha_state()
         self._bt_climate.async_write_ha_state()
 

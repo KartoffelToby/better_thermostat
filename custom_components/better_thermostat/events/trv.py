@@ -11,6 +11,7 @@ import asyncio
 from dataclasses import replace
 from datetime import datetime
 import logging
+import math
 from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 from homeassistant.components.climate.const import HVACMode
@@ -52,7 +53,6 @@ from custom_components.better_thermostat.utils.helpers import (
     cooler_send_cache,
     cooling_owns_dual_role_device,
     cooling_owns_dual_role_report,
-    cooling_target_cap,
     defers_to_bound_sensor,
     device_offers_mode,
     device_released,
@@ -640,7 +640,9 @@ def _read_internal_temperature_later(
         )
         trv.current_temperature = _reading
         trv.last_internal_sensor_change = dt_util.now()
-        request_control_cycle(self)
+        # The reading is the one the state carries, so the cycle answers
+        # that state's report as it would have answered it on arrival.
+        request_control_cycle(self, origin=None if _state is None else _state.context)
 
     def _release_unstarted(_task: asyncio.Task[object]) -> None:
         if not started:
@@ -654,6 +656,46 @@ def _read_internal_temperature_later(
         trv.internal_reread_pending = False
         return
     task.add_done_callback(_release_unstarted)
+
+
+def _decode_offset_turn(
+    self: BetterThermostat, reported: float, commanded: float
+) -> float:
+    """Return the heating target a turn of a TRV driven with the target offset names.
+
+    The device holds the target plus the offset, so the offset comes off a
+    setpoint turned on it. The room's range and the cooling cap can hold
+    the shifted target short of the full offset, and a turn from there
+    decoded by the full offset can land on the far side of the target it
+    turned from: up from a target of 29 °C written as 30 °C with an offset
+    of +3 K decodes 30.5 °C as 27.5 °C. A turn that would so reverse is
+    taken as the same turn of the target, by the distance the knob moved
+    from what was written.
+
+    Parameters
+    ----------
+    self : BetterThermostat
+        The thermostat the TRV belongs to.
+    reported : float
+        The setpoint the TRV reports, in °C.
+    commanded : float
+        The setpoint last written to the TRV, in °C.
+
+    Returns
+    -------
+    float
+        The heating target the turn names, in °C, before the room's range
+        is applied.
+    """
+    target_offset = target_offset_of(self)
+    decoded = reported - target_offset
+    target = self.heat_target_temperature
+    if math.isclose(regulation_target(self) - target, target_offset, abs_tol=1e-9):
+        return decoded
+    turned = reported - commanded
+    if (turned > 0 and decoded < target) or (turned < 0 and decoded > target):
+        return target + turned
+    return decoded
 
 
 def _report_origin(self: BetterThermostat, context: Context) -> Context | None:
@@ -1254,22 +1296,13 @@ async def trigger_trv_change(
                 _raw_heating_setpoint, trv.confirmed_write_id
             )
         if _accept_user_setpoint:
-            _reported_display_target = _raw_heating_setpoint - target_offset
-            _cooling_cap = cooling_target_cap(self)
-            if (
-                target_offset
-                and not _cooling_owns
-                and _cooling_cap is not None
-                and self.heat_target_temperature + target_offset > _cooling_cap
-                and trv.commanded_setpoint is not None
-                and _raw_heating_setpoint > trv.commanded_setpoint
-            ):
-                # The cooling cap holds the written target below what the offset
-                # alone would give, so a turn up must not decode below the
-                # target it turned up from.
-                _reported_display_target = max(
-                    self.heat_target_temperature, _reported_display_target
+            _reported_display_target = (
+                _raw_heating_setpoint - target_offset
+                if _cooling_owns or trv.commanded_setpoint is None
+                else _decode_offset_turn(
+                    self, _raw_heating_setpoint, trv.commanded_setpoint
                 )
+            )
             _bounded_heating_setpoint = (
                 self._bound_target_to_range(_reported_display_target)
                 if target_offset and not _cooling_owns
