@@ -207,6 +207,33 @@ def test_a_room_at_its_target_closes_the_valve_at_once():
     assert setpoint == pytest.approx(LOWEST)
 
 
+@pytest.mark.parametrize(
+    ("target_offset", "room_offset", "closes_at_once"),
+    [
+        # +2: the room at the unshifted target is still 2 K below the one
+        # Better Thermostat heats to.
+        (2.0, 0.0, False),
+        (2.0, 2.0, True),
+        # -2: the room 2 K below the unshifted target has reached it.
+        (-2.0, -2.0, True),
+    ],
+)
+def test_the_hold_ends_at_the_target_shifted_by_the_offset(
+    target_offset, room_offset, closes_at_once
+):
+    """The target the room has to reach is the one the offset regulates to."""
+    bt = _make_bt()
+    bt.target_offset = target_offset
+    with _at(1000.0):
+        LILJEBAGGE.fix_target_temperature_calibration(bt, ENTITY_ID, 22.0)
+
+    bt.room_temperature = TARGET + room_offset
+    with _at(1060.0):
+        setpoint = LILJEBAGGE.fix_target_temperature_calibration(bt, ENTITY_ID, 19.0)
+
+    assert setpoint == pytest.approx(LOWEST if closes_at_once else HIGHEST)
+
+
 def test_heat_shortly_after_a_close_waits_for_the_hold():
     """A demand that comes back at once does not reopen the valve straight away."""
     bt = _make_bt(room_temperature=WARM_ROOM)

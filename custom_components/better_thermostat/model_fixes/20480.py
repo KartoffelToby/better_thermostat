@@ -71,6 +71,7 @@ from custom_components.better_thermostat.model_fixes.types import (
     ModelQuirks,
     RegistryHost,
 )
+from custom_components.better_thermostat.utils.helpers import regulation_target
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -112,7 +113,7 @@ def calibration_offset_ignored(self: RegistryHost, entity_id: str) -> bool:
 def _room_reached_target(self: ModelFixHost) -> bool:
     """Whether the room is at or above the target Better Thermostat heats to."""
     room = self.room_temperature
-    return room is not None and room >= self.heat_target_temperature
+    return room is not None and room >= regulation_target(self)
 
 
 def _heating_state(self: ModelFixHost, entity_id: str, heat_wanted: bool) -> bool:

@@ -140,6 +140,7 @@ from custom_components.better_thermostat.utils.helpers import (
     on_cooler_grid,
     read_bound_celsius,
     read_setpoint_celsius,
+    regulation_target,
     setpoint_echo_window,
     settle_cooler_reading,
     state_is_assumed,
@@ -505,8 +506,9 @@ def _heating_rests_dual_role_device(self: BetterThermostat, entity_id: str) -> b
     needs no heat, the heating channel therefore switches the device off, as
     the cooling channel switches a cooler of its own off.
 
-    Heating starts below the heating target minus the tolerance, the edge the
-    room's heating action uses. Once the heating channel has switched the
+    Heating starts below the regulation target, the heating target shifted by
+    the target offset, minus the tolerance, the edge the room's heating action
+    uses. Once the heating channel has switched the
     device into a heating mode it stays there until the room is back at the
     target; a tolerance narrower than COOLER_MODE_HYSTERESIS_K takes the
     missing width from above the target, so a device whose own thermostat
@@ -529,7 +531,7 @@ def _heating_rests_dual_role_device(self: BetterThermostat, entity_id: str) -> b
     room_temperature = effective_room_temperature(self)
     if room_temperature is None:
         return False
-    heat_target_temperature = self.heat_target_temperature
+    heat_target_temperature = regulation_target(self)
     tolerance = max(0.0, self.tolerance)
     last_mode = self.real_trvs[entity_id].last_hvac_mode
     if last_mode not in (None, HVACMode.OFF, HVACMode.COOL):
