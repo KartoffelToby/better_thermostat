@@ -708,15 +708,15 @@ def _get_valve_control(
 ) -> tuple[ValveCommand | None, str | None]:
     """Determine valve control settings from the intent, boost or calibration.
 
-    ``hvac_mode`` is the kernel's intended mode for the TRV. An OFF intent
-    (BT off, an open window or door, no call for heat) closes the valve
-    wherever BT drives it, under a calibration mode that writes the valve
-    or under boost: the controllers publish no valve command then, so the
-    valve would otherwise stay at its last opening. A valve-only device
-    closes for an incompatible stored calibration mode and uses a fixed
-    emergency opening in HOLD, since it has no thermostat to take over.
-    Other devices keep their existing behaviour when the mode produces no
-    valve output.
+    BT drives the valve only under a calibration mode that computes a valve
+    opening. Under a mode that only sends setpoints, nothing writes the
+    valve again later, so any write, a boost opening or an OFF close, would
+    stay for good; such a TRV heats by setpoint, boost included. Where BT
+    drives the valve, an OFF intent (``hvac_mode``: BT off, an open window
+    or door, no call for heat) closes it, since the controllers publish no
+    valve command then. A valve-only device closes for an incompatible
+    stored calibration mode and uses a fixed emergency opening in HOLD,
+    since it has no thermostat to take over.
 
     Returns a tuple of (valve_command, source_name).
     Returns (None, None) if no valve control should be applied.
@@ -732,11 +732,11 @@ def _get_valve_control(
         # Stored configurations may predate the form validation. Neither
         # boost nor an OFF intent may leave an invalid controller's valve open.
         return {"valve_percent": 0, "apply_valve": True}, "invalid_calibration_mode"
+    if calibration_mode not in VALVE_CALIBRATION_MODES:
+        return None, None
 
     if hvac_mode == HvacMode.OFF:
-        if calibration_mode in VALVE_CALIBRATION_MODES or is_boost_heating(snapshot):
-            return {"valve_percent": 0, "apply_valve": True}, "hvac_off"
-        return None, None
+        return {"valve_percent": 0, "apply_valve": True}, "hvac_off"
 
     if valve_only and self.kernel_state.control_mode.mode == ControlMode.HOLD:
         return {
@@ -759,7 +759,6 @@ def _get_valve_control(
         cal_bal is not None
         and cal_bal.get("apply_valve")
         and cal_bal.get("valve_percent") is not None
-        and calibration_mode in VALVE_CALIBRATION_MODES
     ):
         return cal_bal, calibration_mode.value
 
@@ -3119,8 +3118,9 @@ async def control_trv(
             _advanced = self.real_trvs[entity_id].advanced
             _calibration_mode = configured_calibration_mode(_advanced)
             _calibration_output = configured_calibration_output(_advanced)
-            # Pair the forced 100 % valve with a max-temperature setpoint so the TRV
-            # firmware does not fight the valve command.
+            # Boost sends the max-temperature setpoint: it pairs with the forced
+            # valve opening under a valve mode, so the TRV firmware does not fight
+            # it, and it is the boost itself under a mode that only sends setpoints.
             if (
                 is_boost_heating(snapshot)
                 and _calibration_output == CalibrationOutput.DIRECT_VALVE_BASED
