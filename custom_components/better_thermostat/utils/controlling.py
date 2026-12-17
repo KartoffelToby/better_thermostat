@@ -13,8 +13,10 @@ import math
 from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
 
 from homeassistant.components.climate.const import (
+    ATTR_HVAC_ACTION,
     ATTR_MAX_TEMP,
     ATTR_MIN_TEMP,
+    HVACAction,
     HVACMode,
 )
 from homeassistant.const import (
@@ -372,14 +374,15 @@ def _mode_write_wait_remaining(
 
     A mode other than the one last written goes out at once, and so does the
     first write after the device was seen holding the mode and left it again,
-    on a HomematicIP head for the OFF of an open window or door only (see
+    on a HomematicIP head for a ``suppressed`` OFF only (see
     :func:`_mode_write_repeats`).
     Writing again a mode the device has not been seen taking waits for the
-    mode channel's interval. ``suppressed`` marks the OFF of an open window
-    or door, which waits the normal write interval on a HomematicIP head too,
-    so the head does not heat into the open window for its whole interval.
-    Each further write of a run waits longer than the one before, up to the
-    channel's interval.
+    mode channel's interval. ``suppressed`` marks the OFF of an open window,
+    door or no call for heat that keeps the normal pace (see
+    :func:`_suppression_off_keeps_normal_pace`): it waits the normal write
+    interval on a HomematicIP head too, so the head does not heat into the
+    open window for its whole interval. Each further write of a run waits
+    longer than the one before, up to the channel's interval.
     """
     last_write = trv.last_write_monotonic.get("mode")
     if last_write is None or mode != trv.mode_write_run_mode:
@@ -505,6 +508,34 @@ def _mode_write_repeats(trv: Trv, mode: str) -> bool:
     if mode == trv.last_hvac_mode_sent:
         return True
     return mode == trv.last_hvac_mode and advanced_flag(trv.advanced, CONF_HOMEMATICIP)
+
+
+def _suppression_off_keeps_normal_pace(
+    self: BetterThermostat, trv: Trv, mode: str, state: State
+) -> bool:
+    """Whether the OFF of an open window, door or no call for heat repeats at the normal pace.
+
+    It does on every head that is not HomematicIP. On a HomematicIP head it
+    does while the head has not been seen taking the OFF last sent, and
+    while the head's current report shows it able to heat: a setpoint above
+    the head's minimum, or the head saying it is heating. Such a head heats
+    into the open window, whether it never got the OFF or was switched back
+    on the device, so it is not left alone for the head's whole interval.
+    A head that took the OFF and dropped back to heating mode at its
+    minimum without heating waits for the head's interval instead, so a
+    head that keeps dropping back is not written every few seconds on the
+    access point's duty cycle.
+    """
+    if not advanced_flag(trv.advanced, CONF_HOMEMATICIP):
+        return True
+    if mode == trv.last_hvac_mode_sent:
+        return True
+    if state.attributes.get(ATTR_HVAC_ACTION) == HVACAction.HEATING:
+        return True
+    setpoints = get_current_set_temperatures(self, state, "controlling()")
+    if trv.min_temp is None or not setpoints:
+        return True
+    return max(setpoints) > trv.min_temp + _reconcile_tolerance(self, state)
 
 
 def _budget_open(
@@ -3536,16 +3567,21 @@ async def control_trv(
                 # refuses it or stays off it is not written on every cycle. A
                 # different mode goes out at once, a switch to OFF included,
                 # and so does a mode the device took and left again, once,
-                # on a HomematicIP head only the OFF of an open window or
-                # door: a device that keeps leaving it is written it again at
-                # a slowing pace (see _mode_write_wait_remaining).
+                # on a HomematicIP head only the OFF of an open window, door
+                # or no call for heat while the head has not been seen taking
+                # it or its report shows it able to heat: a device that keeps
+                # leaving it is written it again at a slowing pace (see
+                # _mode_write_wait_remaining).
                 if _released_during_cycle(self, entity_id):
                     return True
                 _mode_wait = _mode_write_wait_remaining(
                     self,
                     _mode_trv,
                     _new_hvac_mode,
-                    suppressed=trv_desired.suppression is not None,
+                    suppressed=trv_desired.suppression is not None
+                    and _suppression_off_keeps_normal_pace(
+                        self, _mode_trv, _new_hvac_mode, _live_trv
+                    ),
                 )
                 # The wait is the one admission decision: a write it admits
                 # is counted into its run and stamps the mode channel, and
