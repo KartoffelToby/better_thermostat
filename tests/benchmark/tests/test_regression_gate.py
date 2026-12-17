@@ -69,14 +69,17 @@ _ROOMS = ROOM_SETS["gate"]
 # hundredth.
 _FLOORS: dict[str, dict[str, float]] = {
     "mpc": {"overall": 0.72, "comfort": 0.86, "actuator": 0.33, "energy": 0.95},
-    "mpc_v2": {"overall": 0.84, "comfort": 0.90, "actuator": 0.67, "energy": 0.94},
+    # MPC v2 as it ships on AUTO. Its overall and actuator floors sit below
+    # those of the fixed room size: the fast start model and the adopted
+    # re-identification move the valve more.
+    "mpc_v2": {"overall": 0.81, "comfort": 0.89, "actuator": 0.59, "energy": 0.96},
     # The same controller on a fixed room size, so a change to the controller
     # cannot hide behind the prior AUTO learns.
     "mpc_v2+medium_room": {
-        "overall": 0.84,
-        "comfort": 0.90,
-        "actuator": 0.67,
-        "energy": 0.94,
+        "overall": 0.85,
+        "comfort": 0.91,
+        "actuator": 0.68,
+        "energy": 0.95,
     },
     "pid": {"overall": 0.85, "comfort": 0.91, "actuator": 0.75, "energy": 0.88},
     "tpi": {"overall": 0.73, "comfort": 0.69, "actuator": 0.65, "energy": 0.94},
