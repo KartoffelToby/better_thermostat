@@ -193,7 +193,7 @@ Internally, MPC v2 models a reference `65 °C` heat source because **what determ
 
 In Better Thermostat's 40-scenario thermal benchmark (`S29`, `S33`, `S39`, `S40`):
 - Feeding a lower flow temperature *without* knowing the exact physical radiator wattage made MPC v2 worse on heat pumps: on the two heating-curve scenarios (`S39`, `S40`) the room overshot its target further (`0.53 K` vs `0.42 K`) and the valve travelled about `30 %` more. The figures are in [Design decisions](/internals/design-decisions/).
-- Even with a live flow-temperature sensor and matched radiator sizing (measured on the `Medium` room model), accuracy improved by just `0.016 °C`—far smaller than a room thermometer's own accuracy—while MPC v2's disturbance observer and `Auto` re-identification absorb gradual heating-curve shifts automatically.
+- Even with a live flow-temperature sensor and matched radiator sizing (measured on the `Medium` room model), accuracy improved by just `0.016 °C`—far smaller than a room thermometer's own accuracy—while MPC v2's disturbance observer absorbs gradual heating-curve shifts automatically.
 - If your boiler temporarily stops heating radiators altogether (for example during a 45-minute domestic hot water cycle), use the **[Pause Learning switch](/setup/pause-learning/)** so no algorithm misinterprets cold pipes as room heat loss.
 
 ---
