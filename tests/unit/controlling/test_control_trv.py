@@ -20,7 +20,7 @@ import inspect
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
-from homeassistant.components.climate.const import PRESET_BOOST, HVACMode
+from homeassistant.components.climate.const import PRESET_BOOST, HVACAction, HVACMode
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfTemperature
 from homeassistant.core import State
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -5654,10 +5654,15 @@ class TestModeWritePacing:
         assert await self._cycle(mock_self, HVACMode.HEAT) == [HVACMode.HEAT]
 
     @staticmethod
-    def _report(mock_self: MagicMock, mode: HVACMode, setpoint: float) -> None:
-        """Have the head report ``mode`` at ``setpoint`` with a closed valve."""
+    def _report(
+        mock_self: MagicMock,
+        mode: HVACMode,
+        setpoint: float,
+        hvac_action: HVACAction = HVACAction.IDLE,
+    ) -> None:
+        """Have the head report ``mode`` at ``setpoint`` and ``hvac_action``."""
         mock_self.hass.states.get.return_value = State(
-            "climate.trv1", mode, {"temperature": setpoint, "hvac_action": "idle"}
+            "climate.trv1", mode, {"temperature": setpoint, "hvac_action": hvac_action}
         )
 
     @pytest.mark.asyncio
@@ -5729,6 +5734,76 @@ class TestModeWritePacing:
         assert await self._retry_delays() == [pytest.approx(10.0)]
 
         mock_self.clock.advance(10.0)
+        assert await self._cycle(mock_self, HVACMode.OFF, accepted=True) == [
+            HVACMode.OFF
+        ]
+        await self._retry_delays()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "hvac_action",
+        [
+            pytest.param(HVACAction.HEATING, id="heating"),
+            pytest.param(HVACAction.IDLE, id="idle"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "room",
+        [
+            pytest.param({"window_open": True}, id="window_open"),
+            pytest.param({"call_for_heat": False}, id="no_call_for_heat"),
+        ],
+    )
+    async def test_a_homematicip_head_back_above_its_minimum_gets_off_at_the_normal_pace(
+        self, room, hvac_action
+    ):
+        """A head back in HEAT above its minimum after showing OFF is switched off at the normal pace.
+
+        The head shows OFF at 4.5 °C a moment after each write, then reports
+        HEAT at 21 °C: it never took the OFF, or was switched back on at the
+        device. A setpoint above the head's minimum heats into the open
+        window whether or not the head says it is heating yet, so the OFF
+        goes out again once the normal interval has passed.
+        """
+        mock_self, trv = self._room(homematicip=True, reported=HVACMode.HEAT, **room)
+        self._report(mock_self, HVACMode.HEAT, 20.0)
+
+        writes = await self._cycle(mock_self, HVACMode.OFF, accepted=True)
+        rounds = 3
+        for _ in range(rounds):
+            mock_self.clock.advance(2.0)
+            self._report(mock_self, HVACMode.OFF, 4.5)
+            trv.system_mode_received = True
+            writes += await self._cycle(mock_self, HVACMode.OFF, accepted=True)
+            await self._retry_delays()
+            mock_self.clock.advance(MIN_WRITE_INTERVAL_S - 12.0)
+            self._report(mock_self, HVACMode.HEAT, 21.0, hvac_action)
+            writes += await self._cycle(mock_self, HVACMode.OFF, accepted=True)
+            assert await self._retry_delays() == [pytest.approx(10.0)]
+            mock_self.clock.advance(10.0)
+            writes += await self._cycle(mock_self, HVACMode.OFF, accepted=True)
+            await self._retry_delays()
+        assert writes == [HVACMode.OFF] * (rounds + 1)
+
+    @pytest.mark.asyncio
+    async def test_a_homematicip_head_heating_at_its_minimum_gets_off_at_the_normal_pace(
+        self,
+    ):
+        """A head back in HEAT at its minimum that says it is heating is switched off at the normal pace."""
+        mock_self, trv = self._room(
+            homematicip=True, reported=HVACMode.HEAT, window_open=True
+        )
+        self._report(mock_self, HVACMode.HEAT, 20.0)
+
+        assert await self._cycle(mock_self, HVACMode.OFF, accepted=True) == [
+            HVACMode.OFF
+        ]
+        mock_self.clock.advance(2.0)
+        self._report(mock_self, HVACMode.OFF, 4.5)
+        trv.system_mode_received = True
+        assert await self._cycle(mock_self, HVACMode.OFF, accepted=True) == []
+        mock_self.clock.advance(MIN_WRITE_INTERVAL_S - 2.0)
+        self._report(mock_self, HVACMode.HEAT, 5.0, HVACAction.HEATING)
         assert await self._cycle(mock_self, HVACMode.OFF, accepted=True) == [
             HVACMode.OFF
         ]
