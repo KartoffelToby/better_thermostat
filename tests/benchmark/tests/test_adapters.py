@@ -307,3 +307,17 @@ def test_mpc_v2_adapter_adopts_the_sensor_threshold_and_keeps_it(
     controller = adapter.controller_for(21.0)
     assert controller is not None
     assert controller.report_band.threshold_K == pytest.approx(learned_K)
+
+
+def test_mpc_v2_adapter_seeds_the_sensor_threshold_after_an_open_window_start():
+    """A bucket first seen with the window open gets its band once it is built."""
+    adapter = MpcV2ProductionAdapter()
+    adapter.adopt_sensor(SensorParams(report_threshold_K=0.5, resolution_K=0.1))
+
+    adapter.step(replace(_ctx_at(0.0), window_open=True))
+    assert adapter.controller_for(21.0) is None
+    adapter.step(_ctx_at(300.0))
+
+    controller = adapter.controller_for(21.0)
+    assert controller is not None
+    assert controller.report_band.threshold_K == pytest.approx(0.5)

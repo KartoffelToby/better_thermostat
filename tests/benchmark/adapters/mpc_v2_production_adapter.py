@@ -141,6 +141,9 @@ class ReidAttempt:
         How far the room rose over that run.
     tau_room_min, gain_heater : float | None
         The fitted parameters, ``None`` when no fit ran.
+    on_start_model : bool
+        Whether the thermostat had adopted no fit yet, so the samples were
+        recorded while MPC v2 ran the start model of its room size.
     """
 
     t_s: float
@@ -152,6 +155,7 @@ class ReidAttempt:
     longest_heating_rise_kelvin: float
     tau_room_min: float | None
     gain_heater: float | None
+    on_start_model: bool
 
 
 def _longest_heating_run(
@@ -184,9 +188,16 @@ def _longest_heating_run(
 
 
 def describe_reid_attempt(
-    t_s: float, samples: Sequence[ReidSample], outcome: ReidOutcome
+    t_s: float,
+    samples: Sequence[ReidSample],
+    outcome: ReidOutcome,
+    *,
+    on_start_model: bool,
 ) -> ReidAttempt:
-    """Return what one fit on ``samples`` saw and why it ended in ``outcome``."""
+    """Return what one fit on ``samples`` saw and why it ended in ``outcome``.
+
+    ``on_start_model`` says whether no fit had been adopted before this one.
+    """
     config = ReidConfig()
     segments = extract_segments(list(samples), config)
     heatups = sum(1 for s in segments if s.kind == "heatup")
@@ -211,6 +222,7 @@ def describe_reid_attempt(
         longest_heating_rise_kelvin=rise,
         tau_room_min=fit.tau_room_min if fit is not None else None,
         gain_heater=fit.gain_heater if fit is not None else None,
+        on_start_model=on_start_model,
     )
 
 
@@ -328,6 +340,9 @@ class MpcV2ProductionAdapter(ControlCycleGate):
         self._reid_runtime = MpcV2ReidRuntime()
         self._monotonic_seconds = self._monotonic_offset_seconds
         self._trace: list[LearningTracePoint] = []
+        # Buckets seen for the first time whose controller has not been built
+        # yet, as on a cycle that starts with the window open.
+        self._unseeded: set[str] = set()
         if prior:
             self._restore(prior)
         else:
@@ -385,7 +400,11 @@ class MpcV2ProductionAdapter(ControlCycleGate):
             outcome = run_reid_fit(samples, prior)
         finally:
             self._reid_runtime.fit_inflight = False
-        self._attempts.append(describe_reid_attempt(t_s, samples, outcome))
+        self._attempts.append(
+            describe_reid_attempt(
+                t_s, samples, outcome, on_start_model=self._reid_result is None
+            )
+        )
         result = reid_result_from_outcome(
             outcome, fitted_at_seconds=wall_seconds, flow_temperature=prior.T_water
         )
@@ -421,7 +440,8 @@ class MpcV2ProductionAdapter(ControlCycleGate):
         params = MpcV2Params(plant=plant)
 
         key = self._state_key(ctx.target_temperature)
-        fresh_bucket = key not in self._live and key not in self._stored
+        if key not in self._live and key not in self._stored:
+            self._unseeded.add(key)
         state = self._live_state(key, params)
         applied_valve_percent = ctx.last_valve_percent
         out, state = compute_mpc_v2(
@@ -445,7 +465,8 @@ class MpcV2ProductionAdapter(ControlCycleGate):
             now=ctx.t,
         )
         self._live[key] = state
-        if fresh_bucket:
+        if key in self._unseeded and state.controller is not None:
+            self._unseeded.discard(key)
             self._seed_report_band(state)
 
         fit_status: ReidStatus | None = None
@@ -510,9 +531,10 @@ class MpcV2ProductionAdapter(ControlCycleGate):
         """Start every bucket with the sensor's reporting threshold learned.
 
         Not shipped: a new installation starts with nothing learned. The
-        report band of each new bucket is filled after its first cycle with
-        the smallest step the sensor reports, the first multiple of the
-        resolution that reaches the threshold.
+        report band of each new bucket is filled once its controller is built,
+        which a cycle with the window open does not do, with the smallest
+        step the sensor reports, the first multiple of the resolution that
+        reaches the threshold.
         """
         threshold, resolution = sensor.report_threshold_K, sensor.resolution_K
         if resolution > 0.0:

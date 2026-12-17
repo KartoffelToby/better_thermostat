@@ -465,10 +465,12 @@ def render_reid(
 
     A row gives the seeds whose thermostat accepted a fit, the day of the
     first acceptance (the median over those seeds), the fits by outcome
-    summed over the seeds, the reason most fits were not accepted, the
-    room time constant last accepted, and the longest heating run any fit
-    saw with the room's rise over it. A controller that ran no fit in any
-    room is left out.
+    summed over the seeds, the reason most fits were not accepted (ties
+    broken alphabetically), the room time constant of the latest accepted
+    fit over all seeds (the earlier seed on equal times), and the longest
+    heating run a fit saw while the thermostat still ran its start model,
+    with the room's rise over it. A controller that ran no fit in any room
+    is left out.
     """
     by_key: dict[tuple[str, str], list[ServiceResult]] = {}
     for r in results:
@@ -486,7 +488,8 @@ def render_reid(
         "",
         "Re-identification: seeds with an accepted fit, day of the first "
         "(median), fits accepted/rejected/insufficient, why most were not "
-        "accepted, last accepted tau_room, longest heating run and its rise",
+        "accepted, tau_room of the latest accepted fit over the seeds, longest "
+        "heating run on the start model and its rise",
         f"{'controller':<{width}}{'room':<{room_width}}{'seeds':>7}{'day':>7}"
         f"{'a/r/i':>10}  {'reason':<44}{'tau min':>9}{'heating':>16}",
     ]
@@ -506,17 +509,23 @@ def render_reid(
                 for status in ("accepted", "rejected", "insufficient_data")
             }
             reasons = [a.reason for a in attempts if a.reason]
-            reason = max(set(reasons), key=reasons.count) if reasons else ""
-            last_tau = next(
+            reason = max(sorted(set(reasons)), key=reasons.count) if reasons else ""
+            # The latest acceptance over all seeds; on equal times the
+            # earlier seed's, whatever order the runs arrive in.
+            latest = max(
                 (
-                    a.tau_room_min
-                    for a in reversed(attempts)
+                    (a.t_s, -r.seed, a.tau_room_min)
+                    for r in runs
+                    for a in r.reid_attempts
                     if a.status == "accepted" and a.tau_room_min is not None
                 ),
-                None,
+                default=None,
             )
+            last_tau = latest[2] if latest is not None else None
             longest = max(
-                attempts, key=lambda a: a.longest_heating_minutes, default=None
+                (a for a in attempts if a.on_start_model),
+                key=lambda a: a.longest_heating_minutes,
+                default=None,
             )
             day = (
                 f"{statistics.median(firsts) / SECONDS_PER_DAY + 1:.1f}"
