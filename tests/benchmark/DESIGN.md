@@ -561,14 +561,14 @@ says "oracle", it means that reference:
   component that sees the whole run.
   The threshold below moves both: discomfort's and, since settling takes
   it from discomfort, settling's. Between 0.25 and 1 K it keeps
-  `mpc_v2` first and `pid` second (balanced, mean over the
+  `pid` first and `mpc_v2` second (balanced, mean over the
   training rooms; the 0.5 K scores are the training column of the
   [README results](README.md#results)):
 
   | threshold | `mpc_v2` | `pid` | `tpi` | `no_calibration` | `default` | `mpc` | `heating_power` | `bangbang` |
   |---|---|---|---|---|---|---|---|---|
-  | 0.25 K | 0.787 | 0.729 | 0.673 | 0.606 | 0.670 | 0.666 | 0.649 | 0.527 |
-  | 1 K | 0.860 | 0.818 | 0.806 | 0.646 | 0.753 | 0.763 | 0.797 | 0.656 |
+  | 0.25 K | 0.787 | 0.802 | 0.673 | 0.606 | 0.670 | 0.666 | 0.649 | 0.527 |
+  | 1 K | 0.860 | 0.874 | 0.806 | 0.646 | 0.753 | 0.763 | 0.797 | 0.656 |
 
   Moving discomfort's threshold alone, with settling's held at 0.5 K,
   changes these scores by at most 0.010 and no pair's order. It moves the controllers
@@ -616,13 +616,13 @@ says "oracle", it means that reference:
 
   | start cost | `mpc_v2` | `pid` | `mpc_v2+indirect_trv` | `tpi` | `heating_power` | `mpc` | `default` | `bangbang` |
   |---|---|---|---|---|---|---|---|---|
-  | 1 % | 0.831 | 0.780 | 0.754 | 0.745 | 0.722 | 0.720 | 0.700 | 0.590 |
-  | 2 % | 0.829 | 0.779 | 0.756 | 0.744 | 0.723 | 0.723 | 0.699 | 0.597 |
-  | 5 % | 0.823 | 0.777 | 0.758 | 0.740 | 0.724 | 0.726 | 0.698 | 0.610 |
+  | 1 % | 0.831 | 0.845 | 0.754 | 0.745 | 0.722 | 0.720 | 0.700 | 0.590 |
+  | 2 % | 0.829 | 0.842 | 0.756 | 0.744 | 0.723 | 0.723 | 0.699 | 0.597 |
+  | 5 % | 0.823 | 0.835 | 0.758 | 0.740 | 0.724 | 0.726 | 0.698 | 0.610 |
 
-  The first five ranks hold at every price, and of the 120 pairs of the
-  16 candidates 3 swap between 1 and 2 % and 4 between 2 and 5 %, each
-  pair lying within 0.025 of each other at either price.
+  The first five ranks hold at every price, and every pair of the 16
+  candidates that swaps between two prices lies within 0.025 at either
+  price.
 
   *The reference's starts.* The oracle commands a continuous valve and
   pays nothing per command, so its plan moves the valve at almost every
@@ -634,11 +634,10 @@ says "oracle", it means that reference:
   the travel ceiling (112 cells) the oracle's actuator mean is 0.974.
 
   *A logarithm, not a line.* The cost spans two orders of magnitude:
-  the oracle's median is 123 % a day, `default`'s 192, `pid`'s 685,
+  the oracle's median is 123 % a day, `default`'s 192, `pid`'s 347,
   `mpc`'s 2007 and `aggressive`'s 3417 (medians over the training
   cells). The linear scale that failed at five times the yardstick put
-  57 % of `mpc`'s runs and 25 % of `pid`'s at 0, where halving their wear
-  changed nothing. On the logarithm each doubling of the offset cost
+  57 % of `mpc`'s runs at 0, where halving their wear changed nothing. On the logarithm each doubling of the offset cost
   (cost plus 200 % a day, see below) costs the same share,
   ln 2 / ln 30 = 0.20, wherever it lies, as each doubling of the wear
   halves the battery's or the gear's life; well above the floor that is
@@ -746,14 +745,14 @@ says "oracle", it means that reference:
   held up to 3 K low). What the sharper scale does change is the weight
   energy carries: under-heaters lose nothing in it, controllers that
   overshoot do. Between 0.25 and 1 K the threshold keeps the order of
-  `mpc_v2`, `pid` and `tpi` (balanced, mean over the 26 training rooms,
+  `pid`, `mpc_v2` and `tpi` (balanced, mean over the 26 training rooms,
   one seed):
 
   | threshold | `mpc_v2` | `pid` | `tpi` | `no_calibration` | `default` | `heating_power` | `mpc` | `bangbang` |
   |---|---|---|---|---|---|---|---|---|
-  | 0.25 K | 0.821 | 0.760 | 0.729 | 0.616 | 0.699 | 0.722 | 0.713 | 0.561 |
-  | 0.5 K | 0.829 | 0.779 | 0.744 | 0.616 | 0.699 | 0.723 | 0.723 | 0.597 |
-  | 1 K | 0.833 | 0.793 | 0.752 | 0.616 | 0.700 | 0.724 | 0.728 | 0.628 |
+  | 0.25 K | 0.821 | 0.830 | 0.729 | 0.616 | 0.699 | 0.722 | 0.713 | 0.561 |
+  | 0.5 K | 0.829 | 0.842 | 0.744 | 0.616 | 0.699 | 0.723 | 0.723 | 0.597 |
+  | 1 K | 0.833 | 0.849 | 0.752 | 0.616 | 0.700 | 0.724 | 0.728 | 0.628 |
 
   `default` and `no_calibration`, which leave the room cold, stay behind
   TPI at every threshold; at 0.25 K `heating_power` ranks above MPC v1,

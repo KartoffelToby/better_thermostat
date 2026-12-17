@@ -86,16 +86,16 @@ its motor more than once per control tick (DESIGN.md §3, §6).
 | controller | overall, training [95 %] | comfort | actuator | energy | overall, holdout [95 %] |
 |---|---|---|---|---|---|
 | `ideal_oracle` | 0.901 [0.855, 0.942] | 0.817 | 0.974 | 1.000 | 0.913 [0.872, 0.949] |
+| `pid` | 0.842 [0.795, 0.890] | 0.768 | 0.906 | 0.931 | 0.850 [0.804, 0.898] |
 | `mpc_v2` | 0.829 [0.785, 0.874] | 0.783 | 0.819 | 0.957 | 0.838 [0.795, 0.882] |
 | `mpc_v2+flow_temperature` | 0.826 [0.783, 0.871] | 0.782 | 0.811 | 0.959 | 0.828 [0.784, 0.871] |
-| `pid` | 0.779 [0.712, 0.848] | 0.733 | 0.804 | 0.858 | 0.781 [0.699, 0.866] |
 | `mpc_v2+indirect_trv` | 0.756 [0.712, 0.806] | 0.762 | 0.632 | 0.925 | 0.761 [0.705, 0.823] |
+| `pid+indirect_trv` | 0.754 [0.706, 0.811] | 0.731 | 0.714 | 0.874 | 0.757 [0.688, 0.831] |
 | `tpi` | 0.744 [0.712, 0.776] | 0.670 | 0.749 | 0.919 | 0.728 [0.686, 0.764] |
 | `heating_power` | 0.723 [0.689, 0.757] | 0.631 | 0.699 | 0.992 | 0.734 [0.687, 0.773] |
 | `mpc` | 0.723 [0.684, 0.768] | 0.723 | 0.576 | 0.943 | 0.749 [0.707, 0.790] |
 | `heating_power+indirect_trv` | 0.719 [0.686, 0.755] | 0.737 | 0.521 | 0.969 | 0.723 [0.685, 0.763] |
 | `tpi+indirect_trv` | 0.718 [0.677, 0.764] | 0.734 | 0.624 | 0.820 | 0.706 [0.649, 0.769] |
-| `pid+indirect_trv` | 0.700 [0.633, 0.773] | 0.706 | 0.617 | 0.809 | 0.706 [0.619, 0.797] |
 | `default` | 0.699 [0.667, 0.732] | 0.438 | 0.935 | 1.000 | 0.722 [0.679, 0.761] |
 | `mpc+indirect_trv` | 0.692 [0.652, 0.742] | 0.723 | 0.495 | 0.908 | 0.718 [0.671, 0.770] |
 | `aggressive` | 0.683 [0.640, 0.738] | 0.762 | 0.433 | 0.862 | 0.682 [0.609, 0.760] |
@@ -120,16 +120,16 @@ verdict; `--compare A B` prints each, per dimension as well. The holdout
 difference is in the fourth column, and the fifth gives the verdict over
 the 15 holdout rooms of the homes no split has trained on
 (`--rooms holdout-clean`), which alone confirm a change decided before
-the present split. Three
-verdicts differ in the holdout rooms, two of them in the never-trained
+the present split. Two
+verdicts differ in the holdout rooms, one of them in the never-trained
 ones too.
 
 | comparison | training: difference [95 %] | verdict | holdout: difference, verdict | never-trained holdout |
 |---|---|---|---|---|
-| `mpc_v2` − `pid` | +0.050 [+0.009, +0.098] | better | +0.057, better | +0.068, better |
+| `pid` − `mpc_v2` | +0.013 [−0.003, +0.035] | not distinguishable | +0.012, not distinguishable | +0.016, not distinguishable |
 | `mpc_v2` − `tpi` | +0.085 [+0.051, +0.120] | better | +0.110, better | +0.086, better |
-| `pid` − `tpi` | +0.035 [−0.027, +0.093] | not distinguishable | +0.053, not distinguishable | +0.018, not distinguishable |
-| `pid` − `default` | +0.080 [+0.013, +0.147] | better | +0.059, **not distinguishable** | +0.055, **not distinguishable** |
+| `pid` − `tpi` | +0.098 [+0.064, +0.134] | better | +0.122, better | +0.102, better |
+| `pid` − `default` | +0.142 [+0.093, +0.194] | better | +0.128, better | +0.139, better |
 | `tpi` − `default` | +0.044 [+0.015, +0.077] | better | +0.006, **not distinguishable** | +0.038, better |
 | `tpi` − `mpc` | +0.021 [−0.010, +0.059] | not distinguishable | −0.021, not distinguishable | +0.005, not distinguishable |
 | `default` − `mpc` | −0.023 [−0.067, +0.021] | not distinguishable | −0.027, not distinguishable | −0.033, not distinguishable |
@@ -139,18 +139,19 @@ ones too.
 Every verdict that differs loses its training verdict to an interval
 that reaches zero. Two overall differences change sign in the holdout
 rooms, `tpi` − `mpc` (−0.021) and `mpc` − `heating_power` (+0.015),
-and neither can be told apart from zero on either side. MPC v2 ahead
-of PID, the one verdict that ranks two of the leading modes, holds in
-the holdout rooms and in the never-trained ones.
+and neither can be told apart from zero on either side. PID and MPC v2,
+the two leading modes, cannot be told apart in the training rooms, the
+holdout rooms or the never-trained ones.
 
-Per dimension (training), PID and TPI cannot be told apart in actuator
-(+0.054 [−0.005, +0.118]) nor in comfort (+0.062 [−0.016, +0.134]).
-MPC v2 is ahead of PID in comfort (+0.050 [+0.009, +0.102]) and in
-energy (+0.099 [+0.046, +0.170]), in the holdout rooms too, not in
-actuator (+0.015 [−0.036, +0.065]). TPI wears the valve less than MPC
+Per dimension (training), PID is ahead of TPI in comfort (+0.098
+[+0.049, +0.151]) and in actuator (+0.156 [+0.109, +0.205]), not in
+energy (+0.012 [−0.021, +0.048]). MPC v2 and PID cannot be told apart
+in comfort (+0.015 [−0.005, +0.032]); MPC v2 is ahead in energy
+(+0.026 [+0.006, +0.045]) and PID in actuator (+0.087 [+0.054,
++0.125]), in the holdout rooms too. TPI wears the valve less than MPC
 v1 (actuator +0.174 [+0.136, +0.209]), in the holdout rooms too. In
-energy MPC v2 (0.96) heats least beyond the reference of the three, TPI
-(0.92) next and PID (0.86) most. `default`, which leaves the room cold,
+energy MPC v2 (0.96) heats least beyond the reference of the three, PID
+(0.93) and TPI (0.92) next. `default`, which leaves the room cold,
 scores within 0.05 of TPI overall: it loses comfort and wins it back on
 a still valve and on energy, which never rewards a cold room
 (DESIGN.md §6).
@@ -159,7 +160,7 @@ a still valve and on energy, which never rewards a cold room
 (underfloor, a 42 °C supply, a pipe delay, the heat pumps, the
 cold-climate weeks) run apart and rank nothing (DESIGN.md §8). Their
 mean, training realisation (holdout realisation in brackets):
-`mpc_v2` 0.913 (0.912), `pid` 0.826 (0.843), `tpi` 0.815 (0.822),
+`pid` 0.920 (0.929), `mpc_v2` 0.913 (0.912), `tpi` 0.815 (0.822),
 `mpc` 0.798 (0.791), `heating_power` 0.773 (0.789), `bangbang` 0.721
 (0.717).
 
@@ -188,9 +189,9 @@ controllers from its interval.
   controller; anything near it has a clear weakness in at least one
   dimension. Its few large moves cost it less on the actuator's
   logarithm than its overshoot costs it in comfort and energy.
-* **Controllers.** `mpc_v2` scores highest of the candidates, ahead of
-  PID overall, in comfort and in energy, in the holdout rooms too. PID
-  cannot be told apart from TPI.
+* **Controllers.** PID and `mpc_v2` score highest of the candidates and
+  cannot be told apart overall, in the holdout rooms too; MPC v2 is
+  ahead in energy, PID in actuator. Both are ahead of TPI.
 * **The offset modes rest on an estimate.** Nothing but the TRV's own
   loop moves the valve of `default`, `aggressive` and `no_calibration`,
   so their rows depend on the TRV motor's deadband, 5 % of the stroke,
@@ -370,22 +371,22 @@ scenarios that run in every room, in each of the 26 training rooms):
 
 | σ | threshold | mpc_v2 | mpc_v2 learned | tpi | pid | mpc | heating_power | bangbang |
 |---|---|---|---|---|---|---|---|---|
-| 0.00 K | 0.1 K | 0.834 | 0.834 | 0.778 | 0.779 | 0.721 | 0.754 | 0.597 |
-| **0.02 K** | **0.1 K** | **0.829** | **0.829** | **0.744** | **0.779** | **0.723** | **0.723** | **0.597** |
-| 0.05 K | 0.1 K | 0.807 | 0.808 | 0.688 | 0.739 | 0.718 | 0.652 | 0.595 |
-| 0.00 K | 0.5 K | 0.805 | 0.806 | 0.759 | 0.669 | 0.649 | 0.735 | 0.562 |
-| 0.02 K | 0.5 K | 0.801 | 0.805 | 0.757 | 0.648 | 0.651 | 0.733 | 0.564 |
-| 0.05 K | 0.5 K | 0.793 | 0.795 | 0.753 | 0.611 | 0.657 | 0.729 | 0.561 |
+| 0.00 K | 0.1 K | 0.834 | 0.834 | 0.778 | 0.847 | 0.721 | 0.754 | 0.597 |
+| **0.02 K** | **0.1 K** | **0.829** | **0.829** | **0.744** | **0.842** | **0.723** | **0.723** | **0.597** |
+| 0.05 K | 0.1 K | 0.807 | 0.808 | 0.688 | 0.815 | 0.718 | 0.652 | 0.595 |
+| 0.00 K | 0.5 K | 0.805 | 0.806 | 0.759 | 0.770 | 0.649 | 0.735 | 0.562 |
+| 0.02 K | 0.5 K | 0.801 | 0.805 | 0.757 | 0.763 | 0.651 | 0.733 | 0.564 |
+| 0.05 K | 0.5 K | 0.793 | 0.795 | 0.753 | 0.751 | 0.657 | 0.729 | 0.561 |
 
 Bold is the default; the 0.5 K rows add an hourly report. TPI depends on
-the noise most: on a noise-free 0.1 K sensor it scores 0.778, level with
-PID; at the default 0.02 K it falls to 0.744, and at 0.05 K to 0.688,
-behind PID and MPC v1. Its actuator score falls from 0.86 to 0.56 over
-those three rows, while PID's falls from 0.81 to 0.70. On a 0.5 K sensor
-TPI scores 0.75–0.76 at every noise level, ahead of PID in every 0.5 K
-row. PID depends on the threshold: 0.78 on a 0.1 K sensor without noise
-or with the default, 0.61–0.67 on a 0.5 K sensor, where its actuator
-score falls to 0.61–0.71.
+the noise most: on a noise-free 0.1 K sensor it scores 0.778, behind
+PID's 0.847; at the default 0.02 K it falls to 0.744, and at 0.05 K to
+0.688, behind PID and MPC v1. Its actuator score falls from 0.86 to 0.56
+over those three rows, while PID's falls from 0.92 to 0.81. On a 0.5 K
+sensor TPI scores 0.75–0.76 at every noise level, level with PID
+(0.75–0.77). PID depends on the threshold: 0.82–0.85 on a 0.1 K sensor,
+0.75–0.77 on a 0.5 K sensor, where its actuator score falls to
+0.79–0.84.
 Read the ranking of TPI, PID, `heating_power` and MPC v2 as dependent on
 the sensor. MPC v2 learns the sensor's reporting threshold from the steps
 between readings, treats a repeated value as "still within that
@@ -550,8 +551,8 @@ adjacent ranks, and takes `--compare A B` as the runner does.
 
 A scenario run scores one event after a single day of holding the room.
 A service run keeps one controller in one room for days, so what a
-controller learns on one day, such as PID's auto-tune, carries into the
-next. Each day is scored against the
+controller learns on one day, such as MPC v1's learned room, carries
+into the next. Each day is scored against the
 reference's runs on the same day, as a run of its own (DESIGN.md §3). A
 day is 86400 s in every room, and the run starts held at the first
 setpoint, as a scenario does.
@@ -598,21 +599,21 @@ setpoint's moves.
 
 | controller | days 8–14 [95 %] | day 1 | 10–22 h, days 8–14: mean \|error\| / swing / travel per 12 h |
 |---|---|---|---|
+| `pid` | 0.668 [0.641, 0.710] | 0.703 | 0.42 K / 0.61 K / 113 % |
 | `mpc_v2` | 0.655 [0.630, 0.697] | 0.679 | 0.40 K / 0.54 K / 263 % |
 | `tpi` | 0.610 [0.592, 0.636] | 0.615 | 0.70 K / 0.40 K / 233 % |
-| `pid` | 0.574 [0.523, 0.638] | 0.662 | 0.49 K / 0.76 K / 992 % |
 
-MPC v2 is `better` than TPI (+0.045 [+0.024, +0.068]); TPI and PID
-cannot be told apart (+0.036 [−0.016, +0.090]). The service scores sit below the
+PID and MPC v2 cannot be told apart (+0.013 [−0.000, +0.026]); MPC v2
+is `better` than TPI (+0.045 [+0.024, +0.068]). The service scores sit below the
 scenario matrix because each day brings two setpoint changes that the
 clairvoyant reference heats ahead of.
-PID scores second on day 1 and worst after a week: its auto-tune
-raises its valve travel from 479 % per 12 h on day 1 to 992 %. TPI
-moves the valve least and leaves the largest error; MPC v2 holds the
-room closer at about TPI's travel. On days 8–14 MPC v2 scores best in
-13 of the 26 rooms, TPI in 9 and PID in 3; in `ideal_139_kitchen1315`,
-the room with the least headroom, MPC v2 and PID tie at 1.000, because
-the reference saturates there, and the room gives the service runs no
+PID scores highest on day 1 and after a week and moves the valve least,
+104 % per 12 h on day 1 and 113 % on days 8–14. TPI leaves the largest
+error; MPC v2 holds the room as close as PID at more than twice its
+travel. On days 8–14 PID scores best in 15 of the 26 rooms, MPC v2 in 5
+and TPI in 3, and three rooms tie; in `ideal_139_kitchen1315`, the room
+with the least headroom, MPC v2 and PID tie at 1.000, because the
+reference saturates there, and the room gives the service runs no
 ranking signal.
 
 ### Indirect TRVs (`pid+indirect_trv`, `tpi+indirect_trv`, `mpc+indirect_trv`, `mpc_v2+indirect_trv`)
