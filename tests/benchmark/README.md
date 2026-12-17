@@ -35,11 +35,21 @@ and the reference.
 
 Every run is stored in `.benchmark-cache/` (`--cache-dir`, off with
 `--no-cache`) under a hash of the run and of every file it can depend
-on, so a repeated run is read instead of simulated. A reference run
-reads no controller code, so its key leaves the controllers out
-(`tests/benchmark/cell_cache.py`): after a change to a controller only
-the candidates run again. The reference is most of the cost: about
-ten of the full run's eighteen minutes. In the 26 training rooms,
+on, so a repeated run is read instead of simulated. Each controller's
+key covers the import closure of the runner and of the adapter modules
+its factory in `ADAPTER_FACTORIES` names, read from the source
+(`tests/benchmark/cell_cache.py`); a reference run names no factory and
+its key holds no controller code. After a change to one controller only
+the controllers whose closure holds the changed file run again: a change
+to `adapters/mpc_v2_adapter.py` runs MPC v2 again and reads PID, TPI and
+the reference. PID, TPI, MPC and MPC v2 all import
+`utils/state_manager.py`, which imports the code of all four, so a
+change to any of them in the integration runs those four again; the
+passive modes, the baselines, the heating-power controller and the
+reference stay read. The benchmark's data files, the integration's
+manifest, `uv.lock`, the Python version and the solver build are in
+every key. The reference is most of the cost: about ten of the full
+run's eighteen minutes. In the 26 training rooms,
 `--compare pid tpi` takes about ten minutes from an empty cache, eleven
 seconds after a change to PID and under a second unchanged. Scripts that call the runner directly
 use the cache named by `BT_BENCHMARK_CACHE`.
@@ -695,11 +705,16 @@ that holds the room, as a PID's integral does, offers
 room held at its setpoint, and the runner hands the holding valve over
 before the day of holding that precedes the scenario.
 
-Register it in `runner.ADAPTER_FACTORIES`:
+Register it in the `runner.ADAPTER_FACTORIES` dict literal, importing
+the adapter at the top of `runner.py` and naming it only in its factory:
 
 ```python
-ADAPTER_FACTORIES["my"] = MyAdapter
+"my": MyAdapter,
 ```
+
+The cache reads the literal: its runs are keyed on the adapter's module
+and what that imports. A label added at runtime, or one whose factory is
+replaced at runtime, is keyed on everything the runner can reach.
 
 Existing wrappers under `adapters/` (`mpc_v2_adapter`, `mpc_adapter`,
 `pid_adapter`, `tpi_adapter`) serve as templates.
