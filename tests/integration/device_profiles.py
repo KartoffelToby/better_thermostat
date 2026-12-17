@@ -58,6 +58,9 @@ class ValveChannel(StrEnum):
     NONE = "none"
     NUMBER_ENTITY = "number_entity"
     MODEL_QUIRK = "model_quirk"
+    DEGREE_PAIR = "degree_pair"
+    """The Sonoff TRVZB's opening and closing degree numbers, which its
+    model quirk writes together."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -265,6 +268,11 @@ def danfoss_ally_external_sensor_id(profile: DeviceProfile) -> str:
 def valve_number_id(profile: DeviceProfile) -> str:
     """Return the entity id of the valve number on this device."""
     return f"number.{profile.entity_id.split('.', 1)[1]}_valve_position"
+
+
+def valve_degree_id(profile: DeviceProfile, degree: str) -> str:
+    """Return the entity id of the ``valve_<degree>_degree`` number on this device."""
+    return f"number.{profile.entity_id.split('.', 1)[1]}_valve_{degree}_degree"
 
 
 def sensor_selector_id(profile: DeviceProfile) -> str:
@@ -637,6 +645,23 @@ Its valve is driven by the quirk module of its model rather than by anything
 the ecosystem publishes, so the ZHA adapter finds no valve entity and the
 valve channel comes from the quirk alone. The device registry model is the whole of what
 makes it this device: it is what selects the quirk.
+"""
+
+ZHA_TRVZB_VALVE_DEGREES = DeviceProfile(
+    name="zha_trvzb_valve_degrees",
+    integration="zha",
+    calibration="direct_valve_based",
+    calibration_mode="heating_power_calibration",
+    has_device_registry_entry=True,
+    model="TRVZB",
+    current_temperature=19.0,
+    valve_channel=ValveChannel.DEGREE_PAIR,
+)
+"""A Sonoff TRVZB under ZHA driven by its valve opening and closing degree.
+
+The opening degree holds the valve while the TRV's own controller heats, the
+closing degree while it idles. Only the TRVZB quirk writes them, the closing
+degree as the complement of the opening.
 """
 
 EXTERNAL_INPUT_TRVZB = DeviceProfile(

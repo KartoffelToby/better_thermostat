@@ -85,6 +85,7 @@ from .device_profiles import (
     published_temperature,
     published_unit,
     sensor_selector_id,
+    valve_degree_id,
     valve_number_id,
 )
 
@@ -282,6 +283,8 @@ class SimulatedClimate(ClimateEntity):
             None
         )
         self.valve_number: SimulatedValveNumber | None = None
+        self.valve_opening_degree: SimulatedValveDegree | None = None
+        self.valve_closing_degree: SimulatedValveDegree | None = None
         self.sensor_selector: SimulatedSensorSelector | None = None
         # The heads that take on this head's setpoint whenever it changes.
         self.setpoint_followers: list[SimulatedClimate] = []
@@ -573,6 +576,22 @@ class SimulatedValveNumber(_SimulatedNumber):
         self._attr_native_value = 0.0
 
 
+class SimulatedValveDegree(_SimulatedNumber):
+    """One of the two valve degree numbers of a Sonoff TRVZB under ZHA."""
+
+    _attr_native_min_value = 0.0
+    _attr_native_max_value = 100.0
+    _attr_native_step = 1.0
+
+    def __init__(self, profile: DeviceProfile, degree: str, value: float):
+        """Name the number for its ``degree`` and start it on ``value``."""
+        key = f"valve_{degree}_degree"
+        super().__init__(profile, key)
+        self._attr_name = f"valve {degree} degree"
+        self._attr_translation_key = key
+        self._attr_native_value = value
+
+
 class SimulatedSensorSelector(SelectEntity):
     """The selector that decides which sensor a device regulates on.
 
@@ -678,7 +697,7 @@ async def build_devices(hass, *profiles: DeviceProfile) -> list[SimulatedClimate
     # would build a device whose channel is silently absent.
     if not with_device and any(
         p.offset_channel is OffsetChannel.NUMBER_ENTITY
-        or p.valve_channel is ValveChannel.NUMBER_ENTITY
+        or p.valve_channel in (ValveChannel.NUMBER_ENTITY, ValveChannel.DEGREE_PAIR)
         or p.external_temperature_input
         or p.blu_trv_external_temperature
         or p.danfoss_ally_external_sensor
@@ -732,6 +751,15 @@ async def build_devices(hass, *profiles: DeviceProfile) -> list[SimulatedClimate
             valve.entity_id = valve_number_id(profile)
             entity.valve_number = valve
             numbers.append(valve)
+        if profile.valve_channel is ValveChannel.DEGREE_PAIR:
+            # A closed valve: no opening while heating, fully shut while idle.
+            opening = SimulatedValveDegree(profile, "opening", 0.0)
+            opening.entity_id = valve_degree_id(profile, "opening")
+            closing = SimulatedValveDegree(profile, "closing", 100.0)
+            closing.entity_id = valve_degree_id(profile, "closing")
+            entity.valve_opening_degree = opening
+            entity.valve_closing_degree = closing
+            numbers.extend((opening, closing))
         if profile.external_temperature_input:
             selector = SimulatedSensorSelector(profile)
             selector.entity_id = sensor_selector_id(profile)
