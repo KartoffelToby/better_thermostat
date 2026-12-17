@@ -297,3 +297,19 @@ def test_a_take_back_ends_the_hold_of_the_ownership_before():
     setpoint = _sent(bt, at=1100.0, temperature=24.0)
 
     assert setpoint == pytest.approx(HIGHEST)
+
+
+def test_heat_wanted_again_keeps_the_hold_running_from_its_switch():
+    """A cycle that asks for the state the head already holds does not restart the hold.
+
+    The heating setpoint went out at 1000 s and was asked for again at
+    1500 s, so a close at 1650 s comes after a full hold and goes out.
+    """
+    bt = _make_bt()
+    _sent(bt, at=1000.0, temperature=22.0)
+    _sent(bt, at=1500.0, temperature=22.0)
+
+    bt.room_temperature = 20.8
+    setpoint = _sent(bt, at=1000.0 + MIN_STATE_HOLD_SECONDS + 50.0, temperature=19.0)
+
+    assert setpoint == pytest.approx(LOWEST)
