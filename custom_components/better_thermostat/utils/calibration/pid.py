@@ -234,10 +234,13 @@ def _held_by_delta(
 
     The opening last sent is kept when the new one differs from it by at
     least one whole percent but less than ``min_write_delta_percent``. A
-    forced change, the first cycle, and a move to fully closed or to the
-    maximum opening are sent.
+    forced change, the first cycle, a move to fully closed or to the
+    maximum opening, and an opening last sent above the maximum opening are
+    sent.
     """
     if forced or state.last_output_change_ts == 0:
+        return False
+    if round(state.last_percent) > round(max_opening):
         return False
     candidate = round(max(0.0, min(100.0, percent)))
     change = abs(candidate - round(state.last_percent))

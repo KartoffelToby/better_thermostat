@@ -156,6 +156,14 @@ class TestSendsAtOnce:
         )
         assert percent == 58
 
+    def test_an_opening_sent_above_a_lowered_maximum_is_not_held(self):
+        """A small change below a maximum lowered under the opening sent goes out."""
+        percent, debug, _ = _cycle(
+            _params(), _state(last_percent=59.0), wanted=57.4, max_opening=58.0
+        )
+        assert percent == 57
+        assert debug["held_by_delta"] is False
+
     def test_first_cycle_is_sent(self):
         """Without a previous write the first opening goes out."""
         percent, _, _ = _cycle(
