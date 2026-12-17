@@ -135,8 +135,9 @@ DEFAULT_PID_KD = 2000.0
 # Smallest change of opening, in percentage points, that is sent to the TRV.
 # Every write is a radio message and, on a battery TRV, a motor start; in the
 # benchmark's measured rooms 3 points halve the writes against 1 point while
-# the comfort score stays within 0.002. Fully closed, the maximum opening, a
-# new target and a change past big_change_threshold_percent go out at once.
+# the comfort score stays within 0.002. Fully closed and the maximum opening
+# are not held by the delta; a new target and a change past
+# big_change_threshold_percent pass the hold time as well.
 DEFAULT_PID_MIN_WRITE_DELTA_PERCENT = 3.0
 
 type PidGain = Literal["kp", "ki", "kd"]

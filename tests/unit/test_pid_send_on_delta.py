@@ -1,9 +1,10 @@
 """Send-on-delta in the PID output stage.
 
 Once the hold time has passed, a new opening is sent only when it moves at
-least ``min_write_delta_percent`` away from the opening last sent. A change
-of target, a big change, the first cycle and a move to fully closed or to
-the maximum opening are sent at once.
+least ``min_write_delta_percent`` away from the opening last sent. The
+first cycle and a move to fully closed or to the maximum opening are not
+held by the delta; a change of target and a big change pass the hold time
+as well.
 """
 
 from __future__ import annotations
@@ -185,3 +186,9 @@ class TestWhileHeld:
         percent, debug, _ = _cycle(params, _state(), wanted=43.0)
         assert percent == 40
         assert debug["held_by_delta"] is False
+
+    def test_closing_fully_waits_for_the_hold_time(self):
+        """A move to 0 % within the hold time waits like any other small change."""
+        params = _params(min_hold_time_s=_NOW - _LAST_WRITE + 1.0)
+        percent, _, _ = _cycle(params, _state(last_percent=3.0), wanted=0.0)
+        assert percent == 3
