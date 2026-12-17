@@ -9,6 +9,7 @@ import math
 from pathlib import Path
 import subprocess
 import sys
+from typing import Any
 
 import pytest
 
@@ -166,11 +167,8 @@ def test_a_label_the_literal_does_not_name_has_no_key() -> None:
 
 def _result(controller: str, marker: float) -> ScenarioResult:
     """Return a run of ``controller`` whose every metric is ``marker``."""
-    values = {
-        field.name: type_(marker)
-        for field in fields(MetricValues)
-        for type_ in [{"float": float, "int": int, "bool": bool}[str(field.type)]]
-    }
+    kinds: dict[str, Any] = {"float": marker, "int": int(marker), "bool": True}
+    values = {field.name: kinds[str(field.type)] for field in fields(MetricValues)}
     return ScenarioResult(controller, "S07_outdoor_step_cold", MetricValues(**values))
 
 
@@ -182,7 +180,9 @@ def test_a_replaced_or_added_factory_bypasses_the_cache(
     added = dataclasses.replace(pid, controller="added")
     computed: list[runner._Cell] = []
 
-    def compute(missing: list[runner._Cell], _jobs: int) -> dict:
+    def compute(
+        missing: list[runner._Cell], _jobs: int
+    ) -> dict[runner._Cell, ScenarioResult]:
         computed.extend(missing)
         return {cell: _result(cell.controller, len(computed)) for cell in missing}
 
