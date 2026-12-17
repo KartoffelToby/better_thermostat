@@ -762,7 +762,7 @@ class TestReportsHeldDuringACycle:
             await read_reports_held_during_cycle(thermostat)
 
         assert thermostat.heat_target_temperature == 19.0
-        assert trv.switched_on_during_cycle is False
+        assert not trv.switched_on_during_cycle
         request.assert_called_once_with(
             thermostat, origin=reported_states[ENTITY_ID].context
         )
@@ -778,7 +778,7 @@ class TestReportsHeldDuringACycle:
 
         await read_reports_held_during_cycle(thermostat)
 
-        assert trv.switched_on_during_cycle is False
+        assert not trv.switched_on_during_cycle
 
 
 class TestHeldReportAgainstThePreviousState:

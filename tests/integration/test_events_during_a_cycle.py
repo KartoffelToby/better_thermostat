@@ -1401,7 +1401,7 @@ async def test_an_optimistic_write_followed_by_a_stale_report_is_not_adopted(has
         )
         await _handled(hass, bt)
 
-    assert injected_stale is True
+    assert injected_stale
     assert bt.heat_target_temperature == pytest.approx(15.0)
 
 
