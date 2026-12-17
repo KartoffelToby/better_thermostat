@@ -3,19 +3,21 @@
 Each control cycle follows the order production runs it in, through the
 production functions:
 
-1. ``resolve_mpc_v2_plant_prior`` on the room-size preset, on AUTO with
-   the stored re-identification result when ``reid_fits_flow`` accepts it
-   for the plant model's flow temperature.
+1. ``make_plant_prior`` for the room size; AUTO runs the Medium one.
 2. The live controller state of the target's 0.5 °C bucket, keyed with
    ``bucket_tag_of`` as ``build_bucket_key`` keys it: a bucket seen for the
    first time starts cold, a bucket seen before resumes its own state.
 3. ``compute_mpc_v2``.
-4. On AUTO with a single TRV, ``build_reid_sample`` and the buffer append.
-5. ``claim_reid_fit``; a claimed fit runs ``run_reid_fit`` synchronously,
-   where production runs it in the executor and adopts on completion,
-   and ``reid_result_from_outcome`` decides what is adopted. Adoption
-   exports, drops and re-imports every bucket's state with the next
-   cycle's prior, as ``StateManager.adopt_mpc_v2_reid`` does.
+
+With ``reid=True``, which Better Thermostat does not ship, the adapter
+also re-identifies the room on AUTO with a single TRV, through the
+functions of ``mpc_v2.reid``: ``build_reid_sample`` and the buffer
+append, then ``claim_reid_fit``; a claimed fit runs ``run_reid_fit``
+synchronously, and ``reid_result_from_outcome`` decides what is adopted.
+An adopted fit replaces the room time constant and the heater gain of the
+prior while ``reid_fits_flow`` accepts it for the plant model's flow
+temperature. Adoption exports, drops and re-imports every bucket's state
+with the next cycle's prior, as ``StateManager.adopt_mpc_v2_reid`` does.
 
 The thermal learners a control cycle runs before the controller feed no
 input of MPC v2, so the adapter leaves them out.
@@ -25,8 +27,9 @@ time plus ``monotonic_offset_seconds``: the host has been up for a week,
 so the six-hour gate never holds back the first attempt, and the first
 fit runs as soon as the buffer holds its minimum number of samples.
 
-The knobs switch single production elements off to price them; with all
-of them at their defaults the adapter is the shipped configuration.
+The other knobs switch single production elements off to price them;
+with all of them at their defaults the adapter is the shipped
+configuration.
 
 This is benchmark-only code: never imported by production.
 """
@@ -48,13 +51,11 @@ from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
     compute_mpc_v2,
     export_mpc_v2_state,
     import_mpc_v2_state,
+    make_plant_prior,
     run_reid_fit,
 )
 from custom_components.better_thermostat.utils.calibration.mpc_v2.controller import (
     MpcV2Controller,
-)
-from custom_components.better_thermostat.utils.calibration.mpc_v2.prior import (
-    resolve_mpc_v2_plant_prior,
 )
 from custom_components.better_thermostat.utils.calibration.mpc_v2.reid import (
     MpcV2ReidData,
@@ -255,7 +256,7 @@ class MpcV2ProductionAdapter(ControlCycleGate):
     def __init__(
         self,
         *,
-        reid: bool = True,
+        reid: bool = False,
         bucketed: bool = True,
         monotonic_offset_seconds: float = LONG_RUNNING_HOST_SECONDS,
         configure_flow_temperature: bool = False,
@@ -268,8 +269,8 @@ class MpcV2ProductionAdapter(ControlCycleGate):
         Parameters
         ----------
         reid : bool
-            Whether samples are recorded and fits run, as on AUTO with a
-            single TRV. A room-size preset runs none.
+            Whether the room is re-identified on AUTO and an accepted fit
+            adopted; not shipped. A room-size preset runs none.
         bucketed : bool
             Whether each 0.5 °C target bucket keeps its own controller
             state; without it one state follows every target.
@@ -301,6 +302,8 @@ class MpcV2ProductionAdapter(ControlCycleGate):
             self.name = f"{self.name}+{preset.value}"
         if configure_flow_temperature:
             self.name = f"{self.name}+flow_temperature"
+        if self._reid:
+            self.name = f"{self.name}+reid"
         self._unique_id = f"bench{next(_UNIQUE_ID_COUNTER)}"
         self._sensor_report_step: float | None = None
         self.reset()
@@ -452,16 +455,17 @@ class MpcV2ProductionAdapter(ControlCycleGate):
             else DEFAULT_FLOW_TEMPERATURE
         )
         reid_result = self._reid_result
-        plant = resolve_mpc_v2_plant_prior(
-            self._preset,
-            (
-                reid_result
-                if self._preset == MpcV2PlantPreset.AUTO
-                and reid_result is not None
-                and reid_fits_flow(reid_result, flow_temperature)
-                else None
-            ),
-        )
+        plant = make_plant_prior(self._preset)
+        if (
+            self._reid
+            and reid_result is not None
+            and reid_fits_flow(reid_result, flow_temperature)
+        ):
+            plant = replace(
+                plant,
+                tau_room_min=reid_result.tau_room_minutes,
+                gain_heater=reid_result.gain_heater,
+            )
         if plant.T_water != flow_temperature:
             plant = replace(plant, T_water=flow_temperature)
         params = MpcV2Params(plant=plant)

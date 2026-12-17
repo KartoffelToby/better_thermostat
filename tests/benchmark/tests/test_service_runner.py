@@ -545,21 +545,30 @@ def test_three_segments_without_a_heat_up_before_the_holdout_say_so() -> None:
 
 
 def test_a_service_records_the_fits_mpc_v2_ran() -> None:
-    """MPC v2 on AUTO runs fits during service, and the result keeps them."""
+    """MPC v2 with re-identification runs fits during service; the result keeps them."""
     result = run_service(
-        ADAPTER_FACTORIES["mpc_v2"],
+        ADAPTER_FACTORIES["mpc_v2+reid"],
         PROFILE_MEASURED_P50,
         setback_sine(2),
         days=2,
         seed=0,
     )
     pid = run_service(PidAdapter, PROFILE_MEASURED_P50, setback_sine(2), days=2, seed=0)
+    shipped = run_service(
+        ADAPTER_FACTORIES["mpc_v2"],
+        PROFILE_MEASURED_P50,
+        setback_sine(2),
+        days=2,
+        seed=0,
+    )
 
     assert result.reid_attempts
     assert all(0.0 < a.t_s < 2 * SECONDS_PER_DAY for a in result.reid_attempts)
     assert pid.reid_attempts == ()
+    assert shipped.reid_attempts == ()
     first = next(
-        i for i, a in enumerate(result.reid_attempts) if a.status == "accepted"
+        (i for i, a in enumerate(result.reid_attempts) if a.status == "accepted"),
+        len(result.reid_attempts),
     )
     assert all(a.on_start_model for a in result.reid_attempts[: first + 1])
     assert not any(a.on_start_model for a in result.reid_attempts[first + 1 :])

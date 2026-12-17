@@ -111,21 +111,20 @@ from .sensor import REALISTIC_SENSOR_PARAMS, Sensor, trv_sensor_reading
 
 ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     "mpc": MpcAdapter,
-    # MPC v2 as it ships on AUTO: the start prior, re-identification and one
-    # controller state per target bucket.
+    # MPC v2 as it ships on AUTO: the Medium room model and one controller
+    # state per target bucket.
     "mpc_v2": MpcV2ProductionAdapter,
     "mpc_v2+flow_temperature": lambda: MpcV2ProductionAdapter(
         configure_flow_temperature=True
     ),
-    # MPC v2 on a fixed room size, as a user who picks one runs it: Medium is
-    # the controller on its default plant prior, Large the size the
-    # documentation recommends where AUTO never re-identifies.
-    "mpc_v2+medium_room": lambda: MpcV2ProductionAdapter(
-        preset=MpcV2PlantPreset.MEDIUM_ROOM
-    ),
+    # MPC v2 on the Large room size, which the documentation recommends for
+    # underfloor heating.
     "mpc_v2+large_room": lambda: MpcV2ProductionAdapter(
         preset=MpcV2PlantPreset.LARGE_ROOM
     ),
+    # MPC v2 on AUTO with re-identification: an accepted fit replaces the
+    # room model. Not shipped; it measures what learning the room would do.
+    "mpc_v2+reid": lambda: MpcV2ProductionAdapter(reid=True),
     "tpi": TpiAdapter,
     "pid": PidAdapter,
     "heating_power": HeatingPowerAdapter,
