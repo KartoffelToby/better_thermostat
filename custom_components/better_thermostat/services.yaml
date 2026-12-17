@@ -47,7 +47,7 @@ reset_pid_learnings:
       selector:
         number:
           min: 0
-          max: 2
+          max: 100
           step: 0.001
     defaults_kd:
       name: Default kd

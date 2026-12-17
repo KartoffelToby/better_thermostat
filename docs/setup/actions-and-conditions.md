@@ -49,7 +49,7 @@ Clears the PID controller's state for this thermostat, on every TRV, including g
 | --- | --- | --- |
 | `apply_pid_defaults` | no | When `true`, sets the gains on every TRV. They apply at every target temperature. Default `false`. |
 | `defaults_kp` | no | Proportional gain to write, 0 to 1000. Without it the built-in 60 is used. |
-| `defaults_ki` | no | Integral gain to write, 0 to 2. Without it the built-in 0.01 is used. |
+| `defaults_ki` | no | Integral gain to write, 0 to 100. Without it the built-in 0.01 is used. |
 | `defaults_kd` | no | Derivative gain to write, 0 to 10000. Without it the built-in 2000 is used. |
 
 The three gain fields only take effect together with `apply_pid_defaults`. The PID numbers on the device show the new gains as soon as the action has run.
