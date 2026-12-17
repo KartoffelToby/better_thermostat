@@ -206,6 +206,7 @@ In Better Thermostat's 40-scenario thermal benchmark (`S29`, `S33`, `S39`, `S40`
   - **D (`Derivative`):** Reacts to how fast the room temperature changes, read from the room temperature smoothed over time. At the default gains this term is small (see [Tuning](#tuning)).
 - **What you'll notice:** Tight setpoint holding and quick recovery from sudden disturbances, with **more valve movement** (and faster battery drain) than `TPI` on a `0.5 °C` sensor, and **less** than `TPI` and `(AI) Time Based` on a `0.1 °C` sensor, noisy or not.
 - **Best setup:** Shines with **`Direct Valve Based`** TRVs and a responsive room sensor reporting **`0.1 °C`** changes every 1–5 minutes. Avoid PID if your room sensor only updates in `0.5 °C` jumps (at the default Kp, each `0.5 °C` step moves the valve by 30 %).
+- **How often it writes:** PID sends a new valve opening only when it differs from the one last sent by at least `3 %`, and at most once every 5 minutes. Fully closed, the maximum opening, a new target and a change of a third or more go out at once. The integral keeps running while a smaller change waits, so a lasting error still reaches the valve. In the benchmark's measured rooms this halves the radio writes and motor starts of a TRV (median about 41 instead of 77 a day) with no measurable loss of comfort.
 
 #### Tuning
 

@@ -86,11 +86,11 @@ its motor more than once per control tick (DESIGN.md §3, §6).
 | controller | overall, training [95 %] | comfort | actuator | energy | overall, holdout [95 %] |
 |---|---|---|---|---|---|
 | `ideal_oracle` | 0.901 [0.855, 0.942] | 0.817 | 0.974 | 1.000 | 0.913 [0.872, 0.949] |
-| `pid` | 0.842 [0.795, 0.890] | 0.768 | 0.906 | 0.931 | 0.850 [0.804, 0.898] |
+| `pid` | 0.845 [0.798, 0.893] | 0.766 | 0.919 | 0.932 | 0.852 [0.805, 0.902] |
 | `mpc_v2` | 0.829 [0.785, 0.874] | 0.783 | 0.819 | 0.957 | 0.838 [0.795, 0.882] |
 | `mpc_v2+flow_temperature` | 0.826 [0.783, 0.871] | 0.782 | 0.811 | 0.959 | 0.828 [0.784, 0.871] |
 | `mpc_v2+indirect_trv` | 0.756 [0.712, 0.806] | 0.762 | 0.632 | 0.925 | 0.761 [0.705, 0.823] |
-| `pid+indirect_trv` | 0.754 [0.706, 0.811] | 0.731 | 0.714 | 0.874 | 0.757 [0.688, 0.831] |
+| `pid+indirect_trv` | 0.754 [0.706, 0.811] | 0.728 | 0.719 | 0.871 | 0.755 [0.686, 0.830] |
 | `tpi` | 0.744 [0.712, 0.776] | 0.670 | 0.749 | 0.919 | 0.728 [0.686, 0.764] |
 | `heating_power` | 0.723 [0.689, 0.757] | 0.631 | 0.699 | 0.992 | 0.734 [0.687, 0.773] |
 | `mpc` | 0.723 [0.684, 0.768] | 0.723 | 0.576 | 0.943 | 0.749 [0.707, 0.790] |
@@ -126,10 +126,10 @@ ones too.
 
 | comparison | training: difference [95 %] | verdict | holdout: difference, verdict | never-trained holdout |
 |---|---|---|---|---|
-| `pid` − `mpc_v2` | +0.013 [−0.003, +0.035] | not distinguishable | +0.012, not distinguishable | +0.016, not distinguishable |
+| `pid` − `mpc_v2` | +0.016 [−0.000, +0.037] | not distinguishable | +0.014, not distinguishable | +0.016, not distinguishable |
 | `mpc_v2` − `tpi` | +0.085 [+0.051, +0.120] | better | +0.110, better | +0.086, better |
-| `pid` − `tpi` | +0.098 [+0.064, +0.134] | better | +0.122, better | +0.102, better |
-| `pid` − `default` | +0.142 [+0.093, +0.194] | better | +0.128, better | +0.139, better |
+| `pid` − `tpi` | +0.101 [+0.066, +0.139] | better | +0.123, better | +0.102, better |
+| `pid` − `default` | +0.146 [+0.096, +0.198] | better | +0.130, better | +0.140, better |
 | `tpi` − `default` | +0.044 [+0.015, +0.077] | better | +0.006, **not distinguishable** | +0.038, better |
 | `tpi` − `mpc` | +0.021 [−0.010, +0.059] | not distinguishable | −0.021, not distinguishable | +0.005, not distinguishable |
 | `default` − `mpc` | −0.023 [−0.067, +0.021] | not distinguishable | −0.027, not distinguishable | −0.033, not distinguishable |
@@ -143,12 +143,12 @@ and neither can be told apart from zero on either side. PID and MPC v2,
 the two leading modes, cannot be told apart in the training rooms, the
 holdout rooms or the never-trained ones.
 
-Per dimension (training), PID is ahead of TPI in comfort (+0.098
-[+0.049, +0.151]) and in actuator (+0.156 [+0.109, +0.205]), not in
-energy (+0.012 [−0.021, +0.048]). MPC v2 and PID cannot be told apart
-in comfort (+0.015 [−0.005, +0.032]); MPC v2 is ahead in energy
-(+0.026 [+0.006, +0.045]) and PID in actuator (+0.087 [+0.054,
-+0.125]), in the holdout rooms too. TPI wears the valve less than MPC
+Per dimension (training), PID is ahead of TPI in comfort (+0.096
+[+0.047, +0.150]) and in actuator (+0.170 [+0.121, +0.219]), not in
+energy (+0.013 [−0.019, +0.047]). MPC v2 and PID cannot be told apart
+in comfort (+0.017 [−0.003, +0.033]); MPC v2 is ahead in energy
+(+0.026 [+0.007, +0.043]) and PID in actuator (+0.100 [+0.066,
++0.137]), in the holdout rooms too. TPI wears the valve less than MPC
 v1 (actuator +0.174 [+0.136, +0.209]), in the holdout rooms too. In
 energy MPC v2 (0.96) heats least beyond the reference of the three, PID
 (0.93) and TPI (0.92) next. `default`, which leaves the room cold,
