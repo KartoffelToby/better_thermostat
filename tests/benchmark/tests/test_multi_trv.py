@@ -263,7 +263,7 @@ def test_make_multi_trv_adapter_for_non_plant_aware():
 
 
 @pytest.mark.parametrize(
-    "name", ["mpc_v2", "mpc_v2+flow_temperature", "mpc_v2+large_room"]
+    "name", ["mpc_v2", "mpc_v2+flow_temperature", "mpc_v2+large_room", "mpc_v2+reid"]
 )
 def test_make_multi_trv_adapter_runs_mpc_v2_as_it_ships_for_a_group(name):
     """A group's MPC v2 gets no applied valve and re-identifies nothing."""

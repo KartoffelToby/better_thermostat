@@ -332,12 +332,16 @@ class MpcV2ProductionAdapter(ControlCycleGate):
         """Return this row as production runs it for a room with several TRVs.
 
         The room size and the flow temperature carry over; the multi-TRV
-        runner builds a group's controller through it.
+        runner builds a group's controller through it. The row keeps its
+        label: ``mpc_v2+reid`` runs a group as production does, without
+        re-identification, and its results stay under its own label.
         """
-        return type(self).for_a_group(
+        group = type(self).for_a_group(
             preset=self._preset,
             configure_flow_temperature=self._configure_flow_temperature,
         )
+        group.name = self.name
+        return group
 
     @classmethod
     def behind_setpoint(cls, params: IndirectTrvParams) -> IndirectTrvAdapter:

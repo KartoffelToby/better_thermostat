@@ -64,7 +64,7 @@ from tests.benchmark.adapters.mpc_v2_production_adapter import (
     SCENARIO_EPOCH,
     MpcV2ProductionAdapter,
 )
-from tests.benchmark.runner import run_scenario
+from tests.benchmark.runner import HOLDING_DAY_S, run_scenario, starts_holding
 from tests.benchmark.scenarios import S15_DAILY_CYCLE
 
 
@@ -449,9 +449,13 @@ class _ProductionThermostat:
         return output
 
 
-# Scenario seconds a window stands open: once while the room heats up in
-# the morning, once in the night setback after the fit.
-_WINDOWS = ((1800.0, 3600.0), (72000.0, 73800.0))
+# Controller-clock seconds a window stands open: once while the room heats
+# up in the morning, once in the night setback. The controller clock runs on
+# from the day of holding S15 starts with.
+_WINDOWS = tuple(
+    (HOLDING_DAY_S + start, HOLDING_DAY_S + end)
+    for start, end in ((1800.0, 3600.0), (72000.0, 73800.0))
+)
 
 
 @dataclass
@@ -476,10 +480,12 @@ class _TwinnedAdapter(MpcV2ProductionAdapter):
         self._loop = asyncio.new_event_loop()
         self._check = check
         self.cycles: list[_Cycle] = []
+        self.window_cycles = 0
 
     @override
     def _compute(self, ctx):
         window = any(start <= ctx.t < end for start, end in _WINDOWS)
+        self.window_cycles += window and ctx.t >= HOLDING_DAY_S
         # Both read the outdoor temperature the way production reads a
         # sensor state of it.
         self.production.outdoor_temperature = round(ctx.outdoor_temperature, 2)
@@ -584,6 +590,8 @@ def test_the_adapter_runs_what_production_runs(monkeypatch):
     """
     adapter = _run_twinned(monkeypatch, MpcV2PlantPreset.AUTO)
 
+    assert starts_holding(S15_DAILY_CYCLE)
+    assert adapter.window_cycles > 0
     trace = adapter.learning_trace()
     assert {p.tau_room_minutes for p in trace} == {480.0}
     assert len({p.bucket_tag for p in trace}) >= 3
