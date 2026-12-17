@@ -27,7 +27,6 @@ from .reporter import ScenarioResult
 from .rooms import valve_of
 from .runner import (
     ADAPTER_FACTORIES,
-    GROUP_ADAPTER_FACTORIES,
     ORACLE_RUNS,
     flow_temperature_at,
     held_room_temperature,
@@ -54,15 +53,16 @@ def make_multi_trv_adapter(name: str, group: TrvGroup) -> ControllerAdapter:
     """Build a benchmark adapter for a multi-TRV room.
 
     A reference run's label (``runner.ORACLE_RUNS``) gives the reference
-    with that objective, built for the group; an MPC v2 row runs as
-    production runs it for a group (``runner.GROUP_ADAPTER_FACTORIES``),
-    and every other controller gets its default constructor.
+    with that objective, built for the group. Every other controller gets
+    its default constructor, and one that runs differently for a group, as
+    MPC v2 does, offers ``as_group()`` for the group's variant.
     """
     objective = oracle_objective(name)
     if objective is not None:
         return IdealOracleAdapter(plant_params=group.plant, objective=objective)
-    factory = GROUP_ADAPTER_FACTORIES.get(name, ADAPTER_FACTORIES[name])
-    return factory()
+    adapter = ADAPTER_FACTORIES[name]()
+    as_group = getattr(adapter, "as_group", None)
+    return as_group() if callable(as_group) else adapter
 
 
 class TrvGroupRun:

@@ -92,6 +92,7 @@ from custom_components.better_thermostat.utils.state_manager import (
 
 from ..sensor import SensorParams
 from .base import BenchmarkContext, BenchmarkOutput, ControlCycleGate, ControllerFamily
+from .indirect_trv import IndirectTrvAdapter, IndirectTrvParams
 
 # The wall clock at scenario time 0. An adopted fit is stamped with it; only
 # differences between stamps matter.
@@ -322,6 +323,32 @@ class MpcV2ProductionAdapter(ControlCycleGate):
             reid=False,
             preset=preset,
             configure_flow_temperature=configure_flow_temperature,
+        )
+
+    def as_group(self) -> MpcV2ProductionAdapter:
+        """Return this row as production runs it for a room with several TRVs.
+
+        The room size and the flow temperature carry over; the multi-TRV
+        runner builds a group's controller through it.
+        """
+        return type(self).for_a_group(
+            preset=self._preset,
+            configure_flow_temperature=self._configure_flow_temperature,
+        )
+
+    @classmethod
+    def behind_setpoint(cls, params: IndirectTrvParams) -> IndirectTrvAdapter:
+        """Return MPC v2 as it ships for a TRV steered through its setpoint.
+
+        Production gives the controller no applied valve there; a reported
+        valve position still feeds the re-identification samples.
+        """
+        return IndirectTrvAdapter(
+            cls(
+                direct_valve=False,
+                valve_position_reported=params.reports_valve_position,
+            ),
+            params,
         )
 
     def reset(self, prior: dict[str, Any] | None = None) -> None:

@@ -60,7 +60,6 @@ from custom_components.better_thermostat.utils.thermal_learning import (
     HeatingPowerTracker,
     HeatLossTracker,
 )
-from tests.benchmark import runner as runner_module
 from tests.benchmark.adapters import mpc_v2_production_adapter as adapter_module
 from tests.benchmark.adapters.base import BenchmarkContext
 from tests.benchmark.adapters.indirect_trv import TADO_PARAMS, IndirectTrvAdapter
@@ -358,7 +357,7 @@ def test_behind_a_setpoint_a_reported_position_feeds_the_samples():
     """An indirect TRV that reports its position records re-ID samples."""
     reported = replace(TADO_PARAMS, reports_valve_position=True)
     for params, expected in ((TADO_PARAMS, False), (reported, True)):
-        wrapper = cast(Any, runner_module._mpc_v2_behind_setpoint(params))
+        wrapper = cast(Any, MpcV2ProductionAdapter.behind_setpoint(params))
         assert isinstance(wrapper, IndirectTrvAdapter)
         inner = wrapper.inner
         assert isinstance(inner, MpcV2ProductionAdapter)

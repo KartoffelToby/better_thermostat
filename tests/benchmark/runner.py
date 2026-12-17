@@ -45,7 +45,6 @@ from .adapters.indirect_trv import (
     TADO_PARAMS,
     TUYA_PARAMS,
     IndirectTrvAdapter,
-    IndirectTrvParams,
 )
 from .adapters.mpc_adapter import MpcAdapter
 from .adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
@@ -58,7 +57,7 @@ from .adapters.passive_modes import (
 from .adapters.pid_adapter import PidAdapter
 from .adapters.tpi_adapter import TpiAdapter
 from .bootstrap import ClusteredBootstrap
-from .cell_cache import DEFAULT_CACHE_DIR, CellCache, cache_from_env
+from .cell_cache import DEFAULT_CACHE_DIR, CellCache, cache_from_env, code_fingerprint
 from .input_stage import RoomTemperatureInput
 from .metrics import MetricValues, TimeSeries, compute_metrics
 from .multi_trv_plant import TRV_LAYOUTS
@@ -110,21 +109,6 @@ from .scenarios import (
 from .scoring import PROFILES, UserProfile
 from .sensor import REALISTIC_SENSOR_PARAMS, Sensor, trv_sensor_reading
 
-
-def _mpc_v2_behind_setpoint(params: IndirectTrvParams) -> IndirectTrvAdapter:
-    """Return MPC v2 as it ships for a TRV steered through its setpoint.
-
-    Production gives the controller no applied valve there; a reported
-    valve position still feeds the re-identification samples.
-    """
-    return IndirectTrvAdapter(
-        MpcV2ProductionAdapter(
-            direct_valve=False, valve_position_reported=params.reports_valve_position
-        ),
-        params,
-    )
-
-
 ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     "mpc": MpcAdapter,
     # MPC v2 as it ships on AUTO: the start prior, re-identification and one
@@ -158,7 +142,7 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     # live in adapters/indirect_trv.py.
     "pid+indirect_tado": lambda: IndirectTrvAdapter(PidAdapter(), TADO_PARAMS),
     "mpc+indirect_tado": lambda: IndirectTrvAdapter(MpcAdapter(), TADO_PARAMS),
-    "mpc_v2+indirect_tado": lambda: _mpc_v2_behind_setpoint(TADO_PARAMS),
+    "mpc_v2+indirect_tado": lambda: MpcV2ProductionAdapter.behind_setpoint(TADO_PARAMS),
     "tpi+indirect_tado": lambda: IndirectTrvAdapter(TpiAdapter(), TADO_PARAMS),
     "heating_power+indirect_tado": lambda: IndirectTrvAdapter(
         HeatingPowerAdapter(), TADO_PARAMS
@@ -166,7 +150,9 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     # Bosch BTH-RA — wider hysteresis + command latency.
     "pid+indirect_bosch": lambda: IndirectTrvAdapter(PidAdapter(), BOSCH_PARAMS),
     "mpc+indirect_bosch": lambda: IndirectTrvAdapter(MpcAdapter(), BOSCH_PARAMS),
-    "mpc_v2+indirect_bosch": lambda: _mpc_v2_behind_setpoint(BOSCH_PARAMS),
+    "mpc_v2+indirect_bosch": lambda: MpcV2ProductionAdapter.behind_setpoint(
+        BOSCH_PARAMS
+    ),
     "tpi+indirect_bosch": lambda: IndirectTrvAdapter(TpiAdapter(), BOSCH_PARAMS),
     "heating_power+indirect_bosch": lambda: IndirectTrvAdapter(
         HeatingPowerAdapter(), BOSCH_PARAMS
@@ -174,7 +160,7 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     # Tuya TS0601 family — 1 K setpoint quantisation.
     "pid+indirect_tuya": lambda: IndirectTrvAdapter(PidAdapter(), TUYA_PARAMS),
     "mpc+indirect_tuya": lambda: IndirectTrvAdapter(MpcAdapter(), TUYA_PARAMS),
-    "mpc_v2+indirect_tuya": lambda: _mpc_v2_behind_setpoint(TUYA_PARAMS),
+    "mpc_v2+indirect_tuya": lambda: MpcV2ProductionAdapter.behind_setpoint(TUYA_PARAMS),
     "tpi+indirect_tuya": lambda: IndirectTrvAdapter(TpiAdapter(), TUYA_PARAMS),
     "heating_power+indirect_tuya": lambda: IndirectTrvAdapter(
         HeatingPowerAdapter(), TUYA_PARAMS
@@ -186,7 +172,9 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     "mpc+indirect_sonoff": lambda: IndirectTrvAdapter(
         MpcAdapter(), SONOFF_TRVZB_PARAMS
     ),
-    "mpc_v2+indirect_sonoff": lambda: _mpc_v2_behind_setpoint(SONOFF_TRVZB_PARAMS),
+    "mpc_v2+indirect_sonoff": lambda: MpcV2ProductionAdapter.behind_setpoint(
+        SONOFF_TRVZB_PARAMS
+    ),
     "tpi+indirect_sonoff": lambda: IndirectTrvAdapter(
         TpiAdapter(), SONOFF_TRVZB_PARAMS
     ),
@@ -195,20 +183,9 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     ),
 }
 
-# The MPC v2 rows as production runs them for a room with several TRVs: no
-# applied valve and no re-identification.
-GROUP_ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
-    "mpc_v2": MpcV2ProductionAdapter.for_a_group,
-    "mpc_v2+flow_temperature": lambda: MpcV2ProductionAdapter.for_a_group(
-        configure_flow_temperature=True
-    ),
-    "mpc_v2+medium_room": lambda: MpcV2ProductionAdapter.for_a_group(
-        preset=MpcV2PlantPreset.MEDIUM_ROOM
-    ),
-    "mpc_v2+large_room": lambda: MpcV2ProductionAdapter.for_a_group(
-        preset=MpcV2PlantPreset.LARGE_ROOM
-    ),
-}
+#: The factories as the source registers them; the cache stores a label's
+#: runs only while the label still maps to its registered factory.
+_REGISTERED_FACTORIES = dict(ADAPTER_FACTORIES)
 
 PLANT_PROFILES: dict[str, PlantParams] = {
     "measured_p10": PROFILE_MEASURED_P10,
@@ -1280,9 +1257,25 @@ def _run_cells(
     return cache.run(
         unique,
         lambda missing: _compute_cells(missing, jobs),
-        lambda cell: oracle_objective(cell.controller) is not None,
+        _cell_code,
         result_type=ScenarioResult,
     )
+
+
+def _cell_code(cell: _Cell) -> str | None:
+    """Return the fingerprint of the code a cell's run depends on.
+
+    A reference run builds no controller; a candidate run depends on its
+    own factory's code. A label added or replaced after the runner
+    registered its factories has no fingerprint, as the code of its
+    factory is unknown, and its runs bypass the cache.
+    """
+    if oracle_objective(cell.controller) is not None:
+        return code_fingerprint(None)
+    factory = ADAPTER_FACTORIES.get(cell.controller)
+    if factory is None or factory is not _REGISTERED_FACTORIES.get(cell.controller):
+        return None
+    return code_fingerprint(cell.controller)
 
 
 @dataclass(frozen=True)
