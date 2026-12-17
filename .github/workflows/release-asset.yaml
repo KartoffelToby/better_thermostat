@@ -67,7 +67,23 @@ jobs:
             exit 1
           fi
           (cd "$RUNNER_TEMP" && sha256sum "$FILENAME") >> "$GITHUB_STEP_SUMMARY"
+      # The provenance names the commit the run started from. A backfill
+      # dispatched from a branch builds an older tag that does not carry this
+      # workflow, so its run starts elsewhere and its ZIP stays unattested
+      # rather than attested to a commit that did not produce it.
+      - name: Check that the run builds its own commit
+        id: source
+        run: |
+          built="$(git rev-parse HEAD)"
+          if [ "$built" = "$GITHUB_SHA" ]; then
+            echo "attest=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "attest=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::$TAG is $built, the run is $GITHUB_SHA: no attestation"
+            echo "No attestation: $TAG ($built), run $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Attest where the ZIP was built
+        if: steps.source.outputs.attest == 'true'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
         with:
           subject-path: ${{ runner.temp }}/${{ steps.asset.outputs.filename }}
