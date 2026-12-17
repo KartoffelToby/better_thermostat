@@ -20,6 +20,7 @@ from custom_components.better_thermostat.utils.restore import (
     mean_trv_target,
     offset_in_trv_setpoints,
     restore_cooling_target,
+    restore_reported_minimum,
     restore_target_temperature,
     saved_cooling_target,
     saved_heating_target,
@@ -536,6 +537,27 @@ class TestRestoreCoolingTarget:
         assert restore_cooling_target(
             77.0, DEV, UnitOfTemperature.FAHRENHEIT
         ) == pytest.approx(25.0)
+
+
+class TestRestoreReportedMinimum:
+    """restore_reported_minimum reads the saved minimum as Celsius."""
+
+    @pytest.mark.parametrize(
+        ("saved", "expected"),
+        [(5.0, 5.0), ("4.5", 4.5), (None, None), ("n/a", None)],
+        ids=["float", "string", "none", "malformed"],
+    )
+    def test_saved_value(self, saved, expected):
+        """A number or numeric string is read; anything else yields None."""
+        assert restore_reported_minimum(saved, DEV, UnitOfTemperature.CELSIUS) == (
+            expected
+        )
+
+    def test_fahrenheit_converted_to_celsius(self):
+        """A minimum saved on a Fahrenheit system comes back as Celsius."""
+        assert restore_reported_minimum(
+            41.0, DEV, UnitOfTemperature.FAHRENHEIT
+        ) == pytest.approx(5.0)
 
 
 class TestTargetOffsetInTrvSetpoints:

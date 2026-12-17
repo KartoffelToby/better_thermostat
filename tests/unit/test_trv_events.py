@@ -388,6 +388,38 @@ class TestTriggerTrvChangeGuards:
         mock_bt.control_queue_task.put_nowait.assert_not_called()
 
     @pytest.mark.asyncio
+    async def test_a_superseded_setpoint_under_its_own_context_asks_for_the_command(
+        self, mock_bt
+    ):
+        """A setpoint a confirmation replaced, reported under BT's context, is written over.
+
+        The report is BT's own, so the room keeps its target, and the cycle
+        it asks for writes the command back over the value.
+        """
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        trv.commanded_setpoint = 20.0
+        trv.remember_setpoint_written(5.0)
+        trv.remember_setpoint_written(20.0)
+        trv.remember_setpoint_confirmed(
+            20.0, trv.last_setpoint_write_id, superseded_until=60.0
+        )
+        new_state = _make_state(attributes={"temperature": 5.0})
+        mock_bt.hass.states.get.return_value = new_state
+        event = _make_event(
+            mock_bt,
+            new_state=new_state,
+            old_state=_make_state(attributes={"temperature": 20.0}),
+        )
+        event.context = mock_bt.context
+        target = mock_bt.heat_target_temperature
+        with patch(
+            "custom_components.better_thermostat.events.trv.request_control_cycle"
+        ) as request:
+            await trigger_trv_change(mock_bt, event)
+        assert mock_bt.heat_target_temperature == target
+        request.assert_called_once_with(mock_bt)
+
+    @pytest.mark.asyncio
     async def test_skips_its_own_write_confirmed_after_its_cycle_ended(self, mock_bt):
         """A report under an earlier cycle's context that carries BT's write is not read.
 
@@ -3287,6 +3319,55 @@ class TestTargetTempAdoption:
 
         assert mock_bt.cool_target_temperature == 25.0
         assert mock_bt.heat_target_temperature == 19.0
+
+    @pytest.mark.asyncio
+    async def test_a_cooling_turn_drops_the_superseded_setpoints(self, mock_bt):
+        """A turn adopted as the cooling target ends the echo of earlier setpoints.
+
+        A later turn back to a setpoint a confirmation replaced is then a
+        press, as it is after a heating turn.
+        """
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        trv.commanded_setpoint = 25.0
+        trv.remember_setpoint_written(26.0)
+        trv.remember_setpoint_written(25.0)
+        trv.remember_setpoint_confirmed(
+            25.0, trv.last_setpoint_write_id, superseded_until=60.0
+        )
+        assert trv.superseded_setpoint_values(0.0) == [26.0]
+        mock_bt.cooler_entity_id = "climate.cooler"
+        mock_bt._clamp_inbound_cool_target = lambda value: value
+        mock_bt.cool_min_temperature = 16.0
+        mock_bt.cool_max_temperature = 35.0
+        mock_bt.cool_target_temperature = 25.0
+        mock_bt.heat_target_temperature = 19.0
+        mock_bt.bt_hvac_mode = HVACMode.HEAT_COOL
+        trv.hvac_mode = HVACMode.COOL
+        old_state = _make_state(
+            state_str="cool",
+            attributes={"temperature": 25.0, "current_temperature": 24.0},
+        )
+        new_state = _make_state(
+            state_str="cool",
+            attributes={"temperature": 27.0, "current_temperature": 24.0},
+        )
+        mock_bt.hass.states.get.return_value = new_state
+        event = _make_event(mock_bt, new_state=new_state, old_state=old_state)
+
+        with (
+            patch(
+                "custom_components.better_thermostat.events.trv.convert_inbound_states",
+                return_value=HVACMode.COOL,
+            ),
+            patch(
+                "custom_components.better_thermostat.events.trv.cooling_owns_dual_role_report",
+                return_value=True,
+            ),
+        ):
+            await trigger_trv_change(mock_bt, event, mode_settled=True)
+
+        assert mock_bt.cool_target_temperature == 27.0
+        assert trv.superseded_setpoint_values(0.0) == []
 
     @pytest.mark.asyncio
     async def test_setpoint_blocked_when_off(self, mock_bt):

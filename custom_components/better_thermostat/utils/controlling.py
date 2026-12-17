@@ -281,6 +281,15 @@ TRV_STATE_SETTLE_S = 3.0
 # replaced value during the settle pause cannot replay against a cleared record.
 WRITE_CONFIRM_SETTLE_SECONDS = 4.0
 
+# How long after a write is confirmed a report of the setpoint the device held
+# before it still counts as the device repeating that setpoint rather than as a
+# press. Tuya heads under ZHA show a written setpoint at once, so the settle
+# pause confirms the write, and then report the setpoint they held before the
+# write once more up to about 16 s after it went out. 30 s covers that with
+# margin and stays short enough that a deliberate turn back to the previous
+# setpoint half a minute later is a press again.
+SUPERSEDED_SETPOINT_ECHO_SECONDS = 30.0
+
 # Pause after a calibration watchdog ends, before it reopens the offset
 # write gate, so the device's reports of the offset just confirmed land
 # before the next offset write may go out.
@@ -1901,6 +1910,7 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
             or switched_on
             or inputs_moved
             or _locked_device_moved(self, entity_id, trv, state)
+            or _holds_superseded_setpoint(self, trv, state)
         ):
             # The cycle answers what moved its inputs: the held turn where
             # the state read above still showed it, so a later report that
@@ -1991,6 +2001,7 @@ def _locked_device_moved(
         trv.commanded_setpoint,
         trv.confirmed_setpoint,
         *trv.echo_setpoint_values(),
+        *trv.superseded_setpoint_values(self.clock.monotonic()),
     ]
     if entity_id == dual_role_entity_id(self):
         # The cooling channel's writes as the device holds them, on the grid
@@ -2002,6 +2013,25 @@ def _locked_device_moved(
         return False
     window = setpoint_echo_window(step)
     return all(abs(reported - value) >= window for value in known_values)
+
+
+def _holds_superseded_setpoint(
+    self: BetterThermostat, trv: Trv, state: State | None
+) -> bool:
+    """Return whether a TRV reports a setpoint a confirmation replaced.
+
+    Such a report is no press and moves no control input, so the cycle that
+    writes the command back has to be asked for by what the device holds.
+    """
+    reported = read_setpoint_celsius(
+        self, state, TRV_SETPOINT_KEYS, "read_reports_held_during_cycle()"
+    )
+    if reported is None:
+        return False
+    step = normalize_step(trv.target_temp_step or self.bt_target_temperature_step)
+    return trv.holds_superseded_setpoint(
+        reported, setpoint_echo_window(step), self.clock.monotonic()
+    )
 
 
 def _held_report_control_inputs(self: BetterThermostat, trv: Trv) -> tuple[object, ...]:
@@ -4277,6 +4307,8 @@ async def check_target_temperature(
                         _expected_setpoint(),
                         _awaited_write_id,
                         answering=_awaited_setpoint,
+                        superseded_until=self.clock.monotonic()
+                        + SUPERSEDED_SETPOINT_ECHO_SECONDS,
                     )
                     if trv.last_setpoint_write_id == _awaited_write_id:
                         clear_unapplied_setpoint(self, entity_id)
