@@ -448,9 +448,11 @@ async def test_the_minimum_reported_again_after_the_restore_is_confirmed_is_no_t
     Some heads show a written setpoint at once, so the write counts as
     confirmed, and report the setpoint they held before it once more some
     seconds later. That report is the head repeating Better Thermostat's
-    earlier write: the room keeps heating to its preset.
+    earlier write: the room keeps heating to its preset, and the head gets
+    the restored setpoint back.
     """
     bt, device = await _comfort_room_restored_after_the_window(hass)
+    restored = device.native_target_temperature
 
     _publish(device, target_temperature=5.0)
     await hass.async_block_till_done()
@@ -462,6 +464,9 @@ async def test_the_minimum_reported_again_after_the_restore_is_confirmed_is_no_t
     )
     assert bt.heat_target_temperature == 20.0
     assert bt.preset_mode == PRESET_COMFORT
+    assert await wait_for(
+        hass, lambda: device.native_target_temperature == restored, timeout_seconds=5.0
+    ), f"the head stays at {device.native_target_temperature}, not {restored}"
 
 
 async def test_the_minimum_reported_once_the_echo_window_has_passed_is_a_turn(hass):
@@ -529,3 +534,4 @@ async def test_a_preset_after_the_room_was_switched_off(
             lambda: (device.native_target_temperature or 0.0) > 5.0,
             timeout_seconds=3.0,
         ), f"the head was left at {device.native_target_temperature}"
+

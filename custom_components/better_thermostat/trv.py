@@ -637,6 +637,37 @@ class Trv:
             if superseded.until > now
         ]
 
+    def holds_superseded_setpoint(
+        self, value: float, window: float, now: float
+    ) -> bool:
+        """Return whether ``value`` is a superseded setpoint held in place of the command.
+
+        Parameters
+        ----------
+        value : float
+            the setpoint in °C the device reports
+        window : float
+            the largest difference in °C that still counts as the same setpoint
+        now : float
+            the current monotonic time in seconds
+
+        Returns
+        -------
+        bool
+            True when ``value`` matches a setpoint a confirmation replaced
+            that may still be reported, and lies a window or more away from
+            the command
+        """
+        if (
+            self.commanded_setpoint is None
+            or abs(value - self.commanded_setpoint) < window
+        ):
+            return False
+        return any(
+            abs(value - superseded) < window
+            for superseded in self.superseded_setpoint_values(now)
+        )
+
     def _remember_superseded(
         self, values: list[float | None], kept: float | None, until: float
     ) -> None:
@@ -723,14 +754,18 @@ class Trv:
 
         The turn takes the place of the command BT last saw confirmed, so a
         later turn back to that command reads as the user's again instead of
-        as BT's write coming back. The writes still on the wire are not
-        retired: the device has not answered them, and one may still land.
+        as BT's write coming back. A press reported after a confirmation also
+        shows the device past what it held before that confirmation, so the
+        superseded setpoints are dropped and a turn back to one of them is a
+        press as well. The writes still on the wire are not retired: the
+        device has not answered them, and one may still land.
 
         Parameters
         ----------
         value : float
             the setpoint in °C as the device reported it
         """
+        self.superseded_setpoints = []
         self.remember_setpoint_held(value)
 
     def remember_setpoint_held(self, value: float) -> None:

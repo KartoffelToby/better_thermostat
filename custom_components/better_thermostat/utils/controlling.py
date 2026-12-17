@@ -1835,6 +1835,7 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
             or switched_on
             or inputs_moved
             or _locked_device_moved(self, entity_id, trv, state)
+            or _holds_superseded_setpoint(self, trv, state)
         ):
             # The cycle answers what moved its inputs: the held turn where
             # the state read above still showed it, so a later report that
@@ -1937,6 +1938,25 @@ def _locked_device_moved(
         return False
     window = setpoint_echo_window(step)
     return all(abs(reported - value) >= window for value in known_values)
+
+
+def _holds_superseded_setpoint(
+    self: BetterThermostat, trv: Trv, state: State | None
+) -> bool:
+    """Return whether a TRV reports a setpoint a confirmation replaced.
+
+    Such a report is no press and moves no control input, so the cycle that
+    writes the command back has to be asked for by what the device holds.
+    """
+    reported = read_setpoint_celsius(
+        self, state, TRV_SETPOINT_KEYS, "read_reports_held_during_cycle()"
+    )
+    if reported is None:
+        return False
+    step = normalize_step(trv.target_temp_step or self.bt_target_temperature_step)
+    return trv.holds_superseded_setpoint(
+        reported, setpoint_echo_window(step), self.clock.monotonic()
+    )
 
 
 def _held_report_control_inputs(self: BetterThermostat, trv: Trv) -> tuple[object, ...]:

@@ -1432,6 +1432,15 @@ async def trigger_trv_change(
                 trv.echo_setpoint_values(),
                 _step,
             )
+            # A setpoint the device held before a confirmed write, reported
+            # again, leaves the device away from the command: the cycle
+            # requested for it writes the command back now.
+            if _is_echo and trv.holds_superseded_setpoint(
+                _raw_heating_setpoint,
+                setpoint_echo_window(_step),
+                self.clock.monotonic(),
+            ):
+                _main_change = True
 
         if _is_no_off_device and _accept_user_setpoint:
             # The setpoint of a device without an off mode carries the room's

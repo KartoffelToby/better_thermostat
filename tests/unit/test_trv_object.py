@@ -409,6 +409,34 @@ class TestSupersededSetpoints:
         assert trv.superseded_setpoint_values(160.0) == [5.0]
         assert trv.superseded_setpoint_values(170.0) == []
 
+    def test_an_adopted_turn_drops_the_superseded_values(self):
+        """After a press the device no longer repeats what it held before."""
+        trv = _make()
+        trv.remember_setpoint_confirmed(20.5, trv.remember_setpoint_written(20.5))
+        trv.remember_setpoint_confirmed(
+            24.5, trv.remember_setpoint_written(24.5), superseded_until=100.0
+        )
+        trv.remember_setpoint_adopted(17.0)
+        trv.remember_setpoint_confirmed(
+            17.0, trv.remember_setpoint_written(17.0), superseded_until=110.0
+        )
+
+        assert trv.superseded_setpoint_values(50.0) == []
+
+    def test_a_superseded_value_away_from_the_command_is_held_in_its_place(self):
+        """Only a superseded value a window or more from the command is held."""
+        trv = _make()
+        trv.remember_setpoint_confirmed(5.0, trv.remember_setpoint_written(5.0))
+        trv.remember_setpoint_confirmed(
+            20.0, trv.remember_setpoint_written(20.0), superseded_until=130.0
+        )
+        trv.commanded_setpoint = 20.0
+
+        assert trv.holds_superseded_setpoint(5.0, 0.49, 100.0)
+        assert not trv.holds_superseded_setpoint(5.0, 0.49, 130.0)
+        assert not trv.holds_superseded_setpoint(20.0, 0.49, 100.0)
+        assert not trv.holds_superseded_setpoint(12.0, 0.49, 100.0)
+
     def test_the_bound_drops_the_oldest_superseded_value(self):
         """No more superseded values are kept than unconfirmed writes."""
         trv = _make()
