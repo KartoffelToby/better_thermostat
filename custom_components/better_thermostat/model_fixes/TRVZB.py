@@ -36,6 +36,7 @@ from custom_components.better_thermostat.utils.helpers import (
     state_is_assumed,
     state_is_live,
 )
+from custom_components.better_thermostat.utils.stored_values import finite_or_none
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -62,6 +63,11 @@ _TRV_ZBT_MODEL = "trv-zbt"
 _TRVZB_CLOSE_BUMP_OPEN_DELTA_PCT = 10
 _TRVZB_CLOSE_BUMP_MAX_TARGET_PCT = 5
 _TRVZB_CLOSE_BUMP_DELAY_S = 5.0
+
+# The numbers of one valve position go out one after the other, with this
+# pause in between. A battery TRV that has just taken one Zigbee write often
+# lets the next one sent straight after it time out.
+_TRVZB_VALVE_PAIR_PAUSE_S = 2.0
 
 
 def _cancel_pending_valve_bump(trv_state: ModelFixTrv) -> bool:
@@ -329,6 +335,30 @@ def _valve_writes(
     return writes
 
 
+def _closes_the_valve(
+    self: ModelFixHost, candidates: _ValveNumberCandidates, percent: int
+) -> bool:
+    """Whether ``percent`` lies below the opening the device reports.
+
+    The TRVZB holds the opening degree while its own controller heats and
+    the closing degree while it idles; the TRV-ZBT has an opening for each.
+    A valve being closed most likely sits in a room that is warm enough,
+    where the device idles, so the number for the idle state goes out
+    first. A valve being opened most likely sits in a room that is too cold,
+    where the device heats, so the opening goes out first. Either way the
+    number the device most likely acts on is written before the one a
+    failed second write would leave behind. An opening that cannot be read
+    leaves the order as written.
+    """
+    if not candidates.opening:
+        return False
+    reported = self.hass.states.get(candidates.opening[0])
+    if not state_is_live(reported):
+        return False
+    opening = finite_or_none(reported.state)
+    return opening is not None and percent < opening
+
+
 def has_valve_channel(self: ModelFixHost, entity_id: str) -> bool:
     """Whether the TRV's device carries an enabled number to write the valve to.
 
@@ -351,6 +381,11 @@ async def maybe_set_sonoff_valve_percent(
       - ``number.*.valve_opening_degree`` = percent
       - ``number.*.valve_closing_degree`` = 100 - percent
       - ``number.*.idle_valve_position`` = percent (TRV-ZBT)
+
+    The numbers go out one at a time, ``_TRVZB_VALVE_PAIR_PAUSE_S`` apart.
+    A position below the reported opening writes the second number first,
+    as :func:`_closes_the_valve` describes. A position the device took only
+    in part is forgotten, so the next control cycle writes it again.
 
     Parameters
     ----------
@@ -388,22 +423,39 @@ async def maybe_set_sonoff_valve_percent(
             entity_id,
         )
         writes = _valve_writes(candidates, clamped_percent)
-        for write in writes:
-            await self.hass.services.async_call(
-                "number",
-                "set_value",
-                {"entity_id": write.entity_id, "value": write.value},
-                blocking=True,
-                context=self.context,
-            )
-            _LOGGER.debug(
-                "better_thermostat %s: set TRVZB %s=%s on %s (for %s)",
-                self.device_name,
-                write.label,
-                write.value,
-                write.entity_id,
-                entity_id,
-            )
+        if _closes_the_valve(self, candidates, clamped_percent):
+            writes.reverse()
+        taken = 0
+        try:
+            for write in writes:
+                if taken:
+                    await wait_for_ha_timer(self.hass, _TRVZB_VALVE_PAIR_PAUSE_S)
+                    if device_released(self, entity_id):
+                        return False
+                await self.hass.services.async_call(
+                    "number",
+                    "set_value",
+                    {"entity_id": write.entity_id, "value": write.value},
+                    blocking=True,
+                    context=self.context,
+                )
+                taken += 1
+                _LOGGER.debug(
+                    "better_thermostat %s: set TRVZB %s=%s on %s (for %s)",
+                    self.device_name,
+                    write.label,
+                    write.value,
+                    write.entity_id,
+                    entity_id,
+                )
+        finally:
+            # A position the device took only in part matches neither the
+            # one on record nor the one requested, so the next control cycle
+            # writes the valve whether or not its target moved.
+            if 0 < taken < len(writes):
+                trv_state = self.real_trvs.get(entity_id)
+                if trv_state is not None:
+                    trv_state.forget_valve_write()
         wrote = bool(writes)
 
         if not wrote:
