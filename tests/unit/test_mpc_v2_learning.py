@@ -1,4 +1,4 @@
-"""Tests for the MPC v2 learning decisions: sampling, fit claims, prior choice."""
+"""Tests for the MPC v2 re-identification helpers and the plant prior AUTO runs."""
 
 from __future__ import annotations
 
@@ -10,16 +10,13 @@ import pytest
 
 from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
     PLANT_PRESETS,
-    PlantParams,
     ReidFit,
     ReidOutcome,
     ReidSample,
 )
 from custom_components.better_thermostat.utils.calibration.mpc_v2.params import (
-    AUTO_START_TAU_ROOM_MIN,
-)
-from custom_components.better_thermostat.utils.calibration.mpc_v2.prior import (
-    resolve_mpc_v2_plant_prior,
+    AUTO_ROOM_SIZE,
+    make_plant_prior,
 )
 from custom_components.better_thermostat.utils.calibration.mpc_v2.reid import (
     REID_FIT_INTERVAL_SECONDS,
@@ -322,31 +319,27 @@ def test_the_flow_tolerance_excludes_its_own_bound() -> None:
     assert REID_FLOW_TOLERANCE_KELVIN == 0.05
 
 
-# -- Prior resolution ----------------------------------------------------------
-
-_RESULT = MpcV2ReidData(tau_room_minutes=240.0, gain_heater=3.0)
+# -- Plant prior ---------------------------------------------------------------
 
 
-def test_a_reid_result_wins_under_auto() -> None:
-    plant = resolve_mpc_v2_plant_prior(MpcV2PlantPreset.AUTO, _RESULT)
+@pytest.mark.parametrize("preset", [MpcV2PlantPreset.AUTO, None])
+def test_auto_runs_the_medium_room_model(preset: MpcV2PlantPreset | None) -> None:
+    plant = make_plant_prior(preset)
 
-    assert (plant.tau_room_min, plant.gain_heater) == (240.0, 3.0)
+    assert AUTO_ROOM_SIZE == MpcV2PlantPreset.MEDIUM_ROOM
+    assert plant == PLANT_PRESETS[MpcV2PlantPreset.MEDIUM_ROOM]
+    assert plant.tau_room_min == 480.0
     assert plant.T_water == DEFAULT_FLOW_TEMPERATURE
 
 
-def test_auto_without_a_result_starts_on_the_fast_room_model() -> None:
-    plant = resolve_mpc_v2_plant_prior(MpcV2PlantPreset.AUTO, None)
+@pytest.mark.parametrize("preset", [*PLANT_PRESETS, MpcV2PlantPreset.AUTO])
+def test_each_prior_is_an_independent_copy(preset: MpcV2PlantPreset) -> None:
+    plant = make_plant_prior(preset)
+    plant.tau_room_min = 1.0
 
-    assert plant == PlantParams(tau_room_min=AUTO_START_TAU_ROOM_MIN)
-    assert plant.tau_room_min == 120.0
+    assert make_plant_prior(preset).tau_room_min != 1.0
 
 
 @pytest.mark.parametrize("preset", list(PLANT_PRESETS))
-@pytest.mark.parametrize("result", [None, _RESULT])
-def test_an_explicit_preset_beats_a_reid_result(
-    preset: MpcV2PlantPreset, result: MpcV2ReidData | None
-) -> None:
-    plant = resolve_mpc_v2_plant_prior(preset, result)
-
-    assert plant == PLANT_PRESETS[preset]
-    assert plant is not PLANT_PRESETS[preset]
+def test_a_room_size_runs_its_own_prior(preset: MpcV2PlantPreset) -> None:
+    assert make_plant_prior(preset) == PLANT_PRESETS[preset]

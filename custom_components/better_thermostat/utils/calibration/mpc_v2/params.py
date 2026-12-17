@@ -33,8 +33,7 @@ class MpcV2Params:
     plant_step_s: float = 30.0
 
 
-# Static plant priors as an alternative to the AUTO path (which learns the
-# room model by re-identification). The presets differ only in
+# Static plant priors per room size. The presets differ only in
 # ``tau_room_min`` — the envelope speed that tracks room size. Gain, radiator
 # time constant and coupling stay at the robust default: across realistic
 # plant profiles ``gain_heater`` does not correlate with room size, so a
@@ -54,20 +53,19 @@ PLANT_PRESETS: Final[Mapping[MpcV2PlantPreset, PlantParams]] = MappingProxyType(
 )
 
 
-# Room time constant AUTO runs on until a re-identification is accepted. The
-# controller tolerates a prior up to about twice as slow as the room before it
-# falls into a limit cycle, while a prior faster than the room only makes it
-# regulate more cautiously, so the start sits on the fast side of real rooms.
-AUTO_START_TAU_ROOM_MIN: Final = 120.0
+# The room size AUTO runs. MPC v2 plans one hour ahead and regulates best on
+# a room model of about 480 min, including rooms whose own response is far
+# slower; a model fitted to such a room makes it swing. AUTO therefore runs a
+# fixed room model and adapts through the disturbance observer alone.
+AUTO_ROOM_SIZE: Final = MpcV2PlantPreset.MEDIUM_ROOM
 
 
 def make_plant_prior(preset: MpcV2PlantPreset | None = None) -> PlantParams:
-    """Return the static RC2 plant prior for ``preset``.
+    """Return the static RC2 plant prior for ``preset``, an independent copy.
 
-    A preset of :data:`PLANT_PRESETS` yields an independent copy of its
-    entry. ``MpcV2PlantPreset.AUTO`` and ``None`` have no static entry and
-    yield the ``PlantParams()`` defaults.
+    ``MpcV2PlantPreset.AUTO`` and ``None`` yield the prior of
+    :data:`AUTO_ROOM_SIZE`.
     """
-    if preset is not None and preset in PLANT_PRESETS:
-        return replace(PLANT_PRESETS[preset])
-    return PlantParams()
+    if preset is None or preset == MpcV2PlantPreset.AUTO:
+        preset = AUTO_ROOM_SIZE
+    return replace(PLANT_PRESETS[preset])

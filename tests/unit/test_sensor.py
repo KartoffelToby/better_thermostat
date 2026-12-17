@@ -582,8 +582,6 @@ class TestMpcV2SensorState:
             "group_valve_pct": 40.0,
             "distributed_valve_pct": 40.0,
             "controller_version": "v2",
-            "reid_tau_room": None,
-            "reid_gain": None,
         }
         return cls._trv(name, CalibrationMode.MPC_V2_CALIBRATION, **(debug | overrides))
 
