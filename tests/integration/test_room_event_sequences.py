@@ -1279,3 +1279,32 @@ async def test_a_head_turned_while_the_window_is_open_sets_the_room_target(hass)
             f"the shut window left the head at {head.target_temperature}, "
             f"the knob was turned to {turned_to}"
         )
+
+
+@pytest.mark.parametrize(
+    "events",
+    [
+        (Command(22.0), Command(25.5), Turn(1, 25.0)),
+        (
+            HeadReads(1, 16.1),
+            RoomReads(18.6),
+            RoomReads(18.2),
+            Command(17.5),
+            Turn(1, 18.0),
+        ),
+    ],
+    ids=["below_the_neighbours_write", "above_the_neighbours_write"],
+)
+async def test_a_whole_degree_head_turned_next_to_a_half_degree_write_is_turned(
+    hass, events
+):
+    """A turn half a degree from what the other head was written sets the target.
+
+    The half-degree head holds a setpoint on its own grid, and the user turns
+    the whole-degree head to a value half a degree from it. No system that
+    keeps one setpoint for both heads holds those two values, so the turn is
+    the user's word, not the other head's write copied over.
+    """
+    async with running_room(hass, MIXED_GRID_GROUP) as room:
+        for event in events:
+            await step(room, event)

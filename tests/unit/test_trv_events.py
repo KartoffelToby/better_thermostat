@@ -493,6 +493,36 @@ class TestReportsWrittenSetpoint:
         state = _make_state(attributes={"temperature": 25.0})
         assert reports_written_setpoint(mock_bt, ENTITY_ID, trv, state) is True
 
+    @pytest.mark.parametrize(
+        ("own_step", "peer_step", "peer_write", "reported", "expected"),
+        [
+            pytest.param(1.0, 1.0, 25.0, 25.0, True, id="copy_on_a_shared_grid"),
+            pytest.param(
+                1.0, 0.5, 25.5, 25.0, False, id="whole_degree_next_to_a_half_degree"
+            ),
+            pytest.param(
+                0.5, 1.0, 25.0, 25.5, False, id="half_degree_next_to_a_whole_degree"
+            ),
+        ],
+    )
+    def test_another_trvs_write_counts_on_the_finer_grid(
+        self, mock_bt, own_step, peer_step, peer_write, reported, expected
+    ):
+        """A neighbour's write matches within the window of the finer step.
+
+        A system that keeps one setpoint per room holds one value both TRVs
+        can show. A whole-degree TRV reporting 25.0 next to a half-degree
+        neighbour written 25.5 holds a setpoint of its own.
+        """
+        _add_homematicip_peer(mock_bt)
+        peer = mock_bt.real_trvs[PEER_ID]
+        peer.target_temp_step = peer_step
+        peer.commanded_setpoint = peer_write
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        trv.target_temp_step = own_step
+        state = _make_state(attributes={"temperature": reported})
+        assert reports_written_setpoint(mock_bt, ENTITY_ID, trv, state) is expected
+
     def test_a_state_without_a_setpoint_answers_nothing(self, mock_bt):
         """A state that carries no setpoint is neither a write nor a turn."""
         trv = mock_bt.real_trvs[ENTITY_ID]
@@ -2231,6 +2261,34 @@ class TestTargetTempAdoption:
             return_value=HVACMode.HEAT,
         ):
             await trigger_trv_change(mock_bt, event)
+
+        assert mock_bt.heat_target_temperature == expected_target
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("peer_step", "peer_write", "expected_target"),
+        [
+            pytest.param(1.0, 25.0, 19.0, id="the_peers_write_on_a_shared_grid"),
+            pytest.param(0.5, 25.5, 25.0, id="a_half_degree_away_from_the_peers"),
+        ],
+    )
+    async def test_a_turn_next_to_a_neighbours_write_on_a_finer_grid(
+        self, mock_bt, peer_step, peer_write, expected_target
+    ):
+        """A whole-degree TRV turned next to a half-degree neighbour's write is turned.
+
+        BT writes this whole-degree TRV 22.0, which it confirms. The user turns
+        it to 25.0. With the neighbour on the same grid and written 25.0, the
+        report is that write copied over and the room target stays 19.0. With
+        the neighbour on a half-degree grid and written 25.5, no system that
+        keeps one setpoint for both holds 25.0 for it, so the turn is adopted.
+        """
+        peer = _room_with_a_copying_peer(mock_bt)
+        peer.target_temp_step = peer_step
+        peer.commanded_setpoint = peer_write
+        mock_bt.real_trvs[ENTITY_ID].target_temp_step = 1.0
+
+        await _report_setpoint(mock_bt, {"temperature": 22.0}, {"temperature": 25.0})
 
         assert mock_bt.heat_target_temperature == expected_target
 

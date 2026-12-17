@@ -222,7 +222,9 @@ def _hold_report(
     trv.unread_report = replace(unread, held_state=only_held_states)
 
 
-def sibling_setpoint_writes(self: BetterThermostat, entity_id: str) -> list[float]:
+def sibling_setpoint_writes(
+    self: BetterThermostat, entity_id: str
+) -> list[tuple[float, float]]:
     """Return the setpoints Better Thermostat wants the room's other TRVs to hold.
 
     Some systems keep the TRVs of one room on a shared setpoint: Tado copies
@@ -254,11 +256,12 @@ def sibling_setpoint_writes(self: BetterThermostat, entity_id: str) -> list[floa
 
     Returns
     -------
-    list[float]
+    list[tuple[float, float]]
         The last command, the setpoint confirmed for it and the writes still
-        on the wire of every other readable TRV the room controls, in °C.
+        on the wire of every other readable TRV the room controls, in °C,
+        each with the setpoint step of the TRV it was written to.
     """
-    values: list[float] = []
+    values: list[tuple[float, float]] = []
     for sibling_id, sibling in self.real_trvs.items():
         if (
             sibling_id == entity_id
@@ -273,8 +276,11 @@ def sibling_setpoint_writes(self: BetterThermostat, entity_id: str) -> list[floa
             if sibling.confirmed_command == sibling.commanded_setpoint
             else None
         )
+        step = normalize_step(
+            sibling.target_temp_step or self.bt_target_temperature_step
+        )
         values += [
-            value
+            (value, step)
             for value in (
                 sibling.commanded_setpoint,
                 confirmed,
@@ -283,6 +289,40 @@ def sibling_setpoint_writes(self: BetterThermostat, entity_id: str) -> list[floa
             if value is not None
         ]
     return values
+
+
+def reports_sibling_write(
+    self: BetterThermostat, entity_id: str, reported: float, step: float
+) -> bool:
+    """Return whether a reported setpoint is one BT wrote to another TRV of the room.
+
+    A system that keeps one setpoint per room holds one value for all of its
+    TRVs, so the copy sits on both TRVs' grids and matches the neighbour's
+    write within the echo window of the finer of the two steps. A value a
+    coarser step away from the write, such as a whole degree next to a
+    half-degree write, is a setpoint of its own.
+
+    Parameters
+    ----------
+    self : BetterThermostat
+        The thermostat whose TRVs are compared.
+    entity_id : str
+        The TRV that reported; its own writes are not included.
+    reported : float
+        The setpoint the TRV reported, in °C.
+    step : float
+        The setpoint step of the TRV that reported, in °C.
+
+    Returns
+    -------
+    bool
+        Whether the reported setpoint is one of the values
+        ``sibling_setpoint_writes`` returns.
+    """
+    return any(
+        abs(reported - value) < setpoint_echo_window(min(step, sibling_step))
+        for value, sibling_step in sibling_setpoint_writes(self, entity_id)
+    )
 
 
 def _note_copied_setpoint(
@@ -313,12 +353,10 @@ def _note_copied_setpoint(
         Whether the reported setpoint is a neighbour's write or the copy the
         TRV already held.
     """
-    window = setpoint_echo_window(
-        normalize_step(trv.target_temp_step or self.bt_target_temperature_step)
-    )
-    copied = any(
-        value is not None and abs(reported - value) < window
-        for value in (*sibling_setpoint_writes(self, entity_id), trv.copied_setpoint)
+    step = normalize_step(trv.target_temp_step or self.bt_target_temperature_step)
+    copied = reports_sibling_write(self, entity_id, reported, step) or (
+        trv.copied_setpoint is not None
+        and abs(reported - trv.copied_setpoint) < setpoint_echo_window(step)
     )
     trv.copied_setpoint = reported if copied else None
     return copied
@@ -375,6 +413,8 @@ def reports_written_setpoint(
     bool | None
         None when the state carries no setpoint or nothing has been written
         to compare it with, else whether the setpoint is one of those writes.
+        Another TRV's write counts the way ``reports_sibling_write`` matches
+        it, within the window of the finer of the two TRVs' steps.
     """
     reported = read_setpoint_celsius(
         self, state, TRV_SETPOINT_KEYS, "reports_written_setpoint()"
@@ -383,18 +423,18 @@ def reports_written_setpoint(
         trv.commanded_setpoint,
         trv.confirmed_setpoint,
         *trv.echo_setpoint_values(),
-        *sibling_setpoint_writes(self, entity_id),
         trv.copied_setpoint,
     ]
     if state is not None and entity_id == dual_role_entity_id(self):
         known += cooling_writes_as_held(self, state)
     written = [value for value in known if value is not None]
-    if reported is None or not written:
+    if reported is None or not (written or sibling_setpoint_writes(self, entity_id)):
         return None
-    window = setpoint_echo_window(
-        normalize_step(trv.target_temp_step or self.bt_target_temperature_step)
-    )
-    return any(abs(reported - value) < window for value in written)
+    step = normalize_step(trv.target_temp_step or self.bt_target_temperature_step)
+    window = setpoint_echo_window(step)
+    return any(
+        abs(reported - value) < window for value in written
+    ) or reports_sibling_write(self, entity_id, reported, step)
 
 
 def _reports_only_own_writes(
