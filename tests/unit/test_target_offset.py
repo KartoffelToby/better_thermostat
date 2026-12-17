@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.components.climate.const import HVACMode
 from homeassistant.const import UnitOfTemperature
-from homeassistant.core import State
+from homeassistant.core import Context, State
 import pytest
 
 from custom_components.better_thermostat.climate import BetterThermostat
@@ -249,6 +249,22 @@ async def test_set_offset_in_system_unit(thermostat, unit, value, expected):
     assert entity.native_value == pytest.approx(value)
     assert thermostat.heat_target_temperature == 19.0
     assert thermostat.control_queue_task.get_nowait() is thermostat
+
+
+async def test_offset_call_is_the_cause_of_the_cycle_it_asks_for(thermostat):
+    """The cycle an offset call asks for answers that call; a restore answers none."""
+    entity = BetterThermostatTargetOffsetNumber(thermostat, UnitOfTemperature.CELSIUS)
+    entity.async_write_ha_state = MagicMock()
+    call = Context(user_id="user")
+    entity.async_set_context(call)
+
+    with patch(
+        "custom_components.better_thermostat.number.request_control_cycle"
+    ) as request:
+        await entity.async_set_native_value(0.5)
+        entity._apply_offset(1.0)
+
+    assert [c.kwargs["origin"] for c in request.call_args_list] == [call, None]
 
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), -10.1, 10.1])

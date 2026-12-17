@@ -462,10 +462,13 @@ All metrics are computed from a `TimeSeries` (`metrics.py`) of
   the motor's inrush, the gear's backlash taken up and the position or
   end-stop check, so twelve 1 % steps wear the drive more than one 12 %
   step. The count is taken after the actuator model (`actuator.py`), for
-  every mode alike: a command that the valve's deadband, hysteresis or
+  every mode alike: a command that the valve's hysteresis or
   quantisation swallows starts nothing, a drift within one percent
   starts nothing, and the close for an open window starts the motor as
-  any other move does. For the modes in which the TRV regulates itself
+  any other move does. The flow deadband acts on the position the valve
+  takes after hysteresis and quantisation: a position below it passes no
+  water, but the motor still moves there, so it counts as a start. For
+  the modes in which the TRV regulates itself
   (the offset modes and the indirect TRVs) the position is that of the
   TRV's own motor, which moves only once the opening its loop wants lies
   a deadband away (§8, Actuator). Scored with the travel (§6).

@@ -17,10 +17,13 @@ Then:
   another head on the air, on a grid both heads share, or to the copy of one
   the turned head holds. A system that keeps one setpoint per room copies
   such a write onto the other heads, and no report tells that copy from the
-  turn; reading it as a copy is the price of not adopting the copy. The room
-  may then keep its target, and the turned head carries it again once the
-  room's next control cycle has written over the copy, at the latest after
-  the reconciler.
+  turn; reading it as a copy is the price of not adopting the copy. A turn
+  may also be read as the head repeating itself: a turn, within
+  ``SUPERSEDED_SETPOINT_ECHO_SECONDS`` of a write to that head, back to a
+  setpoint the write replaced there, while no turn at that head has been
+  taken since. In either case the room may keep its target, and the turned
+  head carries it again once the room's next control cycle has written over
+  the value, at the latest after the reconciler.
 * **convergence**: while the room heats, every head on the air heats and
   carries the room's target, corrected by how far the head's own reading
   sits from the room sensor's; while it is off or its window is open, every
@@ -66,6 +69,7 @@ from datetime import timedelta
 import json
 import os
 import random
+import time
 from typing import ClassVar, override
 from unittest.mock import patch
 
@@ -76,7 +80,7 @@ from homeassistant.components.climate.const import (
     HVACAction,
     HVACMode,
 )
-from homeassistant.const import UnitOfTemperature
+from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import Context, CoreState, Event, HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -89,6 +93,10 @@ from pytest_homeassistant.common import (
 )
 
 from custom_components.better_thermostat.climate import BetterThermostat
+from custom_components.better_thermostat.trv import ECHO_SETPOINTS_LIMIT
+from custom_components.better_thermostat.utils.controlling import (
+    SUPERSEDED_SETPOINT_ECHO_SECONDS,
+)
 
 from .boot_sequence import finish_boot, set_up_during_boot
 from .conftest import (
@@ -248,6 +256,74 @@ class HeadClock:
         return getattr(dt_util, name)
 
 
+@dataclass
+class ReplacedSetpoint:
+    """A setpoint a head held until a write replaced it.
+
+    ``written_by`` is a monotonic time no earlier than the confirmation of
+    that write: the end of the step the write came in, ``None`` while that
+    step runs.
+    """
+
+    value: float
+    written_by: float | None = None
+
+
+class ReplacedSetpoints:
+    """Per head, the setpoints writes replaced since the last turn taken there.
+
+    A head may report one of them once more shortly after the write, and the
+    room may read a turn back to one as that report. The record is kept from
+    what the heads see, not from what the thermostat remembers, so a
+    thermostat that keeps too much or keeps it too long breaks the rule.
+    """
+
+    def __init__(self) -> None:
+        """Start with nothing replaced."""
+        self.by_head: dict[str, list[ReplacedSetpoint]] = {}
+
+    def written(self, head: SimulatedClimate, held: float | None, value: float) -> None:
+        """Record that a write of ``value`` replaced ``held`` on ``head``."""
+        if held is None or held == value:
+            return
+        replaced = [
+            entry
+            for entry in self.by_head.get(head.entity_id, [])
+            if entry.value != held
+        ]
+        replaced.append(ReplacedSetpoint(held))
+        self.by_head[head.entity_id] = replaced[-ECHO_SETPOINTS_LIMIT:]
+
+    def step_over(self) -> None:
+        """Date the writes of the step that just ended."""
+        now = time.monotonic()
+        for replaced in self.by_head.values():
+            for entry in replaced:
+                if entry.written_by is None:
+                    entry.written_by = now
+
+    def turn_taken(self, head: SimulatedClimate) -> None:
+        """Forget what writes replaced on ``head`` once a turn there is taken."""
+        self.by_head.pop(head.entity_id, None)
+
+    def forget(self) -> None:
+        """Forget everything, as a thermostat started anew knows nothing of it."""
+        self.by_head.clear()
+
+    def turned_back(self, head: SimulatedClimate, value: float) -> bool:
+        """Return whether a turn to ``value`` may be ``head`` repeating itself."""
+        step = head.profile.target_temperature_step
+        now = time.monotonic()
+        return any(
+            abs(value - entry.value) < step
+            and (
+                entry.written_by is None
+                or now < entry.written_by + SUPERSEDED_SETPOINT_ECHO_SECONDS
+            )
+            for entry in self.by_head.get(head.entity_id, [])
+        )
+
+
 # A room restarted while a head is off the air waits out the startup grace
 # windows for it, minutes of wall-clock time. Closed at once, startup goes
 # ahead with the heads that are there, which is what it does once they have
@@ -277,6 +353,11 @@ class Room:
     clock: HeadClock = field(default_factory=HeadClock)
     may_keep: tuple[float | None, int] | None = None
     holds_copy: int | None = None
+    replaced: ReplacedSetpoints = field(default_factory=ReplacedSetpoints)
+    # The target the room had before a turn it may read as the head
+    # repeating itself, until the next check sees which of the two it took.
+    target_before_turn: float | None = None
+    turned_head: int | None = None
 
     def reachable(self) -> list[int]:
         """Return the indices of the heads on the air, in configured order."""
@@ -433,7 +514,7 @@ class Turn(RoomEvent):
         if room.heating():
             if copy:
                 room.may_keep = (room.intent, self.head)
-            room.intent = self.value
+            _record_turn(room, self.head, self.value)
 
     def __str__(self) -> str:
         return f"knob at head {self.head} -> {self.value}"
@@ -490,7 +571,8 @@ class TurnDuringCycle(RoomEvent):
             hold.release()
         if copy:
             room.may_keep = (self.commanded, self.turned)
-        room.intent = self.turned_to
+        room.intent = self.commanded
+        _record_turn(room, self.turned, self.turned_to)
 
     def __str__(self) -> str:
         return (
@@ -729,6 +811,7 @@ class Reload(RoomEvent):
         await room.hass.config_entries.async_reload(room.entry.entry_id)
         await room.hass.async_block_till_done()
         room.bt = await wait_for_startup(room.hass, room.entry)
+        room.replaced.forget()
         await assert_surfaces(room)
 
     def __str__(self) -> str:
@@ -761,6 +844,7 @@ class Restart(RoomEvent):
         assert await hass.config_entries.async_setup(room.entry.entry_id)
         await hass.async_block_till_done()
         room.bt = await finish_boot(hass, room.entry)
+        room.replaced.forget()
         await assert_surfaces(room)
 
     def __str__(self) -> str:
@@ -825,6 +909,17 @@ def _reads_as_a_copy(room: Room, index: int, value: float) -> bool:
         if any(matches(value, other) for value in held):
             return True
     return False
+
+
+def _record_turn(room: Room, index: int, value: float) -> None:
+    """Make a turn at a heating head the user's word, or one the room may skip."""
+    head = room.heads[index]
+    if room.replaced.turned_back(head, value):
+        room.target_before_turn = room.intent
+        room.turned_head = index
+    else:
+        room.replaced.turn_taken(head)
+    room.intent = value
 
 
 def _turn(head: SimulatedClimate, value: float) -> None:
@@ -922,11 +1017,22 @@ async def running_room(
     bt = await finish_boot(hass, entry)
 
     clock = HeadClock()
+    replaced = ReplacedSetpoints()
+    apply_write = SimulatedClimate.async_set_temperature
+
+    async def recording_write(head: SimulatedClimate, **kwargs: object) -> None:
+        held = head.native_target_temperature
+        await apply_write(head, **kwargs)
+        value = kwargs.get(ATTR_TEMPERATURE)
+        if isinstance(value, float):
+            replaced.written(head, held, value)
+
     with (
         patch(WRITE_BUDGET, 0.0),
         patch(CRITICAL_GRACE, NO_GRACE),
         patch(DEGRADED_GRACE, NO_GRACE),
         patch(HEAD_CLOCK, clock),
+        patch.object(SimulatedClimate, "async_set_temperature", recording_write),
     ):
         room = Room(
             hass,
@@ -940,6 +1046,7 @@ async def running_room(
             available=set(range(len(heads))),
             service_calls=async_capture_events(hass, CALL_SERVICE),
             clock=clock,
+            replaced=replaced,
         )
         await assert_surfaces(room)
         await _settle(room)
@@ -965,6 +1072,7 @@ async def step(room: Room, event: RoomEvent) -> None:
     room.checked = "after the reconciler"
     await assert_rules(room, before)
     room.holds_copy = None
+    room.replaced.step_over()
 
 
 async def _quiet(room: Room) -> None:
@@ -1024,6 +1132,13 @@ async def assert_rules(room: Room, before: _Before) -> None:
             room.intent = kept
             room.holds_copy = turned
         room.may_keep = None
+    if room.target_before_turn is not None and room.turned_head is not None:
+        await room.hass.async_block_till_done()
+        if room.target() == pytest.approx(room.target_before_turn, abs=0.01):
+            room.intent = room.target_before_turn
+        else:
+            room.replaced.turn_taken(room.heads[room.turned_head])
+        room.target_before_turn = room.turned_head = None
     assert await wait_for(
         room.hass,
         lambda: room.target() == pytest.approx(room.intent, abs=0.01),
@@ -1382,16 +1497,18 @@ async def test_a_whole_degree_head_turned_next_to_a_half_degree_write_is_turned(
 
 
 @pytest.mark.parametrize(
-    ("scenario", "events"),
+    ("scenario", "events", "kept"),
     [
         pytest.param(
             GROUP_OF_THREE,
             (HeadReads(2, 16.1), Restart(), Turn(0, 17.0)),
+            20.0,
             id="what_another_head_holds_after_a_restart",
         ),
         pytest.param(
             GROUP_OF_THREE,
             (TurnDuringCycle(0, 1, 24.5, 20.0),),
+            24.5,
             id="what_a_head_the_cycle_has_not_reached_holds",
         ),
         pytest.param(
@@ -1403,6 +1520,7 @@ async def test_a_whole_degree_head_turned_next_to_a_half_degree_write_is_turned(
                 HeadReads(0, 73.4),
                 Turn(0, 74.0),
             ),
+            76.0,
             id="what_the_other_head_holds_in_fahrenheit",
         ),
         pytest.param(
@@ -1419,20 +1537,22 @@ async def test_a_whole_degree_head_turned_next_to_a_half_degree_write_is_turned(
                 Window(open=False),
                 TurnDuringCycle(0, 1, 77.0, 77.0),
             ),
+            77.0,
             id="the_command_the_held_head_is_written_during_a_cycle",
         ),
     ],
 )
 async def test_a_head_turned_to_what_another_head_holds_is_written_back(
-    hass, scenario, events
+    hass, scenario, events, kept
 ):
     """A turn to exactly what another head holds is read as a copy of it.
 
     A system that keeps one setpoint per room would have copied that value
     onto the turned head, and the report cannot tell the copy from the turn.
-    The room keeps its target, and the turned head carries it again once the
-    room's next control cycle has written over the value.
+    The room keeps its target, ``kept``, and the turned head carries it
+    again once the room's next control cycle has written over the value.
     """
     async with running_room(hass, scenario) as room:
         for event in events:
             await step(room, event)
+        assert room.target() == pytest.approx(kept, abs=0.01)
