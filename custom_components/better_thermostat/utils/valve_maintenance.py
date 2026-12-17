@@ -23,8 +23,13 @@ from ..model_fixes.types import (
 )
 from ..trv import Trv
 from .advanced_flags import advanced_flag
-from .const import CONF_VALVE_MAINTENANCE, CalibrationOutput
-from .helpers import configured_calibration_output, device_offers_mode, state_is_live
+from .const import CONF_VALVE_MAINTENANCE, VALVE_CALIBRATION_MODES, CalibrationOutput
+from .helpers import (
+    configured_calibration_mode,
+    configured_calibration_output,
+    device_offers_mode,
+    state_is_live,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -298,6 +303,15 @@ def build_trv_snapshots(
     range, calibration and valve channel are what the setup reads, and the
     first run after it is exercises it. Every skip is logged at debug level.
 
+    A TRV is exercised through its valve channel only where the control
+    loop writes that valve again afterwards: on ``Direct Valve Based``
+    under a mode that computes a valve opening, or on a device whose only
+    actuator is its valve. Under a mode that only sends setpoints, the
+    closing valve write would be the last one the valve ever gets, and a
+    Sonoff TRVZB keeps that 0 % as the opening limit it may not exceed
+    while it heats. Such a TRV is exercised through its setpoint instead,
+    as one on ``Target Temperature Based`` is.
+
     Parameters
     ----------
     real_trvs : TrvMap
@@ -353,6 +367,10 @@ def build_trv_snapshots(
             support_valve
             and configured_calibration_output(adv)
             == CalibrationOutput.DIRECT_VALVE_BASED
+            and (
+                configured_calibration_mode(adv) in VALVE_CALIBRATION_MODES
+                or trv.uses_valve_only_control
+            )
         )
 
         raw_min_temperature = trv.min_temp
