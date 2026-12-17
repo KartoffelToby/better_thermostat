@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from tests.benchmark import cell_cache, runner
-from tests.benchmark.cell_cache import CellCache
+from tests.benchmark.cell_cache import CellCache, code_fingerprint
 from tests.benchmark.metrics import MetricValues
 from tests.benchmark.reporter import ScenarioResult
 
@@ -31,6 +31,7 @@ def _result(**metrics: float) -> ScenarioResult:
 
 
 _CELL = runner._Cell("pid", "S01_setpoint_step_small", None, 0, False, (), 30.0, False)
+_CODE = code_fingerprint("pid")
 
 
 def _installed(monkeypatch: pytest.MonkeyPatch, version: str, platform: str) -> str:
@@ -53,8 +54,8 @@ def test_a_key_names_the_installed_solver_build(
 def test_a_stored_run_is_data_under_a_format_version(tmp_path: Path) -> None:
     """An entry holds values a reader checks, not an object a reader has to trust."""
     cache = CellCache(tmp_path)
-    cache.put(_CELL, _result(), reference=False)
-    entry = json.loads(cache._path(_CELL, reference=False).read_text())
+    cache.put(_CELL, _result(), code=_CODE)
+    entry = json.loads(cache._path(_CELL, code=_CODE).read_text())
     assert entry["format"] == cell_cache.FORMAT_VERSION
     assert entry["result"]["metrics"]["valve_cycle_count"] == 3
 
@@ -63,8 +64,8 @@ def test_a_run_that_never_settled_reads_back_equal(tmp_path: Path) -> None:
     """A settling time of infinity is a result like any other."""
     cache = CellCache(tmp_path)
     result = _result(settling_time_min=math.inf)
-    cache.put(_CELL, result, reference=False)
-    assert cache.get(_CELL, reference=False, result_type=ScenarioResult) == result
+    cache.put(_CELL, result, code=_CODE)
+    assert cache.get(_CELL, code=_CODE, result_type=ScenarioResult) == result
 
 
 @pytest.mark.parametrize(
@@ -82,7 +83,7 @@ def test_an_entry_that_is_no_run_is_simulated_again(
     """Only an entry that holds every field of a run is read as one."""
     cache = CellCache(tmp_path)
     result = _result()
-    path = cache._path(_CELL, reference=False)
+    path = cache._path(_CELL, code=_CODE)
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps(entry))
     monkeypatch.setattr(runner, "_run_cell", lambda cell: result)
@@ -94,39 +95,39 @@ def test_an_entry_that_is_no_run_is_simulated_again(
 def test_an_entry_of_another_format_version_is_no_run(tmp_path: Path) -> None:
     """A change of the entry layout retires the entries written before it."""
     cache = CellCache(tmp_path)
-    cache.put(_CELL, _result(), reference=False)
-    path = cache._path(_CELL, reference=False)
+    cache.put(_CELL, _result(), code=_CODE)
+    path = cache._path(_CELL, code=_CODE)
     entry = json.loads(path.read_text())
     entry["format"] += 1
     path.write_text(json.dumps(entry))
-    assert cache.get(_CELL, reference=False, result_type=ScenarioResult) is None
+    assert cache.get(_CELL, code=_CODE, result_type=ScenarioResult) is None
 
 
 def test_a_field_of_the_wrong_type_is_no_run(tmp_path: Path) -> None:
     """A stored value is read into a field only where it has the field's type."""
     cache = CellCache(tmp_path)
-    cache.put(_CELL, _result(), reference=False)
-    path = cache._path(_CELL, reference=False)
+    cache.put(_CELL, _result(), code=_CODE)
+    path = cache._path(_CELL, code=_CODE)
     entry = json.loads(path.read_text())
     entry["result"]["metrics"]["settling_scored"] = "yes"
     path.write_text(json.dumps(entry))
-    assert cache.get(_CELL, reference=False, result_type=ScenarioResult) is None
+    assert cache.get(_CELL, code=_CODE, result_type=ScenarioResult) is None
 
 
 def test_a_failed_store_leaves_no_temporary_file(tmp_path: Path) -> None:
     """A write that fails leaves the shard as it found it."""
     cache = CellCache(tmp_path)
-    path = cache._path(_CELL, reference=False)
+    path = cache._path(_CELL, code=_CODE)
     path.mkdir(parents=True)
-    cache.put(_CELL, _result(), reference=False)
+    cache.put(_CELL, _result(), code=_CODE)
     assert list(path.parent.iterdir()) == [path]
 
 
 def test_an_entry_that_cannot_be_opened_counts_as_missing(tmp_path: Path) -> None:
     """A lookup the file system refuses is a miss, and the run is simulated."""
     cache = CellCache(tmp_path)
-    cache._path(_CELL, reference=False).mkdir(parents=True)
-    assert cache.get(_CELL, reference=False) is None
+    cache._path(_CELL, code=_CODE).mkdir(parents=True)
+    assert cache.get(_CELL, code=_CODE) is None
 
 
 def test_a_cache_that_cannot_store_returns_the_runs_and_says_so(
@@ -139,7 +140,7 @@ def test_a_cache_that_cannot_store_returns_the_runs_and_says_so(
 
     with caplog.at_level(logging.WARNING, logger=cell_cache.__name__):
         results = cache.run(
-            ["a", "bb"], lambda cells: {cell: len(cell) for cell in cells}, bool
+            ["a", "bb"], lambda cells: {cell: len(cell) for cell in cells}, str
         )
 
     assert results == {"a": 1, "bb": 2}
