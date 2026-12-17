@@ -105,12 +105,20 @@ sensor, and actuator.
 > `heating_power` formula to its production source so the re-implementation
 > cannot silently diverge.
 
-> Prior caveat: the `mpc_v2` adapter starts MPC v2 on the benchmark's
-> plant prior, the room time constant of 480 min that
-> `make_plant_prior()` returns without inputs. A new installation does not
-> start there: the integration derives its prior from the heat-loss rate
-> it has learned and, under `Auto`, from a re-identified fit. The `mpc_v2`
-> rows score MPC v2 on the benchmark's prior, not as it ships.
+> Production path: the `mpc_v2` rows run MPC v2 through the functions the
+> integration calls on every control cycle (`MpcV2ProductionAdapter`): the
+> plant prior `Auto` resolves, one controller state per 0.5 °C target
+> bucket and, for a single TRV, the re-identification samples, fits and
+> their adoption. A twin test
+> (`tests/test_mpc_v2_production_drift.py`) runs a day through the adapter
+> and through `_compute_mpc_v2_balance` side by side and holds every cycle
+> of the two equal. A run starts as a new installation does, on the
+> `120 min` start model, so a scenario run scores `Auto` within its
+> first days and the service runs the days after them. Figures below
+> that ran MPC v2 on the fixed 480 min prior of the `Medium` room size,
+> without one state per target bucket, say so; so were the checks of the
+> scoring that pool MPC v2's runs with those of other controllers (the
+> saturation counts of §3, the correlations and short-run shares of §6).
 
 ---
 
@@ -264,7 +272,8 @@ that inverts the plant's steady state and feeds back proportionally on the true 
 (`SteadyStateOracleAdapter`, which normalises no score) is
 beaten in the training matrix by `mpc_v2`, `tpi`,
 `pid`, `mpc`, `heating_power`, `bangbang`, linear P, `default`,
-`aggressive` and `no_calibration` (7540 runs) 3788 times on discomfort,
+`aggressive` and `no_calibration` (7540 runs, MPC v2 on the fixed
+480 min prior of the `Medium` room size) 3788 times on discomfort,
 by up to 1.1 K on average over the scored phase, 568 times on
 overshoot, by up to 2.8 K, and 110 times on settling.
 
@@ -289,7 +298,8 @@ TRV the plan is the single-TRV reference's (`test_multi_trv.py`).
 Over the multi-TRV training matrix, the 26 training rooms, the 29
 scenarios that run in every room, the three layouts and eight
 controllers (`mpc_v2`, `pid`, `tpi`, `heating_power`, `mpc`, `default`,
-`no_calibration`, `bangbang`; 18 096 runs), one run beats the reference
+`no_calibration`, `bangbang`; 18 096 runs, MPC v2 on the fixed 480 min
+prior of the `Medium` room size), one run beats the reference
 beyond its tolerance: PID in S09 in `ideal_106_bedroom1088` in the
 `heterogeneous` layout, ahead on discomfort by 0.0053 K against a
 tolerance of 0.005 K. The next leads on discomfort are 0.0039 K (PID
@@ -564,11 +574,12 @@ says "oracle", it means that reference:
 
   | threshold | `mpc_v2` | `pid` | `tpi` | `no_calibration` | `default` | `mpc` | `heating_power` | `bangbang` |
   |---|---|---|---|---|---|---|---|---|
-  | 0.25 K | 0.787 | 0.729 | 0.673 | 0.606 | 0.670 | 0.666 | 0.649 | 0.527 |
-  | 1 K | 0.860 | 0.818 | 0.806 | 0.646 | 0.753 | 0.763 | 0.797 | 0.656 |
+  | 0.25 K | 0.769 | 0.729 | 0.673 | 0.606 | 0.670 | 0.666 | 0.649 | 0.527 |
+  | 1 K | 0.840 | 0.818 | 0.806 | 0.646 | 0.753 | 0.763 | 0.797 | 0.656 |
 
   Moving discomfort's threshold alone, with settling's held at 0.5 K,
-  changes these scores by at most 0.010 and no pair's order. It moves the controllers
+  changes these scores by at most 0.010 and no pair's order (measured
+  with MPC v2 on the fixed 480 min prior of the `Medium` room size). It moves the controllers
   that leave the room cold: at 0.25 K `default` comes within 0.003 of
   TPI and ranks above MPC v1; at 1 K it ranks below both.
 
@@ -613,13 +624,16 @@ says "oracle", it means that reference:
 
   | start cost | `mpc_v2` | `pid` | `mpc_v2+indirect_trv` | `tpi` | `heating_power` | `mpc` | `default` | `bangbang` |
   |---|---|---|---|---|---|---|---|---|
-  | 1 % | 0.831 | 0.780 | 0.754 | 0.745 | 0.722 | 0.720 | 0.700 | 0.590 |
-  | 2 % | 0.829 | 0.779 | 0.756 | 0.744 | 0.723 | 0.723 | 0.699 | 0.597 |
-  | 5 % | 0.823 | 0.777 | 0.758 | 0.740 | 0.724 | 0.726 | 0.698 | 0.610 |
+  | 1 % | 0.814 | 0.780 | 0.746 | 0.745 | 0.722 | 0.720 | 0.700 | 0.590 |
+  | 2 % | 0.809 | 0.779 | 0.748 | 0.744 | 0.723 | 0.723 | 0.699 | 0.597 |
+  | 5 % | 0.798 | 0.777 | 0.751 | 0.740 | 0.724 | 0.726 | 0.698 | 0.610 |
 
-  The first five ranks hold at every price, and of the 120 pairs of the
-  16 candidates 3 swap between 1 and 2 % and 4 between 2 and 5 %, each
-  pair lying within 0.025 of each other at either price.
+  The first five ranks hold at every price. With MPC v2 on the fixed
+  480 min prior of the `Medium` room size, of the 120 pairs of the 16
+  candidates 3 swapped between 1 and 2 % and 4 between 2 and 5 %, each
+  pair lying within 0.025 of each other at either price. MPC v2 as it
+  ships starts its motor more often than the other modes, so it loses
+  the most to a dearer start: 0.016 between 1 and 5 %.
 
   *The reference's starts.* The oracle commands a continuous valve and
   pays nothing per command, so its plan moves the valve at almost every
@@ -679,7 +693,8 @@ says "oracle", it means that reference:
   | 5 % | 0.699 | 0.616 | 0.683 | 0.756 | 0.718 |
   | 10 % | 0.691 | 0.601 | 0.682 | 0.768 | 0.742 |
 
-  (Training rooms, balanced; the other modes do not change.) `default`
+  (Training rooms, balanced, MPC v2 on the fixed 480 min prior of the
+  `Medium` room size; the other modes do not change.) `default`
   moves by 0.031 between 2 and 5 %: at 2 % it ranks behind
   `mpc+indirect_trv` and `aggressive`, at 5 % ahead of both, and its
   motor starts fall from 94 to 26 a day. `no_calibration`
@@ -728,7 +743,7 @@ says "oracle", it means that reference:
   setpoint raises the losses by a few per cent, so every controller
   scored 0.93–1.00 and the dimension told them apart by a few
   hundredths. Over the 26 training rooms the mean energy of
-  `mpc_v2`, `tpi` and `pid` is 0.86–0.96 and that of
+  `mpc_v2`, `tpi` and `pid` is 0.86–0.97 and that of
   `bangbang` 0.66; up to 2.3 % of the runs of the first three reach 0,
   `bangbang`'s 7.8 %.
   The fixed 1 K of heat that warms the room air keeps short runs from
@@ -748,9 +763,9 @@ says "oracle", it means that reference:
 
   | threshold | `mpc_v2` | `pid` | `tpi` | `no_calibration` | `default` | `heating_power` | `mpc` | `bangbang` |
   |---|---|---|---|---|---|---|---|---|
-  | 0.25 K | 0.821 | 0.760 | 0.729 | 0.616 | 0.699 | 0.722 | 0.713 | 0.561 |
-  | 0.5 K | 0.829 | 0.779 | 0.744 | 0.616 | 0.699 | 0.723 | 0.723 | 0.597 |
-  | 1 K | 0.833 | 0.793 | 0.752 | 0.616 | 0.700 | 0.724 | 0.728 | 0.628 |
+  | 0.25 K | 0.803 | 0.760 | 0.729 | 0.616 | 0.699 | 0.722 | 0.713 | 0.561 |
+  | 0.5 K | 0.809 | 0.779 | 0.744 | 0.616 | 0.699 | 0.723 | 0.723 | 0.597 |
+  | 1 K | 0.812 | 0.793 | 0.752 | 0.616 | 0.700 | 0.724 | 0.728 | 0.628 |
 
   `default` and `no_calibration`, which leave the room cold, stay behind
   TPI at every threshold; at 0.25 K `heating_power` ranks above MPC v1,
@@ -1002,8 +1017,9 @@ mean overall score in the training rooms falls by 0.140 to 0.602
 5 °C outdoor with the default sensor, started fresh with the holding
 valve, the PID keeps the room within 0.05 K in every training room but
 the one with the least headroom (`ideal_139_kitchen1315`, 0.27 K), TPI
-within 0.03–0.50 K, `heating_power` within 0.07–0.56 K and MPC v2
-within 0.03–1.06 K. MPC v2 moves its valve at least 1.3 times as fast
+within 0.03–0.50 K, `heating_power` within 0.07–0.56 K and MPC v2, on
+the fixed 480 min prior of the `Medium` room size, within 0.03–1.06 K.
+There MPC v2 moves its valve at least 1.3 times as fast
 in its first six hours as on its second day in the same room, which the
 day of holding keeps out of the score. The
 reference's run without foresight keeps the held room within 0.05 K for
