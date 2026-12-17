@@ -452,10 +452,9 @@ async def maybe_set_sonoff_valve_percent(
             # A position the device took only in part matches neither the
             # one on record nor the one requested, so the next control cycle
             # writes the valve whether or not its target moved.
+            # The candidate lookup above already required the TRV's record.
             if 0 < taken < len(writes):
-                trv_state = self.real_trvs.get(entity_id)
-                if trv_state is not None:
-                    trv_state.forget_valve_write()
+                self.real_trvs[entity_id].forget_valve_write()
         wrote = bool(writes)
 
         if not wrote:
