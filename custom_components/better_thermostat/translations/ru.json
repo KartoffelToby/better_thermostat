@@ -317,6 +317,10 @@
       "title": "BT: {name} - leaking or stuck-open valve on {entity}",
       "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops.\n\nTo stop these reports, turn off the \"Обнаружение аномалий\" switch on the device page of {name}."
     },
+    "night_setback_detected": {
+      "title": "BT: {name} - night setback detected",
+      "description": "The heating of {name} delivered no heat between {start} and {end} on two days in a row. Better Thermostat reads this as a night setback of the boiler or heat pump. It reports no heating supply failure in these hours or in the hour after them. A failure that lasts longer is still reported.\n\nIf the night setback is intended, lower the target temperature of {name} for these hours, or ignore this issue. If it is not intended, change the schedule of the boiler or heat pump. After seven days without a night setback Better Thermostat forgets it, and this issue clears itself.\n\nTo stop these reports, turn off the \"Обнаружение аномалий\" switch on the device page of {name}."
+    },
     "calibration_offset_at_limit": {
       "title": "BT: {name} - смещение калибровки {entity} остаётся на своём пределе",
       "description": "Смещение калибровки, которое Better Thermostat записывает в {entity}, уже {minutes} минут остаётся на пределе диапазона, принимаемого термостатом. Калибровка по смещению добавляет к смещению разницу между температурой в комнате и собственным показанием термостата, поэтому у смещения, которое остаётся на пределе, больше нет запаса для коррекции.\n\nЧастые причины:\n- Термостат принимает смещение, но не применяет его, поэтому его показание никогда не меняется. Так ведут себя некоторые термостаты Matter.\n- Термостат применяет смещения только в более узком диапазоне, чем тот, который он публикует.\n- Собственное показание термостата отличается от температуры в комнате сильнее, чем позволяет его диапазон смещения, например потому что он расположен прямо над радиатором.\n\nПереключите этот термостат на тип калибровки **По целевой температуре** (Настройки → Устройства и службы → Better Thermostat → Настроить); он не зависит от смещения. Эта проблема исчезнет сама, как только смещение покинет предел или термостат перестанет использовать калибровку по смещению."
@@ -916,6 +920,14 @@
           "trvs": {
             "name": "TRVs"
           }
+        }
+      },
+      "heat_supply": {
+        "name": "Подача тепла",
+        "state": {
+          "normal": "Норма",
+          "night_setback": "Ночное понижение",
+          "failure": "Сбой"
         }
       },
       "trv_operating_status": {

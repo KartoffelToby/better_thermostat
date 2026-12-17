@@ -539,7 +539,9 @@ def _held_inputs(scenario: ScenarioConfig) -> ScenarioConfig:
     The sensor keeps its noise and resolution, without the dropout, drift
     and calibration error the scenario gives it: a scenario's sensor fault
     starts with the scenario, on a room held at the true setpoint. No
-    window opens and the heat source never stops.
+    window opens, the heat source never stops, and an extra disturbance
+    keeps its value at the start: a door that opens during the scenario is
+    shut while the room is held.
     """
 
     def _held(
@@ -555,6 +557,7 @@ def _held_inputs(scenario: ScenarioConfig) -> ScenarioConfig:
         solar_intensity_schedule=_held(scenario.solar_intensity_schedule),
         controller_solar_schedule=_held(scenario.controller_solar_schedule),
         flow_temperature_schedule=_held(scenario.flow_temperature_schedule),
+        extra_disturbance_schedule=_held(scenario.extra_disturbance_schedule),
         window_open_schedule=None,
         heat_delivery_schedule=None,
         sensor_params=replace(
@@ -761,6 +764,16 @@ def _drive_adapter(
             room_input.reset()
             seen = None
             restart_fired = True
+            if anomaly_tracker is not None:
+                # The store keeps the learned heating shortfall; the
+                # kernel's anomaly state and the rest of the tracker,
+                # the disturbance baseline with it, live in RAM only.
+                stored_shortfall = anomaly_tracker.heating_shortfall
+                anomaly_tracker = AnomalyEvidenceTracker()
+                anomaly_tracker.restore_heating_shortfall(stored_shortfall)
+                anomaly_state = AnomalyState()
+                learning_held = False
+                followup_due_t = None
 
         target = scenario.setpoint_schedule(t)
         T_outdoor = scenario.outdoor_schedule(t)
@@ -866,6 +879,7 @@ def _drive_adapter(
                 learning_held=learning_held,
                 heating_blocked_by=heating_blocked_by,
                 contact_open=controller_window_open,
+                addressed_trvs=("bench_trv",),
             )
             followup_due_t = anomaly_next_evaluation_monotonic(
                 anomaly_state,
@@ -947,6 +961,7 @@ def _drive_adapter(
                     / tau_room_min,
                     k_loss_per_min=1.0 / tau_room_min,
                     learning_held=learning_held,
+                    commanded_valve_percent=raw_valve_percent,
                     room_temperature=T_measured,
                     contact_open=controller_window_open,
                 )

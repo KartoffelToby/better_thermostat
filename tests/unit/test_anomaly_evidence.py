@@ -172,7 +172,7 @@ class TestAnomalyEvidenceTracker:
                 temperature_slope=alt_slope,
                 thermal_evidence=evidence,
             )
-            tracker.commit_cycle(snap, AnomalyState())
+            tracker.commit_cycle(snap, AnomalyState(), addressed_trvs=())
 
         assert tracker.residual_samples == DEFAULT_ARM_SAMPLES
         armed_sigma = tracker.residual_sigma_kelvin_per_min
@@ -199,14 +199,18 @@ class TestAnomalyEvidenceTracker:
             temperature_slope=-0.25,
             thermal_evidence=evidence,
         )
-        tracker.commit_cycle(extreme_snap, AnomalyState(), learning_held=True)
+        tracker.commit_cycle(
+            extreme_snap, AnomalyState(), learning_held=True, addressed_trvs=()
+        )
         assert tracker.residual_samples == DEFAULT_ARM_SAMPLES
         assert tracker.residual_sigma_kelvin_per_min == pytest.approx(armed_sigma)
 
         suspect_state = AnomalyState(
             rapid_loss=FaultSlot(phase=FaultPhase.SUSPECT, since=3000.0)
         )
-        tracker.commit_cycle(extreme_snap, suspect_state, learning_held=False)
+        tracker.commit_cycle(
+            extreme_snap, suspect_state, learning_held=False, addressed_trvs=()
+        )
         assert tracker.residual_samples == DEFAULT_ARM_SAMPLES
         assert tracker.residual_sigma_kelvin_per_min == pytest.approx(armed_sigma)
 
@@ -225,6 +229,7 @@ class TestAnomalyEvidenceTracker:
             k_rad_room_per_min=0.005,
             k_loss_per_min=0.001,
             learning_held=False,
+            commanded_valve_percent=None,
         )
         max_age = DEFAULT_ANOMALY_PARAMS.max_observer_age_seconds
 
@@ -248,6 +253,7 @@ class TestAnomalyEvidenceTracker:
             learning_held=False,
             room_temperature=19.8,
             contact_open=False,
+            commanded_valve_percent=None,
         )
         baseline_after_first = tracker.disturbance_baseline_kelvin_per_min
         assert baseline_after_first < 0.0
@@ -266,6 +272,7 @@ class TestAnomalyEvidenceTracker:
             learning_held=True,
             room_temperature=19.8,
             contact_open=False,
+            commanded_valve_percent=None,
         )
         # Baseline is frozen while learning_held=True.
         assert tracker.disturbance_baseline_kelvin_per_min == pytest.approx(
@@ -297,6 +304,7 @@ class TestAnomalyEvidenceTracker:
             learning_held=True,
             room_temperature=19.6,
             contact_open=False,
+            commanded_valve_percent=None,
         )
         ev_drop, _ = tracker.observe_snapshot(
             now_monotonic=1120.0,
@@ -324,6 +332,7 @@ class TestAnomalyEvidenceTracker:
             learning_held=True,
             room_temperature=19.4,
             contact_open=True,
+            commanded_valve_percent=None,
         )
         ev_contact, _ = tracker.observe_snapshot(
             now_monotonic=1180.0,
@@ -360,6 +369,7 @@ class TestAnomalyEvidenceTracker:
                     thermal_evidence=ev,
                 ),
                 AnomalyState(),
+                addressed_trvs=(),
             )
         # At t=240s, window spans t=60s (20.0) to t=240s (19.6): -0.4 K / 3 min = -0.1333 K/min.
         assert ev is not None
@@ -384,6 +394,7 @@ class TestAnomalyEvidenceTracker:
             AnomalyState(),
             heating_blocked_by=HeatingBlock.WINDOW,
             contact_open=True,
+            addressed_trvs=(),
         )
         ev_flush1, _ = tracker.observe_snapshot(
             now_monotonic=420.0,
@@ -403,6 +414,7 @@ class TestAnomalyEvidenceTracker:
                 now_monotonic=420.0, room_temperature=18.0, thermal_evidence=ev_flush1
             ),
             AnomalyState(),
+            addressed_trvs=(),
         )
         ev_flush2, _ = tracker.observe_snapshot(
             now_monotonic=480.0,
@@ -444,6 +456,7 @@ class TestAnomalyEvidenceTracker:
                 },
             ),
             AnomalyState(),
+            addressed_trvs=(),
         )
 
         # dt < 30s returns previous EMA (None on second sample).
@@ -481,6 +494,7 @@ class TestAnomalyEvidenceTracker:
                 },
             ),
             AnomalyState(),
+            addressed_trvs=(),
         )
 
         # Subsequent step at t=220s blends via EMA.
@@ -528,6 +542,7 @@ class TestAnomalyEvidenceTracker:
             ),
             active_state,
             anomaly_detection=True,
+            addressed_trvs=(),
         )
         exported = tracker.export()
         assert exported["enabled"] is True
@@ -581,6 +596,7 @@ def _commit_falling_room(
             AnomalyState(),
             heating_blocked_by=block,
             contact_open=contact_open,
+            addressed_trvs=(),
         )
 
 
@@ -643,6 +659,7 @@ def _loss_above_target(now_monotonic: float = 1000.0):
         room_temperature=21.4,
         temperature_slope=-0.01,
         thermal_evidence=ThermalEvidence(
+            cooling_residual_kelvin_per_min=-0.01,
             observer=ObserverReading(
                 age_seconds=30.0,
                 normalised_innovation=0.0,
@@ -650,7 +667,7 @@ def _loss_above_target(now_monotonic: float = 1000.0):
                 disturbance_at_bound=False,
                 room_time_constant_minutes=90.0,
                 disturbance_baseline_kelvin_per_min=0.0,
-            )
+            ),
         ),
     )
 
@@ -662,7 +679,10 @@ class TestParasiticLossWatchOfTheCycle:
         """The watch shown is the one of the room's last control cycle."""
         tracker = AnomalyEvidenceTracker()
         tracker.commit_cycle(
-            _loss_above_target(), AnomalyState(), anomaly_detection=True
+            _loss_above_target(),
+            AnomalyState(),
+            anomaly_detection=True,
+            addressed_trvs=(),
         )
         assert tracker.parasitic_loss_watch is ParasiticLossWatch.LOSS_ABOVE_TARGET
 
@@ -670,14 +690,17 @@ class TestParasiticLossWatchOfTheCycle:
         """A room nobody watches has no watch to show."""
         tracker = AnomalyEvidenceTracker()
         assert tracker.parasitic_loss_watch is None
-        tracker.commit_cycle(_loss_above_target(), AnomalyState())
+        tracker.commit_cycle(_loss_above_target(), AnomalyState(), addressed_trvs=())
         assert tracker.parasitic_loss_watch is None
 
     def test_a_reset_drops_the_watch(self):
         """Switching detection off leaves no watch of an earlier cycle behind."""
         tracker = AnomalyEvidenceTracker()
         tracker.commit_cycle(
-            _loss_above_target(), AnomalyState(), anomaly_detection=True
+            _loss_above_target(),
+            AnomalyState(),
+            anomaly_detection=True,
+            addressed_trvs=(),
         )
         tracker.reset()
         assert tracker.parasitic_loss_watch is None

@@ -62,6 +62,7 @@ ENTITY_TRANSLATION_KEYS = {
         "target_change",
         "mode_change",
         "trv_status",
+        "heat_supply",
         "trv_operating_status",
         "trv_operating_status_no_trv",
         "trv_battery",

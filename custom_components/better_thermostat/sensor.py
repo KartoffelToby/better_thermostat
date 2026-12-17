@@ -6,7 +6,7 @@ from collections.abc import Iterator, Mapping, Sequence
 import logging
 import math
 from time import monotonic
-from typing import TYPE_CHECKING, Final, Literal, override
+from typing import TYPE_CHECKING, Final, Literal, NamedTuple, override
 
 from homeassistant.components.climate.const import HVACAction, HVACMode
 from homeassistant.components.sensor import (
@@ -40,6 +40,7 @@ from homeassistant.util.unit_conversion import TemperatureConverter
 
 from . import BetterThermostatConfigEntry
 from .core.fsm.anomaly import ParasiticLossWatch
+from .core.fsm.night_setback import HeatSupply, heat_supply
 from .core.target_change import ChangeCause, ModeChange, TargetChange
 from .core.trv_status import TrvStatus
 from .entity import (
@@ -99,6 +100,18 @@ PARALLEL_UPDATES = 0
 INSULATION_AVERAGE_FROM_MINUTES: Final = 480.0
 INSULATION_GOOD_FROM_MINUTES: Final = 960.0
 
+
+class RoomTimeConstant(NamedTuple):
+    """The room time constant that grades the insulation, and its origin.
+
+    ``source`` is ``fit`` for an accepted fit of the room and ``cooling``
+    for what the room's idle cooling taught the heat loss tracker.
+    """
+
+    minutes: float
+    source: Literal["fit", "cooling"]
+
+
 # The algorithms that bring diagnostic sensors of their own; only these are
 # ever tracked in ``TrackedEntities.algorithm_sensors``.
 _ALGORITHMS_WITH_SENSORS: frozenset[CalibrationMode] = frozenset(
@@ -134,6 +147,7 @@ async def async_setup_entry(
         BetterThermostatTargetChangeSensor(bt_climate),
         BetterThermostatModeChangeSensor(bt_climate),
         BetterThermostatTrvStatusSensor(bt_climate),
+        BetterThermostatHeatSupplySensor(bt_climate),
     ]
     sensors.extend(trv_diagnostic_sensors(bt_climate))
 
@@ -1164,6 +1178,79 @@ class BetterThermostatSustainedHeatLossDetectionSensor(
         watch = self._bt_climate.anomaly_evidence.parasitic_loss_watch
         return None if watch is None else watch.value
 
+    @property
+    @override
+    def extra_state_attributes(self) -> dict[str, str]:
+        """Return whether a loss the heating makes up for is judged yet.
+
+        Until the heating reference is learned, the detector reads a held
+        room by its cooling only.
+        """
+        return {
+            "heating_reference": (
+                self._bt_climate.anomaly_evidence.heating_reference_state.value
+            )
+        }
+
+
+class BetterThermostatHeatSupplySensor(_BtSensorBase, FollowsThermostat):
+    """Sensor that says whether the radiators get heat.
+
+    A heating supply failure inside the learned night setback is not
+    reported, so this sensor shows it as the night setback instead: the
+    detector stays visible while it stays silent. The attributes name the
+    learned setback window. While anomaly detection is off nothing watches
+    the supply and the sensor is unavailable.
+    """
+
+    _attr_translation_key = "heat_supply"
+    _attr_entity_category = None
+    _unique_id_suffix = "heat_supply"
+    _attr_state_class = None
+    _attr_options = [supply.value for supply in HeatSupply]
+
+    @property
+    @override
+    def device_class(self) -> SensorDeviceClass:
+        """Return the enumeration device class."""
+        return SensorDeviceClass.ENUM
+
+    @override
+    async def async_added_to_hass(self) -> None:
+        """Follow the thermostat and the announcements of the night setback."""
+        self._follow_thermostat()
+
+    @property
+    @override
+    def available(self) -> bool:
+        """Return whether anomaly detection watches the supply."""
+        return (
+            self._bt_climate._available
+            and self._bt_climate.kernel_state.anomaly_detection
+        )
+
+    @property
+    @override
+    def native_value(self) -> str:
+        """Return the heat supply of the last committed cycle."""
+        state = self._bt_climate.kernel_state
+        return heat_supply(
+            state.night_setback,
+            supply_missing=state.anomaly.no_heat_delivery.is_visible,
+        ).value
+
+    @property
+    @override
+    def extra_state_attributes(self) -> dict[str, str]:
+        """Return the learned setback window as local ``HH:MM``."""
+        window = self._bt_climate.kernel_state.night_setback.window
+        if window is None:
+            return {}
+        return {
+            "setback_start": window.start.strftime("%H:%M"),
+            "setback_end": window.end.strftime("%H:%M"),
+        }
+
 
 class _BtObserverEnumSensor(_BtSensorBase, FollowsThermostat):
     """Base class for the sensors that name what the MPC v2 observer reads.
@@ -1200,6 +1287,12 @@ class _BtObserverEnumSensor(_BtSensorBase, FollowsThermostat):
             is not None
         )
 
+    @property
+    @override
+    def extra_state_attributes(self) -> dict[str, str | int]:
+        """Return whether the reading follows the room or is held."""
+        return {"reading": self._bt_climate.anomaly_evidence.source_reading.value}
+
 
 class BetterThermostatInsulationSensor(_BtObserverEnumSensor):
     """Sensor that says how well the room holds its heat.
@@ -1230,22 +1323,41 @@ class BetterThermostatInsulationSensor(_BtObserverEnumSensor):
                 return balance["debug"]["reid_tau_room"]
         return None
 
+    def _room_time_constant(self) -> RoomTimeConstant | None:
+        """Return the time constant that grades the room, or ``None``."""
+        fitted = self._fitted_room_time_constant_minutes()
+        if fitted is not None:
+            return RoomTimeConstant(fitted, "fit")
+        learned = self._bt_climate.cooling_time_constant_minutes
+        if learned is not None:
+            return RoomTimeConstant(learned, "cooling")
+        return None
+
     @property
     @override
     def native_value(self) -> str:
         """Return the additional loss while there is one, else the grade."""
         if self._bt_climate.anomaly_evidence.cool_source_active:
             return "additional_loss"
-        room_time_constant_minutes = self._fitted_room_time_constant_minutes()
-        if room_time_constant_minutes is None:
-            room_time_constant_minutes = self._bt_climate.cooling_time_constant_minutes
-        if room_time_constant_minutes is None:
+        time_constant = self._room_time_constant()
+        if time_constant is None:
             return "not_learned"
-        if room_time_constant_minutes < INSULATION_AVERAGE_FROM_MINUTES:
+        if time_constant.minutes < INSULATION_AVERAGE_FROM_MINUTES:
             return "poor"
-        if room_time_constant_minutes < INSULATION_GOOD_FROM_MINUTES:
+        if time_constant.minutes < INSULATION_GOOD_FROM_MINUTES:
             return "average"
         return "good"
+
+    @property
+    @override
+    def extra_state_attributes(self) -> dict[str, str | int]:
+        """Return the reading and the time constant behind the grade."""
+        attributes = super().extra_state_attributes
+        time_constant = self._room_time_constant()
+        if time_constant is not None:
+            attributes["time_constant_minutes"] = round(time_constant.minutes)
+            attributes["time_constant_source"] = time_constant.source
+        return attributes
 
 
 class BetterThermostatAdditionalHeatSourceSensor(_BtObserverEnumSensor):

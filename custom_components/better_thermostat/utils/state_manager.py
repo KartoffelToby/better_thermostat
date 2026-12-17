@@ -54,7 +54,11 @@ from homeassistant.core import (
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
+from ..core.fsm.night_setback import NightSetbackState
+from ..core.recorder import night_setback_from_mapping
+from .anomaly_evidence import HEATING_SHORTFALL_BOUND_KELVIN_PER_MIN, HeatingShortfall
 from .calibration.disturbance_profile import DisturbanceProfile
 from .calibration.mpc import MpcState, TrvProfile
 from .calibration.mpc_v2 import (
@@ -80,9 +84,11 @@ from .const import (
 from .stored_state import (
     StoredDisturbanceProfile,
     StoredFilterState,
+    StoredHeatingShortfall,
     StoredMpcState,
     StoredMpcV2Reid,
     StoredMpcV2State,
+    StoredNightSetback,
     StoredPidState,
     StoredRuntimeState,
     StoredThermalStats,
@@ -226,6 +232,8 @@ class RuntimeState:
     tpi: dict[str, TpiState] = field(default_factory=dict)
     thermal: ThermalStats = field(default_factory=ThermalStats)
     filters: FilterState = field(default_factory=FilterState)
+    night_setback: NightSetbackState = field(default_factory=NightSetbackState)
+    heating_shortfall: HeatingShortfall = field(default_factory=HeatingShortfall)
     # Learned preset temperatures are user input and live in the preset
     # number entities (RestoreEntity is correct for genuine UI state);
     # they are deliberately not duplicated here.
@@ -242,6 +250,8 @@ type StoreSection = Literal[
     "tpi",
     "thermal",
     "filters",
+    "night_setback",
+    "heating_shortfall",
 ]
 
 # Serialization helpers
@@ -439,6 +449,37 @@ def write_filters(filters: FilterState) -> StoredFilterState:
     }
 
 
+def write_night_setback(region: NightSetbackState) -> StoredNightSetback:
+    """Return the stored form of the night setback region.
+
+    The window with its last confirmation and the closed supply episodes
+    are kept. The episode in progress and what the last step did are not:
+    a restart reads them afresh from the room.
+    """
+    window = region.window
+    return {
+        "window": None
+        if window is None
+        else {
+            "start": window.start.isoformat(),
+            "end": window.end.isoformat(),
+            "last_confirmed": window.last_confirmed.isoformat(),
+        },
+        "episodes": [
+            {"start": episode.start.isoformat(), "end": episode.end.isoformat()}
+            for episode in region.episodes
+        ],
+    }
+
+
+def write_heating_shortfall(shortfall: HeatingShortfall) -> StoredHeatingShortfall:
+    """Return the stored form of the learned heating shortfall."""
+    return {
+        "kelvin_per_min": shortfall.kelvin_per_min,
+        "heating_seconds": shortfall.heating_seconds,
+    }
+
+
 def _serialize(state: RuntimeState) -> StoredRuntimeState:
     """Return the payload the Store writes for *state*.
 
@@ -460,6 +501,8 @@ def _serialize(state: RuntimeState) -> StoredRuntimeState:
         "tpi": {key: write_tpi_state(tpi) for key, tpi in state.tpi.items()},
         "thermal": write_thermal(state.thermal),
         "filters": write_filters(state.filters),
+        "night_setback": write_night_setback(state.night_setback),
+        "heating_shortfall": write_heating_shortfall(state.heating_shortfall),
     }
 
 
@@ -1241,6 +1284,84 @@ def _stored_optional_number(
     return number
 
 
+def _stored_night_setback(
+    raw: Mapping[str, object], poisoned: list[str]
+) -> NightSetbackState:
+    """Return the stored night setback, or nothing learned when it is unusable.
+
+    A store from before the region carries no section and loads as nothing
+    learned, silently. A section that cannot be read loads the same way and
+    is named, since the next save replaces it. A window whose last
+    confirmation lies in the future would never be forgotten while the
+    clock catches up, so it loads as nothing learned too.
+    """
+    try:
+        region = night_setback_from_mapping(raw.get("night_setback"))
+    except ValueError:
+        _LOGGER.warning(
+            "better_thermostat: stored night_setback section cannot be read; "
+            "the night setback is learned again"
+        )
+        poisoned.append("night_setback")
+        return NightSetbackState()
+    if region.window is not None and region.window.last_confirmed > dt_util.utcnow():
+        _LOGGER.warning(
+            "better_thermostat: stored night setback was confirmed in the future; "
+            "the night setback is learned again"
+        )
+        return NightSetbackState()
+    return NightSetbackState(window=region.window, episodes=region.episodes)
+
+
+def _finite_real(value: object) -> float | None:
+    """Return *value* when it is a finite JSON number, else ``None``.
+
+    A string or a bool is not read as a number here: neither is what the
+    store writes for one.
+    """
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
+
+
+def _stored_heating_shortfall(
+    raw: Mapping[str, object], poisoned: list[str]
+) -> HeatingShortfall:
+    """Return the stored heating shortfall, or one still learning when it is unusable.
+
+    A store from before the shortfall carries no entry and loads as
+    learning, silently. An entry of the wrong shape, or with a shortfall
+    past the observer's bound or a heating time that is not a finite count
+    of seconds, loads the same way and is named, since the next save
+    replaces it.
+    """
+    if "heating_shortfall" not in raw:
+        return HeatingShortfall()
+    entry = raw["heating_shortfall"]
+    kelvin_per_min = (
+        _finite_real(entry.get("kelvin_per_min")) if is_json_object(entry) else None
+    )
+    heating_seconds = (
+        _finite_real(entry.get("heating_seconds")) if is_json_object(entry) else None
+    )
+    if (
+        kelvin_per_min is None
+        or heating_seconds is None
+        or abs(kelvin_per_min) > HEATING_SHORTFALL_BOUND_KELVIN_PER_MIN
+        or heating_seconds < 0.0
+    ):
+        _LOGGER.warning(
+            "better_thermostat: stored heating_shortfall section cannot be read; "
+            "the heating shortfall is learned again"
+        )
+        poisoned.append("heating_shortfall")
+        return HeatingShortfall()
+    return HeatingShortfall(
+        kelvin_per_min=kelvin_per_min, heating_seconds=heating_seconds
+    )
+
+
 def _deserialize(
     raw: Mapping[str, object], *, poisoned: list[str] | None = None
 ) -> RuntimeState:
@@ -1303,6 +1424,9 @@ def _deserialize(
             filters_raw, "filters", "room_temperature_ema_recorded_at"
         ),
     )
+
+    state.night_setback = _stored_night_setback(raw, poisoned)
+    state.heating_shortfall = _stored_heating_shortfall(raw, poisoned)
 
     # A legacy "presets" section is ignored: preset temperatures are UI
     # state owned by the preset number entities.
@@ -1811,6 +1935,27 @@ class StateManager:
             ),
         )
         self._dirty = True
+
+    # -- Night setback ---------------------------------------------------------
+
+    @property
+    def night_setback(self) -> NightSetbackState:
+        """Return the stored night setback region."""
+        return self._state.night_setback
+
+    def record_night_setback(self, region: NightSetbackState) -> None:
+        """Record the kernel's night setback region before a save."""
+        self._state.night_setback = region
+        self._dirty = True
+
+    @property
+    def heating_shortfall(self) -> HeatingShortfall:
+        """Return the stored heating shortfall of the anomaly evidence tracker."""
+        return self._state.heating_shortfall
+
+    def record_heating_shortfall(self, shortfall: HeatingShortfall) -> None:
+        """Record the tracker's heating shortfall before a save."""
+        self._state.heating_shortfall = shortfall
 
     # -- Load / Save ---------------------------------------------------------
 

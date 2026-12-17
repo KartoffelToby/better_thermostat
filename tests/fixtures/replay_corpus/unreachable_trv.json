@@ -119,6 +119,13 @@
       "hvac_mode": "heat",
       "preset": null
     },
+    "night_setback": {
+      "active_episode_start": null,
+      "change": null,
+      "episodes": [],
+      "explained": false,
+      "window": null
+    },
     "reachability": {
       "climate.trv1": {
         "offline_since": 800.0,

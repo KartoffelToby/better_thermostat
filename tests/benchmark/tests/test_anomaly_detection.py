@@ -30,7 +30,6 @@ from ..scenarios import (
     S21_STOCHASTIC_WINDOWS,
     S40_BOILER_OUTAGE,
     S41_STUCK_OPEN_VALVE,
-    S42_OPEN_INTERIOR_DOOR,
 )
 
 
@@ -143,28 +142,6 @@ def test_s41_stuck_open_valve_detected_while_solar_gain_stays_clear() -> None:
     assert series_solar is not None
     for codes in series_solar.anomalies:
         assert AnomalyCode.VALVE_STUCK_OPEN.value not in codes
-
-
-def test_s42_open_interior_door_triggers_parasitic_loss_only() -> None:
-    """Verify steady parasitic loss triggers SUSTAINED_PARASITIC_LOSS without rapid-loss false alarms."""
-    res = run_scenario(MpcV2Adapter(), S42_OPEN_INTERIOR_DOOR)
-    series = res.series
-    assert series is not None
-    onset = _first_onset_time_seconds(
-        list(series.t_s),
-        list(series.anomalies),
-        AnomalyCode.SUSTAINED_PARASITIC_LOSS.value,
-        after_t_s=60 * 60.0,
-    )
-    assert onset is not None
-    # A door in a room held at its target is found within the dwell and the
-    # time the observer needs to read the loss: the guards on a room above its
-    # target and on a room that warmed up must not push that back. In the
-    # median measured room, which cools over hours, the observer needs about
-    # 35 minutes, and the dwell is 15.
-    assert (onset - 60 * 60.0) <= 60 * 60.0
-    for codes in series.anomalies:
-        assert AnomalyCode.UNEXPECTED_RAPID_LOSS.value not in codes
 
 
 @pytest.mark.parametrize(

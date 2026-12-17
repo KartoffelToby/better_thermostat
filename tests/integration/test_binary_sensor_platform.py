@@ -129,7 +129,8 @@ async def test_the_anomaly_entities_follow_the_detection_switch(hass):
     A new room is watched from the start. With detection off the entities
     are unavailable, so no room reads as free of problems while nothing
     looks. Switching it on again shows a watched room, without a restart in
-    between.
+    between: the sustained loss watch reads `paused` until the room's cooling
+    has been read for an hour.
     """
     set_room_sensor(hass, 18.0)
     await build_devices(hass, MPC_V2_VALVE_TRV)
@@ -161,7 +162,5 @@ async def test_the_anomaly_entities_follow_the_detection_switch(hass):
     await hass.services.async_call(
         "switch", "turn_on", {"entity_id": switch}, blocking=True
     )
-    assert await wait_for(
-        hass, lambda: hass.states.get(detection).state == "monitoring"
-    )
+    assert await wait_for(hass, lambda: hass.states.get(detection).state == "paused")
     assert shown() == {STATE_OFF}

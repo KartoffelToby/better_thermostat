@@ -34,7 +34,7 @@ def _commit(tracker: AnomalyEvidenceTracker, now: float, room: float) -> None:
     snapshot = make_snapshot(
         now_monotonic=now, room_temperature=room, room_temperature_filtered=room
     )
-    tracker.commit_cycle(snapshot, AnomalyState())
+    tracker.commit_cycle(snapshot, AnomalyState(), addressed_trvs=())
 
 
 def test_the_average_has_a_time_constant_of_six_hours():
@@ -98,7 +98,7 @@ def test_the_raw_reading_stands_in_for_a_missing_filtered_one():
     snapshot = make_snapshot(
         now_monotonic=0.0, room_temperature=18.0, room_temperature_filtered=None
     )
-    tracker.commit_cycle(snapshot, AnomalyState())
+    tracker.commit_cycle(snapshot, AnomalyState(), addressed_trvs=())
 
     assert _observe(tracker, 60.0, 21.0).room_rise_kelvin == pytest.approx(3.0)
 
@@ -110,6 +110,6 @@ def test_a_cycle_without_a_room_reading_leaves_the_average_alone():
     snapshot = make_snapshot(
         now_monotonic=3600.0, room_temperature=None, room_temperature_filtered=None
     )
-    tracker.commit_cycle(snapshot, AnomalyState())
+    tracker.commit_cycle(snapshot, AnomalyState(), addressed_trvs=())
 
     assert _observe(tracker, 3660.0, 21.0).room_rise_kelvin == pytest.approx(3.0)

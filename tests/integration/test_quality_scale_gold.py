@@ -209,6 +209,7 @@ PRIMARY_ENTITIES = {
     ("sensor", "sustained_heat_loss_detection"),
     ("sensor", "insulation"),
     ("sensor", "additional_heat_source"),
+    ("sensor", "heat_supply"),
     ("sensor", "trv_status"),
 }
 

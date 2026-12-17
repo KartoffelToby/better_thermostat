@@ -24,7 +24,7 @@ from custom_components.better_thermostat.utils.anomaly_evidence import (
     AnomalyEvidenceTracker,
 )
 from custom_components.better_thermostat.utils.const import CalibrationMode
-from tests.factories import make_calibration_balance, trv_record
+from tests.factories import make_calibration_balance, record_at_rest, trv_record
 from tests.unit.test_sensor import (
     _make_bt_climate,
     _make_entity_registry,
@@ -38,21 +38,8 @@ COMPONENT = Path(__file__).parents[2] / "custom_components" / "better_thermostat
 def _record(
     tracker: AnomalyEvidenceTracker, disturbance: float, *, now: float = 1000.0
 ) -> None:
-    """Record one MPC v2 observer reading with the given disturbance."""
-    tracker.record_mpc_v2_diagnostics(
-        now_monotonic=now,
-        room_temperature_hat=20.0,
-        radiator_temperature_hat=25.0,
-        disturbance_kelvin_per_min=disturbance,
-        disturbance_at_bound=False,
-        normalised_innovation=0.0,
-        room_time_constant_minutes=80.0,
-        k_rad_room_per_min=0.005,
-        k_loss_per_min=0.001,
-        learning_held=True,
-        room_temperature=20.0,
-        contact_open=False,
-    )
+    """Hold the disturbance with the radiator at rest until ``now``."""
+    record_at_rest(tracker, disturbance, until_monotonic=now)
 
 
 def _room(fitted_room_time_constant: float | None = None):

@@ -32,9 +32,13 @@ from custom_components.better_thermostat.core.decide import (
     KernelState,
     running_kernel_state,
 )
+from custom_components.better_thermostat.core.fsm import anomaly
+from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
 from custom_components.better_thermostat.core.recorder import FlightRecorder
 from custom_components.better_thermostat.core.snapshot import (
     HvacMode as CoreHvacMode,
+    ObserverReading,
+    ThermalEvidence,
     TrvReported,
     WorldSnapshot,
 )
@@ -109,6 +113,120 @@ def make_snapshot(**overrides) -> WorldSnapshot:
     }
     defaults.update(overrides)
     return WorldSnapshot(**defaults)
+
+
+PASSIVE_COOLING_KELVIN_PER_MIN = -0.0023
+LOSS_ROOM_TARGET = 21.5
+LOSS_ROOM_TEMPERATURE = 21.1
+LOSS_ROOM_TRVS = ("climate.trv1", "climate.trv2")
+
+
+def make_loss_room_snapshot(
+    *,
+    now_monotonic: float,
+    disturbance_shift_kelvin_per_min: float,
+    cooling_residual_kelvin_per_min: float | None,
+    room_temperature: float = LOSS_ROOM_TEMPERATURE,
+    normalised_innovation: float = 0.0,
+    disturbance_at_bound: bool = False,
+    demand: bool = False,
+    delivery: bool = False,
+) -> WorldSnapshot:
+    """Return a snapshot of a room below its target the observer reads.
+
+    The room cools at ``PASSIVE_COOLING_KELVIN_PER_MIN`` plus the cooling
+    residual. Both TRVs are asked for heat when ``demand`` holds and stand
+    hot above the room when ``delivery`` holds.
+
+    Parameters
+    ----------
+    now_monotonic : float
+        Monotonic timestamp of the snapshot.
+    disturbance_shift_kelvin_per_min : float
+        Observer disturbance; its slow baseline is zero.
+    cooling_residual_kelvin_per_min : float | None
+        The room's cooling over the last hour less the expected one,
+        ``None`` when not known.
+    room_temperature : float, optional
+        Room temperature in degrees Celsius.
+    normalised_innovation : float, optional
+        Observer innovation in standard deviations.
+    disturbance_at_bound : bool, optional
+        Whether the observer disturbance sits at its bound.
+    demand : bool, optional
+        Whether both TRVs report a fully open valve.
+    delivery : bool, optional
+        Whether both TRVs report a radiator hot above the room.
+
+    Returns
+    -------
+    WorldSnapshot
+        The room's snapshot.
+    """
+    residual = cooling_residual_kelvin_per_min or 0.0
+    trv_temperature = room_temperature + (5.0 if delivery else 0.0)
+    return make_snapshot(
+        now_monotonic=now_monotonic,
+        heat_target_temperature=LOSS_ROOM_TARGET,
+        room_temperature=room_temperature,
+        temperature_slope=PASSIVE_COOLING_KELVIN_PER_MIN + residual,
+        trvs={
+            entity_id: TrvReported(
+                entity_id=entity_id,
+                valve_percent=100.0 if demand else 0.0,
+                raw_temperature=trv_temperature,
+                raw_temperature_slope_kelvin_per_min=0.0,
+            )
+            for entity_id in LOSS_ROOM_TRVS
+        },
+        thermal_evidence=ThermalEvidence(
+            cooling_residual_kelvin_per_min=cooling_residual_kelvin_per_min,
+            expected_passive_slope_kelvin_per_min=PASSIVE_COOLING_KELVIN_PER_MIN,
+            observer=ObserverReading(
+                age_seconds=30.0,
+                normalised_innovation=normalised_innovation,
+                disturbance_kelvin_per_min=disturbance_shift_kelvin_per_min,
+                disturbance_at_bound=disturbance_at_bound,
+                room_time_constant_minutes=900.0,
+                disturbance_baseline_kelvin_per_min=0.0,
+            ),
+        ),
+    )
+
+
+def step_loss_watch(
+    state: anomaly.AnomalyState, snapshot: WorldSnapshot
+) -> tuple[anomaly.AnomalyState, anomaly.ParasiticLossWatch]:
+    """Step the anomaly region on a heated room and read the loss watch.
+
+    Parameters
+    ----------
+    state : anomaly.AnomalyState
+        Anomaly region state before the snapshot.
+    snapshot : WorldSnapshot
+        Snapshot of a room under Better Thermostat's control.
+
+    Returns
+    -------
+    tuple[anomaly.AnomalyState, anomaly.ParasiticLossWatch]
+        The successor state and the watch the user sees.
+    """
+    stepped = anomaly.step(
+        state,
+        snapshot,
+        control_mode=ControlMode.OPTIMAL,
+        heating_blocked_by=None,
+        contact_open=False,
+        addressed_trvs=tuple(snapshot.trvs),
+    )
+    watch = anomaly.parasitic_loss_watch(
+        stepped,
+        snapshot,
+        control_mode=ControlMode.OPTIMAL,
+        heating_blocked_by=None,
+        contact_open=False,
+    )
+    return stepped, watch
 
 
 # A TRV record of the generic model whose device takes every write; a test
@@ -626,3 +744,67 @@ async def wall_clock_wait(_hass: object, seconds: float) -> None:
     waits the seconds on the event loop instead, which a test keeps short.
     """
     await asyncio.sleep(seconds)
+
+
+OBSERVER_STEP_SECONDS = 300.0
+
+
+def record_observer_step(
+    tracker: AnomalyEvidenceTracker,
+    *,
+    now_monotonic: float,
+    disturbance_kelvin_per_min: float,
+    commanded_valve_percent: float | None,
+    learning_held: bool = True,
+) -> None:
+    """Record one MPC v2 observer step of a quiet room.
+
+    With ``learning_held`` the disturbance baseline stays where it is, so a
+    fresh tracker reads the disturbance itself as the deviation.
+    """
+    tracker.record_mpc_v2_diagnostics(
+        now_monotonic=now_monotonic,
+        room_temperature_hat=20.0,
+        radiator_temperature_hat=20.0,
+        disturbance_kelvin_per_min=disturbance_kelvin_per_min,
+        disturbance_at_bound=False,
+        normalised_innovation=0.0,
+        room_time_constant_minutes=480.0,
+        k_rad_room_per_min=0.001,
+        k_loss_per_min=1.0 / 480.0,
+        learning_held=learning_held,
+        room_temperature=20.0,
+        contact_open=False,
+        commanded_valve_percent=commanded_valve_percent,
+    )
+
+
+def record_at_rest(
+    tracker: AnomalyEvidenceTracker,
+    disturbance_kelvin_per_min: float,
+    *,
+    until_monotonic: float,
+    hours: float = 8.0,
+    learning_held: bool = True,
+) -> float:
+    """Record ``hours`` of control cycles with the valve shut, ending at ``until``.
+
+    Eight hours bring the radiator to rest and let the smoothed deviation
+    settle on the disturbance. A second call whose ``until_monotonic`` lies
+    ``hours`` later goes on where the first one stopped.
+
+    Returns
+    -------
+    float
+        The monotonic time of the last step.
+    """
+    steps = round(hours * 3600.0 / OBSERVER_STEP_SECONDS)
+    for index in range(steps):
+        record_observer_step(
+            tracker,
+            now_monotonic=until_monotonic - (steps - 1 - index) * OBSERVER_STEP_SECONDS,
+            disturbance_kelvin_per_min=disturbance_kelvin_per_min,
+            commanded_valve_percent=0.0,
+            learning_held=learning_held,
+        )
+    return until_monotonic

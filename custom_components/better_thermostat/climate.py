@@ -103,6 +103,7 @@ from .core.fsm.mode import (
     set_hvac_mode as mode_set_hvac_mode,
     set_preset as mode_set_preset,
 )
+from .core.fsm.night_setback import NightSetbackState
 from .core.fsm.window import WindowPhase, WindowState
 from .core.recorder import FlightRecorder
 from .core.snapshot import WorldSnapshot
@@ -228,6 +229,7 @@ from .utils.controlling import (
     cooler_send_cache,
     publish_kernel_verdict,
     reconcile_tick,
+    store_night_setback,
 )
 from .utils.entry_schema import (
     BtSettings,
@@ -2127,6 +2129,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 state_mgr.forget_thermostats_except([*self.entity_ids, *moved_to])
                 self.state_loaded = True
         self._hydrate_thermal_from_state()
+        self._restore_night_setback()
+        self._restore_heating_shortfall()
 
         @callback
         def _async_startup(*_: object) -> None:
@@ -4709,8 +4713,24 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         ):
             self.temperature_slope = filters.temperature_slope
 
+    def _restore_night_setback(self) -> None:
+        """Put the stored night setback into the kernel state once it is loaded."""
+        if not self.state_loaded:
+            return
+        self.kernel_state = replace(
+            self.kernel_state, night_setback=self.state_mgr.night_setback
+        )
+
+    def _restore_heating_shortfall(self) -> None:
+        """Hand the stored heating shortfall to the tracker once it is loaded."""
+        if not self.state_loaded:
+            return
+        self.anomaly_evidence.restore_heating_shortfall(
+            self.state_mgr.heating_shortfall
+        )
+
     def _record_runtime_to_state(self) -> None:
-        """Push the entity-held thermal stats and filters into the StateManager."""
+        """Push the entity-held thermal stats, filters and shortfall into the StateManager."""
         self.state_mgr.record_thermal(
             ThermalStats(
                 heating_power=self.heating_power,
@@ -4729,6 +4749,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 - (self.clock.monotonic() - ema_monotonic),
             )
         )
+        self.state_mgr.record_heating_shortfall(self.anomaly_evidence.heating_shortfall)
 
     @callback
     def schedule_save_state(self, delay_seconds: float = 15.0) -> None:
@@ -4861,9 +4882,13 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             post_state = replace(pre_state, anomaly_detection=True)
         else:
             post_state = replace(
-                pre_state, anomaly_detection=False, anomaly=AnomalyState()
+                pre_state,
+                anomaly_detection=False,
+                anomaly=AnomalyState(),
+                night_setback=NightSetbackState(),
             )
             self.anomaly_evidence.reset()
+            store_night_setback(self, pre_state.night_setback, post_state.night_setback)
         self.kernel_state = post_state
         if not enabled and self._anomaly_followup_task is not None:
             if not self._anomaly_followup_task.done():

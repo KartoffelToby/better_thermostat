@@ -794,15 +794,23 @@ S41_STUCK_OPEN_VALVE = ScenarioConfig(
 )
 
 
+#: The door of S42 opens once the anomaly evidence tracker has learned how
+#: far the disturbance falls while the room heats: 6 hours of heating steps,
+#: and a margin.
+S42_DOOR_OPENS_S = 8 * 3600.0
+
 S42_OPEN_INTERIOR_DOOR = ScenarioConfig(
     name="S42_open_interior_door",
-    description="Sustained parasitic loss (-0.015 K/min) from an open interior door starting at 60 min",
-    duration_minutes=180,
+    description=(
+        "Sustained parasitic loss (-0.015 K/min) from an open interior door, "
+        "the heating makes up for it; the door opens at 8 h, after the learning phase"
+    ),
+    duration_minutes=12 * 60,
     plant=DEFAULT_ROOM,
     setpoint_schedule=schedules.constant(21.0),
     outdoor_schedule=schedules.constant(5.0),
-    transient_start_s=60 * 60.0,
-    extra_disturbance_schedule=lambda t: -0.015 if t >= 60 * 60.0 else 0.0,
+    transient_start_s=S42_DOOR_OPENS_S,
+    extra_disturbance_schedule=lambda t: -0.015 if t >= S42_DOOR_OPENS_S else 0.0,
     anomaly_detection=True,
 )
 

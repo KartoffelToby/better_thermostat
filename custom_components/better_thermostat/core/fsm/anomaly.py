@@ -138,11 +138,13 @@ class AnomalyParams:
     parasitic_loss_kelvin_per_min: float = 0.007
     parasitic_recovery_innovation_sigma: float = 0.3
     parasitic_dwell_seconds: float = 900.0
-    parasitic_recovery_seconds: float = 900.0
+    parasitic_recovery_seconds: float = 5400.0
     parasitic_liveness_seconds: float = 86_400.0
     parasitic_after_rapid_cooldown_seconds: float = 900.0
     parasitic_onset_max_room_excess_kelvin: float = 0.1
     parasitic_onset_max_room_rise_kelvin: float = 0.3
+    parasitic_held_room_min_slope_kelvin_per_min: float = -0.002
+    parasitic_held_room_max_excess_kelvin: float = 0.0
     no_heat_min_deficit_kelvin: float = 0.5
     no_heat_min_valve_percent: float = 50.0
     no_heat_min_setpoint_lead_kelvin: float = 2.0
@@ -428,42 +430,116 @@ def _warmed_up_recently(snapshot: WorldSnapshot, params: AnomalyParams) -> bool:
     )
 
 
-def _parasitic_loss_signature(
-    slot: FaultSlot,
-    snapshot: WorldSnapshot,
-    observer: ObserverReading,
-    params: AnomalyParams,
-) -> bool:
-    """Return whether the observer reads a sustained loss in a readable room.
+def _cools_faster_than_expected(snapshot: WorldSnapshot, params: AnomalyParams) -> bool:
+    """Return whether the room cooled clearly faster than expected over the last hour.
 
-    The observer has to read heat leaving the room: a gain that fades below
-    the slow baseline is no loss, however far it falls.
+    The cooling residual spans the steps of a coarse room sensor, so one
+    step neither hides a steady fall nor fakes one. The margin is half the
+    loss threshold.
     """
-    disturbance_shift = (
-        observer.disturbance_kelvin_per_min
-        - observer.disturbance_baseline_kelvin_per_min
+    evidence = snapshot.thermal_evidence
+    return (
+        evidence is not None
+        and evidence.cooling_residual_kelvin_per_min is not None
+        and evidence.cooling_residual_kelvin_per_min
+        < -0.5 * params.parasitic_loss_kelvin_per_min
     )
+
+
+def _cooling_residual_known(snapshot: WorldSnapshot) -> bool:
+    """Return whether the room's cooling over the last hour is known.
+
+    The tracker leaves it unknown in the first hour of reading and while
+    the room's passive rate is unknown; the detector can start no loss then.
+    """
+    evidence = snapshot.thermal_evidence
+    return evidence is not None and evidence.cooling_residual_kelvin_per_min is not None
+
+
+def _heating_makes_up_for_a_loss(
+    snapshot: WorldSnapshot, observer: ObserverReading, params: AnomalyParams
+) -> bool:
+    """Return whether the radiators heat a room they hold at its target.
+
+    The heating then makes up for whatever the room loses, so the room's
+    cooling cannot show a loss. Only the learned heating reference can tell
+    such a loss from the radiator's usual shortfall. A room above its target
+    gets more heat than it loses: a found loss is over then, although the
+    observer, whose disturbance the found loss holds, still reads it.
+    """
+    reference = observer.heating_reference
+    evidence = snapshot.thermal_evidence
+    return (
+        reference is not None
+        and reference.learned
+        and reference.commanded_valve_percent is not None
+        and reference.commanded_valve_percent > 0.0
+        and evidence is not None
+        and evidence.cooling_window_slope_kelvin_per_min is not None
+        and evidence.cooling_window_slope_kelvin_per_min
+        >= params.parasitic_held_room_min_slope_kelvin_per_min
+        and _not_above_target(snapshot, params)
+    )
+
+
+def _not_above_target(snapshot: WorldSnapshot, params: AnomalyParams) -> bool:
+    """Return whether the room stands no higher than its target.
+
+    The excess is read on the hundredth of a kelvin the target is kept on,
+    as the onset limit reads it.
+    """
+    room_temperature = _room_reference_temperature(snapshot)
+    return (
+        room_temperature is not None
+        and round(room_temperature - snapshot.heat_target_temperature, 2)
+        <= params.parasitic_held_room_max_excess_kelvin
+    )
+
+
+def _disturbance_shift(observer: ObserverReading) -> float:
+    """Return how far the disturbance stands below what the room usually reads.
+
+    That is the heating reference at the commanded valve opening, or the
+    baseline for a reading without one.
+    """
+    reference = observer.heating_reference
+    usual = (
+        observer.disturbance_baseline_kelvin_per_min
+        if reference is None
+        else reference.disturbance_kelvin_per_min
+    )
+    return observer.disturbance_kelvin_per_min - usual
+
+
+def _parasitic_loss_signature(
+    snapshot: WorldSnapshot, observer: ObserverReading, params: AnomalyParams
+) -> bool:
+    """Return whether the observer and the room read a sustained loss.
+
+    The one signature starts a loss and holds it, so a constant room cannot
+    make it alternate. The observer has to read heat leaving the room: a
+    gain that fades below the slow baseline is no loss, however far it
+    falls. The room either cools faster than expected, or is held while
+    the heating makes up for the loss.
+    """
     heat_leaving = observer.disturbance_kelvin_per_min < 0.0
     negative_disturbance = heat_leaving and (
-        disturbance_shift <= -params.parasitic_loss_kelvin_per_min
+        _disturbance_shift(observer) <= -params.parasitic_loss_kelvin_per_min
         or observer.disturbance_at_bound
     )
-    if not negative_disturbance:
-        return False
-    if slot.is_visible:
-        if observer.normalised_innovation >= params.parasitic_recovery_innovation_sigma:
-            return False
-        evidence = snapshot.thermal_evidence
-        if (
-            evidence is not None
-            and evidence.slope_residual_kelvin_per_min is not None
-            and evidence.slope_residual_kelvin_per_min
-            > -0.5 * params.parasitic_loss_kelvin_per_min
-        ):
-            return False
-    elif snapshot.temperature_slope is not None and snapshot.temperature_slope > 0.005:
-        return False
-    return True
+    return (
+        negative_disturbance
+        and observer.normalised_innovation < params.parasitic_recovery_innovation_sigma
+        and (
+            _cools_faster_than_expected(snapshot, params)
+            or _heating_makes_up_for_a_loss(snapshot, observer, params)
+        )
+    )
+
+
+def _room_warming(snapshot: WorldSnapshot) -> bool:
+    """Return whether the room's temperature climbs too fast to be short of heat."""
+    return snapshot.temperature_slope is not None and snapshot.temperature_slope > 0.005
 
 
 def _parasitic_loss_evidence(
@@ -474,25 +550,22 @@ def _parasitic_loss_evidence(
     last_rapid_loss_monotonic: float | None,
     params: AnomalyParams,
 ) -> bool:
-    """Evaluate whether the sustained parasitic-loss signature holds."""
+    """Evaluate whether the sustained parasitic-loss signature holds.
+
+    A loss is suspected only in a room short of heat. A loss already found
+    holds on the signature alone, so the onset limits cannot end it.
+    """
     if observer is None or not _parasitic_loss_readable(
         snapshot, control_mode, last_rapid_loss_monotonic, params
     ):
         return False
-    # A loss is suspected only in a room short of heat. Above its target the
-    # room is not: what the observer reads as a loss there is the room cooling
-    # toward its target, or a wall taking up heat, a store the model of room
-    # air and radiator does not carry. The margin keeps a room held at its
-    # target, whose reading stands a little above it now and then, from
-    # restarting the dwell. A loss already found stays until the observer's
-    # evidence ends it, so an open door the heating makes up for keeps
-    # holding learning.
     if not slot.is_visible and (
         _above_parasitic_onset_limit(snapshot, params)
         or _warmed_up_recently(snapshot, params)
+        or _room_warming(snapshot)
     ):
         return False
-    return _parasitic_loss_signature(slot, snapshot, observer, params)
+    return _parasitic_loss_signature(snapshot, observer, params)
 
 
 def parasitic_loss_watch(
@@ -539,18 +612,20 @@ def parasitic_loss_watch(
     if (
         contact_open
         or _released_or_starting(heating_blocked_by)
+        or _no_heat_pending(state.no_heat_delivery)
         or observer is None
+        or not _cooling_residual_known(snapshot)
         or not _parasitic_loss_readable(
             snapshot, control_mode, state.last_rapid_loss_monotonic, params
         )
     ):
         return ParasiticLossWatch.PAUSED
     if _above_parasitic_onset_limit(snapshot, params) and _parasitic_loss_signature(
-        slot, snapshot, observer, params
+        snapshot, observer, params
     ):
         return ParasiticLossWatch.LOSS_ABOVE_TARGET
     if _warmed_up_recently(snapshot, params) and _parasitic_loss_signature(
-        slot, snapshot, observer, params
+        snapshot, observer, params
     ):
         return ParasiticLossWatch.LOSS_AFTER_WARM_UP
     return ParasiticLossWatch.MONITORING
@@ -593,6 +668,57 @@ def _trv_is_hot_above_room(
     )
 
 
+def _delivering_trvs(
+    snapshot: WorldSnapshot,
+    addressed_trvs: Sequence[str],
+    room_temperature: float,
+    params: AnomalyParams,
+) -> set[str]:
+    """Return the addressed TRVs whose radiator gives off heat."""
+    return {
+        entity_id
+        for entity_id in addressed_trvs
+        if _trv_is_warming(snapshot.trvs[entity_id], params)
+        or _trv_is_hot_above_room(snapshot.trvs[entity_id], room_temperature, params)
+    }
+
+
+def radiators_give_off_heat(
+    snapshot: WorldSnapshot,
+    addressed_trvs: Sequence[str],
+    params: AnomalyParams = DEFAULT_ANOMALY_PARAMS,
+) -> bool:
+    """Return whether an addressed TRV reads its radiator warming or hot.
+
+    Parameters
+    ----------
+    snapshot : WorldSnapshot
+        Snapshot of the cycle.
+    addressed_trvs : Sequence[str]
+        Entity IDs of TRVs addressed on this cycle.
+    params : AnomalyParams, optional
+        Thresholds of a warming and of a hot radiator.
+
+    Returns
+    -------
+    bool
+        ``False`` also when the room has no temperature to compare with.
+    """
+    room_temperature = _room_reference_temperature(snapshot)
+    return room_temperature is not None and bool(
+        _delivering_trvs(snapshot, addressed_trvs, room_temperature, params)
+    )
+
+
+def _no_heat_pending(slot: FaultSlot) -> bool:
+    """Return whether the room-level no-heat detector suspects or holds a fault.
+
+    The room's cooling says nothing about a loss while its heat supply is in
+    question, and the slot's dwell keeps one TRV reading from flipping that.
+    """
+    return slot.phase in (FaultPhase.SUSPECT, FaultPhase.ACTIVE, FaultPhase.RECOVERING)
+
+
 def _no_heat_evidence(
     snapshot: WorldSnapshot,
     heating_blocked_by: HeatingBlock | None,
@@ -619,12 +745,7 @@ def _no_heat_evidence(
     if not demanding:
         return False, {}
 
-    delivering = {
-        entity_id
-        for entity_id in addressed_trvs
-        if _trv_is_warming(snapshot.trvs[entity_id], params)
-        or _trv_is_hot_above_room(snapshot.trvs[entity_id], room_temperature, params)
-    }
+    delivering = _delivering_trvs(snapshot, addressed_trvs, room_temperature, params)
 
     if delivering:
         per_trv = {
@@ -744,19 +865,6 @@ def step(
         else state.last_rapid_loss_monotonic
     )
 
-    parasitic_evidence = _parasitic_loss_evidence(
-        state.parasitic_loss, snapshot, control_mode, observer, last_rapid_loss, params
-    )
-    parasitic_slot = step_slot(
-        state.parasitic_loss,
-        parasitic_evidence,
-        now,
-        dwell_seconds=params.parasitic_dwell_seconds,
-        recovery_seconds=params.parasitic_recovery_seconds,
-        liveness_seconds=params.parasitic_liveness_seconds,
-        force_clear=contact_open or released_or_starting,
-    )
-
     room_no_heat_ev, per_trv_no_heat_ev = _no_heat_evidence(
         snapshot, heating_blocked_by, addressed_trvs, params
     )
@@ -768,6 +876,21 @@ def step(
         dwell_seconds=dynamic_no_heat_dwell,
         recovery_seconds=params.no_heat_recovery_seconds,
         force_clear=released_or_starting,
+    )
+
+    parasitic_evidence = _parasitic_loss_evidence(
+        state.parasitic_loss, snapshot, control_mode, observer, last_rapid_loss, params
+    )
+    parasitic_slot = step_slot(
+        state.parasitic_loss,
+        parasitic_evidence,
+        now,
+        dwell_seconds=params.parasitic_dwell_seconds,
+        recovery_seconds=params.parasitic_recovery_seconds,
+        liveness_seconds=params.parasitic_liveness_seconds,
+        force_clear=contact_open
+        or released_or_starting
+        or _no_heat_pending(no_heat_slot),
     )
 
     room_temperature = _room_reference_temperature(snapshot)

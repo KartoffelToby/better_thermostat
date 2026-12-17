@@ -1,7 +1,7 @@
 """Tests for the flight recorder: ring buffer, export, deterministic replay."""
 
 from dataclasses import FrozenInstanceError, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time
 import json
 import math
 
@@ -24,6 +24,7 @@ from custom_components.better_thermostat.core.recorder import (
     state_from_dict,
 )
 from custom_components.better_thermostat.core.snapshot import (
+    HeatingReference,
     HvacMode,
     ObserverReading,
     Preset,
@@ -699,6 +700,12 @@ class TestRoundtripCompleteness:
             MaintenanceRunning,
         )
         from custom_components.better_thermostat.core.fsm.mode import ModeState
+        from custom_components.better_thermostat.core.fsm.night_setback import (
+            NightSetbackState,
+            SetbackChange,
+            SetbackWindow,
+            SupplyEpisode,
+        )
         from custom_components.better_thermostat.core.fsm.reachability import (
             ReachabilityState,
         )
@@ -728,6 +735,12 @@ class TestRoundtripCompleteness:
             "disturbance_at_bound": True,
             "room_time_constant_minutes": 110.0,
             "disturbance_baseline_kelvin_per_min": 0.005,
+            "heating_reference": HeatingReference(
+                disturbance_kelvin_per_min=-0.019,
+                heating_shortfall_kelvin_per_min=-0.03,
+                commanded_valve_percent=80.0,
+                learned=True,
+            ),
         }
         assert set(observer_kwargs) == {f.name for f in fields(ObserverReading)}
 
@@ -738,6 +751,8 @@ class TestRoundtripCompleteness:
             "observer": ObserverReading(**observer_kwargs),
             "slope_measured": False,
             "room_rise_kelvin": 1.25,
+            "cooling_residual_kelvin_per_min": -0.011,
+            "cooling_window_slope_kelvin_per_min": -0.004,
         }
         assert set(thermal_evidence_kwargs) == {f.name for f in fields(ThermalEvidence)}
 
@@ -805,6 +820,22 @@ class TestRoundtripCompleteness:
                     )
                 },
                 last_rapid_loss_monotonic=600.0,
+            ),
+            "night_setback": NightSetbackState(
+                window=SetbackWindow(
+                    start=time(22, 40),
+                    end=time(1, 30),
+                    last_confirmed=datetime(2026, 1, 9, 0, 50, tzinfo=UTC),
+                ),
+                episodes=(
+                    SupplyEpisode(
+                        start=datetime(2026, 1, 8, 22, 40, tzinfo=UTC),
+                        end=datetime(2026, 1, 9, 0, 50, tzinfo=UTC),
+                    ),
+                ),
+                active_episode_start=datetime(2026, 1, 9, 23, 0, tzinfo=UTC),
+                explained=True,
+                change=SetbackChange.LEARNED,
             ),
             "window_detection": False,
             "anomaly_detection": True,

@@ -21,6 +21,8 @@ import re
 from typing import get_args, get_type_hints
 from unittest.mock import patch
 
+from custom_components.better_thermostat.core.fsm.night_setback import NightSetbackState
+from custom_components.better_thermostat.utils.anomaly_evidence import HeatingShortfall
 from custom_components.better_thermostat.utils.calibration import mpc as mpc_module
 from custom_components.better_thermostat.utils.calibration.disturbance_profile import (
     DisturbanceProfile,
@@ -130,6 +132,8 @@ def test_every_persisted_state_class_is_known():
         DisturbanceProfile,
         ThermalStats,
         FilterState,
+        NightSetbackState,
+        HeatingShortfall,
     }
 
 

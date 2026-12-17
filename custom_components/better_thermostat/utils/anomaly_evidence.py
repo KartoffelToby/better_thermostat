@@ -13,6 +13,7 @@ when a control cycle commits.
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 import math
@@ -28,10 +29,12 @@ from ..core.fsm.anomaly import (
     gating_codes,
     next_evaluation_monotonic,
     parasitic_loss_watch,
+    radiators_give_off_heat,
     visible_codes,
 )
 from ..core.fsm.control_mode import ControlMode
-from ..core.snapshot import ObserverReading, ThermalEvidence
+from ..core.snapshot import HeatingReference, ObserverReading, ThermalEvidence
+from .calibration.mpc_v2_internals.dob import DobParams
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -51,6 +54,9 @@ DEFAULT_SOURCE_OFF_KELVIN_PER_MIN: Final[float] = 0.002
 DEFAULT_STRONG_SOURCE_ON_KELVIN_PER_MIN: Final[float] = 0.015
 DEFAULT_STRONG_SOURCE_OFF_KELVIN_PER_MIN: Final[float] = 0.010
 DEFAULT_BASELINE_TAU_SECONDS: Final[float] = 43_200.0
+SOURCE_SMOOTHING_TAU_SECONDS: Final[float] = 3600.0
+MAX_SMOOTHING_STEP_SECONDS: Final[float] = 3600.0
+RADIATOR_REST_AFTER_SECONDS: Final[float] = 5400.0
 DEFAULT_ROOM_AVERAGE_TAU_SECONDS: Final[float] = 21_600.0
 DEFAULT_TRV_MIN_DT_SECONDS: Final[float] = 30.0
 DEFAULT_TRV_TAU_SECONDS: Final[float] = 180.0
@@ -60,6 +66,13 @@ ROOM_SLOPE_WINDOW_MIN_SECONDS: Final[float] = 150.0
 ROOM_SLOPE_WINDOW_TARGET_SECONDS: Final[float] = 180.0
 ROOM_SLOPE_WINDOW_MAX_SECONDS: Final[float] = 240.0
 POST_CONTACT_FLUSH_SECONDS: Final[float] = 300.0
+COOLING_WINDOW_MIN_SECONDS: Final[float] = 3600.0
+COOLING_WINDOW_MAX_SECONDS: Final[float] = 5400.0
+HEATING_REFERENCE_LEARNING_SECONDS: Final[float] = 21_600.0
+HEATING_SHORTFALL_TAU_SECONDS: Final[float] = 21_600.0
+HEATING_SHORTFALL_BOUND_KELVIN_PER_MIN: Final[float] = DobParams().max_abs_K_per_min
+RESTORED_SHORTFALL_OPENING_WEIGHT: Final[float] = 0.25
+LEARNED_SHORTFALL_MAX_DRIFT_KELVIN_PER_MIN_PER_HOUR: Final[float] = 0.01
 # Blocks under which the room's slope is not read. The room's devices are
 # then out of Better Thermostat's hands, or an open contact drives the room.
 # A block that only shuts the valves leaves the room as readable as before:
@@ -86,6 +99,41 @@ class HeatSourceStrength(StrEnum):
     NONE = "none"
     WEAK = "weak"
     STRONG = "strong"
+
+
+class SourceReading(StrEnum):
+    """Whether the source flags follow the room or keep their last value.
+
+    They follow the room only while the radiator is at rest: its valve has
+    stayed shut long enough that its own heat no longer moves the room.
+    """
+
+    LIVE = "live"
+    HELD = "held"
+
+
+class HeatingReferenceState(StrEnum):
+    """Whether the heating reference rests on a learned heating shortfall.
+
+    Published as an attribute of an entity, so the values are a user-facing
+    contract.
+    """
+
+    LEARNING = "learning"
+    LEARNED = "learned"
+
+
+@dataclass(frozen=True)
+class HeatingShortfall:
+    """The heating shortfall the tracker learned, as the store keeps it.
+
+    ``kelvin_per_min`` is the disturbance below the baseline per full valve
+    opening, ``heating_seconds`` the time of the heating steps it learned
+    from. The default is a shortfall that has learned nothing.
+    """
+
+    kelvin_per_min: float = 0.0
+    heating_seconds: float = 0.0
 
 
 class FaultSlotExport(TypedDict):
@@ -238,6 +286,15 @@ class _TrvSample:
     ema_slope_kelvin_per_min: float | None = None
 
 
+@dataclass(frozen=True)
+class _CoolingSample:
+    """One committed room reading and the slope expected until the next one."""
+
+    monotonic: float
+    room_temperature: float
+    expected_slope_kelvin_per_min: float
+
+
 @dataclass
 class _ObserverCache:
     """Latest MPC v2 observer state cached from ``_compute_mpc_v2_balance``."""
@@ -294,9 +351,15 @@ def _source_active(
 
 def _has_any_non_clear_slot(state: AnomalyState) -> bool:
     """Return whether any room or TRV slot is outside ``FaultPhase.CLEAR``."""
+    return state.parasitic_loss.phase != FaultPhase.CLEAR or _has_other_non_clear_slot(
+        state
+    )
+
+
+def _has_other_non_clear_slot(state: AnomalyState) -> bool:
+    """Return whether a slot other than the sustained loss is outside ``CLEAR``."""
     if (
         state.rapid_loss.phase != FaultPhase.CLEAR
-        or state.parasitic_loss.phase != FaultPhase.CLEAR
         or state.no_heat_delivery.phase != FaultPhase.CLEAR
     ):
         return True
@@ -335,6 +398,20 @@ class AnomalyEvidenceTracker:
     _heat_source_active: bool = field(default=False, init=False, repr=False)
     _strong_heat_source_active: bool = field(default=False, init=False, repr=False)
     _cool_source_active: bool = field(default=False, init=False, repr=False)
+    _smoothed_deviation_kelvin_per_min: float = field(
+        default=0.0, init=False, repr=False
+    )
+    _valve_shut_since_monotonic: float | None = field(
+        default=None, init=False, repr=False
+    )
+    _radiator_at_rest: bool = field(default=False, init=False, repr=False)
+    _commanded_valve_percent: float | None = field(default=None, init=False, repr=False)
+    _valve_percent_in_effect: float | None = field(default=None, init=False, repr=False)
+    _weighted_shortfall_kelvin_per_min: float = field(
+        default=0.0, init=False, repr=False
+    )
+    _shortfall_weight: float = field(default=0.0, init=False, repr=False)
+    _heating_learned_seconds: float = field(default=0.0, init=False, repr=False)
     _residual_mean_kelvin_per_min: float = field(default=0.0, init=False, repr=False)
     _residual_variance: float = field(default=0.0, init=False, repr=False)
     _residual_samples: int = field(default=0, init=False, repr=False)
@@ -343,6 +420,9 @@ class AnomalyEvidenceTracker:
         default=None, init=False, repr=False
     )
     _room_temperature_window: deque[tuple[float, float]] = field(
+        default_factory=deque, init=False, repr=False
+    )
+    _cooling_window: deque[_CoolingSample] = field(
         default_factory=deque, init=False, repr=False
     )
     _trv_history: dict[str, _TrvSample] = field(
@@ -367,12 +447,21 @@ class AnomalyEvidenceTracker:
         self._heat_source_active = False
         self._strong_heat_source_active = False
         self._cool_source_active = False
+        self._smoothed_deviation_kelvin_per_min = 0.0
+        self._valve_shut_since_monotonic = None
+        self._radiator_at_rest = False
+        self._commanded_valve_percent = None
+        self._valve_percent_in_effect = None
+        self._weighted_shortfall_kelvin_per_min = 0.0
+        self._shortfall_weight = 0.0
+        self._heating_learned_seconds = 0.0
         self._residual_mean_kelvin_per_min = 0.0
         self._residual_variance = 0.0
         self._residual_samples = 0
         self._last_commit_monotonic = None
         self._last_contact_or_block_monotonic = None
         self._room_temperature_window.clear()
+        self._cooling_window.clear()
         self._trv_history.clear()
         self._last_anomaly_state = AnomalyState()
         self._last_anomaly_detection = False
@@ -394,6 +483,65 @@ class AnomalyEvidenceTracker:
         return self._disturbance_baseline_kelvin_per_min
 
     @property
+    def heating_shortfall_kelvin_per_min(self) -> float:
+        """Return the learned disturbance below the baseline per full valve opening.
+
+        It stays inside the narrowest bound the observer puts on its
+        disturbance, and is 0 before the first heating step taught it.
+        """
+        if self._shortfall_weight <= 0.0:
+            return 0.0
+        bound = HEATING_SHORTFALL_BOUND_KELVIN_PER_MIN
+        return max(
+            -bound,
+            min(
+                bound, self._weighted_shortfall_kelvin_per_min / self._shortfall_weight
+            ),
+        )
+
+    @property
+    def heating_shortfall(self) -> HeatingShortfall:
+        """Return the learned shortfall and its heating time, for the store."""
+        return HeatingShortfall(
+            kelvin_per_min=self.heating_shortfall_kelvin_per_min,
+            heating_seconds=self._heating_learned_seconds,
+        )
+
+    def restore_heating_shortfall(self, stored: HeatingShortfall) -> None:
+        """Take back a shortfall the store kept across a restart.
+
+        The store keeps no weight of the openings it learned from, so the
+        restored shortfall weighs as if learned at 50 % for its heating
+        time. A learned one moves no faster than its drift limit allows
+        from the first heating step after the restore.
+
+        Parameters
+        ----------
+        stored : HeatingShortfall
+            The shortfall and heating time the store read back.
+        """
+        weight = RESTORED_SHORTFALL_OPENING_WEIGHT * (
+            1.0 - math.exp(-stored.heating_seconds / HEATING_SHORTFALL_TAU_SECONDS)
+        )
+        self._shortfall_weight = weight
+        self._weighted_shortfall_kelvin_per_min = stored.kelvin_per_min * weight
+        self._heating_learned_seconds = stored.heating_seconds
+
+    @property
+    def heating_reference_learned(self) -> bool:
+        """Whether the shortfall has learned from 6 hours of heating steps."""
+        return self._heating_learned_seconds >= HEATING_REFERENCE_LEARNING_SECONDS
+
+    @property
+    def heating_reference_state(self) -> HeatingReferenceState:
+        """Whether the detector judges a loss the heating makes up for yet."""
+        return (
+            HeatingReferenceState.LEARNED
+            if self.heating_reference_learned
+            else HeatingReferenceState.LEARNING
+        )
+
+    @property
     def heat_source_active(self) -> bool:
         """Whether a heat gain the radiator does not explain is active."""
         return self._heat_source_active
@@ -406,6 +554,11 @@ class AnomalyEvidenceTracker:
         if self._strong_heat_source_active:
             return HeatSourceStrength.STRONG
         return HeatSourceStrength.WEAK
+
+    @property
+    def source_reading(self) -> SourceReading:
+        """Whether the source flags follow the room or keep their last value."""
+        return SourceReading.LIVE if self._radiator_at_rest else SourceReading.HELD
 
     @property
     def cool_source_active(self) -> bool:
@@ -478,10 +631,15 @@ class AnomalyEvidenceTracker:
         k_rad_room_per_min: float,
         k_loss_per_min: float,
         learning_held: bool,
+        commanded_valve_percent: float | None,
         room_temperature: float | None = None,
         contact_open: bool = False,
     ) -> None:
         """Record an MPC v2 observer step and update the slow disturbance baseline.
+
+        The baseline learns from every step, the heating shortfall from a
+        step whose opening in effect is above 0 %, read against the baseline
+        before the step.
 
         Parameters
         ----------
@@ -505,6 +663,10 @@ class AnomalyEvidenceTracker:
             Envelope heat-loss rate coefficient in ``1/min``.
         learning_held : bool
             Whether learner updates are currently held.
+        commanded_valve_percent : float | None
+            The group valve opening the controller commanded at this step.
+            ``None`` when it is not known, which keeps the radiator from
+            counting as at rest.
         room_temperature : float | None, optional
             Raw room temperature reading at this step, used to hold innovation
             across quantized sensor plateaus.
@@ -566,27 +728,18 @@ class AnomalyEvidenceTracker:
         deviation = (
             disturbance_kelvin_per_min - self._disturbance_baseline_kelvin_per_min
         )
-        self._heat_source_active = _source_active(
-            self._heat_source_active,
-            deviation,
-            threshold=DEFAULT_SOURCE_ON_KELVIN_PER_MIN,
-            release=DEFAULT_SOURCE_OFF_KELVIN_PER_MIN,
-            sign=1,
-        )
-        self._strong_heat_source_active = _source_active(
-            self._strong_heat_source_active,
-            deviation,
-            threshold=DEFAULT_STRONG_SOURCE_ON_KELVIN_PER_MIN,
-            release=DEFAULT_STRONG_SOURCE_OFF_KELVIN_PER_MIN,
-            sign=1,
-        )
-        self._cool_source_active = _source_active(
-            self._cool_source_active,
-            deviation,
-            threshold=DEFAULT_SOURCE_ON_KELVIN_PER_MIN,
-            release=DEFAULT_SOURCE_OFF_KELVIN_PER_MIN,
-            sign=-1,
-        )
+        valve_percent_in_effect = self._commanded_valve_percent
+        self._advance_radiator_rest(now_monotonic, commanded_valve_percent)
+        if self._radiator_at_rest:
+            self._classify_sources(deviation, dt)
+        if valve_percent_in_effect is not None and self._heating_shortfall_learns(
+            valve_percent_in_effect,
+            learning_held=learning_held,
+            contact_open=contact_open,
+        ):
+            self._learn_heating_shortfall(deviation, valve_percent_in_effect, dt)
+        self._valve_percent_in_effect = valve_percent_in_effect
+        self._commanded_valve_percent = commanded_valve_percent
 
         has_anomalies = _has_any_non_clear_slot(self._last_anomaly_state)
         if (
@@ -596,7 +749,8 @@ class AnomalyEvidenceTracker:
             and self.baseline_tau_seconds > 0.0
         ):
             alpha = 1.0 - math.exp(
-                -min(max(dt, 1.0), 3600.0) / self.baseline_tau_seconds
+                -min(max(dt, 1.0), MAX_SMOOTHING_STEP_SECONDS)
+                / self.baseline_tau_seconds
             )
             self._disturbance_baseline_kelvin_per_min += alpha * (
                 disturbance_kelvin_per_min - self._disturbance_baseline_kelvin_per_min
@@ -612,6 +766,142 @@ class AnomalyEvidenceTracker:
             room_time_constant_minutes=room_time_constant_minutes,
             k_rad_room_per_min=k_rad_room_per_min,
             k_loss_per_min=k_loss_per_min,
+        )
+
+    def _advance_radiator_rest(
+        self, now_monotonic: float, commanded_valve_percent: float | None
+    ) -> None:
+        """Track how long the commanded valve opening has stayed at 0 %."""
+        if commanded_valve_percent is None or commanded_valve_percent > 0.0:
+            self._valve_shut_since_monotonic = None
+        elif self._valve_shut_since_monotonic is None:
+            self._valve_shut_since_monotonic = now_monotonic
+        self._radiator_at_rest = (
+            self._valve_shut_since_monotonic is not None
+            and now_monotonic - self._valve_shut_since_monotonic
+            >= RADIATOR_REST_AFTER_SECONDS
+        )
+
+    def _heating_shortfall_learns(
+        self, valve_percent: float, *, learning_held: bool, contact_open: bool
+    ) -> bool:
+        """Return whether this observer step teaches the heating shortfall.
+
+        Only a heating step teaches it, and none under an open contact or
+        while another anomaly than the sustained loss is in question. Once
+        learned, it learns only while the sustained loss watch reads
+        ``monitoring`` and learning is not held: a loss in question, a
+        paused watch and a loss the watch does not count all stop it.
+        While it learns, a found loss does not, nor the hold that loss puts
+        on learning.
+        """
+        if (
+            valve_percent <= 0.0
+            or contact_open
+            or _has_other_non_clear_slot(self._last_anomaly_state)
+        ):
+            return False
+        if self.heating_reference_learned:
+            return (
+                not learning_held
+                and self._parasitic_loss_watch is ParasiticLossWatch.MONITORING
+            )
+        loss_found = self._last_anomaly_state.parasitic_loss.phase != FaultPhase.CLEAR
+        return not learning_held or loss_found
+
+    def _learn_heating_shortfall(
+        self, deviation: float, valve_percent: float, dt: float
+    ) -> None:
+        """Move the shortfall toward the deviation of this heating step.
+
+        The shortfall is the least-squares slope of the deviation over the
+        valve opening, both averaged over the heating steps, so a small
+        opening and its noisy ratio weigh little. A learned shortfall moves
+        at most ``LEARNED_SHORTFALL_MAX_DRIFT_KELVIN_PER_MIN_PER_HOUR`` per
+        hour of heating: it follows a radiator that drifts, and a loss that
+        builds up before it is found does not carry it away.
+        """
+        learned = self.heating_reference_learned
+        before = self.heating_shortfall_kelvin_per_min
+        opening = min(valve_percent, 100.0) / 100.0
+        step = min(max(dt, 1.0), MAX_SMOOTHING_STEP_SECONDS)
+        alpha = 1.0 - math.exp(-step / HEATING_SHORTFALL_TAU_SECONDS)
+        self._weighted_shortfall_kelvin_per_min += alpha * (
+            deviation * opening - self._weighted_shortfall_kelvin_per_min
+        )
+        self._shortfall_weight += alpha * (opening * opening - self._shortfall_weight)
+        self._heating_learned_seconds += step
+        if learned:
+            limit = LEARNED_SHORTFALL_MAX_DRIFT_KELVIN_PER_MIN_PER_HOUR * step / 3600.0
+            drifted = max(
+                before - limit,
+                min(before + limit, self.heating_shortfall_kelvin_per_min),
+            )
+            self._weighted_shortfall_kelvin_per_min = drifted * self._shortfall_weight
+
+    def _heating_reference(self) -> HeatingReference:
+        """Return the disturbance the room usually reads at the opening in effect.
+
+        That is the opening commanded at the step before the observer's
+        last one: its disturbance describes the interval that opening held.
+        While the radiator heats, the reference stays inside the narrowest
+        bound the observer puts on its disturbance.
+        """
+        shortfall = self.heating_shortfall_kelvin_per_min
+        learned = self.heating_reference_learned
+        opening = self._valve_percent_in_effect
+        disturbance = self._disturbance_baseline_kelvin_per_min
+        if learned and opening is not None and opening > 0.0:
+            bound = HEATING_SHORTFALL_BOUND_KELVIN_PER_MIN
+            disturbance = max(
+                -bound,
+                min(bound, disturbance + shortfall * min(opening, 100.0) / 100.0),
+            )
+        return HeatingReference(
+            disturbance_kelvin_per_min=disturbance,
+            heating_shortfall_kelvin_per_min=shortfall,
+            commanded_valve_percent=opening,
+            learned=learned,
+        )
+
+    def _classify_sources(self, deviation: float, dt: float) -> None:
+        """Smooth the deviation and read the three source flags from it.
+
+        Parameters
+        ----------
+        deviation : float
+            The observer disturbance relative to the room's baseline, in K/min.
+        dt : float
+            Seconds since the previous observer step.
+        """
+        alpha = 1.0 - math.exp(
+            -min(max(dt, 1.0), MAX_SMOOTHING_STEP_SECONDS)
+            / SOURCE_SMOOTHING_TAU_SECONDS
+        )
+        self._smoothed_deviation_kelvin_per_min += alpha * (
+            deviation - self._smoothed_deviation_kelvin_per_min
+        )
+        smoothed = self._smoothed_deviation_kelvin_per_min
+        self._heat_source_active = _source_active(
+            self._heat_source_active,
+            smoothed,
+            threshold=DEFAULT_SOURCE_ON_KELVIN_PER_MIN,
+            release=DEFAULT_SOURCE_OFF_KELVIN_PER_MIN,
+            sign=1,
+        )
+        self._strong_heat_source_active = _source_active(
+            self._strong_heat_source_active,
+            smoothed,
+            threshold=DEFAULT_STRONG_SOURCE_ON_KELVIN_PER_MIN,
+            release=DEFAULT_STRONG_SOURCE_OFF_KELVIN_PER_MIN,
+            sign=1,
+        )
+        self._cool_source_active = _source_active(
+            self._cool_source_active,
+            smoothed,
+            threshold=DEFAULT_SOURCE_ON_KELVIN_PER_MIN,
+            release=DEFAULT_SOURCE_OFF_KELVIN_PER_MIN,
+            sign=-1,
         )
 
     def _preview_trv_slope(
@@ -767,6 +1057,7 @@ class AnomalyEvidenceTracker:
                 disturbance_at_bound=self._observer.disturbance_at_bound,
                 normalised_innovation=self._observer.normalised_innovation,
                 room_time_constant_minutes=(self._observer.room_time_constant_minutes),
+                heating_reference=self._heating_reference(),
             )
             if age_seconds <= DEFAULT_ANOMALY_PARAMS.max_observer_age_seconds:
                 rc2_slope = compute_rc2_model_slope(
@@ -807,6 +1098,11 @@ class AnomalyEvidenceTracker:
             else passive_slope
         )
 
+        cooling = (
+            None
+            if contact_open
+            else self._cooling_window_slopes(now_monotonic, room_temperature)
+        )
         evidence = ThermalEvidence(
             expected_passive_slope_kelvin_per_min=reported_expected_passive,
             slope_residual_kelvin_per_min=raw_residual,
@@ -818,8 +1114,84 @@ class AnomalyEvidenceTracker:
                 if ref_temperature is None or self._room_average_temperature is None
                 else ref_temperature - self._room_average_temperature
             ),
+            cooling_residual_kelvin_per_min=(
+                None if cooling is None else cooling[0] - cooling[1]
+            ),
+            cooling_window_slope_kelvin_per_min=(
+                None if cooling is None else cooling[0]
+            ),
         )
         return evidence, trv_slopes
+
+    def _cooling_window_slopes(
+        self, now_monotonic: float, room_temperature: float | None
+    ) -> tuple[float, float] | None:
+        """Return the room's slope over the cooling window and the slope expected.
+
+        The window starts at the oldest committed reading at most
+        ``COOLING_WINDOW_MAX_SECONDS`` old and must span at least
+        ``COOLING_WINDOW_MIN_SECONDS``, so it covers the steps of a room
+        sensor that reports 0.1 K steps up to an hour apart.
+        """
+        samples = [
+            sample
+            for sample in self._cooling_window
+            if 0.0 <= now_monotonic - sample.monotonic <= COOLING_WINDOW_MAX_SECONDS
+        ]
+        if (
+            room_temperature is None
+            or not samples
+            or now_monotonic - samples[0].monotonic < COOLING_WINDOW_MIN_SECONDS
+        ):
+            return None
+        ends = [sample.monotonic for sample in samples[1:]] + [now_monotonic]
+        expected_change = sum(
+            sample.expected_slope_kelvin_per_min * (end - sample.monotonic) / 60.0
+            for sample, end in zip(samples, ends, strict=True)
+        )
+        minutes = (now_monotonic - samples[0].monotonic) / 60.0
+        return (
+            (room_temperature - samples[0].room_temperature) / minutes,
+            expected_change / minutes,
+        )
+
+    def _advance_cooling_window(
+        self, snapshot: WorldSnapshot, addressed_trvs: Sequence[str]
+    ) -> None:
+        """Append the committed reading with the slope the room should have next.
+
+        A room whose radiators give off heat should hold; a room whose
+        radiators are cold should cool at its passive rate. Without a
+        passive rate nothing is expected, and the window starts again.
+        """
+        evidence = snapshot.thermal_evidence
+        passive_slope = (
+            evidence.expected_passive_slope_kelvin_per_min
+            if evidence is not None
+            else None
+        )
+        if snapshot.room_temperature is None or passive_slope is None:
+            self._cooling_window.clear()
+            return
+        now_monotonic = snapshot.now_monotonic
+        if self._cooling_window and now_monotonic <= self._cooling_window[-1].monotonic:
+            return
+        self._cooling_window.append(
+            _CoolingSample(
+                monotonic=now_monotonic,
+                room_temperature=snapshot.room_temperature,
+                expected_slope_kelvin_per_min=(
+                    0.0
+                    if radiators_give_off_heat(snapshot, addressed_trvs)
+                    else passive_slope
+                ),
+            )
+        )
+        while (
+            now_monotonic - self._cooling_window[0].monotonic
+            > COOLING_WINDOW_MAX_SECONDS
+        ):
+            self._cooling_window.popleft()
 
     def _advance_room_average(self, snapshot: WorldSnapshot) -> None:
         """Move the room's average of the last hours toward the committed reading.
@@ -854,6 +1226,7 @@ class AnomalyEvidenceTracker:
         snapshot: WorldSnapshot,
         anomaly_state: AnomalyState,
         *,
+        addressed_trvs: Sequence[str],
         anomaly_detection: bool = False,
         control_mode: ControlMode = ControlMode.OPTIMAL,
         learning_held: bool = False,
@@ -868,6 +1241,8 @@ class AnomalyEvidenceTracker:
             Committed cycle snapshot.
         anomaly_state : AnomalyState
             Post-``decide()`` anomaly region state.
+        addressed_trvs : Sequence[str]
+            Entity IDs of the TRVs the cycle's decision addressed.
         anomaly_detection : bool, optional
             Whether ``KernelState.anomaly_detection`` is enabled.
         control_mode : ControlMode, optional
@@ -936,7 +1311,9 @@ class AnomalyEvidenceTracker:
             if room_unread:
                 self._last_contact_or_block_monotonic = now_monotonic
             self._room_temperature_window.clear()
+            self._cooling_window.clear()
         else:
+            self._advance_cooling_window(snapshot, addressed_trvs)
             if (
                 not self._room_temperature_window
                 or now_monotonic > self._room_temperature_window[-1][0]
@@ -973,7 +1350,8 @@ class AnomalyEvidenceTracker:
             and self.residual_tau_seconds > 0.0
         ):
             alpha = 1.0 - math.exp(
-                -min(max(dt_commit, 1.0), 3600.0) / self.residual_tau_seconds
+                -min(max(dt_commit, 1.0), MAX_SMOOTHING_STEP_SECONDS)
+                / self.residual_tau_seconds
             )
             if self._residual_samples == 0:
                 self._residual_mean_kelvin_per_min = residual
@@ -1056,6 +1434,8 @@ __all__ = [
     "DEFAULT_TRV_TAU_SECONDS",
     "FaultSlotExport",
     "HeatSourceStrength",
+    "HeatingReferenceState",
+    "HeatingShortfall",
     "TrvFaultExport",
     "UNREAD_ROOM_BLOCKS",
     "compute_expected_passive_slope",

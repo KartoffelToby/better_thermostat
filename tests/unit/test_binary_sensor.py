@@ -38,7 +38,7 @@ from custom_components.better_thermostat.utils.const import (
     CONF_CALIBRATION_MODE,
     CalibrationMode,
 )
-from tests.factories import ThermostatStandIn, make_state, trv_record
+from tests.factories import ThermostatStandIn, make_state, record_at_rest, trv_record
 
 FOUND = FaultSlot(phase=FaultPhase.ACTIVE, active_since=100.0)
 
@@ -47,23 +47,21 @@ def _record(
     tracker: AnomalyEvidenceTracker,
     disturbance: float,
     *,
-    now_monotonic: float = 1000.0,
+    day: int = 1,
+    hours: float = 8.0,
     learning_held: bool = True,
 ) -> None:
-    """Record one MPC v2 observer reading with the given disturbance."""
-    tracker.record_mpc_v2_diagnostics(
-        now_monotonic=now_monotonic,
-        room_temperature_hat=20.0,
-        radiator_temperature_hat=25.0,
-        disturbance_kelvin_per_min=disturbance,
-        disturbance_at_bound=False,
-        normalised_innovation=0.0,
-        room_time_constant_minutes=80.0,
-        k_rad_room_per_min=0.005,
-        k_loss_per_min=0.001,
+    """Hold the disturbance with the radiator at rest for the ``day``-th time.
+
+    Each call covers the ``hours`` after the one before, so the smoothed
+    deviation settles on the disturbance.
+    """
+    record_at_rest(
+        tracker,
+        disturbance,
+        until_monotonic=day * hours * 3600.0,
+        hours=hours,
         learning_held=learning_held,
-        room_temperature=20.0,
-        contact_open=False,
     )
 
 
@@ -95,7 +93,7 @@ class TestSourceDetection:
         _record(tracker, 0.004)
         assert tracker.heat_source_active is False
 
-        _record(tracker, 0.006)
+        _record(tracker, 0.006, day=2)
         assert tracker.heat_source_active is True
         assert tracker.cool_source_active is False
 
@@ -112,21 +110,20 @@ class TestSourceDetection:
         _record(tracker, 0.006)
         assert tracker.heat_source_active is True
 
-        _record(tracker, 0.003)
+        _record(tracker, 0.003, day=2)
         assert tracker.heat_source_active is True
 
-        _record(tracker, 0.001)
+        _record(tracker, 0.001, day=3)
         assert tracker.heat_source_active is False
 
     def test_the_baseline_is_the_room_usual_behaviour(self) -> None:
         """A gain that is part of the room's baseline is no longer a finding."""
         tracker = AnomalyEvidenceTracker()
-        _record(tracker, 0.006, learning_held=False)
-        baseline = tracker.disturbance_baseline_kelvin_per_min
-        assert baseline > 0.0
+        _record(tracker, 0.006, hours=48.0)
         assert tracker.heat_source_active is True
 
-        _record(tracker, baseline, learning_held=False, now_monotonic=1060.0)
+        _record(tracker, 0.006, day=2, hours=48.0, learning_held=False)
+        assert tracker.disturbance_baseline_kelvin_per_min > 0.0
         assert tracker.heat_source_active is False
 
     def test_a_reset_drops_the_sources(self) -> None:

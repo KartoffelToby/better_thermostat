@@ -210,6 +210,7 @@ def _room(*, fitted: float | None, learned: float | None):
         learning_held=True,
         room_temperature=20.0,
         contact_open=False,
+        commanded_valve_percent=None,
     )
     return bt
 

@@ -1064,6 +1064,7 @@ def _compute_mpc_v2_balance(
                     learning_held=self.learning_held,
                     room_temperature=self.room_temperature,
                     contact_open=self.contact_open,
+                    commanded_valve_percent=float(mpc_output.valve_percent),
                 )
     except (ValueError, TypeError, ZeroDivisionError) as err:
         _LOGGER.debug(

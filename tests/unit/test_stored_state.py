@@ -20,6 +20,7 @@ from homeassistant.helpers.json import prepare_save_json
 import pytest
 
 from custom_components.better_thermostat.utils import state_manager
+from custom_components.better_thermostat.utils.anomaly_evidence import HeatingShortfall
 from custom_components.better_thermostat.utils.calibration.disturbance_profile import (
     ROUTINE_BUCKETS,
     SOLAR_BUCKETS,
@@ -48,6 +49,7 @@ from custom_components.better_thermostat.utils.state_manager import (
     _deserialize,
     _serialize,
     write_filters,
+    write_heating_shortfall,
     write_mpc_state,
     write_mpc_v2_reid,
     write_mpc_v2_state,
@@ -57,6 +59,7 @@ from custom_components.better_thermostat.utils.state_manager import (
 )
 from custom_components.better_thermostat.utils.stored_state import (
     StoredFilterState,
+    StoredHeatingShortfall,
     StoredMpcState,
     StoredMpcV2Reid,
     StoredMpcV2State,
@@ -213,6 +216,9 @@ def _populated_state() -> RuntimeState:
             temperature_slope=0.0021,
             room_temperature_ema_recorded_at=1700000016.0,
         ),
+        heating_shortfall=HeatingShortfall(
+            kelvin_per_min=-0.03, heating_seconds=25200.0
+        ),
     )
 
 
@@ -275,6 +281,7 @@ _SECTIONS: list[tuple[type, type, Mapping[str, str]]] = [
     (TpiState, StoredTpiState, {}),
     (ThermalStats, StoredThermalStats, {}),
     (FilterState, StoredFilterState, _FILTER_KEYS),
+    (HeatingShortfall, StoredHeatingShortfall, {}),
     (RuntimeState, StoredRuntimeState, {}),
 ]
 
@@ -306,6 +313,7 @@ _WRITERS: list[tuple[Callable[[], Mapping[str, object]], type]] = [
     (lambda: write_tpi_state(TpiState()), StoredTpiState),
     (lambda: write_thermal(ThermalStats()), StoredThermalStats),
     (lambda: write_filters(FilterState()), StoredFilterState),
+    (lambda: write_heating_shortfall(HeatingShortfall()), StoredHeatingShortfall),
     (lambda: _serialize(RuntimeState()), StoredRuntimeState),
 ]
 

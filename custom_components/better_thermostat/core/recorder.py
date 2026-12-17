@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, time, timedelta
 import math
 from typing import Final, NamedTuple, TypedDict
 
@@ -28,9 +28,17 @@ from .fsm.maintenance import (
     MaintenanceState,
 )
 from .fsm.mode import ModeState
+from .fsm.night_setback import (
+    DEFAULT_NIGHT_SETBACK_PARAMS,
+    NightSetbackState,
+    SetbackChange,
+    SetbackWindow,
+    SupplyEpisode,
+)
 from .fsm.reachability import ReachabilityState
 from .fsm.window import WindowPhase, WindowState
 from .snapshot import (
+    HeatingReference,
     ObserverReading,
     ThermalEvidence,
     TrvReported,
@@ -54,6 +62,7 @@ type _Recordable = (
     | bool
     | None
     | datetime
+    | time
     | Mapping[str, "_Recordable"]
     | Sequence["_Recordable"]
 )
@@ -76,14 +85,14 @@ class ExportedDecision(TypedDict):
 
 
 def _json_safe(value: _Recordable) -> Json:
-    """Convert datetimes to ISO strings and drop non-finite numbers.
+    """Convert datetimes and times to ISO strings and drop non-finite numbers.
 
     Recurses through containers. NaN and infinities become ``None``:
     strict JSON has no representation for them, and a diagnostics
     download must stay parseable no matter what an upstream sensor fed
     into a recorded snapshot.
     """
-    if isinstance(value, datetime):
+    if isinstance(value, (datetime, time)):
         return value.isoformat()
     if isinstance(value, str):
         return value
@@ -96,13 +105,13 @@ def _json_safe(value: _Recordable) -> Json:
     return value
 
 
-def _dict_of(value: Json) -> dict[str, Json]:
+def _dict_of(value: object) -> dict[str, Json]:
     if not isinstance(value, dict):
         raise ValueError(f"expected a mapping, got {type(value).__name__}")
     return value
 
 
-def _str_of(value: Json) -> str:
+def _str_of(value: object) -> str:
     if not isinstance(value, str):
         raise ValueError(f"expected a string, got {type(value).__name__}")
     return value
@@ -114,7 +123,7 @@ def _str_or_none(value: Json) -> str | None:
     return _str_of(value)
 
 
-def _bool_of(value: Json) -> bool:
+def _bool_of(value: object) -> bool:
     if not isinstance(value, bool):
         raise ValueError(f"expected a bool, got {type(value).__name__}")
     return value
@@ -239,6 +248,7 @@ def _state_asdict(state: KernelState) -> dict[str, _Recordable]:
             entity_id: asdict(entry) for entity_id, entry in state.reachability.items()
         },
         "anomaly": _anomaly_asdict(state.anomaly),
+        "night_setback": asdict(state.night_setback),
         "window_detection": state.window_detection,
         "anomaly_detection": state.anomaly_detection,
         "anomaly_suppression": state.anomaly_suppression,
@@ -322,6 +332,24 @@ def _observer_reading_of(raw: Json) -> ObserverReading | None:
         disturbance_baseline_kelvin_per_min=_float_or_default(
             obs["disturbance_baseline_kelvin_per_min"], 0.0
         ),
+        heating_reference=_heating_reference_of(obs.get("heating_reference")),
+    )
+
+
+def _heating_reference_of(raw: Json) -> HeatingReference | None:
+    """Reconstruct a :class:`HeatingReference`; ``None`` in an earlier export."""
+    if raw is None:
+        return None
+    reference = _dict_of(raw)
+    return HeatingReference(
+        disturbance_kelvin_per_min=_float_or_default(
+            reference["disturbance_kelvin_per_min"], 0.0
+        ),
+        heating_shortfall_kelvin_per_min=_float_or_default(
+            reference["heating_shortfall_kelvin_per_min"], 0.0
+        ),
+        commanded_valve_percent=_float_or_none(reference["commanded_valve_percent"]),
+        learned=_bool_of(reference["learned"]),
     )
 
 
@@ -345,6 +373,12 @@ def _thermal_evidence_of(raw: Json) -> ThermalEvidence | None:
         # ever held residuals read as measured.
         slope_measured=evidence.get("slope_measured") is not False,
         room_rise_kelvin=_float_or_none(evidence.get("room_rise_kelvin")),
+        cooling_residual_kelvin_per_min=_float_or_none(
+            evidence.get("cooling_residual_kelvin_per_min")
+        ),
+        cooling_window_slope_kelvin_per_min=_float_or_none(
+            evidence.get("cooling_window_slope_kelvin_per_min")
+        ),
     )
 
 
@@ -551,6 +585,81 @@ def _trv_anomalies_of(raw: Json) -> dict[str, tuple[AnomalyCode, ...]]:
     }
 
 
+def _zoned_datetime_of(value: Json) -> datetime:
+    """Read a datetime that carries its offset, so its local day is kept."""
+    moment = datetime.fromisoformat(_str_of(value))
+    if moment.tzinfo is None:
+        raise ValueError(f"expected a datetime with an offset, got {moment!r}")
+    return moment
+
+
+def _setback_window_of(raw: Json) -> SetbackWindow | None:
+    """Reconstruct a :class:`SetbackWindow`; one the region cannot learn raises."""
+    if raw is None:
+        return None
+    window = _dict_of(raw)
+    parsed = SetbackWindow(
+        start=time.fromisoformat(_str_of(window.get("start"))),
+        end=time.fromisoformat(_str_of(window.get("end"))),
+        last_confirmed=_zoned_datetime_of(window.get("last_confirmed")),
+    )
+    longest = timedelta(minutes=DEFAULT_NIGHT_SETBACK_PARAMS.max_window_minutes)
+    if not timedelta(0) < parsed.length <= longest:
+        raise ValueError(f"expected a window of up to {longest}, got {parsed.length}")
+    return parsed
+
+
+def _supply_episodes_of(raw: Json) -> tuple[SupplyEpisode, ...]:
+    """Reconstruct the closed supply episodes from their exported list."""
+    if not isinstance(raw, list):
+        raise ValueError(f"expected a list of episodes, got {type(raw).__name__}")
+    return tuple(
+        SupplyEpisode(
+            start=_zoned_datetime_of(episode.get("start")),
+            end=_zoned_datetime_of(episode.get("end")),
+        )
+        for episode in map(_dict_of, raw)
+    )
+
+
+def night_setback_from_mapping(value: object) -> NightSetbackState:
+    """Read the night setback region from the form the recorder and the store write.
+
+    Times are ISO strings; a datetime has to carry its offset, so the local
+    day and time of day it stood for are kept. The store leaves out
+    ``active_episode_start``, ``explained`` and ``change``: a missing key reads
+    as its default, and a missing region as nothing learned.
+
+    Parameters
+    ----------
+    value : object
+        The exported region, or ``None``.
+
+    Returns
+    -------
+    NightSetbackState
+        The region the mapping describes.
+
+    Raises
+    ------
+    ValueError
+        If a present value has the wrong shape, or the window is longer than
+        the region learns or has no length.
+    """
+    if value is None:
+        return NightSetbackState()
+    region = _dict_of(value)
+    active = region.get("active_episode_start")
+    change = region.get("change")
+    return NightSetbackState(
+        window=_setback_window_of(region.get("window")),
+        episodes=_supply_episodes_of(region.get("episodes", [])),
+        active_episode_start=None if active is None else _zoned_datetime_of(active),
+        explained=_bool_of(region.get("explained", False)),
+        change=None if change is None else SetbackChange(_str_of(change)),
+    )
+
+
 def state_from_dict(data: dict[str, Json]) -> KernelState:
     """Reconstruct a KernelState from its exported form."""
     window = _dict_of(data["window"])
@@ -603,6 +712,7 @@ def state_from_dict(data: dict[str, Json]) -> KernelState:
         ),
         reachability=reachability,
         anomaly=_anomaly_of(data.get("anomaly")),
+        night_setback=night_setback_from_mapping(data.get("night_setback")),
         # An export without the flag was recorded with window detection on.
         window_detection=_bool_of(data.get("window_detection", True)),
         anomaly_detection=_bool_of(data.get("anomaly_detection", False)),

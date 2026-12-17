@@ -28,6 +28,7 @@ def _loss_reading(*, room_rise_kelvin: float | None):
         temperature_slope=-0.01,
         thermal_evidence=ThermalEvidence(
             slope_residual_kelvin_per_min=-0.01,
+            cooling_residual_kelvin_per_min=-0.01,
             observer=ObserverReading(
                 age_seconds=30.0,
                 normalised_innovation=0.0,

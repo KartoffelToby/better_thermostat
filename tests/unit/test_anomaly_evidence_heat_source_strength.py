@@ -1,6 +1,7 @@
 """The tracker grades a heat gain the radiator does not explain.
 
-A gain above the room's baseline is weak or strong. The grade tells a
+A gain above the room's baseline, read with the radiator at rest, is weak or
+strong. The grade tells a
 sunny window from a stove without naming the source, which the observer
 cannot do.
 """
@@ -11,24 +12,18 @@ from custom_components.better_thermostat.utils.anomaly_evidence import (
     AnomalyEvidenceTracker,
     HeatSourceStrength,
 )
+from tests.factories import record_at_rest
 
 
-def _record(tracker: AnomalyEvidenceTracker, disturbance: float) -> None:
-    """Record one MPC v2 observer reading with the given disturbance."""
-    tracker.record_mpc_v2_diagnostics(
-        now_monotonic=1000.0,
-        room_temperature_hat=20.0,
-        radiator_temperature_hat=25.0,
-        disturbance_kelvin_per_min=disturbance,
-        disturbance_at_bound=False,
-        normalised_innovation=0.0,
-        room_time_constant_minutes=80.0,
-        k_rad_room_per_min=0.005,
-        k_loss_per_min=0.001,
-        learning_held=True,
-        room_temperature=20.0,
-        contact_open=False,
-    )
+def _record(
+    tracker: AnomalyEvidenceTracker, disturbance: float, *, day: int = 1
+) -> None:
+    """Hold the disturbance with the radiator at rest for the ``day``-th time.
+
+    Each call covers the eight hours after the one before, so the smoothed
+    deviation settles on the disturbance.
+    """
+    record_at_rest(tracker, disturbance, until_monotonic=day * 8 * 3600.0)
 
 
 def test_a_room_at_its_baseline_has_no_heat_source() -> None:
@@ -60,13 +55,13 @@ def test_a_strong_source_weakens_only_below_its_quieter_threshold() -> None:
     tracker = AnomalyEvidenceTracker()
     _record(tracker, 0.016)
 
-    _record(tracker, 0.012)
+    _record(tracker, 0.012, day=2)
     assert tracker.heat_source_strength is HeatSourceStrength.STRONG
 
-    _record(tracker, 0.008)
+    _record(tracker, 0.008, day=3)
     assert tracker.heat_source_strength is HeatSourceStrength.WEAK
 
-    _record(tracker, 0.012)
+    _record(tracker, 0.012, day=4)
     assert tracker.heat_source_strength is HeatSourceStrength.WEAK
 
 

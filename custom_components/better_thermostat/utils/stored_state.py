@@ -143,6 +143,23 @@ StoredDisturbanceProfile = TypedDict(  # noqa: UP013
     },
 )
 
+StoredSetbackWindow = TypedDict(  # noqa: UP013
+    "StoredSetbackWindow", {"start": str, "end": str, "last_confirmed": str}
+)
+
+StoredSupplyEpisode = TypedDict(  # noqa: UP013
+    "StoredSupplyEpisode", {"start": str, "end": str}
+)
+
+StoredNightSetback = TypedDict(  # noqa: UP013
+    "StoredNightSetback",
+    {"window": StoredSetbackWindow | None, "episodes": list[StoredSupplyEpisode]},
+)
+
+StoredHeatingShortfall = TypedDict(  # noqa: UP013
+    "StoredHeatingShortfall", {"kelvin_per_min": float, "heating_seconds": float}
+)
+
 StoredRuntimeState = TypedDict(  # noqa: UP013
     "StoredRuntimeState",
     {
@@ -155,5 +172,7 @@ StoredRuntimeState = TypedDict(  # noqa: UP013
         "tpi": dict[str, StoredTpiState],
         "thermal": StoredThermalStats,
         "filters": StoredFilterState,
+        "night_setback": StoredNightSetback,
+        "heating_shortfall": StoredHeatingShortfall,
     },
 )

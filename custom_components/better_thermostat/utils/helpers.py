@@ -245,6 +245,9 @@ def entry_issue_id(
     return f"{entry_id}_{translation_key}_{entity_id}"
 
 
+STANDING_ISSUE_KEYS: Final[frozenset[str]] = frozenset({"night_setback_detected"})
+
+
 def async_delete_entry_issues(hass: HomeAssistant, entry_id: str) -> None:
     """Delete every repair issue ``entry_issue_id`` named for ``entry_id``.
 
@@ -261,6 +264,31 @@ def async_delete_entry_issues(hass: HomeAssistant, entry_id: str) -> None:
     prefix = f"{entry_id}_"
     for domain, issue_id in list(ir.async_get(hass).issues):
         if domain == DOMAIN and issue_id.startswith(prefix):
+            ir.async_delete_issue(hass, DOMAIN, issue_id)
+
+
+def async_delete_entry_issues_on_unload(hass: HomeAssistant, entry_id: str) -> None:
+    """Delete the repair issues of ``entry_id`` an unload ends.
+
+    A standing issue stays: Home Assistant keeps the user's choice to ignore
+    an issue on the issue itself, so deleting it would raise it afresh after
+    a reload. It goes with the entry, in ``async_delete_entry_issues``.
+
+    Parameters
+    ----------
+    hass : HomeAssistant
+        The running Home Assistant instance.
+    entry_id : str
+        The config entry being unloaded.
+    """
+    standing = {entry_issue_id(entry_id, key) for key in STANDING_ISSUE_KEYS}
+    prefix = f"{entry_id}_"
+    for domain, issue_id in list(ir.async_get(hass).issues):
+        if (
+            domain == DOMAIN
+            and issue_id.startswith(prefix)
+            and issue_id not in standing
+        ):
             ir.async_delete_issue(hass, DOMAIN, issue_id)
 
 

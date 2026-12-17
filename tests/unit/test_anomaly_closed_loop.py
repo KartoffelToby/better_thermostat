@@ -109,6 +109,7 @@ class _Room:
             learning_held=bool(gating_codes(self.state.anomaly, self.now_monotonic)),
             heating_blocked_by=desired.heating_blocked_by,
             contact_open=contact_open,
+            addressed_trvs=tuple(desired.trvs),
         )
         self.heating_blocked = desired.heating_blocked_by is not None
         return desired

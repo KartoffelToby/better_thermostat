@@ -53,7 +53,11 @@ from custom_components.better_thermostat.adapters.valve_entity import (
     valve_entity_value,
 )
 from custom_components.better_thermostat.calibration import effective_room_temperature
-from custom_components.better_thermostat.core.decide import decide, is_boost_heating
+from custom_components.better_thermostat.core.decide import (
+    KernelState,
+    decide,
+    is_boost_heating,
+)
 from custom_components.better_thermostat.core.desired import (
     DesiredState,
     Suppression,
@@ -68,6 +72,12 @@ from custom_components.better_thermostat.core.fsm.control_mode import ControlMod
 from custom_components.better_thermostat.core.fsm.maintenance import (
     MAX_RUN_S,
     MaintenanceRunning,
+)
+from custom_components.better_thermostat.core.fsm.night_setback import (
+    HeatSupply,
+    NightSetbackState,
+    SetbackWindow,
+    heat_supply,
 )
 from custom_components.better_thermostat.core.safety import (
     clamp as safety_clamp,
@@ -827,6 +837,27 @@ def _schedule_anomaly_followup(self: BetterThermostat, now_monotonic: float) -> 
     )
 
 
+def store_night_setback(
+    self: BetterThermostat, before: NightSetbackState, after: NightSetbackState
+) -> None:
+    """Hand the night setback to the store when what the store keeps changed."""
+    if (before.window, before.episodes) == (after.window, after.episodes):
+        return
+    self.state_mgr.record_night_setback(after)
+    self.schedule_save_state()
+
+
+def _shown_heat_supply(state: KernelState) -> tuple[HeatSupply, SetbackWindow | None]:
+    """Return what the "Heat supply" sensor shows of ``state``."""
+    return (
+        heat_supply(
+            state.night_setback,
+            supply_missing=state.anomaly.no_heat_delivery.is_visible,
+        ),
+        state.night_setback.window,
+    )
+
+
 def compute_control_cycle(
     self: BetterThermostat, *, record: bool = True, commit: bool = True
 ) -> tuple[WorldSnapshot, DesiredState]:
@@ -860,8 +891,10 @@ def compute_control_cycle(
             contact_open=bool(snapshot.window_open)
             or post_state.window.effective_open
             or post_state.door.effective_open,
+            addressed_trvs=tuple(desired.trvs),
         )
         _schedule_anomaly_followup(self, snapshot.now_monotonic)
+        store_night_setback(self, pre_state.night_setback, post_state.night_setback)
         sync_anomaly_repairs_and_actions(self, snapshot, pre_state, post_state)
         block_changed = desired.heating_blocked_by != self.heating_blocked_by
         publish_heating_blocked_by(self, desired)
@@ -877,11 +910,13 @@ def compute_control_cycle(
         )
         if not block_changed and pre_visible != post_visible and self.hass is not None:
             self.async_write_ha_state()
-        # The anomaly entities also show the phase of a room-wide anomaly and
-        # what the parasitic-loss detector makes of the room. Neither is an
-        # attribute of the thermostat, so a change of them alone is announced.
+        # The anomaly entities also show the phase of a room-wide anomaly,
+        # what the parasitic-loss detector makes of the room and the heat
+        # supply. None is an attribute of the thermostat, so a change of
+        # them alone is announced.
         if self.hass is not None and (
             watch_before is not self.anomaly_evidence.parasitic_loss_watch
+            or _shown_heat_supply(pre_state) != _shown_heat_supply(post_state)
             or pre_state.anomaly.rapid_loss.phase
             is not post_state.anomaly.rapid_loss.phase
             or pre_state.anomaly.parasitic_loss.phase

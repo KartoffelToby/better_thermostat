@@ -64,6 +64,7 @@ from .fsm.control_mode import ControlModeState
 from .fsm.lifecycle import LifecyclePhase, LifecycleState, tick as lifecycle_tick
 from .fsm.maintenance import DUE_AT_FIRST_TICK, MaintenanceIdle, MaintenanceState
 from .fsm.mode import ModeState
+from .fsm.night_setback import NightSetbackState, step as night_setback_step
 from .fsm.reachability import ReachabilityState, step as reachability_step
 from .fsm.window import WindowState
 from .snapshot import HvacMode, Preset, WorldSnapshot
@@ -81,12 +82,16 @@ class KernelState:
     the mirrored snapshot flags (those remain pure observations for the
     flight recorder and annunciation).
 
-    None of the regions is persisted across restarts. They are
-    re-derived from live observations: lifecycle through the startup
-    sequence, window/door/maintenance/mode from the first events, and the
-    ladder and reachability within one debounce window. Only controller
-    state with learning value (PID/TPI/MPC, thermal stats, filters)
-    persists — via the StateManager, never through entity attributes.
+    One region is persisted across restarts: the night setback, which
+    learns over days. The others are re-derived from live observations:
+    lifecycle through the startup sequence, window/door/maintenance/mode
+    from the first events, and the ladder and reachability within one
+    debounce window. Persisted state (the night setback, PID/TPI/MPC,
+    thermal stats, filters) goes through the StateManager, never through
+    entity attributes.
+
+    The night setback steps only while ``anomaly_detection`` is on, as
+    the anomaly region does; off, both stand empty.
 
     ``window_detection`` is no region but the user's switch over the
     window/door tier: off, neither region reaches the control law. The
@@ -105,6 +110,7 @@ class KernelState:
     control_mode: ControlModeState = field(default_factory=ControlModeState)
     reachability: Mapping[str, ReachabilityState] = field(default_factory=dict)
     anomaly: AnomalyState = field(default_factory=AnomalyState)
+    night_setback: NightSetbackState = field(default_factory=NightSetbackState)
     window_detection: bool = True
     anomaly_detection: bool = False
     anomaly_suppression: bool = False
@@ -385,7 +391,16 @@ def decide(
         if state.anomaly_detection
         else AnomalyState()
     )
-    state = replace(state, anomaly=anomaly)
+    night_setback = (
+        night_setback_step(
+            state.night_setback,
+            now=snapshot.now,
+            supply_missing=anomaly.no_heat_delivery.is_visible,
+        )
+        if state.anomaly_detection
+        else NightSetbackState()
+    )
+    state = replace(state, anomaly=anomaly, night_setback=night_setback)
     desired = _cascade_desired(snapshot, state, addressed)
     anomalies, trv_anomalies = anomaly_visible_codes(anomaly)
     if anomalies or trv_anomalies:

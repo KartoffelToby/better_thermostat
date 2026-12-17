@@ -317,6 +317,10 @@
       "title": "BT: {name} - leaking or stuck-open valve on {entity}",
       "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops.\n\nTo stop these reports, turn off the \"Ανίχνευση ανωμαλιών\" switch on the device page of {name}."
     },
+    "night_setback_detected": {
+      "title": "BT: {name} - night setback detected",
+      "description": "The heating of {name} delivered no heat between {start} and {end} on two days in a row. Better Thermostat reads this as a night setback of the boiler or heat pump. It reports no heating supply failure in these hours or in the hour after them. A failure that lasts longer is still reported.\n\nIf the night setback is intended, lower the target temperature of {name} for these hours, or ignore this issue. If it is not intended, change the schedule of the boiler or heat pump. After seven days without a night setback Better Thermostat forgets it, and this issue clears itself.\n\nTo stop these reports, turn off the \"Ανίχνευση ανωμαλιών\" switch on the device page of {name}."
+    },
     "calibration_offset_at_limit": {
       "title": "BT: {name} - η μετατόπιση βαθμονόμησης του {entity} παραμένει στο όριό της",
       "description": "Η μετατόπιση βαθμονόμησης που γράφει το Better Thermostat στο {entity} παραμένει για {minutes} λεπτά στο όριο του εύρους που δέχεται ο θερμοστάτης. Η βαθμονόμηση βάσει μετατόπισης προσθέτει στη μετατόπιση τη διαφορά μεταξύ της θερμοκρασίας δωματίου και της μέτρησης του ίδιου του θερμοστάτη, οπότε μια μετατόπιση που μένει στο όριο δεν έχει πλέον περιθώριο διόρθωσης.\n\nΣυνήθεις αιτίες:\n- Ο θερμοστάτης δέχεται τη μετατόπιση αλλά δεν την εφαρμόζει, οπότε η μέτρησή του δεν αλλάζει ποτέ. Ορισμένοι θερμοστάτες Matter συμπεριφέρονται έτσι.\n- Ο θερμοστάτης εφαρμόζει μετατοπίσεις μόνο σε στενότερο εύρος από αυτό που δημοσιεύει.\n- Η μέτρηση του θερμοστάτη απέχει από τη θερμοκρασία δωματίου περισσότερο απ' όσο φτάνει το εύρος μετατόπισής του, για παράδειγμα επειδή βρίσκεται ακριβώς πάνω από το καλοριφέρ.\n\nΑλλάξτε τον τύπο βαθμονόμησης αυτού του θερμοστάτη σε **Βάσει επιθυμητής θερμοκρασίας** (Ρυθμίσεις → Συσκευές & υπηρεσίες → Better Thermostat → Διαμόρφωση)· δεν εξαρτάται από τη μετατόπιση. Αυτό το ζήτημα εξαφανίζεται από μόνο του μόλις η μετατόπιση φύγει από το όριο ή μόλις ο θερμοστάτης δεν χρησιμοποιεί πλέον βαθμονόμηση βάσει μετατόπισης."
@@ -916,6 +920,14 @@
           "trvs": {
             "name": "TRVs"
           }
+        }
+      },
+      "heat_supply": {
+        "name": "Παροχή θερμότητας",
+        "state": {
+          "normal": "Κανονική",
+          "night_setback": "Νυχτερινή μείωση",
+          "failure": "Βλάβη"
         }
       },
       "trv_operating_status": {

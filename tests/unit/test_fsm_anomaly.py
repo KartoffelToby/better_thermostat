@@ -413,7 +413,7 @@ class TestSustainedParasiticLoss:
             now_monotonic=1000.0,
             temperature_slope=-0.01,
             thermal_evidence=ThermalEvidence(
-                slope_residual_kelvin_per_min=-0.01,
+                cooling_residual_kelvin_per_min=-0.01,
                 observer=_observer(disturbance_kelvin_per_min=-0.01),
             ),
         )
@@ -455,7 +455,7 @@ class TestSustainedParasiticLoss:
             snap,
             now_monotonic=2100.0,
             thermal_evidence=ThermalEvidence(
-                slope_residual_kelvin_per_min=-0.01,
+                cooling_residual_kelvin_per_min=-0.01,
                 observer=_observer(
                     disturbance_kelvin_per_min=-0.01, normalised_innovation=0.45
                 ),
@@ -476,7 +476,7 @@ class TestSustainedParasiticLoss:
             snap,
             now_monotonic=2100.0,
             thermal_evidence=ThermalEvidence(
-                slope_residual_kelvin_per_min=0.0,
+                cooling_residual_kelvin_per_min=0.0,
                 observer=_observer(
                     disturbance_at_bound=True,
                     disturbance_kelvin_per_min=-0.002,
@@ -570,7 +570,7 @@ class TestSustainedParasiticLoss:
                     room_temperature=room_temperature,
                     temperature_slope=-0.01,
                     thermal_evidence=ThermalEvidence(
-                        slope_residual_kelvin_per_min=-0.01,
+                        cooling_residual_kelvin_per_min=-0.01,
                         observer=_observer(disturbance_kelvin_per_min=-0.01),
                     ),
                 ),
@@ -593,7 +593,7 @@ class TestSustainedParasiticLoss:
             room_temperature=21.4,
             temperature_slope=-0.01,
             thermal_evidence=ThermalEvidence(
-                slope_residual_kelvin_per_min=-0.01,
+                cooling_residual_kelvin_per_min=-0.01,
                 observer=_observer(disturbance_kelvin_per_min=-0.01),
             ),
         )
@@ -636,7 +636,7 @@ def _loss_reading(**snapshot_overrides):
         "now_monotonic": 3000.0,
         "temperature_slope": -0.01,
         "thermal_evidence": ThermalEvidence(
-            slope_residual_kelvin_per_min=-0.01,
+            cooling_residual_kelvin_per_min=-0.01,
             observer=_observer(disturbance_kelvin_per_min=-0.01),
         ),
     }
@@ -667,7 +667,10 @@ class TestParasiticLossWatch:
     def test_a_room_without_a_loss_is_monitored(self):
         """A room the observer reads no loss in is shown as monitored."""
         quiet = make_snapshot(
-            now_monotonic=3000.0, thermal_evidence=ThermalEvidence(observer=_observer())
+            now_monotonic=3000.0,
+            thermal_evidence=ThermalEvidence(
+                cooling_residual_kelvin_per_min=0.0, observer=_observer()
+            ),
         )
         assert _watch(quiet) == an.ParasiticLossWatch.MONITORING
         assert (
@@ -1089,12 +1092,13 @@ class TestNextEvaluationAndDecideIntegration:
                 )
             },
         )
-        # parasitic recovery = 200 + 900 = 1100; stuck expired recovery = 250 + 900 = 1150;
+        # stuck expired recovery = 250 + 900 = 1150;
         # trv no_heat suspect (tau=40 -> dwell=90+1200=1290) = 300 + 1290 = 1590;
-        # rapid liveness = 100 + 3600 = 3700.
+        # rapid liveness = 100 + 3600 = 3700;
+        # parasitic recovery = 200 + 5400 = 5600 (the span of the cooling window).
         assert an.next_evaluation_monotonic(
             state, room_time_constant_minutes=40.0
-        ) == pytest.approx(1100.0)
+        ) == pytest.approx(1150.0)
 
         # Unbounded RECOVERING slot (no_heat_delivery) uses recovery_at directly,
         # and steady EXPIRED (since=None) contributes no deadline.

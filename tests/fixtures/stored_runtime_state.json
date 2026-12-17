@@ -1408,5 +1408,13 @@
     "external_temp_ema": 20.7,
     "temp_slope": 0.0021,
     "room_temperature_ema_recorded_at": 1700000016.0
+  },
+  "night_setback": {
+    "window": null,
+    "episodes": []
+  },
+  "heating_shortfall": {
+    "kelvin_per_min": -0.03,
+    "heating_seconds": 25200.0
   }
 }

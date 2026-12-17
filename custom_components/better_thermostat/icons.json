@@ -86,6 +86,14 @@
           "initializing": "mdi:progress-clock"
         }
       },
+      "heat_supply": {
+        "default": "mdi:radiator",
+        "state": {
+          "normal": "mdi:radiator",
+          "night_setback": "mdi:weather-night",
+          "failure": "mdi:radiator-off"
+        }
+      },
       "trv_operating_status": {
         "default": "mdi:heating-coil",
         "state": {

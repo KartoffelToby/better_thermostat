@@ -1025,8 +1025,8 @@ class TestAsyncSetupEntry:
         async_add_entities.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_creates_eight_core_sensors(self):
-        """Should create 8 core sensors when climate exists."""
+    async def test_creates_nine_core_sensors(self):
+        """Should create 9 core sensors when climate exists."""
         bt = _make_bt_climate()
         hass = MagicMock()
         entry = _make_entry(climate=bt)
@@ -1045,7 +1045,7 @@ class TestAsyncSetupEntry:
 
         async_add_entities.assert_called_once()
         sensors = async_add_entities.call_args[0][0]
-        assert len(sensors) == 8
+        assert len(sensors) == 9
 
     @pytest.mark.asyncio
     async def test_a_setup_retried_after_a_failure_creates_the_algorithm_sensors(self):

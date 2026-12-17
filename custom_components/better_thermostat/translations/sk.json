@@ -317,6 +317,10 @@
       "title": "BT: {name} - leaking or stuck-open valve on {entity}",
       "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops.\n\nTo stop these reports, turn off the \"Detekcia anomálií\" switch on the device page of {name}."
     },
+    "night_setback_detected": {
+      "title": "BT: {name} - night setback detected",
+      "description": "The heating of {name} delivered no heat between {start} and {end} on two days in a row. Better Thermostat reads this as a night setback of the boiler or heat pump. It reports no heating supply failure in these hours or in the hour after them. A failure that lasts longer is still reported.\n\nIf the night setback is intended, lower the target temperature of {name} for these hours, or ignore this issue. If it is not intended, change the schedule of the boiler or heat pump. After seven days without a night setback Better Thermostat forgets it, and this issue clears itself.\n\nTo stop these reports, turn off the \"Detekcia anomálií\" switch on the device page of {name}."
+    },
     "calibration_offset_at_limit": {
       "title": "BT: {name} - posun kalibrácie {entity} zostáva na svojej hranici",
       "description": "Posun kalibrácie, ktorý Better Thermostat zapisuje do {entity}, zostáva už {minutes} minút na hranici rozsahu, ktorý termostat prijíma. Kalibrácia podľa posunu pripočítava k posunu rozdiel medzi teplotou v miestnosti a vlastným meraním termostatu, takže posun, ktorý zostáva na hranici, už nemá žiadnu rezervu na korekciu.\n\nČasté príčiny:\n- Termostat posun prijme, ale nepoužije ho, takže sa jeho meranie nikdy nezmení. Niektoré termostaty Matter sa správajú takto.\n- Termostat používa posuny len v užšom rozsahu, než aký zverejňuje.\n- Vlastné meranie termostatu je od teploty v miestnosti ďalej, než siaha jeho rozsah posunu, napríklad preto, že je umiestnený priamo nad radiátorom.\n\nPrepnite tento termostat na typ kalibrácie **Podľa cieľovej teploty** (Nastavenia → Zariadenia a služby → Better Thermostat → Konfigurovať); nezávisí od posunu. Tento problém zmizne sám, keď posun opustí hranicu alebo keď termostat prestane používať kalibráciu podľa posunu."
@@ -916,6 +920,14 @@
           "trvs": {
             "name": "TRVs"
           }
+        }
+      },
+      "heat_supply": {
+        "name": "Dodávka tepla",
+        "state": {
+          "normal": "Normálna",
+          "night_setback": "Nočný útlm",
+          "failure": "Porucha"
         }
       },
       "trv_operating_status": {

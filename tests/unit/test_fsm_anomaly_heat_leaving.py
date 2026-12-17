@@ -5,6 +5,7 @@ observer reads after a start, or after a change it is still converging on,
 fades faster than that, and its fading shifts the disturbance below the
 baseline although the observer reads heat entering the room throughout. A
 loss is suspected only while the observer reads heat leaving the room.
+Every reading here stands in a room that cools faster than its passive rate.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ def _reading(disturbance: float, baseline: float, *, at_bound: bool = False):
         now_monotonic=3000.0,
         temperature_slope=0.0,
         thermal_evidence=ThermalEvidence(
-            slope_residual_kelvin_per_min=0.0,
+            cooling_residual_kelvin_per_min=-0.01,
             observer=ObserverReading(
                 age_seconds=30.0,
                 normalised_innovation=0.0,

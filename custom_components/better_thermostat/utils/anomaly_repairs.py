@@ -7,6 +7,9 @@ side effects:
 
 - Creating and deleting Home Assistant Repairs issues for hardware faults
   (``heating_supply_failure``, ``trv_no_heat_response``, ``valve_leak_detected``).
+  A heating supply failure the learned night setback explains is none.
+- Keeping the standing ``night_setback_detected`` issue raised while a setback
+  window is learned.
 - Recording Logbook entries on transition into visibility and on return to clear.
 - Requesting an immediate one-shot valve maintenance cycle via
   :func:`~core.fsm.maintenance.request_now` when a TRV with valve maintenance
@@ -26,6 +29,10 @@ from homeassistant.helpers import issue_registry as ir
 from custom_components.better_thermostat.core.fsm.maintenance import (
     MaintenanceDue,
     request_now as maintenance_request_now,
+)
+from custom_components.better_thermostat.core.fsm.night_setback import (
+    HeatSupply,
+    heat_supply,
 )
 from custom_components.better_thermostat.utils.const import DOMAIN
 from custom_components.better_thermostat.utils.helpers import (
@@ -49,9 +56,17 @@ ANOMALY_LEARN_MORE_URL: Final[str] = (
 )
 
 
-def _room_no_heat_visible(state: KernelState) -> bool:
-    """Return whether room-wide ``NO_HEAT_DELIVERY`` is visible in ``state``."""
+def _room_supply_missing(state: KernelState) -> bool:
+    """Return whether ``state`` shows a supply episode, explained or not."""
     return state.anomaly_detection and state.anomaly.no_heat_delivery.is_visible
+
+
+def _room_supply_failure(state: KernelState) -> bool:
+    """Return whether ``state`` shows a supply episode the night setback leaves open."""
+    return (
+        heat_supply(state.night_setback, supply_missing=_room_supply_missing(state))
+        is HeatSupply.FAILURE
+    )
 
 
 def _room_rapid_loss_visible(state: KernelState) -> bool:
@@ -103,8 +118,8 @@ def _sync_room_repairs_and_logbook(
     config_entry_id: str | None,
 ) -> None:
     """Synchronize room-level repair issues and logbook entries."""
-    was_no_heat = _room_no_heat_visible(pre_state)
-    now_no_heat = _room_no_heat_visible(post_state)
+    was_no_heat = _room_supply_failure(pre_state)
+    now_no_heat = _room_supply_failure(post_state)
     if not was_no_heat and now_no_heat:
         _LOGGER.warning(
             "better_thermostat %s: heating supply failure detected "
@@ -127,20 +142,28 @@ def _sync_room_repairs_and_logbook(
             self, "anomaly_heating_supply_failure", "detected a heating supply failure"
         )
     elif was_no_heat and not now_no_heat:
-        _LOGGER.info(
-            "better_thermostat %s: heating supply failure resolved", self.device_name
-        )
         if self.hass is not None and config_entry_id is not None:
             ir.async_delete_issue(
                 self.hass,
                 DOMAIN,
                 entry_issue_id(config_entry_id, "heating_supply_failure"),
             )
-        _schedule_logbook_entry(
-            self,
-            "anomaly_heating_supply_failure_resolved",
-            "heating supply failure resolved",
-        )
+        if _room_supply_missing(post_state):
+            _LOGGER.info(
+                "better_thermostat %s: heating supply failure explained by the "
+                "night setback",
+                self.device_name,
+            )
+        else:
+            _LOGGER.info(
+                "better_thermostat %s: heating supply failure resolved",
+                self.device_name,
+            )
+            _schedule_logbook_entry(
+                self,
+                "anomaly_heating_supply_failure_resolved",
+                "heating supply failure resolved",
+            )
 
     was_rapid = _room_rapid_loss_visible(pre_state)
     now_rapid = _room_rapid_loss_visible(post_state)
@@ -181,6 +204,47 @@ def _sync_room_repairs_and_logbook(
             "anomaly_sustained_parasitic_loss_resolved",
             "sustained elevated heat loss ended",
         )
+
+
+def _sync_night_setback_issue(
+    self: BetterThermostat, post_state: KernelState, config_entry_id: str | None
+) -> None:
+    """Keep ``night_setback_detected`` raised exactly while a window is learned.
+
+    The issue is raised when it is missing, was left inactive by a restart
+    or names other hours than the window. It keeps its id, so a confirmation
+    raises it not again and an ignored issue stays ignored.
+    """
+    if self.hass is None or config_entry_id is None:
+        return
+    issue_id = entry_issue_id(config_entry_id, "night_setback_detected")
+    window = post_state.night_setback.window if post_state.anomaly_detection else None
+    if window is None:
+        ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+        return
+    placeholders = {
+        "name": self.device_name,
+        "start": window.start.strftime("%H:%M"),
+        "end": window.end.strftime("%H:%M"),
+    }
+    issue = ir.async_get(self.hass).async_get_issue(DOMAIN, issue_id)
+    if (
+        issue is not None
+        and issue.active
+        and issue.translation_placeholders == placeholders
+    ):
+        return
+    ir.async_create_issue(
+        hass=self.hass,
+        domain=DOMAIN,
+        issue_id=issue_id,
+        is_fixable=False,
+        is_persistent=False,
+        learn_more_url=ANOMALY_LEARN_MORE_URL,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="night_setback_detected",
+        translation_placeholders=placeholders,
+    )
 
 
 def _sync_trv_repairs_and_actions(
@@ -350,6 +414,7 @@ def sync_anomaly_repairs_and_actions(
     raw_entry_id = getattr(self, "_config_entry_id", None)
     config_entry_id = raw_entry_id if isinstance(raw_entry_id, str) else None
     _sync_room_repairs_and_logbook(self, pre_state, post_state, config_entry_id)
+    _sync_night_setback_issue(self, post_state, config_entry_id)
     _sync_trv_repairs_and_actions(
         self, snapshot, pre_state, post_state, config_entry_id
     )
