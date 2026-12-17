@@ -56,6 +56,7 @@ from custom_components.better_thermostat.utils.controlling import (
     SETPOINT_UNAPPLIED_WRITES_LIMIT,
     TaskManager,
     _heating_rests_dual_role_device,
+    _held_report_control_inputs,
     _mode_switched_during_cycle,
     _schedule_budget_retry,
     _setpoint_turned_during_cycle,
@@ -3907,6 +3908,30 @@ class TestControlTrvOnADualRoleEntity:
 
         assert _heating_rests_dual_role_device(mock_self, self.SHARED_ID) is rests
 
+    @pytest.mark.parametrize(
+        ("target_offset", "room", "rests"),
+        [
+            # +2 lifts the edge to the regulation target 17.5, one step below
+            # the cooling target 18.
+            (2.0, 17.0, False),
+            (2.0, 17.5, True),
+            # -2 lowers it to 14.
+            (-2.0, 14.0, True),
+            (-2.0, 13.9, False),
+        ],
+    )
+    def test_the_heating_edge_follows_the_target_offset(
+        self, target_offset, room, rests
+    ):
+        """The device heats up to the target the offset regulates to."""
+        mock_self = self._make_resting_room(
+            HVACMode.OFF, room=room, last_hvac_mode=HVACMode.OFF
+        )
+        mock_self.tolerance = 0.0
+        mock_self.target_offset = target_offset
+
+        assert _heating_rests_dual_role_device(mock_self, self.SHARED_ID) is rests
+
     def test_a_room_without_a_temperature_keeps_the_heating_mode(self):
         """No reading, no decision: the device is not switched off on a guess."""
         mock_self = self._make_resting_room(HVACMode.HEAT, room=None)
@@ -6192,3 +6217,18 @@ class TestUnappliedSetpointRun:
         mock_self.devices_errors = ["climate.other"]
 
         assert get_device_errors(mock_self) == ["climate.other", self.HEAD]
+
+
+def test_a_target_offset_change_is_a_changed_control_input():
+    """A cycle that saw the offset move acts on the report it read afterwards."""
+    entity = ThermostatStandIn()
+    entity.heat_target_temperature = 21.0
+    entity.cool_target_temperature = None
+    entity.bt_hvac_mode = HVACMode.HEAT
+    entity.target_offset = 0.0
+    trv = trv_record(entity_id="climate.trv")
+
+    before = _held_report_control_inputs(entity, trv)
+    entity.target_offset = 1.0
+
+    assert _held_report_control_inputs(entity, trv) != before

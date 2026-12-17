@@ -80,7 +80,7 @@ class _InMemoryStateManager:
 
     def get_mpc_v2_reid(self, key: str) -> None:
         """Report no persisted re-identification result."""
-        return None
+        return
 
     def get_mpc_v2_reid_runtime(self, key: str) -> MpcV2ReidRuntime:
         """Return the re-ID collection state for key, creating it on first use."""

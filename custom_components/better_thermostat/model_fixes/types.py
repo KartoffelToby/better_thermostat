@@ -82,6 +82,13 @@ class QuirkScratchpad(TypedDict, total=False):
     """Whether the missing Shelly BLU TRV external temperature number has
     been reported in the log."""
 
+    _liljebagge_heating: bool
+    """Whether the IKEA LILJEBAGGE was last given its heating setpoint."""
+
+    _liljebagge_switched_at: float
+    """Monotonic clock reading, in seconds, of the last switch between the
+    LILJEBAGGE's heating and closing setpoints."""
+
 
 class ModelFixTrv(Protocol):
     """Minimal per-TRV record the model fixes read."""
@@ -109,6 +116,21 @@ class ModelFixTrv(Protocol):
     @property
     def model(self) -> str:
         """Device model string."""
+        ...
+
+    @property
+    def current_temperature(self) -> float | None:
+        """Temperature the TRV reports, in °C; None while it reports none."""
+        ...
+
+    @property
+    def min_temp(self) -> float | None:
+        """Lowest setpoint the TRV publishes, in °C; None while unknown."""
+        ...
+
+    @property
+    def max_temp(self) -> float:
+        """Highest setpoint the TRV publishes, in °C."""
         ...
 
     @property

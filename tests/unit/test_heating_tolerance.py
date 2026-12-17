@@ -46,9 +46,6 @@ def mock_bt():
 
     from custom_components.better_thermostat.climate import BetterThermostat
 
-    bt._should_heat_with_tolerance = types.MethodType(
-        BetterThermostat._should_heat_with_tolerance, bt
-    )
     bt._compute_hvac_action_pure = types.MethodType(
         BetterThermostat._compute_hvac_action_pure, bt
     )
@@ -61,45 +58,6 @@ def _compute_and_commit(bt) -> HVACAction:
     result = bt._compute_hvac_action_pure()
     bt._commit_hvac_action(result)
     return result.action
-
-
-# ---------------------------------------------------------------------------
-# _should_heat_with_tolerance
-# ---------------------------------------------------------------------------
-
-
-class TestShouldHeatWithTolerance:
-    """Unit tests for the hysteresis helper."""
-
-    def test_starts_heating_below_target_minus_tolerance(self, mock_bt):
-        """Heating starts when temperature drops below target - tolerance."""
-        mock_bt.room_temperature = 20.4  # below 21.0 - 0.5 = 20.5
-        assert mock_bt._should_heat_with_tolerance(HVACAction.IDLE, 0.5) is True
-
-    def test_no_heating_between_target_minus_tol_and_target_when_idle(self, mock_bt):
-        """When previously IDLE, temperature between (target-tol) and target does NOT start heating."""
-        mock_bt.room_temperature = 20.7  # between 20.5 and 21.0
-        assert mock_bt._should_heat_with_tolerance(HVACAction.IDLE, 0.5) is False
-
-    def test_keeps_heating_between_target_minus_tol_and_target(self, mock_bt):
-        """When already HEATING, temperature between (target-tol) and target keeps heating."""
-        mock_bt.room_temperature = 20.7  # between 20.5 and 21.0
-        assert mock_bt._should_heat_with_tolerance(HVACAction.HEATING, 0.5) is True
-
-    def test_stops_heating_at_target(self, mock_bt):
-        """Heating stops once temperature reaches exactly the target."""
-        mock_bt.room_temperature = 21.0
-        assert mock_bt._should_heat_with_tolerance(HVACAction.HEATING, 0.5) is False
-
-    def test_stops_heating_above_target(self, mock_bt):
-        """Heating stays off when temperature is above target."""
-        mock_bt.room_temperature = 21.3  # above target, within old symmetric band
-        assert mock_bt._should_heat_with_tolerance(HVACAction.HEATING, 0.5) is False
-
-    def test_no_heating_at_target_plus_tolerance(self, mock_bt):
-        """Definitely no heating at target + tolerance."""
-        mock_bt.room_temperature = 21.5  # target + tolerance
-        assert mock_bt._should_heat_with_tolerance(HVACAction.HEATING, 0.5) is False
 
 
 # ---------------------------------------------------------------------------

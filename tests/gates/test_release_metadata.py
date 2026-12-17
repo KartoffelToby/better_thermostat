@@ -106,7 +106,9 @@ def test_runtime_check_uses_the_declared_home_assistant_floor() -> None:
     declared_floor = _declared_homeassistant_floor()
 
     match = re.search(
-        r'^MIN_HOME_ASSISTANT_VERSION: Final = "([0-9.]+)"$', CONST.read_text(), re.M
+        r'^MIN_HOME_ASSISTANT_VERSION: Final = "([0-9.]+)"$',
+        CONST.read_text(),
+        re.MULTILINE,
     )
     assert match, "utils/const.py no longer declares MIN_HOME_ASSISTANT_VERSION"
     assert match.group(1) == declared_floor, (

@@ -607,6 +607,9 @@
       },
       "tolerance": {
         "name": "Tolerance"
+      },
+      "target_offset": {
+        "name": "Måltemperaturforskydning"
       }
     },
     "switch": {
