@@ -535,3 +535,39 @@ async def test_a_preset_after_the_room_was_switched_off(
             timeout_seconds=3.0,
         ), f"the head was left at {device.native_target_temperature}"
 
+
+async def test_a_preset_after_a_restart_heats_a_room_the_head_switched_off(hass):
+    """A room the head switched off comes back knowing so after a restart.
+
+    The thermostat publishes the minimum that switched the room off and reads
+    it back at startup, so a preset above that minimum heats the room again.
+    """
+    bt, device = await _room(hass, outdoor_celsius=0.0, room_celsius=19.0)
+    bt.preset_mgr.update_temperature(PRESET_COMFORT, 20.0)
+    assert await wait_for(
+        hass, lambda: _settled(bt) and (device.native_target_temperature or 0.0) > 5.0
+    )
+    _publish(device, target_temperature=5.0)
+    assert await wait_for(hass, lambda: bt.bt_hvac_mode == HVACMode.OFF)
+    assert await wait_for(hass, lambda: _settled(bt))
+    assert hass.states.get(BT_ENTITY).attributes.get("off_from_reported_minimum") == 5.0
+
+    (entry,) = hass.config_entries.async_entries("better_thermostat")
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    bt = await wait_for_startup(hass, entry)
+    assert await wait_for(hass, lambda: _settled(bt))
+    assert bt.bt_hvac_mode == HVACMode.OFF
+    assert bt.off_from_reported_minimum == 5.0
+
+    bt.preset_mgr.update_temperature(PRESET_COMFORT, 20.0)
+    await _select_preset(hass, PRESET_COMFORT)
+
+    assert bt.bt_hvac_mode == HVACMode.HEAT
+    assert await wait_for(
+        hass,
+        lambda: (device.native_target_temperature or 0.0) > 5.0,
+        timeout_seconds=3.0,
+    ), f"the head was left at {device.native_target_temperature}"

@@ -162,6 +162,7 @@ from .utils.const import (
     ATTR_STATE_LEARNING_PAUSED,
     ATTR_STATE_MAIN_MODE,
     ATTR_STATE_NEXT_VALVE_MAINTENANCE,
+    ATTR_STATE_OFF_FROM_REPORTED_MINIMUM,
     ATTR_STATE_OFF_TEMPERATURE,
     ATTR_STATE_PRESET_COOL_TEMPERATURE,
     ATTR_STATE_PRESET_COOL_TEMPERATURES,
@@ -280,6 +281,7 @@ from .utils.restore import (
     mean_trv_target,
     offset_in_trv_setpoints,
     restore_cooling_target,
+    restore_reported_minimum,
     restore_target_temperature,
     saved_cooling_target,
     saved_heating_target,
@@ -3114,6 +3116,15 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                         self.device_name,
                         old_state.state,
                     )
+            # A room a device without an off mode switched off by reporting its
+            # minimum comes back knowing so, so a preset above that minimum
+            # heats it again.
+            if self.bt_hvac_mode == HVACMode.OFF:
+                self.off_from_reported_minimum = restore_reported_minimum(
+                    old_state.attributes.get(ATTR_STATE_OFF_FROM_REPORTED_MINIMUM),
+                    self.device_name,
+                    self.hass.config.units.temperature_unit,
+                )
             # call_for_heat and humidity are observations, not UI state:
             # they are rebuilt from live data within the first cycles, so
             # they are deliberately not restored from entity attributes.
@@ -4893,6 +4904,19 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             ATTR_STATE_PRESET_COOL_TEMPERATURE: self._preset_cool_temperature,
             ATTR_STATE_MAIN_MODE: self.last_main_hvac_mode,
             ATTR_STATE_OFF_TEMPERATURE: self.off_temperature,
+            # Published in the system unit and read back in it at startup.
+            ATTR_STATE_OFF_FROM_REPORTED_MINIMUM: (
+                None
+                if self.off_from_reported_minimum is None
+                else round(
+                    TemperatureConverter.convert(
+                        self.off_from_reported_minimum,
+                        UnitOfTemperature.CELSIUS,
+                        self.hass.config.units.temperature_unit,
+                    ),
+                    2,
+                )
+            ),
             CONF_TOLERANCE: self.tolerance,
             ATTR_STATE_LEARNING_PAUSED: self.learning_paused,
             ATTR_STATE_HEATING_BLOCKED_BY: (
