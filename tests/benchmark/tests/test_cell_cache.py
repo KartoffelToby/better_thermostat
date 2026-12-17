@@ -164,30 +164,44 @@ def test_a_label_the_literal_does_not_name_has_no_key() -> None:
         cell_cache.code_files("an unregistered label")
 
 
+def _result(controller: str, marker: float) -> ScenarioResult:
+    """Return a run of ``controller`` whose every metric is ``marker``."""
+    values = {
+        field.name: type_(marker)
+        for field in fields(MetricValues)
+        for type_ in [{"float": float, "int": int, "bool": bool}[str(field.type)]]
+    }
+    return ScenarioResult(controller, "S07_outdoor_step_cold", MetricValues(**values))
+
+
 def test_a_replaced_or_added_factory_bypasses_the_cache(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A run whose factory is not the registered one is neither read nor stored."""
-    cell = runner._Cell(
-        "pid", "S07_outdoor_step_cold", _ROOM, 0, False, (), 60.0, False
-    )
-    assert runner._cell_code(cell) == cell_cache.code_fingerprint("pid")
-    monkeypatch.setitem(runner.ADAPTER_FACTORIES, "pid", runner.TpiAdapter)
-    assert runner._cell_code(cell) is None
-    monkeypatch.setitem(runner.ADAPTER_FACTORIES, "added", runner.TpiAdapter)
-    assert runner._cell_code(dataclasses.replace(cell, controller="added")) is None
+    pid = runner._Cell("pid", "S07_outdoor_step_cold", _ROOM, 0, False, (), 60.0, False)
+    added = dataclasses.replace(pid, controller="added")
+    computed: list[runner._Cell] = []
 
-    cache = cell_cache.CellCache(tmp_path)
-    computed: list[object] = []
-
-    def compute(missing: list[object]) -> dict[object, object]:
+    def compute(missing: list[runner._Cell], _jobs: int) -> dict:
         computed.extend(missing)
-        return {item: {"run": len(computed)} for item in missing}
+        return {cell: _result(cell.controller, len(computed)) for cell in missing}
 
+    monkeypatch.setattr(runner, "_compute_cells", compute)
+    cache = cell_cache.CellCache(tmp_path)
+    stored = runner._run_cells([pid], 1, cache)
+    assert computed == [pid]
+    assert runner._run_cells([pid], 1, cache) == stored
+    assert computed == [pid]
+    entries = sorted(tmp_path.rglob("*.json"))
+    assert len(entries) == 1
+
+    monkeypatch.setitem(runner.ADAPTER_FACTORIES, "pid", runner.TpiAdapter)
+    monkeypatch.setitem(runner.ADAPTER_FACTORIES, "added", runner.TpiAdapter)
     for _ in range(2):
-        cache.run(["cell"], compute, lambda _cell: None)
-    assert computed == ["cell", "cell"]
-    assert not any(tmp_path.rglob("*.json"))
+        results = runner._run_cells([pid, added], 1, cache)
+        assert results[pid] != stored[pid]
+    assert computed == [pid, pid, added, pid, added]
+    assert sorted(tmp_path.rglob("*.json")) == entries
 
 
 def _fingerprints_after_editing(
