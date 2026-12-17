@@ -117,7 +117,8 @@ with them it moved by at most 0.003.
 its recorded heating and cooling and runs on every fit it accepts. A
 scenario run is too short for a fit in most rooms, so the row stays
 close to `mpc_v2` here; the [service runs](#service-runs-service_runner)
-show what the fits do over two weeks.
+show what the fits do over two weeks. A group is never re-identified,
+so the multi-TRV matrices leave the row out.
 A `*+indirect_trv` row is the
 mean over the four vendor presets (see
 [Indirect TRVs](#indirect-trvs-pidindirect_trv-tpiindirect_trv-mpcindirect_trv-mpc_v2indirect_trv)).
