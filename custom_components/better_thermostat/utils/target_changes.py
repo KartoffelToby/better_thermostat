@@ -97,9 +97,13 @@ class ChangeLog:
                 ChangeCause.OTHER, ChangeActor.BETTER_THERMOSTAT, None, None
             )
         origin = declared.origin
+        # A range bounds the target, so the move is the thermostat's: the
+        # report that narrowed the range names the device and the context
+        # the move traces back to, not who stood behind it.
         actor = (
             ChangeActor.BETTER_THERMOSTAT
-            if origin is None and not declared.device_report
+            if declared.cause is ChangeCause.RANGE
+            or (origin is None and not declared.device_report)
             else actor_of(
                 user_id=origin.user_id if origin is not None else None,
                 parent_id=origin.parent_id if origin is not None else None,
@@ -135,7 +139,13 @@ class ChangeLog:
             cool_before=cool_before,
             cool_after=cool,
             entity_id=why.entity_id,
-            user_id=origin.user_id if origin is not None else None,
+            # A move that is the thermostat's own names no user, though the
+            # report behind a narrowed range may carry a user's call.
+            user_id=(
+                origin.user_id
+                if origin is not None and why.actor is not ChangeActor.BETTER_THERMOSTAT
+                else None
+            ),
             context_id=origin.id if origin is not None else None,
         )
         self.history.append(self.latest)

@@ -72,6 +72,14 @@ class BenchmarkOutput:
     setpoint_offset_K: float | None = None
     duty_cycle_percent: float | None = None
     diagnostics: dict[str, Any] = field(default_factory=dict)
+    # One command per TRV of a group, in place of ``valve_percent`` for the
+    # plant, from a reference that commands each TRV on its own;
+    # ``valve_percent`` then carries their mean.
+    valve_percent_per_trv: tuple[float, ...] | None = None
+    # The setpoint Better Thermostat sends a TRV that regulates itself at
+    # this step, for an adapter whose ``radio_channel`` is ``"setpoint"``;
+    # ``None`` where it sends none, as while a window is open.
+    sent_setpoint: float | None = None
 
     def __post_init__(self) -> None:
         """Validate the one-output contract at the adapter boundary.
@@ -79,8 +87,10 @@ class BenchmarkOutput:
         Raises
         ------
         ValueError
-            If no output field is populated, or if a combination other
-            than the documented duty+valve pairing is populated.
+            If no output field is populated, if a combination other
+            than the documented duty+valve pairing is populated, or if
+            ``valve_percent_per_trv`` is empty, comes with another family's
+            output, or does not average to ``valve_percent``.
         """
         populated = {
             name
@@ -108,9 +118,41 @@ class BenchmarkOutput:
                 "BenchmarkOutput duty_cycle_pct must be mirrored into valve_percent "
                 f"(got valve_percent={valve}, duty_cycle_pct={duty})"
             )
+        per_trv = self.valve_percent_per_trv
+        if per_trv is not None:
+            if populated != {"valve_percent"} or valve is None:
+                raise ValueError(
+                    "BenchmarkOutput valve_percent_per_trv needs a valve output "
+                    f"alone, got: {sorted(populated)}"
+                )
+            if not per_trv:
+                raise ValueError("BenchmarkOutput valve_percent_per_trv is empty")
+            mean = sum(per_trv) / len(per_trv)
+            if not math.isclose(valve, mean, abs_tol=1e-9):
+                raise ValueError(
+                    "BenchmarkOutput valve_percent must be the mean of "
+                    f"valve_percent_per_trv (got {valve}, mean {mean})"
+                )
 
 
 ControllerFamily = Literal["valve", "offset", "duty"]
+
+#: What Better Thermostat writes to a TRV for a mode: the valve opening,
+#: the setpoint of a TRV that regulates itself, or the calibration offset.
+RadioChannel = Literal["valve", "setpoint", "offset"]
+
+
+def radio_channel_of(adapter: object) -> RadioChannel:
+    """Return what BT writes to the TRV under ``adapter``; ``"valve"`` unless it says.
+
+    The benchmark records the radio commands of the valve and setpoint
+    channels; an offset mode's writes follow the TRV's own reading, which
+    it does not simulate, so they go unrecorded.
+    """
+    channel = getattr(adapter, "radio_channel", "valve")
+    if channel not in ("valve", "setpoint", "offset"):
+        raise ValueError(f"unknown radio channel {channel!r}")
+    return channel
 
 
 class ControllerAdapter(Protocol):

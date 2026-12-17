@@ -68,7 +68,7 @@ class _FakeStateManager:
 
     def get_mpc_v2_reid(self, key: str) -> None:
         """No persisted re-identification result in the fake store."""
-        return None
+        return
 
     def get_mpc_v2_reid_runtime(self, key: str) -> MpcV2ReidRuntime:
         """Return the in-memory re-ID collection state, building it on first use."""

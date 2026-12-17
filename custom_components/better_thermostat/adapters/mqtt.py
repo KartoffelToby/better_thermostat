@@ -6,10 +6,10 @@ the Better Thermostat integration.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from typing import Final
 
+from ..utils.clock import wait_for_change
 from ..utils.helpers import device_released
 from .base import AdapterCapabilities
 from .generic import (
@@ -32,13 +32,13 @@ from .valve_entity import (
 __all__ = (
     "CAPABILITIES",
     "get_calibration_offset",
+    "get_calibration_offset_step",
     "get_info",
     "get_max_calibration_offset",
     "get_min_calibration_offset",
-    "get_calibration_offset_step",
     "init",
-    "set_hvac_mode",
     "set_calibration_offset",
+    "set_hvac_mode",
     "set_temperature",
     "set_valve",
 )
@@ -144,10 +144,27 @@ async def init(self: AdapterHost, entity_id: str) -> None:
         )
 
 
+# Seconds a Zigbee2MQTT head gets to report a mode written to it before the
+# next command goes out.
+MODE_REPORT_TIMEOUT_SECONDS: Final = 3.0
+
+
 async def set_hvac_mode(self: AdapterHost, entity_id: str, hvac_mode: str) -> None:
-    """Set new target hvac mode."""
+    """Set new target hvac mode and wait for the head to report it.
+
+    The next command goes out once the head reports the mode, or after
+    ``MODE_REPORT_TIMEOUT_SECONDS`` when it does not.
+    """
     await generic_set_hvac_mode(self, entity_id, hvac_mode)
-    await asyncio.sleep(3)
+    reported = self.hass.states.get(entity_id)
+    if reported is not None and reported.state == hvac_mode:
+        return
+    await wait_for_change(
+        self.hass,
+        (entity_id,),
+        MODE_REPORT_TIMEOUT_SECONDS,
+        accept=lambda state: state is not None and state.state == hvac_mode,
+    )
 
 
 async def set_valve(self: AdapterHost, entity_id: str, valve: float) -> None:

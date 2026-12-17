@@ -25,6 +25,7 @@ from custom_components.better_thermostat.utils.controlling import (
 
 from .conftest import (
     BT_ENTITY,
+    advance_on_timers,
     make_entry,
     set_room_sensor,
     setup_entry,
@@ -126,6 +127,7 @@ async def refusing_room(hass, fake_trv, request):
     try:
         with (
             patch("asyncio.sleep", new=virtual_sleep),
+            advance_on_timers(clock),
             patch.object(
                 type(fake_trv), "async_set_temperature", refuse_high_setpoints
             ),

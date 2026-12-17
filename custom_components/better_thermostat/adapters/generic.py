@@ -193,8 +193,7 @@ async def get_calibration_offset(self: AdapterHost, entity_id: str) -> float:
             )
             return 0.0
         return reading
-    else:
-        return 0.0
+    return 0.0
 
 
 def _calibration_state(self: AdapterHost, entity_id: str) -> State | None:
@@ -633,8 +632,7 @@ async def set_calibration_offset(
             self, entity_id, calibration_offset
         )
         return True
-    else:
-        return False
+    return False
 
 
 async def set_valve(self: AdapterHost, entity_id: str, valve: float) -> None:

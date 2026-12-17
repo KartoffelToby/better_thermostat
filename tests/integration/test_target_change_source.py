@@ -326,6 +326,9 @@ async def test_a_turn_under_bts_own_write_is_the_devices(hass, hass_admin_user):
                 and hass.states.get(device.entity_id).context.parent_id == call.id
             ),
         )
+        # A setpoint reported before the device has confirmed the write is
+        # not read as a turn, so the turn waits for the confirmation.
+        await _settle(hass, bt)
     own = hass.states.get(device.entity_id).context
     assert own in bt.command_contexts
     turned = 26.0

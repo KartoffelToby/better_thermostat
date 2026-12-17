@@ -32,6 +32,8 @@ def bt():
     mock.cool_min_temperature = None
     mock.cool_max_temperature = None
     mock.cooler_entity_id = None
+    mock.outdoor_sensor_entity_id = None
+    mock.weather_entity_id = None
     return mock
 
 
@@ -202,10 +204,21 @@ def test_has_contact_sensor_names_either_kind(bt, window_sensor, door_sensor, ex
 # --- _get_outdoor_temperature ------------------------------------------------------
 
 
-def test_outdoor_temperature_none_without_sensor(bt):
-    """Without a configured outdoor sensor there is nothing to read."""
-    bt.outdoor_sensor_entity_id = None
+def test_outdoor_temperature_none_without_sensor_or_weather(bt):
+    """Without an outdoor sensor or a weather entity there is nothing to read."""
     assert BetterThermostat._get_outdoor_temperature(bt) is None
+
+
+def test_outdoor_temperature_read_from_weather_without_sensor(bt):
+    """Without an outdoor sensor the weather entity's temperature is used."""
+    bt.weather_entity_id = "weather.home"
+    bt.hass = MagicMock()
+    bt.hass.states.get.return_value = State(
+        "weather.home",
+        "sunny",
+        attributes={"temperature": 3.0, "temperature_unit": "°C"},
+    )
+    assert BetterThermostat._get_outdoor_temperature(bt) == 3.0
 
 
 def test_outdoor_temperature_read_from_sensor_state(bt):
@@ -224,7 +237,8 @@ def test_outdoor_temperature_missing_attribute_is_logged(bt, caplog):
     bt.hass = None
     with caplog.at_level(logging.DEBUG, logger=_CLIMATE_LOGGER):
         assert BetterThermostat._get_outdoor_temperature(bt) is None
-    assert "outdoor sensor sensor.outdoor could not be read" in caplog.text
+    assert "outdoor temperature could not be read" in caplog.text
+    assert "sensor.outdoor" in caplog.text
 
 
 def test_outdoor_temperature_other_failure_propagates(bt):

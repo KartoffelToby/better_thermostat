@@ -3,7 +3,6 @@
   "tests/benchmark/tests/test_metrics.py": 1,
   "tests/benchmark/tests/test_plant.py": 1,
   "tests/benchmark/tests/test_rc3_and_equal_percentage.py": 1,
-  "tests/benchmark/tests/test_regression_gate.py": 1,
   "tests/benchmark/tests/test_sensor_lag_and_pipe_delay.py": 1,
   "tests/gates/test_blind_except_budget.py": 1,
   "tests/gates/test_check_naming.py": 1,

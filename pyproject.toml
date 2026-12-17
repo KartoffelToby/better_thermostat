@@ -13,6 +13,7 @@ dev = [
     "pytest>=9.2",
     "pytest-asyncio>=1.5.0",
     "pytest-cov>=7.1.0",  # the per-module coverage floors in CI depend on it
+    "pytest-xdist>=3.8.0",  # CI spreads the suite over the runner's cores with -n auto
     "pytest-homeassistant>=2026.12.0",
     "pre-commit>=4.7.0",
     "pyrefly>=1.5.2",
@@ -57,6 +58,13 @@ select = [
     "I",      # isort
     "N",      # pep8-naming
     "ANN",    # flake8-annotations: every parameter and return type, `-> None` included
+    "RUF022", # sorted `__all__`
+    "SIM910", # `dict.get(key)` without a redundant `None` default
+    "RET501", # no explicit `return None` in a function that returns nothing
+    "RET505", # no `else` after `return`
+    "PIE808", # no redundant `0` start in `range()`
+    "FURB167", # `re.IGNORECASE` rather than the `re.I` alias
+    "FURB188", # `str.removeprefix`/`removesuffix` rather than a slice
 ]
 ignore = [
     "E501",   # Line too long - handled by formatter where possible
