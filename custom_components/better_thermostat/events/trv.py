@@ -840,14 +840,26 @@ async def trigger_trv_change(
     ):
         # A write the device first held one step lower can still arrive in
         # full, and a device holding it holds its published maximum.
+        # A setpoint a confirmed write replaced, reported again, leaves the
+        # device away from the command, so the cycle writes the command back.
+        _holds_superseded = False
         if not cooling_owns_dual_role_report(self, entity_id, _org_trv_state.state):
             _echoed_setpoint = read_setpoint_celsius(
                 self, new_state, TRV_SETPOINT_KEYS, "trigger_trv_change()"
             )
             if _echoed_setpoint is not None:
                 trv.lift_setpoint_ceiling(_echoed_setpoint)
+                _holds_superseded = trv.holds_superseded_setpoint(
+                    _echoed_setpoint,
+                    setpoint_echo_window(
+                        normalize_step(
+                            trv.target_temp_step or self.bt_target_temperature_step
+                        )
+                    ),
+                    self.clock.monotonic(),
+                )
         _note_copied_report(self, trv, entity_id, new_state)
-        if _range_changed and request_cycle:
+        if (_range_changed or _holds_superseded) and request_cycle:
             self.async_write_ha_state()
             request_control_cycle(self)
         return
@@ -1338,6 +1350,7 @@ async def trigger_trv_change(
                         _raw_heating_setpoint, None
                     )
                     _cooler_sent.pop("temperature_settled", None)
+                    trv.drop_superseded_setpoints()
                     # Residual tie-break only, the counterpart of the one below.
                     self._enforce_heat_below_cool()
                     # A turn at the device is a manual target like one set through
@@ -1434,7 +1447,8 @@ async def trigger_trv_change(
             )
             # A setpoint the device held before a confirmed write, reported
             # again, leaves the device away from the command: the cycle
-            # requested for it writes the command back now.
+            # requested for it writes the command back as soon as the
+            # channel's write budget allows.
             if _is_echo and trv.holds_superseded_setpoint(
                 _raw_heating_setpoint,
                 setpoint_echo_window(_step),

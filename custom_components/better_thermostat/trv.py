@@ -765,8 +765,17 @@ class Trv:
         value : float
             the setpoint in °C as the device reported it
         """
-        self.superseded_setpoints = []
+        self.drop_superseded_setpoints()
         self.remember_setpoint_held(value)
+
+    def drop_superseded_setpoints(self) -> None:
+        """Forget the setpoints confirmations replaced.
+
+        A press shows the device past what it held before the last
+        confirmation, so a later report of one of those setpoints is a press
+        as well.
+        """
+        self.superseded_setpoints = []
 
     def remember_setpoint_held(self, value: float) -> None:
         """Record a setpoint the device holds as the one BT wants it to hold.
