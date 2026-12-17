@@ -424,6 +424,22 @@ def _mode_write_repeats(trv: Trv, mode: str) -> bool:
     return mode == trv.last_hvac_mode and advanced_flag(trv.advanced, CONF_HOMEMATICIP)
 
 
+def _suppression_off_keeps_normal_pace(trv: Trv, mode: str) -> bool:
+    """Whether the OFF of an open window, door or no call for heat repeats at the normal pace.
+
+    It does on every head that is not HomematicIP, and on a HomematicIP head
+    for as long as the head has not been seen taking the OFF last sent: a
+    head that refuses it would heat into the open window for the head's
+    whole interval. A HomematicIP head that took the OFF and dropped back to
+    heating mode on its own waits for the head's interval instead, so a head
+    that keeps dropping back is not written every few seconds on the access
+    point's duty cycle.
+    """
+    if not advanced_flag(trv.advanced, CONF_HOMEMATICIP):
+        return True
+    return mode == trv.last_hvac_mode_sent
+
+
 def _budget_open(
     last_write: float, now_monotonic: float, interval_seconds: float
 ) -> bool:
@@ -3419,11 +3435,16 @@ async def control_trv(
                 # refuses it or stays off it is not written on every cycle. A
                 # different mode goes out at once, a switch to OFF included,
                 # and so does a mode the device took and left again, except on
-                # a HomematicIP head. The OFF of an open window or door is
-                # repeated at the normal pace on a HomematicIP head too, so the
+                # a HomematicIP head. The OFF of an open window, door or no
+                # call for heat is repeated at the normal pace on a HomematicIP
+                # head too while the head has not been seen taking it, so the
                 # head does not heat into the open window for the head's whole
                 # interval.
                 _mode_last_write = _mode_trv.last_write_monotonic.get("mode")
+                _off_at_normal_pace = (
+                    trv_desired.suppression is not None
+                    and _suppression_off_keeps_normal_pace(_mode_trv, _new_hvac_mode)
+                )
                 if _released_during_cycle(self, entity_id):
                     return True
                 if not _consume_budget(
@@ -3432,7 +3453,7 @@ async def control_trv(
                     "mode",
                     bypass=not _mode_write_repeats(_mode_trv, _new_hvac_mode)
                     or (
-                        trv_desired.suppression is not None
+                        _off_at_normal_pace
                         and (
                             _mode_last_write is None
                             or _budget_open(
@@ -3448,8 +3469,7 @@ async def control_trv(
                         entity_id,
                         MIN_WRITE_INTERVAL_S
                         - (self.clock.monotonic() - _mode_last_write)
-                        if trv_desired.suppression is not None
-                        and _mode_last_write is not None
+                        if _off_at_normal_pace and _mode_last_write is not None
                         else _budget_remaining(self, entity_id, "mode"),
                     )
                 else:

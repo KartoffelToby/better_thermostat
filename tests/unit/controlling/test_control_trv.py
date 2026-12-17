@@ -5653,6 +5653,87 @@ class TestModeWritePacing:
         mock_self.clock.advance(1.0)
         assert await self._cycle(mock_self, HVACMode.HEAT) == [HVACMode.HEAT]
 
+    @staticmethod
+    def _report(mock_self: MagicMock, mode: HVACMode, setpoint: float) -> None:
+        """Have the head report ``mode`` at ``setpoint`` with a closed valve."""
+        mock_self.hass.states.get.return_value = State(
+            "climate.trv1", mode, {"temperature": setpoint, "hvac_action": "idle"}
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "room",
+        [
+            pytest.param({"bt_hvac_mode": HVACMode.OFF}, id="room_off"),
+            pytest.param({"window_open": True}, id="window_open"),
+            pytest.param({"call_for_heat": False}, id="no_call_for_heat"),
+        ],
+    )
+    async def test_a_homematicip_head_dropping_back_from_off_waits_its_interval(
+        self, room
+    ):
+        """A head that took OFF and keeps dropping back to HEAT gets one OFF per interval.
+
+        The head shows OFF at 4.5 °C a moment after the write and reports
+        HEAT at 5.0 °C, idle, a few seconds later, every six seconds. It has
+        taken the OFF, so the OFF goes out again only once the head's
+        interval has passed.
+        """
+        mock_self, trv = self._room(homematicip=True, reported=HVACMode.HEAT, **room)
+        self._report(mock_self, HVACMode.HEAT, 20.0)
+
+        writes = await self._cycle(mock_self, HVACMode.OFF, accepted=True)
+        flap = 6.0
+        for _ in range(int(HOMEMATICIP_MIN_WRITE_INTERVAL_S // flap) - 1):
+            mock_self.clock.advance(2.0)
+            self._report(mock_self, HVACMode.OFF, 4.5)
+            trv.system_mode_received = True
+            writes += await self._cycle(mock_self, HVACMode.OFF, accepted=True)
+            await self._retry_delays()
+            mock_self.clock.advance(flap - 2.0)
+            self._report(mock_self, HVACMode.HEAT, 5.0)
+            writes += await self._cycle(mock_self, HVACMode.OFF, accepted=True)
+            await self._retry_delays()
+        assert writes == [HVACMode.OFF]
+
+        mock_self.clock.advance(flap)
+        assert await self._cycle(mock_self, HVACMode.OFF, accepted=True) == [
+            HVACMode.OFF
+        ]
+        await self._retry_delays()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "room",
+        [
+            pytest.param({"window_open": True}, id="window_open"),
+            pytest.param({"call_for_heat": False}, id="no_call_for_heat"),
+        ],
+    )
+    async def test_a_homematicip_head_not_showing_off_gets_off_at_the_normal_pace(
+        self, room
+    ):
+        """A head still showing HEAT after an accepted OFF is switched off at the normal pace.
+
+        The head answers the write but keeps reporting HEAT, so it may heat
+        into the open window; the OFF is not held for the head's interval.
+        """
+        mock_self, _trv = self._room(homematicip=True, reported=HVACMode.HEAT, **room)
+        self._report(mock_self, HVACMode.HEAT, 20.0)
+
+        assert await self._cycle(mock_self, HVACMode.OFF, accepted=True) == [
+            HVACMode.OFF
+        ]
+        mock_self.clock.advance(MIN_WRITE_INTERVAL_S - 10.0)
+        assert await self._cycle(mock_self, HVACMode.OFF, accepted=True) == []
+        assert await self._retry_delays() == [pytest.approx(10.0)]
+
+        mock_self.clock.advance(10.0)
+        assert await self._cycle(mock_self, HVACMode.OFF, accepted=True) == [
+            HVACMode.OFF
+        ]
+        await self._retry_delays()
+
 
 # ---------------------------------------------------------------------------
 # Setpoint on the device's grid
