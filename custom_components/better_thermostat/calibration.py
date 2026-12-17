@@ -1123,7 +1123,8 @@ def _compute_pid_balance(
         state_mgr.set_pid(loop_key, loop)
         # The loop entry now holds what the TRV's bucket entries from an
         # older release carried over.
-        state_mgr.reset_pid_states(pid_bucket_prefix(loop_key))
+        if state_mgr.reset_pid_states(pid_bucket_prefix(loop_key)):
+            self.schedule_save_state()
         trv_state.calibration_balance = None
         return None, False
 

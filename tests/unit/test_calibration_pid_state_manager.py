@@ -130,6 +130,18 @@ def test_a_standby_cycle_drops_the_bucket_entries_of_its_trv() -> None:
     assert set(state_mgr.pid) == {loop_key, "uid:climate.other:t22.0"}
     assert state_mgr.pid[loop_key].pid_integral == 30.0
     assert state_mgr.pid[loop_key].auto_tune is False
+    bt.schedule_save_state.assert_called_once_with()
+
+
+def test_a_standby_cycle_without_bucket_entries_schedules_no_save() -> None:
+    """Standby only follows the room; with nothing dropped it leaves saving alone."""
+    state_mgr = _PidStateStub()
+    bt = _make_bt(state_mgr)
+    bt.contact_open = True
+
+    _compute_pid_balance(bt, "climate.trv")
+
+    bt.schedule_save_state.assert_not_called()
 
 
 def test_pid_balance_threads_the_same_state_across_calls() -> None:

@@ -367,11 +367,12 @@ def write_mpc_v2_reid(data: MpcV2ReidData) -> StoredMpcV2Reid:
     }
 
 
-def write_pid_state(state: PIDState) -> StoredPidState:
+def write_pid_state(state: PIDState, *, loop_entry: bool = False) -> StoredPidState:
     """Return the stored form of one PID state.
 
     The fields with a legacy store name (:data:`_STORED_PID_KEYS`) are
-    written under that name.
+    written under that name. A loop entry (``loop_entry``) writes the
+    auto-tuning flag off, whatever it was read with.
     """
     return {
         "pid_integral": state.pid_integral,
@@ -385,7 +386,7 @@ def write_pid_state(state: PIDState) -> StoredPidState:
         # release reads the entry. A loop entry carries the flag off, so
         # such a release keeps the gains set by hand instead of tuning them;
         # a bucket entry not yet carried over keeps the flag it was read with.
-        "auto_tune": state.auto_tune,
+        "auto_tune": False if loop_entry else state.auto_tune,
         "last_tune_ts": 0.0,
         "last_delta_sign": None,
         "last_error_sign": state.last_error_sign,
@@ -420,6 +421,12 @@ def write_filters(filters: FilterState) -> StoredFilterState:
     }
 
 
+def _is_pid_loop_key(key: str) -> bool:
+    """Return whether ``key`` is the key of a TRV's PID loop entry."""
+    parsed = StateKey.parse(key)
+    return parsed is not None and parsed.bucket_tag is None
+
+
 def _serialize(state: RuntimeState) -> StoredRuntimeState:
     """Return the payload the Store writes for *state*.
 
@@ -433,7 +440,10 @@ def _serialize(state: RuntimeState) -> StoredRuntimeState:
         "mpc_v2_reid": {
             key: write_mpc_v2_reid(data) for key, data in state.mpc_v2_reid.items()
         },
-        "pid": {key: write_pid_state(pid) for key, pid in state.pid.items()},
+        "pid": {
+            key: write_pid_state(pid, loop_entry=_is_pid_loop_key(key))
+            for key, pid in state.pid.items()
+        },
         "tpi": {key: write_tpi_state(tpi) for key, tpi in state.tpi.items()},
         "thermal": write_thermal(state.thermal),
         "filters": write_filters(state.filters),
