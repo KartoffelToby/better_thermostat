@@ -309,6 +309,7 @@ class SimulatedClimate(ClimateEntity):
                 identifiers=_device_identifiers(profile),
                 model=profile.model,
                 model_id=profile.model_id,
+                sw_version=profile.sw_version,
             )
         if profile.offset_channel is OffsetChannel.ECOSYSTEM_SERVICE:
             # The ecosystem adapter reads the current offset off the climate
@@ -441,6 +442,7 @@ class _SimulatedNumber(NumberEntity):
             identifiers=_device_identifiers(profile),
             model=profile.model,
             model_id=profile.model_id,
+            sw_version=profile.sw_version,
         )
         self.set_value_calls: list[float] = []
         self.drop_next_write = False
@@ -610,6 +612,7 @@ class SimulatedSensorSelector(SelectEntity):
             identifiers=_device_identifiers(profile),
             model=profile.model,
             model_id=profile.model_id,
+            sw_version=profile.sw_version,
         )
         self._attr_current_option = profile.external_sensor_selection
         self.select_option_calls: list[str] = []

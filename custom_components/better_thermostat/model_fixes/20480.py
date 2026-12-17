@@ -49,6 +49,11 @@ back, so a demand that flickers around zero does not run the motor from end
 to end every cycle. A room at or above its target closes the valve at once,
 so the hold never heats past the target.
 
+Firmware 1.1.12 applies the offset, but only from -2.5 to 2.5 °C: a value
+beyond that is taken into the entity and changes the reported temperature no
+further (discussion #3103). So the quirk declares the offset ignored on older
+firmware only, and declares the range the device applies.
+
 Everything else stays as the default quirks have it.
 """
 
@@ -57,6 +62,9 @@ from __future__ import annotations
 import logging
 from time import monotonic
 from typing import Final
+
+from awesomeversion import AwesomeVersion, AwesomeVersionException
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 from custom_components.better_thermostat.model_fixes.default import (
     fix_local_calibration,
@@ -69,8 +77,10 @@ from custom_components.better_thermostat.model_fixes.types import (
     InitialTweakQuirk,
     ModelFixHost,
     ModelQuirks,
+    OffsetRangeQuirk,
     RegistryHost,
 )
+from custom_components.better_thermostat.utils.helpers import regulation_target
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -78,6 +88,8 @@ MIN_STATE_HOLD_SECONDS: Final = 600.0
 """Seconds the heating or closing setpoint is held before the quirk switches back."""
 
 __all__ = [
+    "MAX_CALIBRATION_OFFSET",
+    "MIN_CALIBRATION_OFFSET",
     "MIN_STATE_HOLD_SECONDS",
     "calibration_offset_ignored",
     "fix_local_calibration",
@@ -87,12 +99,22 @@ __all__ = [
     "override_set_temperature",
 ]
 
+# First firmware that applies the offset, as the device reports it in its
+# Matter Basic Information cluster. Home Assistant's Matter integration
+# stores that string as the software version of the device.
+_FIRST_FIRMWARE_APPLYING_OFFSET: Final = "1.1.12"
+
+MIN_CALIBRATION_OFFSET: Final = -2.5
+MAX_CALIBRATION_OFFSET: Final = 2.5
+
 
 def calibration_offset_ignored(self: RegistryHost, entity_id: str) -> bool:
-    """Report that the LILJEBAGGE ignores its offset.
+    """Report whether the LILJEBAGGE runs a firmware that ignores its offset.
 
-    The product id this module is keyed to is a Matter one, so every device
-    it loads for is on Matter and the answer needs no registry lookup.
+    The firmware is read off the device the TRV's entity belongs to. While it
+    cannot be read, the offset counts as ignored: an offset written to a
+    device that ignores it runs away, and the target temperature calibration
+    works on every firmware.
 
     Parameters
     ----------
@@ -104,15 +126,25 @@ def calibration_offset_ignored(self: RegistryHost, entity_id: str) -> bool:
     Returns
     -------
     bool
-        Always True.
+        False when the device registry names firmware 1.1.12 or newer, True
+        for an older firmware and for one that cannot be read.
     """
-    return True
+    entry = er.async_get(self.hass).async_get(entity_id)
+    if entry is None or entry.device_id is None:
+        return True
+    device = dr.async_get(self.hass).async_get(entry.device_id)
+    if not isinstance(device, dr.DeviceEntry) or not device.sw_version:
+        return True
+    try:
+        return AwesomeVersion(device.sw_version) < _FIRST_FIRMWARE_APPLYING_OFFSET
+    except AwesomeVersionException:
+        return True
 
 
 def _room_reached_target(self: ModelFixHost) -> bool:
     """Whether the room is at or above the target Better Thermostat heats to."""
     room = self.room_temperature
-    return room is not None and room >= self.heat_target_temperature
+    return room is not None and room >= regulation_target(self)
 
 
 def _heating_state(self: ModelFixHost, entity_id: str, heat_wanted: bool) -> bool:
@@ -210,8 +242,11 @@ class _Surface:
     override_set_temperature = staticmethod(override_set_temperature)
     initial_tweak = staticmethod(initial_tweak)
     calibration_offset_ignored = staticmethod(calibration_offset_ignored)
+    MIN_CALIBRATION_OFFSET = MIN_CALIBRATION_OFFSET
+    MAX_CALIBRATION_OFFSET = MAX_CALIBRATION_OFFSET
 
 
 _MODEL_QUIRKS: ModelQuirks = _Surface()
 _IGNORED_OFFSET_QUIRK: IgnoredOffsetQuirk = _Surface()
 _INITIAL_TWEAK_QUIRK: InitialTweakQuirk = _Surface()
+_OFFSET_RANGE_QUIRK: OffsetRangeQuirk = _Surface()

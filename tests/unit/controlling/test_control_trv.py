@@ -3908,6 +3908,30 @@ class TestControlTrvOnADualRoleEntity:
 
         assert _heating_rests_dual_role_device(mock_self, self.SHARED_ID) is rests
 
+    @pytest.mark.parametrize(
+        ("target_offset", "room", "rests"),
+        [
+            # +2 lifts the edge to the regulation target 17.5, one step below
+            # the cooling target 18.
+            (2.0, 17.0, False),
+            (2.0, 17.5, True),
+            # -2 lowers it to 14.
+            (-2.0, 14.0, True),
+            (-2.0, 13.9, False),
+        ],
+    )
+    def test_the_heating_edge_follows_the_target_offset(
+        self, target_offset, room, rests
+    ):
+        """The device heats up to the target the offset regulates to."""
+        mock_self = self._make_resting_room(
+            HVACMode.OFF, room=room, last_hvac_mode=HVACMode.OFF
+        )
+        mock_self.tolerance = 0.0
+        mock_self.target_offset = target_offset
+
+        assert _heating_rests_dual_role_device(mock_self, self.SHARED_ID) is rests
+
     def test_a_room_without_a_temperature_keeps_the_heating_mode(self):
         """No reading, no decision: the device is not switched off on a guess."""
         mock_self = self._make_resting_room(HVACMode.HEAT, room=None)
