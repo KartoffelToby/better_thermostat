@@ -35,13 +35,13 @@ Better Thermostat reads what each thermostat can do. Each thermostat in the room
 
 | Case | `Calibration mode` | `Calibration type` | `MPC v2 room size` | `Overheating protection?` |
 |---|---|---|---|---|
-| Thermostat regulates on a bound sensor, or a Z-Wave Spirit whose offset selects the external sensor | `No Calibration` | `Target Temperature Based` for a bound sensor, else as detected | `Auto (use learned heat-loss rate)` | On |
-| `Bathroom`, thermostat detected as `Offset Based` (offset writable) or `Target Temperature Based` (neither offset nor valve writable) | `Aggressive` | As detected | `Auto (use learned heat-loss rate)` | On |
+| Thermostat regulates on a bound sensor, or a Z-Wave Spirit whose offset selects the external sensor | `No Calibration` | `Target Temperature Based` for a bound sensor, else as detected | `Auto (learns the room model)` | On |
+| `Bathroom`, thermostat detected as `Offset Based` (offset writable) or `Target Temperature Based` (neither offset nor valve writable) | `Aggressive` | As detected | `Auto (learns the room model)` | On |
 | `Bathroom`, thermostat detected as `Direct Valve Based` (valve writable, offset not) | `(AI) MPC v2 (QP + Kalman, experimental)` | `Direct Valve Based` | `Small room (~10 m², fast response)` | On |
 | Every other room | `(AI) MPC v2 (QP + Kalman, experimental)` | As detected | From `Room size` | On |
 
 - **As detected** means `Offset Based` when Better Thermostat can write the offset. Otherwise it means `Direct Valve Based` when Better Thermostat can write the valve. Otherwise it means `Target Temperature Based`.
-- `Room size` sets `MPC v2 room size`: `Small (under 12 m²)` gives `Small room (~10 m², fast response)`, `Medium (12–25 m²)` gives `Medium room (~20 m², standard)`, `Large (over 25 m²)` gives `Large room (~40 m², slow envelope)` and `Learn automatically` gives `Auto (use learned heat-loss rate)`.
+- `Room size` sets `MPC v2 room size`: `Small (under 12 m²)` gives `Small room (~10 m², fast response)`, `Medium (12–25 m²)` gives `Medium room (~20 m², standard)`, `Large (over 25 m²)` gives `Large room (~40 m², slow envelope)` and `Learn automatically` gives `Auto (learns the room model)`.
 - If Better Thermostat cannot identify a thermostat, setup still completes with `Target Temperature Based`. The calibration mode is `(AI) MPC v2 (QP + Kalman, experimental)`, except in a `Bathroom`, where it is `Aggressive`.
 
 These flags apply to every thermostat:

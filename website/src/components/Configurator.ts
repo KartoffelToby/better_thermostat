@@ -1204,7 +1204,7 @@ export class BtConfigurator extends LitElement {
       if (priority === 'fast_heatup') {
         return 'Medium room (~20 m², standard)';
       }
-      return 'Auto (use learned heat-loss rate)';
+      return 'Auto (learns the room model)';
     };
 
     const setMpcV2 = (reason: string, alternative: string | null = 'TPI Controller') => {
