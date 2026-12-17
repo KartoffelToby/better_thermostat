@@ -36,7 +36,7 @@ class TimeSeries:
     # Empty where every TRV got ``valve_percent``.
     valve_percent_per_trv: Sequence[Sequence[float]] = field(default=())
     # The position each TRV's valve holds over each sample's step, after
-    # its actuator's deadband, hysteresis and quantisation: one entry per
+    # its actuator's hysteresis and quantisation: one entry per
     # TRV, a single one for a single TRV. Its changes are the motor's
     # starts. Empty where the run recorded no valve, and the command is
     # taken as the position.
@@ -673,10 +673,13 @@ def _compute_motor_starts(
     A start is a change of the position the valve holds
     (``held_valve_percent_per_trv``) on the motor's whole-percent grid
     (:data:`MOTOR_STEP_PERCENT`), counted for every mode alike: a command
-    the actuator's deadband, hysteresis or quantisation swallows starts
-    nothing, a drift within one percent starts nothing, and a close for an
-    open window starts the motor as any other move. Without ``before`` the
-    first sample sets the reference and is not counted; with it each valve
+    the actuator's hysteresis or quantisation swallows starts nothing, a
+    drift within one percent starts nothing, and a close for an open window
+    starts the motor as any other move. The flow deadband acts on the
+    position the valve takes after hysteresis and quantisation: a position
+    below it passes no water, but the motor still moves there, so it counts
+    as a start. Without ``before`` the first sample sets the reference and
+    is not counted; with it each valve
     starts from the position it held there. Each TRV of a group is counted
     on its own and the counts averaged. Where the run recorded no held
     position, each TRV's command is taken as its position.

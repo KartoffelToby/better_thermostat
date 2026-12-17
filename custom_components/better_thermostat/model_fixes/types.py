@@ -89,6 +89,13 @@ class QuirkScratchpad(TypedDict, total=False):
     """Monotonic clock reading, in seconds, of the last switch between the
     LILJEBAGGE's heating and closing setpoints."""
 
+    _liljebagge_handovers: int
+    """The TRV's handover count when the LILJEBAGGE's state was last chosen."""
+
+    _liljebagge_write_id: int
+    """The TRV's last setpoint write id when the LILJEBAGGE's state was last
+    chosen; a hold is in force only once a write went out after it."""
+
 
 class ModelFixTrv(Protocol):
     """Minimal per-TRV record the model fixes read."""
@@ -131,6 +138,21 @@ class ModelFixTrv(Protocol):
     @property
     def max_temp(self) -> float:
         """Highest setpoint the TRV publishes, in °C."""
+        ...
+
+    @property
+    def commanded_setpoint(self) -> float | None:
+        """Setpoint last sent to the TRV, in °C; None while none was sent."""
+        ...
+
+    @property
+    def last_setpoint_write_id(self) -> int:
+        """Id of the last setpoint write that went out to the TRV."""
+        ...
+
+    @property
+    def handovers(self) -> int:
+        """How often the TRV was released to the user or taken back."""
         ...
 
     @property

@@ -11,7 +11,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 import logging
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, PropertyMock, patch
 
 from homeassistant.components.climate.const import HVACAction, HVACMode
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfTemperature
@@ -3643,6 +3643,50 @@ class TestTargetTempAdoption:
         assert payload["temperature"] == 28.0
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("target", "target_offset", "commanded", "reported", "expected"),
+        [
+            # 29 + 3 is held at the room's maximum of 30, so a turn up by
+            # 0.5 K decodes as 27.5 by the full offset.
+            (29.0, 3.0, 30.0, 30.5, 29.5),
+            # 6 - 3 is held at the room's minimum of 5, so a turn down by
+            # 0.5 K decodes as 7.5 by the full offset.
+            (6.0, -3.0, 5.0, 4.5, 5.5),
+        ],
+    )
+    async def test_knob_turn_from_a_saturated_target_keeps_its_direction(
+        self, mock_bt, target, target_offset, commanded, reported, expected
+    ):
+        """A turn from a target the room's range held short of the offset moves
+        the target the way the knob turned.
+        """
+        mock_bt.heat_target_temperature = target
+        mock_bt.target_offset = target_offset
+        mock_bt._bound_target_to_range = lambda value: (
+            BetterThermostat._bound_target_to_range(mock_bt, value)
+        )
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        trv.min_temp = 4.0
+        trv.max_temp = 35.0
+        trv.commanded_setpoint = commanded
+        old_state = _make_state(
+            attributes={"temperature": commanded, "current_temperature": 18.0}
+        )
+        new_state = _make_state(
+            attributes={"temperature": reported, "current_temperature": 18.0}
+        )
+        mock_bt.hass.states.get.return_value = new_state
+        event = _make_event(mock_bt, new_state=new_state, old_state=old_state)
+
+        with patch(
+            "custom_components.better_thermostat.events.trv.convert_inbound_states",
+            return_value=HVACMode.HEAT,
+        ):
+            await trigger_trv_change(mock_bt, event)
+
+        assert mock_bt.heat_target_temperature == expected
+
+    @pytest.mark.asyncio
     async def test_cooler_sync_keeps_cooltemp_above_target(self, mock_bt):
         """A reported target that already clears the cool target is taken as is."""
         mock_bt.cooler_entity_id = "climate.cooler"
@@ -5747,10 +5791,12 @@ class TestInternalRereadAfterTheDebounce:
 
     @pytest.mark.asyncio
     async def test_a_reading_is_taken_once_the_interval_is_over(self, mock_bt):
-        """The reading still on the head when the interval ends is applied."""
-        trv = self._prepare(
-            mock_bt, state=_make_state(attributes={"current_temperature": 23.9})
-        )
+        """The reading still on the head when the interval ends is applied.
+
+        The cycle it asks for answers the report that carried the reading.
+        """
+        state = _make_state(attributes={"current_temperature": 23.9})
+        trv = self._prepare(mock_bt, state=state)
         clock = [self.T0 + timedelta(seconds=1)]
         timers: list[_ArmedTimer] = []
         coro = self._start(mock_bt, trv)
@@ -5764,7 +5810,7 @@ class TestInternalRereadAfterTheDebounce:
         assert timers[0][0] == pytest.approx(4.0)
         assert trv.current_temperature == pytest.approx(23.9)
         assert trv.internal_reread_pending is False
-        request.assert_called_once_with(mock_bt)
+        request.assert_called_once_with(mock_bt, origin=state.context)
 
     @pytest.mark.asyncio
     async def test_the_sensor_fallback_room_follows_the_reading(self, mock_bt):
@@ -5789,7 +5835,7 @@ class TestInternalRereadAfterTheDebounce:
             )
 
         assert effective_room_temperature(mock_bt) == pytest.approx(23.9)
-        request.assert_called_once_with(mock_bt)
+        request.assert_called_once_with(mock_bt, origin=ANY)
 
     @pytest.mark.asyncio
     async def test_an_unavailable_head_restores_no_reading(self, mock_bt):
