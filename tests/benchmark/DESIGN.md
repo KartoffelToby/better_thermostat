@@ -628,7 +628,8 @@ says "oracle", it means that reference:
   | 2 % | 0.809 | 0.779 | 0.748 | 0.744 | 0.723 | 0.723 | 0.699 | 0.597 |
   | 5 % | 0.798 | 0.777 | 0.751 | 0.740 | 0.724 | 0.726 | 0.698 | 0.610 |
 
-  The first five ranks hold at every price. With MPC v2 on the fixed
+  The first four ranks hold at every price; `heating_power` and `mpc`
+  trade the fifth. With MPC v2 on the fixed
   480 min prior of the `Medium` room size, of the 120 pairs of the 16
   candidates 3 swapped between 1 and 2 % and 4 between 2 and 5 %, each
   pair lying within 0.025 of each other at either price. MPC v2 as it

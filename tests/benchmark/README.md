@@ -469,8 +469,8 @@ In the symmetric and asymmetric layouts every controller scores within
 layout (symmetric: +0.064 [+0.029, +0.097]) and cannot be told apart
 from PID (symmetric: +0.030 [−0.017, +0.087]); PID against TPI cannot be
 told apart either. The never-trained holdout rooms give the same
-verdicts (symmetric: MPC v2 − TPI +0.077 [+0.030, +0.139], MPC v2 − PID
-+0.060 [−0.017, +0.136]). On the `Medium` room size MPC v2 scores
+verdicts (symmetric: MPC v2 − TPI +0.075 [+0.029, +0.139], MPC v2 − PID
++0.059 [−0.019, +0.136]). On the `Medium` room size MPC v2 scores
 higher than on the start model in every layout (symmetric: +0.019
 [+0.006, +0.031]); on `Large` it cannot be told apart from it
 (symmetric: +0.002 [−0.023, +0.023]). Per dimension PID and TPI cannot
@@ -607,8 +607,9 @@ The report prints, per controller and room:
   each room's re-identification went: the seeds whose thermostat
   accepted a fit and the day of the first, the fits accepted, rejected
   and short of data, the reason most were not accepted, the room time
-  constant last accepted, and the longest run of the valve at or above
-  half open that any fit saw, with the room's rise over it.
+  constant of the latest fit accepted over the seeds, and the longest
+  run of the valve at or above half open that a fit saw before the
+  first adoption, with the room's rise over it.
 
 `--restart-at-day N` restarts every controller at day N from what it
 persists.
@@ -631,14 +632,19 @@ service scores sit below the scenario matrix because each day brings two
 setpoint changes that the clairvoyant reference heats ahead of.
 MPC v2 on `Auto` loses ground over the days, from 0.637 on day 1 to
 0.590 on days 8–14, and moves the valve 2.6 times as far as on the
-`Medium` room size. Its re-identification is the reason: in 25 of the 26
-rooms a fit is accepted, in the median after 2.4 days, and in 15 of
-them the room time constant last accepted is the 2000 min bound. The
-fitted RC2 model takes the slow wall of a measured RC3 room for the
-room itself, and MPC v2 on that slow model swings the room and the
-valve. On the fast start model MPC v2 heats in long runs: the longest
-run with the valve at least half open that a fit saw lasted 59–1252 min
-in 24 rooms, never shorter than the 40 min a heat-up segment needs. In
+`Medium` room size. Its re-identification is the reason: with it
+switched off (`MpcV2ProductionAdapter(reid=False)`, run once and not a
+registered row) the 120 min start model scores 0.639 on days 8–14 and
+travels 319 % per 12 h, ahead of TPI (+0.029 [+0.005, +0.054]); the
+remaining gap to `Medium`, 0.019, is the start model's. With it, a fit
+is accepted in 25 of the 26 rooms, in the median after 2.4 days, and in
+15 of them the latest fit accepted puts the room time constant on the
+2000 min bound. The fitted RC2 model takes the slow wall of a measured
+RC3 room for the room itself, and MPC v2 on that slow model swings the
+room and the valve. Before its first fit is adopted MPC v2 heats in long
+runs: the longest run with the valve at least half open that a fit on
+the start model saw lasted 59–1252 min in 24 rooms, never shorter than
+the 40 min a heat-up segment needs. In
 `ideal_139_kitchen1315`, the room with the least headroom, no fit is
 accepted: its valve stays open while the room rises 0.3 K, too little
 for a heat-up segment, and MPC v2 and PID tie at 1.000 there because
