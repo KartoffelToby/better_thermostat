@@ -58,6 +58,7 @@ from datetime import timedelta
 import json
 import os
 import random
+import time
 from typing import ClassVar, override
 from unittest.mock import patch
 
@@ -81,6 +82,10 @@ from pytest_homeassistant.common import (
 )
 
 from custom_components.better_thermostat.climate import BetterThermostat
+from custom_components.better_thermostat.utils.clock import SystemClock
+from custom_components.better_thermostat.utils.controlling import (
+    SUPERSEDED_SETPOINT_ECHO_SECONDS,
+)
 
 from .boot_sequence import finish_boot, set_up_during_boot
 from .conftest import (
@@ -240,6 +245,23 @@ class HeadClock:
         return getattr(dt_util, name)
 
 
+class RoomMonotonic:
+    """The thermostat's monotonic clock, ahead of real time by ``shift`` seconds.
+
+    Each event comes once the setpoints a head may still repeat from before
+    the writes of the event before have run out, so a turn back to one of
+    them is the user's.
+    """
+
+    def __init__(self) -> None:
+        """Start level with real time."""
+        self.shift = 0.0
+
+    def __call__(self) -> float:
+        """Return the monotonic time the room has reached."""
+        return time.monotonic() + self.shift
+
+
 # A room restarted while a head is off the air waits out the startup grace
 # windows for it, minutes of wall-clock time. Closed at once, startup goes
 # ahead with the heads that are there, which is what it does once they have
@@ -267,6 +289,7 @@ class Room:
     reconciles: int = 0
     checked: str = "at startup"
     clock: HeadClock = field(default_factory=HeadClock)
+    monotonic: RoomMonotonic = field(default_factory=RoomMonotonic)
 
     def reachable(self) -> list[int]:
         """Return the indices of the heads on the air, in configured order."""
@@ -864,11 +887,13 @@ async def running_room(
     bt = await finish_boot(hass, entry)
 
     clock = HeadClock()
+    monotonic = RoomMonotonic()
     with (
         patch(WRITE_BUDGET, 0.0),
         patch(CRITICAL_GRACE, NO_GRACE),
         patch(DEGRADED_GRACE, NO_GRACE),
         patch(HEAD_CLOCK, clock),
+        patch.object(SystemClock, "monotonic", lambda _clock: monotonic()),
     ):
         room = Room(
             hass,
@@ -882,6 +907,7 @@ async def running_room(
             available=set(range(len(heads))),
             service_calls=async_capture_events(hass, CALL_SERVICE),
             clock=clock,
+            monotonic=monotonic,
         )
         await assert_surfaces(room)
         await _settle(room)
@@ -899,6 +925,7 @@ async def step(room: Room, event: RoomEvent) -> None:
     assert event.possible(room), f"{event} cannot happen here\n{room.describe()}"
     before = _Before(room)
     room.events.append(event)
+    room.monotonic.shift += SUPERSEDED_SETPOINT_ECHO_SECONDS
     await event.happen(room)
     await _quiet(room)
     room.checked = "at once"

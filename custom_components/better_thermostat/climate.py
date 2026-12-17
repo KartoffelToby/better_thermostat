@@ -1644,6 +1644,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         # the room is switched into onto it; get_hvac_bt_mode() publishes it
         # and mode_remap() spells it for each device.
         self._bt_hvac_mode: HVACMode | None = None
+        # The minimum setpoint in °C a device without an off mode reported that
+        # switched the room off, while the room is off for that report alone;
+        # ``None`` otherwise. Any other change of the room's mode clears it.
+        self.off_from_reported_minimum: float | None = None
         self.call_for_heat = True
         # The user has handed the room's devices over: Better Thermostat
         # writes nothing to them, takes over nothing they report and learns
@@ -5098,6 +5102,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
     def bt_hvac_mode(self, value: HVACMode) -> None:
         """Set the BT-internal HVAC mode and advance the mode region."""
         self._bt_hvac_mode = value
+        self.off_from_reported_minimum = None
         self.kernel_state = replace(
             self.kernel_state, mode=mode_set_hvac_mode(self.kernel_state.mode, value)
         )
@@ -6359,6 +6364,16 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 previous_cooltemp = self.cool_target_temperature
                 if new_temperature is not None:
                     self.heat_target_temperature = self._applied_target(new_temperature)
+                    # A room that a device without an off mode switched off by
+                    # reporting its minimum heats again for a preset above that
+                    # minimum: on such a device the setpoint is the only way the
+                    # room can be switched on, and the preset names one.
+                    if (
+                        self.off_from_reported_minimum is not None
+                        and self.heat_target_temperature
+                        > self.off_from_reported_minimum
+                    ):
+                        self.bt_hvac_mode = HVACMode.HEAT
                     if (
                         self.cooler_entity_id is not None
                         and preset_mode != PRESET_NONE

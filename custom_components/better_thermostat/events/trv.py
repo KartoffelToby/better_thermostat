@@ -354,9 +354,10 @@ def reports_written_setpoint(
 
     The setpoint counts as written when it lies within the echo window of the
     last command, the setpoint the device last confirmed, or a write since,
-    of the same values of the room's other TRVs, and on the device that also
-    serves as the cooler, of the cooling channel's writes as the device holds
-    them.
+    of the same values of the room's other TRVs, of a setpoint a confirmation
+    on this TRV replaced within the last ``SUPERSEDED_SETPOINT_ECHO_SECONDS``,
+    and on the device that also serves as the cooler, of the cooling
+    channel's writes as the device holds them.
 
     Parameters
     ----------
@@ -383,6 +384,7 @@ def reports_written_setpoint(
         trv.commanded_setpoint,
         trv.confirmed_setpoint,
         *trv.echo_setpoint_values(),
+        *trv.superseded_setpoint_values(self.clock.monotonic()),
         *sibling_setpoint_writes(self, entity_id),
         trv.copied_setpoint,
     ]
@@ -1119,8 +1121,10 @@ async def trigger_trv_change(
         self, old_state, TRV_SETPOINT_KEYS, "trigger_trv_change()"
     )
     # Compare only against values BT itself wrote to this device: the last
-    # command, the setpoint the device last confirmed, and the writes since,
-    # which a device may still hold against a later write it did not take.
+    # command, the setpoint the device last confirmed, the writes since,
+    # which a device may still hold against a later write it did not take,
+    # and for a while after a confirmation the setpoints it replaced, which a
+    # device may still report from before it took the write.
     # The room target is not one of them: the device holds it rounded onto
     # its own grid, and a knob turned one step toward an off-grid target
     # lands closer to the target than a step.
@@ -1140,6 +1144,7 @@ async def trigger_trv_change(
             trv.commanded_setpoint,
             trv.confirmed_setpoint,
             *trv.echo_setpoint_values(),
+            *trv.superseded_setpoint_values(self.clock.monotonic()),
             *cooling_writes_as_held(self, _org_trv_state),
         )
     else:
@@ -1147,6 +1152,7 @@ async def trigger_trv_change(
             trv.commanded_setpoint,
             trv.confirmed_setpoint,
             *trv.echo_setpoint_values(),
+            *trv.superseded_setpoint_values(self.clock.monotonic()),
         )
     _setpoint = resolve_inbound_setpoint(
         self,
@@ -1456,6 +1462,13 @@ async def trigger_trv_change(
                     # Only when the whole group agrees, so a single no_off valve
                     # dropping to min_temp cannot switch the room off.
                     if group_all_members_off(self):
+                        # A room already off for another reason, such as the
+                        # user switching it off, stays off for that reason.
+                        _off_from_reported_minimum = (
+                            self.off_from_reported_minimum
+                            if self.bt_hvac_mode == HVACMode.OFF
+                            else _raw_heating_setpoint
+                        )
                         if self.bt_hvac_mode != HVACMode.OFF:
                             _LOGGER.debug(
                                 "better_thermostat %s: TRV %s reported min_temp %s on a "
@@ -1465,6 +1478,7 @@ async def trigger_trv_change(
                                 _new_heating_setpoint,
                             )
                         self.bt_hvac_mode = HVACMode.OFF
+                        self.off_from_reported_minimum = _off_from_reported_minimum
                 else:
                     self.bt_hvac_mode = HVACMode.HEAT
                     # Leaving OFF is what puts a group with a cooler into HEAT_COOL,

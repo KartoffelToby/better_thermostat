@@ -349,6 +349,81 @@ class TestEchoSetpoints:
         assert trv.echo_setpoint_values() == []
 
 
+class TestSupersededSetpoints:
+    """The setpoints a confirmation replaced, which a device may still report."""
+
+    def test_a_confirmation_keeps_what_it_replaced_until_the_deadline(self):
+        """The setpoint held before and the retired writes stay until the deadline."""
+        trv = _make()
+        trv.remember_setpoint_confirmed(5.0, trv.remember_setpoint_written(5.0))
+        trv.remember_setpoint_written(18.0)
+        awaited = trv.remember_setpoint_written(20.0)
+        trv.remember_setpoint_confirmed(20.0, awaited, superseded_until=130.0)
+
+        assert trv.echo_setpoint_values() == []
+        assert trv.superseded_setpoint_values(100.0) == [5.0, 18.0]
+        assert trv.superseded_setpoint_values(130.0) == []
+
+    def test_a_confirmation_without_a_deadline_keeps_nothing(self):
+        """Confirming what the device holds in place of a write replaces no report."""
+        trv = _make()
+        trv.remember_setpoint_confirmed(5.0, trv.remember_setpoint_written(5.0))
+        trv.remember_setpoint_confirmed(20.0, trv.remember_setpoint_written(20.0))
+
+        assert trv.superseded_setpoint_values(0.0) == []
+
+    def test_the_confirmed_value_is_not_superseded(self):
+        """A write of the value the device already held replaces nothing."""
+        trv = _make()
+        trv.remember_setpoint_confirmed(20.0, trv.remember_setpoint_written(20.0))
+        awaited = trv.remember_setpoint_written(20.0)
+        trv.remember_setpoint_confirmed(20.0, awaited, superseded_until=130.0)
+
+        assert trv.superseded_setpoint_values(100.0) == []
+
+    def test_writes_still_on_the_wire_are_not_superseded(self):
+        """A write made while the wait ran stays pending, not superseded."""
+        trv = _make()
+        awaited = trv.remember_setpoint_written(20.0)
+        trv.remember_setpoint_written(21.0)
+        trv.remember_setpoint_confirmed(20.0, awaited, superseded_until=130.0)
+
+        assert trv.echo_setpoint_values() == [21.0]
+        assert trv.superseded_setpoint_values(100.0) == []
+
+    def test_a_later_confirmation_renews_a_value_it_replaces_again(self):
+        """A value replaced a second time carries the later deadline."""
+        trv = _make()
+        trv.remember_setpoint_confirmed(5.0, trv.remember_setpoint_written(5.0))
+        trv.remember_setpoint_confirmed(
+            20.0, trv.remember_setpoint_written(20.0), superseded_until=130.0
+        )
+        trv.remember_setpoint_confirmed(
+            5.0, trv.remember_setpoint_written(5.0), superseded_until=150.0
+        )
+        trv.remember_setpoint_confirmed(
+            20.0, trv.remember_setpoint_written(20.0), superseded_until=170.0
+        )
+
+        assert trv.superseded_setpoint_values(140.0) == [20.0, 5.0]
+        assert trv.superseded_setpoint_values(160.0) == [5.0]
+        assert trv.superseded_setpoint_values(170.0) == []
+
+    def test_the_bound_drops_the_oldest_superseded_value(self):
+        """No more superseded values are kept than unconfirmed writes."""
+        trv = _make()
+        for value in range(ECHO_SETPOINTS_LIMIT + 2):
+            trv.remember_setpoint_confirmed(
+                float(value),
+                trv.remember_setpoint_written(float(value)),
+                superseded_until=100.0,
+            )
+
+        kept = trv.superseded_setpoint_values(0.0)
+        assert len(kept) == ECHO_SETPOINTS_LIMIT
+        assert 0.0 not in kept
+
+
 class TestTrvCapabilities:
     """Capabilities derive from the discovered device surface."""
 

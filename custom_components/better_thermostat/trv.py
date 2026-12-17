@@ -149,6 +149,27 @@ class PendingSetpoint:
 
 
 @dataclass(frozen=True)
+class SupersededSetpoint:
+    """A setpoint the device held before it confirmed a later write.
+
+    A device can report a setpoint it held before a write for a while after
+    it confirmed that write, from a packet that was delayed on its way or a
+    report it sent before taking the write.
+
+    Attributes
+    ----------
+    value : float
+        The setpoint in °C the device held
+    until : float
+        Monotonic deadline up to which a report of that value is the device
+        repeating what it held rather than a press at the device
+    """
+
+    value: float
+    until: float
+
+
+@dataclass(frozen=True)
 class TrvCapabilities:
     """What this TRV can do.
 
@@ -276,6 +297,11 @@ class Trv:
     # confirms is read as an echo as well; that is the price of telling a
     # held write from a press.
     pending_setpoints: list[PendingSetpoint] = field(default_factory=list)
+    # The setpoints a confirmation of a write replaced, each with the deadline
+    # up to which a report of it is the device repeating what it held before
+    # the write. ``trigger_trv_change`` reads such a report as BT's own write
+    # coming back; after the deadline the same value is a press again.
+    superseded_setpoints: list[SupersededSetpoint] = field(default_factory=list)
     # A setpoint in °C the device holds that no press at it put there: one BT
     # wrote to another TRV of the room that a system keeping one setpoint per
     # room copied onto this device, or the one the device held when it was
@@ -592,12 +618,50 @@ class Trv:
         """
         return [pending.value for pending in self.pending_setpoints]
 
+    def superseded_setpoint_values(self, now: float) -> list[float]:
+        """List the setpoints a confirmation replaced that may still be reported.
+
+        Parameters
+        ----------
+        now : float
+            the current monotonic time in seconds
+
+        Returns
+        -------
+        list[float]
+            the values in °C whose deadline lies after ``now``
+        """
+        return [
+            superseded.value
+            for superseded in self.superseded_setpoints
+            if superseded.until > now
+        ]
+
+    def _remember_superseded(
+        self, values: list[float | None], kept: float | None, until: float
+    ) -> None:
+        """Record ``values`` other than ``kept`` as superseded until ``until``."""
+        replaced = {
+            value
+            for value in values
+            if value is not None
+            and (kept is None or abs(value - kept) > SETPOINT_MATCH_TOLERANCE)
+        }
+        self.superseded_setpoints = [
+            superseded
+            for superseded in self.superseded_setpoints
+            if superseded.value not in replaced
+        ] + [SupersededSetpoint(value, until) for value in sorted(replaced)]
+        if len(self.superseded_setpoints) > ECHO_SETPOINTS_LIMIT:
+            del self.superseded_setpoints[:-ECHO_SETPOINTS_LIMIT]
+
     def remember_setpoint_confirmed(
         self,
         value: float | None,
         through_write_id: int = 0,
         *,
         answering: float | None = None,
+        superseded_until: float | None = None,
     ) -> None:
         """Record the confirmed command and retire the writes it covers.
 
@@ -622,9 +686,27 @@ class Trv:
             the command in °C the device answered; ``None`` takes the current
             ``commanded_setpoint``, for callers that confirm what the device
             holds against the command in place
+        superseded_until : float | None
+            monotonic deadline up to which the setpoint confirmed before and
+            the writes this confirmation retires stay values a report may
+            echo, for a confirmation of a write the device was seen to take;
+            ``None`` keeps none of them
         """
         if through_write_id < self.confirmed_write_id:
             return
+        if superseded_until is not None:
+            self._remember_superseded(
+                [
+                    self.confirmed_setpoint,
+                    *(
+                        pending.value
+                        for pending in self.pending_setpoints
+                        if pending.write_id <= through_write_id
+                    ),
+                ],
+                value,
+                superseded_until,
+            )
         self.confirmed_write_id = through_write_id
         self.confirmed_setpoint = value
         self.confirmed_command = (

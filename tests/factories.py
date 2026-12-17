@@ -281,6 +281,7 @@ _CONSTRUCTOR_DEFAULTED = (
     "heating_blocked_by",
     "announced_contact_open",
     "last_user_change_monotonic",
+    "off_from_reported_minimum",
     "learning_paused",
     "learning_held",
     "learning_pause_changes",
