@@ -1291,7 +1291,7 @@ class TestHvacActionAndValvePosition:
 
         assert mock_bt.real_trvs[ENTITY_ID].valve_position == 42.0
         # A fresh report is open to a close again.
-        assert mock_bt.real_trvs[ENTITY_ID].valve_report_answered is False
+        assert not mock_bt.real_trvs[ENTITY_ID].valve_report_answered
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(

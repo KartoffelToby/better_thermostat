@@ -808,7 +808,7 @@ class TestTheLiljebaggeIsCalibratedByOffsetFromFirmware1112:
         ):
             await climate._refresh_trv_model(bt, ENTITY_ID)
 
-        assert trv.calibration_offset_ignored is False
+        assert not trv.calibration_offset_ignored
         assert trv.capabilities().supports_offset_write is True
 
 
@@ -947,7 +947,7 @@ class TestTheKe100IsNotCalibratedByOffsetOverMatterOnly:
         ):
             await climate._refresh_trv_model(bt, ENTITY_ID)
 
-        assert trv.calibration_offset_ignored is True
+        assert trv.calibration_offset_ignored
         assert trv.capabilities().supports_offset_write is False
 
     def test_the_default_initialisation_still_runs(self):

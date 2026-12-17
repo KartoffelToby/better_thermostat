@@ -83,7 +83,7 @@ async def test_a_setpoint_match_interrupted_at_the_deadline_is_not_confirmed(
     )
 
     assert watching.done()
-    assert trv.target_temperature_received is True
+    assert trv.target_temperature_received
     assert trv.confirmed_write_id < trv.last_setpoint_write_id
     assert "did not hold the target temperature" in caplog.text
 
@@ -119,7 +119,7 @@ async def test_a_mode_match_interrupted_at_the_deadline_is_not_confirmed(hass, c
     )
 
     assert watching.done()
-    assert trv.system_mode_received is True
+    assert trv.system_mode_received
     assert trv.last_hvac_mode_sent == HVACMode.HEAT
     assert "did not hold the system mode" in caplog.text
 

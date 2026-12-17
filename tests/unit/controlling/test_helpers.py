@@ -317,7 +317,7 @@ class TestCheckSystemMode:
         assert match_checks == 2
         assert (False, HVACMode.HEAT) in observations
         assert trv.system_mode_received is True
-        assert trv.last_hvac_mode_sent is None
+        assert mock_self.real_trvs["climate.trv1"].last_hvac_mode_sent is None
 
 
 # ---------------------------------------------------------------------------
@@ -1074,7 +1074,7 @@ class TestCheckTargetTemperature:
                 mock_self, "climate.trv1", watched, 21.0
             )
 
-        assert recorded is True
+        assert recorded
         assert result is True
         assert trv.last_setpoint_write_id == watched
         assert trv.target_temperature_received is True
