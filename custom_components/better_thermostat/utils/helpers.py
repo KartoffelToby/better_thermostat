@@ -3007,12 +3007,13 @@ _VALVE_CLOSING_DESCRIPTORS = ("valve_closing_degree", "valve closing degree")
 _VALVE_IDLE_DESCRIPTORS = ("idle_valve_position",)
 
 # Device models whose valve takes a position only as a pair of numbers that
-# their model quirk writes together. The adapter's channel writes the one
-# number this lookup finds, which would leave the other at its old opening,
-# so on these models that number is read back but not offered as writable.
-# The names are lower case and compared without regard to case, as the
-# quirk modules match.
-_MODELS_WITH_A_PAIRED_VALVE = frozenset({"trv-zbt"})
+# their model quirk writes together: the Sonoff TRVZB's opening and closing
+# degree, the TRV-ZBT's heating and idle opening. The adapter's channel
+# writes the one number this lookup finds, which would leave the other at
+# its old value, so on these models that number is read back but not
+# offered as writable. The names are lower case and compared without regard
+# to case, as the quirk modules match.
+_MODELS_WITH_A_PAIRED_VALVE = frozenset({"trv-zbt", "trvzb"})
 
 
 async def find_valve_entity(
@@ -3062,6 +3063,9 @@ async def find_valve_entity(
     )
     if not base_model and trv is not None:
         base_model = trv.model
+    # The name is cut before the parentheses as the model the quirk is
+    # loaded for is, so a model this set names here is driven by the quirk
+    # that writes the pair.
     paired_valve = (
         isinstance(base_model, str)
         and re.sub(r"\s*\(.*\)\s*$", "", base_model).strip().lower()

@@ -217,7 +217,7 @@ async def test_a_look_from_elsewhere_tries_the_trv_once_the_sensor_changed(held_
     )
     await BetterThermostat._initialize_arrived_trvs(bt)
 
-    assert bt.real_trvs[LATE_TRV].awaiting_initialization is False
+    assert not bt.real_trvs[LATE_TRV].awaiting_initialization
 
 
 async def test_a_sensor_that_loses_its_state_starts_no_look(held_room):

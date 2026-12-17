@@ -103,8 +103,8 @@ async def test_a_setpoint_moved_by_maintenance_is_not_left_as_a_turn(bt):
         await BetterThermostat._run_valve_maintenance(bt, ["climate.trv"])
     assert trv.held_turn is None
     assert trv.unread_report is None
-    assert trv.temperature_moved_while_held is False
-    assert trv.switched_on_during_cycle is False
+    assert not trv.temperature_moved_while_held
+    assert not trv.switched_on_during_cycle
 
 
 @pytest.mark.asyncio
@@ -148,7 +148,7 @@ async def test_maintenance_restored_setpoint_arms_confirmation_watchdog(bt):
     assert trv.commanded_setpoint == 21.0
     assert trv.echo_setpoint_values() == [21.0]
     assert trv.target_temperature_received is False
-    assert trv.system_mode_received is False
+    assert not trv.system_mode_received
     assert "bt_check_target_temp_climate.trv" in scheduled
     assert "bt_check_system_mode_climate.trv" in scheduled
 
@@ -180,7 +180,7 @@ async def test_failed_maintenance_restores_previous_commanded_setpoint(bt):
 
     assert trv.commanded_setpoint == 21.0
     assert trv.echo_setpoint_values() == [30.0]
-    assert trv.target_temperature_received is True
+    assert trv.target_temperature_received
     bt.task_manager.create_task.assert_not_called()
 
 
