@@ -12,7 +12,11 @@ Then:
 
 * **intent**: the room's target and mode are the user's latest word, whether
   set on the Better Thermostat entity or at a head that is on the air, and
-  the room knows whether its window is open.
+  the room knows whether its window is open. One turn may be read as the
+  head repeating itself instead: a turn, within
+  ``SUPERSEDED_SETPOINT_ECHO_SECONDS`` of a write to that head, back to a
+  setpoint the write replaced there, while no turn at that head has been
+  taken since. The room may then keep its target, and the head gets it back.
 * **convergence**: while the room heats, every head on the air heats and
   carries the room's target, corrected by how far the head's own reading
   sits from the room sensor's; while it is off or its window is open, every
@@ -69,7 +73,7 @@ from homeassistant.components.climate.const import (
     HVACAction,
     HVACMode,
 )
-from homeassistant.const import UnitOfTemperature
+from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import Context, CoreState, Event, HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -82,7 +86,7 @@ from pytest_homeassistant.common import (
 )
 
 from custom_components.better_thermostat.climate import BetterThermostat
-from custom_components.better_thermostat.utils.clock import SystemClock
+from custom_components.better_thermostat.trv import ECHO_SETPOINTS_LIMIT
 from custom_components.better_thermostat.utils.controlling import (
     SUPERSEDED_SETPOINT_ECHO_SECONDS,
 )
@@ -245,21 +249,72 @@ class HeadClock:
         return getattr(dt_util, name)
 
 
-class RoomMonotonic:
-    """The thermostat's monotonic clock, ahead of real time by ``shift`` seconds.
+@dataclass
+class ReplacedSetpoint:
+    """A setpoint a head held until a write replaced it.
 
-    Each event comes once the setpoints a head may still repeat from before
-    the writes of the event before have run out, so a turn back to one of
-    them is the user's.
+    ``written_by`` is a monotonic time no earlier than the confirmation of
+    that write: the end of the step the write came in, ``None`` while that
+    step runs.
+    """
+
+    value: float
+    written_by: float | None = None
+
+
+class ReplacedSetpoints:
+    """Per head, the setpoints writes replaced since the last turn taken there.
+
+    A head may report one of them once more shortly after the write, and the
+    room may read a turn back to one as that report. The record is kept from
+    what the heads see, not from what the thermostat remembers, so a
+    thermostat that keeps too much or keeps it too long breaks the rule.
     """
 
     def __init__(self) -> None:
-        """Start level with real time."""
-        self.shift = 0.0
+        """Start with nothing replaced."""
+        self.by_head: dict[str, list[ReplacedSetpoint]] = {}
 
-    def __call__(self) -> float:
-        """Return the monotonic time the room has reached."""
-        return time.monotonic() + self.shift
+    def written(self, head: SimulatedClimate, held: float | None, value: float) -> None:
+        """Record that a write of ``value`` replaced ``held`` on ``head``."""
+        if held is None or held == value:
+            return
+        replaced = [
+            entry
+            for entry in self.by_head.get(head.entity_id, [])
+            if entry.value != held
+        ]
+        replaced.append(ReplacedSetpoint(held))
+        self.by_head[head.entity_id] = replaced[-ECHO_SETPOINTS_LIMIT:]
+
+    def step_over(self) -> None:
+        """Date the writes of the step that just ended."""
+        now = time.monotonic()
+        for replaced in self.by_head.values():
+            for entry in replaced:
+                if entry.written_by is None:
+                    entry.written_by = now
+
+    def turn_taken(self, head: SimulatedClimate) -> None:
+        """Forget what writes replaced on ``head`` once a turn there is taken."""
+        self.by_head.pop(head.entity_id, None)
+
+    def forget(self) -> None:
+        """Forget everything, as a thermostat started anew knows nothing of it."""
+        self.by_head.clear()
+
+    def turned_back(self, head: SimulatedClimate, value: float) -> bool:
+        """Return whether a turn to ``value`` may be ``head`` repeating itself."""
+        step = head.profile.target_temperature_step
+        now = time.monotonic()
+        return any(
+            abs(value - entry.value) < step
+            and (
+                entry.written_by is None
+                or now < entry.written_by + SUPERSEDED_SETPOINT_ECHO_SECONDS
+            )
+            for entry in self.by_head.get(head.entity_id, [])
+        )
 
 
 # A room restarted while a head is off the air waits out the startup grace
@@ -289,7 +344,11 @@ class Room:
     reconciles: int = 0
     checked: str = "at startup"
     clock: HeadClock = field(default_factory=HeadClock)
-    monotonic: RoomMonotonic = field(default_factory=RoomMonotonic)
+    replaced: ReplacedSetpoints = field(default_factory=ReplacedSetpoints)
+    # The target the room had before a turn it may read as the head
+    # repeating itself, until the next check sees which of the two it took.
+    target_before_turn: float | None = None
+    turned_head: int | None = None
 
     def reachable(self) -> list[int]:
         """Return the indices of the heads on the air, in configured order."""
@@ -443,7 +502,7 @@ class Turn(RoomEvent):
         """
         _turn(room.heads[self.head], self.value)
         if room.heating():
-            room.intent = self.value
+            _record_turn(room, self.head, self.value)
 
     def __str__(self) -> str:
         return f"knob at head {self.head} -> {self.value}"
@@ -497,7 +556,8 @@ class TurnDuringCycle(RoomEvent):
             ), f"head {self.turned} never took the command\n{room.describe()}"
             _turn(head, self.turned_to)
             hold.release()
-        room.intent = self.turned_to
+        room.intent = self.commanded
+        _record_turn(room, self.turned, self.turned_to)
 
     def __str__(self) -> str:
         return (
@@ -736,6 +796,7 @@ class Reload(RoomEvent):
         await room.hass.config_entries.async_reload(room.entry.entry_id)
         await room.hass.async_block_till_done()
         room.bt = await wait_for_startup(room.hass, room.entry)
+        room.replaced.forget()
         await assert_surfaces(room)
 
     def __str__(self) -> str:
@@ -768,6 +829,7 @@ class Restart(RoomEvent):
         assert await hass.config_entries.async_setup(room.entry.entry_id)
         await hass.async_block_till_done()
         room.bt = await finish_boot(hass, room.entry)
+        room.replaced.forget()
         await assert_surfaces(room)
 
     def __str__(self) -> str:
@@ -790,6 +852,17 @@ def _write_reaches(room: Room, index: int, value: float) -> bool:
     return head.native_target_temperature is not None and _apart(
         room, index, head.native_target_temperature, value
     )
+
+
+def _record_turn(room: Room, index: int, value: float) -> None:
+    """Make a turn at a heating head the user's word, or one the room may skip."""
+    head = room.heads[index]
+    if room.replaced.turned_back(head, value):
+        room.target_before_turn = room.intent
+        room.turned_head = index
+    else:
+        room.replaced.turn_taken(head)
+    room.intent = value
 
 
 def _turn(head: SimulatedClimate, value: float) -> None:
@@ -887,13 +960,22 @@ async def running_room(
     bt = await finish_boot(hass, entry)
 
     clock = HeadClock()
-    monotonic = RoomMonotonic()
+    replaced = ReplacedSetpoints()
+    apply_write = SimulatedClimate.async_set_temperature
+
+    async def recording_write(head: SimulatedClimate, **kwargs: object) -> None:
+        held = head.native_target_temperature
+        await apply_write(head, **kwargs)
+        value = kwargs.get(ATTR_TEMPERATURE)
+        if isinstance(value, float):
+            replaced.written(head, held, value)
+
     with (
         patch(WRITE_BUDGET, 0.0),
         patch(CRITICAL_GRACE, NO_GRACE),
         patch(DEGRADED_GRACE, NO_GRACE),
         patch(HEAD_CLOCK, clock),
-        patch.object(SystemClock, "monotonic", lambda _clock: monotonic()),
+        patch.object(SimulatedClimate, "async_set_temperature", recording_write),
     ):
         room = Room(
             hass,
@@ -907,7 +989,7 @@ async def running_room(
             available=set(range(len(heads))),
             service_calls=async_capture_events(hass, CALL_SERVICE),
             clock=clock,
-            monotonic=monotonic,
+            replaced=replaced,
         )
         await assert_surfaces(room)
         await _settle(room)
@@ -925,7 +1007,6 @@ async def step(room: Room, event: RoomEvent) -> None:
     assert event.possible(room), f"{event} cannot happen here\n{room.describe()}"
     before = _Before(room)
     room.events.append(event)
-    room.monotonic.shift += SUPERSEDED_SETPOINT_ECHO_SECONDS
     await event.happen(room)
     await _quiet(room)
     room.checked = "at once"
@@ -933,6 +1014,7 @@ async def step(room: Room, event: RoomEvent) -> None:
     await _reconcile(room)
     room.checked = "after the reconciler"
     await assert_rules(room, before)
+    room.replaced.step_over()
 
 
 async def _quiet(room: Room) -> None:
@@ -985,6 +1067,13 @@ async def assert_rules(room: Room, before: _Before) -> None:
     """Fail unless every rule holds for the step that began at ``before``."""
     bt = room.bt
 
+    if room.target_before_turn is not None and room.turned_head is not None:
+        await room.hass.async_block_till_done()
+        if room.target() == pytest.approx(room.target_before_turn, abs=0.01):
+            room.intent = room.target_before_turn
+        else:
+            room.replaced.turn_taken(room.heads[room.turned_head])
+        room.target_before_turn = room.turned_head = None
     assert await wait_for(
         room.hass,
         lambda: room.target() == pytest.approx(room.intent, abs=0.01),
