@@ -25,7 +25,7 @@ them. The rooms are the training rooms unless ``--rooms`` or ``--plant``
 names others; the holdout rooms only confirm a change decided on the
 training rooms.
 
-For a controller that re-identifies its room, MPC v2 on AUTO, the report
+For a controller that re-identifies its room, ``mpc_v2+reid``, the report
 adds when each room's first fit was accepted, how its fits ended and why
 the others were not accepted.
 """
