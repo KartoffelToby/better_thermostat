@@ -92,6 +92,10 @@ class QuirkScratchpad(TypedDict, total=False):
     _liljebagge_handovers: int
     """The TRV's handover count when the LILJEBAGGE's state was last chosen."""
 
+    _liljebagge_write_id: int
+    """The TRV's last setpoint write id when the LILJEBAGGE's state was last
+    chosen; a hold is in force only once a write went out after it."""
+
 
 class ModelFixTrv(Protocol):
     """Minimal per-TRV record the model fixes read."""
@@ -139,6 +143,11 @@ class ModelFixTrv(Protocol):
     @property
     def commanded_setpoint(self) -> float | None:
         """Setpoint last sent to the TRV, in °C; None while none was sent."""
+        ...
+
+    @property
+    def last_setpoint_write_id(self) -> int:
+        """Id of the last setpoint write that went out to the TRV."""
         ...
 
     @property

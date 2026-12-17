@@ -128,7 +128,9 @@ def _sent(bt: ThermostatStandIn, *, at: float, temperature: float) -> float:
         setpoint = LILJEBAGGE.fix_target_temperature_calibration(
             bt, ENTITY_ID, temperature
         )
-    bt.real_trvs[ENTITY_ID].commanded_setpoint = setpoint
+    trv = bt.real_trvs[ENTITY_ID]
+    trv.commanded_setpoint = setpoint
+    trv.remember_setpoint_written(setpoint)
     return setpoint
 
 
@@ -313,3 +315,43 @@ def test_heat_wanted_again_keeps_the_hold_running_from_its_switch():
     setpoint = _sent(bt, at=1000.0 + MIN_STATE_HOLD_SECONDS + 50.0, temperature=19.0)
 
     assert setpoint == pytest.approx(LOWEST)
+
+
+def test_a_cycle_after_a_take_back_that_sends_nothing_starts_no_hold():
+    """The setpoint sent before a take back does not hold a state chosen after it.
+
+    The closing setpoint went out before the TRV was released and taken
+    back. A cycle in the new ownership computes a close and sends nothing,
+    so heat asked for right after goes out at once.
+    """
+    bt = _make_bt(room_temperature=WARM_ROOM)
+    _sent(bt, at=0.0, temperature=19.0)
+    bt.real_trvs[ENTITY_ID].handovers += 2
+    with _at(1000.0):
+        LILJEBAGGE.fix_target_temperature_calibration(bt, ENTITY_ID, 19.0)
+
+    bt.room_temperature = COLD_ROOM
+    setpoint = _sent(bt, at=1100.0, temperature=24.0)
+
+    assert setpoint == pytest.approx(HIGHEST)
+
+
+def test_a_setpoint_passed_through_without_a_reading_ends_the_hold():
+    """A setpoint the quirk let through unchanged is what the head holds.
+
+    The closing setpoint went out, then a cycle without a TRV reading sent
+    the calibrated setpoint above the middle of the range. The head is no
+    longer closed, so heat asked for right after goes out at once.
+    """
+    bt = _make_bt(room_temperature=WARM_ROOM)
+    _sent(bt, at=1000.0, temperature=19.0)
+    trv = bt.real_trvs[ENTITY_ID]
+    reading = trv.current_temperature
+    trv.current_temperature = None
+    _sent(bt, at=1050.0, temperature=25.0)
+    trv.current_temperature = reading
+
+    bt.room_temperature = COLD_ROOM
+    setpoint = _sent(bt, at=1100.0, temperature=24.0)
+
+    assert setpoint == pytest.approx(HIGHEST)

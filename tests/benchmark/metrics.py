@@ -675,10 +675,11 @@ def _compute_motor_starts(
     (:data:`MOTOR_STEP_PERCENT`), counted for every mode alike: a command
     the actuator's hysteresis or quantisation swallows starts nothing, a
     drift within one percent starts nothing, and a close for an open window
-    starts the motor as any other move. A command below the flow deadband
-    passes no water but still moves the motor to it, so it counts as a
-    start. Without ``before`` the
-    first sample sets the reference and is not counted; with it each valve
+    starts the motor as any other move. The flow deadband acts on the
+    position the valve takes after hysteresis and quantisation: a position
+    below it passes no water, but the motor still moves there, so it counts
+    as a start. Without ``before`` the first sample sets the reference and
+    is not counted; with it each valve
     starts from the position it held there. Each TRV of a group is counted
     on its own and the counts averaged. Where the run recorded no held
     position, each TRV's command is taken as its position.
