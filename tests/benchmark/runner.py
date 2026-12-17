@@ -54,7 +54,7 @@ from .adapters.passive_modes import (
 from .adapters.pid_adapter import PidAdapter
 from .adapters.tpi_adapter import TpiAdapter
 from .bootstrap import ClusteredBootstrap
-from .cell_cache import DEFAULT_CACHE_DIR, CellCache, cache_from_env
+from .cell_cache import DEFAULT_CACHE_DIR, CellCache, cache_from_env, code_fingerprint
 from .input_stage import RoomTemperatureInput
 from .metrics import MetricValues, TimeSeries, compute_metrics
 from .multi_trv_plant import TRV_LAYOUTS
@@ -164,6 +164,10 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
         HeatingPowerAdapter(), SONOFF_TRVZB_PARAMS
     ),
 }
+
+#: The factories as the source registers them; the cache keys a label by
+#: its registered factory's code only while the label still maps to it.
+_REGISTERED_FACTORIES = dict(ADAPTER_FACTORIES)
 
 PLANT_PROFILES: dict[str, PlantParams] = {
     "measured_p10": PROFILE_MEASURED_P10,
@@ -1234,9 +1238,25 @@ def _run_cells(
     return cache.run(
         unique,
         lambda missing: _compute_cells(missing, jobs),
-        lambda cell: oracle_objective(cell.controller) is not None,
+        _cell_code,
         result_type=ScenarioResult,
     )
+
+
+def _cell_code(cell: _Cell) -> str:
+    """Return the fingerprint of the code a cell's run depends on.
+
+    A reference run builds no controller; a candidate run depends on its
+    own factory's code, unless the label's factory was replaced after the
+    runner registered it.
+    """
+    if oracle_objective(cell.controller) is not None:
+        return code_fingerprint(None)
+    factory = ADAPTER_FACTORIES.get(cell.controller)
+    registered = factory is not None and factory is _REGISTERED_FACTORIES.get(
+        cell.controller
+    )
+    return code_fingerprint(cell.controller, registered=registered)
 
 
 @dataclass(frozen=True)
