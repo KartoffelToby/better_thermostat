@@ -108,8 +108,8 @@ The `mpc_v2` row runs MPC v2 as it ships on `Auto`, through the
 integration's own functions (`adapters/mpc_v2_production_adapter.py`,
 DESIGN.md §2): the room model of the `Medium` room size, a room time
 constant of 480 min, and one controller state per 0.5 °C target bucket.
-The seed, indirect-TRV mapping, multi-TRV and valve-split figures
-further down ran an earlier weighting of valve moves (43 against 400,
+The seed, indirect-TRV mapping and valve-split figures further
+down ran an earlier weighting of valve moves (43 against 400,
 growing with the square of the sensor threshold rather than with the
 threshold); the matrix above rose by 0.017 with the present one.
 `mpc_v2+large_room` runs the `Large` room size, 720 min.
@@ -448,14 +448,13 @@ What it tests: does the controller's output shape *survive* radiators
 that answer it differently? Overall mean over the 26 training rooms
 with its 95 % interval, and the mean over the 15 never-trained holdout
 rooms (`--rooms holdout-clean`). MPC v2 runs as production runs a group,
-on the room model of its room size without an applied valve. The MPC v2
-rows ran an earlier weighting of valve moves (43, growing with the
-square of the sensor threshold).
+on the room model of its room size without an applied valve. The
+`mpc_v2+large_room` row ran in the training rooms only.
 
 | controller | symmetric [95 %] | asymmetric | heterogeneous | never-trained holdout, symmetric |
 |---|---|---|---|---|
-| `mpc_v2` | 0.826 [0.783, 0.871] | 0.827 | 0.832 | 0.826 |
-| `mpc_v2+large_room` | 0.809 [0.763, 0.859] | 0.811 | 0.809 | 0.800 |
+| `mpc_v2` | 0.842 [0.797, 0.888] | 0.843 | 0.848 | 0.840 |
+| `mpc_v2+large_room` | 0.824 [0.778, 0.874] | 0.825 | 0.829 | – |
 | `pid` | 0.776 [0.709, 0.846] | 0.776 | 0.780 | 0.764 |
 | `tpi` | 0.743 [0.711, 0.775] | 0.744 | 0.763 | 0.748 |
 | `heating_power` | 0.723 [0.689, 0.757] | 0.724 | 0.731 | 0.744 |
@@ -465,13 +464,13 @@ square of the sensor threshold).
 | `bangbang` | 0.594 [0.504, 0.687] | 0.593 | 0.606 | 0.601 |
 
 In the symmetric and asymmetric layouts every controller scores within
-0.004 of its single-TRV score. MPC v2 is ahead of PID in every layout
-(symmetric: +0.050 [+0.008, +0.099]; `heterogeneous`: +0.051 [+0.008,
-+0.103]) and ahead of TPI (symmetric: +0.083 [+0.051, +0.117]); PID
-against TPI cannot be told apart. In the never-trained holdout rooms MPC v2 stays ahead of TPI (symmetric:
-+0.078 [+0.033, +0.141]); against PID its interval reaches zero there
-(+0.062 [−0.003, +0.133]). `Large` scores below
-`Auto` in every layout (symmetric: −0.017 [−0.031, −0.006]). Per dimension PID and TPI cannot
+0.005 of its single-TRV score. MPC v2 is ahead of PID in every layout
+(symmetric: +0.066 [+0.023, +0.118]; `heterogeneous`: +0.068 [+0.023,
++0.123]) and ahead of TPI (symmetric: +0.099 [+0.065, +0.134]); PID
+against TPI cannot be told apart. In the never-trained holdout rooms MPC
+v2 stays ahead of TPI (symmetric: +0.093 [+0.052, +0.151]) and of PID
+(symmetric: +0.077 [+0.005, +0.154]). `Large` scores below `Auto` in
+every layout (symmetric: −0.018 [−0.033, −0.007]). Per dimension PID and TPI cannot
 be told apart in actuator either (symmetric: +0.053 [−0.006, +0.116]).
 The deadband of `heterogeneous` helps TPI most (+0.020 against
 `symmetric`) and costs `default` most (−0.019).
