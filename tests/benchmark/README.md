@@ -108,11 +108,10 @@ The `mpc_v2` row runs MPC v2 as it ships on `Auto`, through the
 integration's own functions (`adapters/mpc_v2_production_adapter.py`,
 DESIGN.md §2): the room model of the `Medium` room size, a room time
 constant of 480 min, and one controller state per 0.5 °C target bucket.
-The seed, indirect-TRV mapping and valve-split figures further down ran
-an earlier weighting of valve moves (43 against 400, growing with the
-square of the sensor threshold rather than with the threshold) and the
-same model without the target buckets; the matrix above moved by
-+0.017 with that weighting.
+The seed, indirect-TRV mapping, multi-TRV and valve-split figures
+further down ran an earlier weighting of valve moves (43 against 400,
+growing with the square of the sensor threshold rather than with the
+threshold); the matrix above rose by 0.017 with the present one.
 `mpc_v2+large_room` runs the `Large` room size, 720 min.
 A `*+indirect_trv` row is the
 mean over the four vendor presets (see
@@ -449,7 +448,9 @@ What it tests: does the controller's output shape *survive* radiators
 that answer it differently? Overall mean over the 26 training rooms
 with its 95 % interval, and the mean over the 15 never-trained holdout
 rooms (`--rooms holdout-clean`). MPC v2 runs as production runs a group,
-on the room model of its room size without an applied valve.
+on the room model of its room size without an applied valve. The MPC v2
+rows ran an earlier weighting of valve moves (43, growing with the
+square of the sensor threshold).
 
 | controller | symmetric [95 %] | asymmetric | heterogeneous | never-trained holdout, symmetric |
 |---|---|---|---|---|
