@@ -14,6 +14,7 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
+import math
 from typing import TYPE_CHECKING, Literal
 
 from homeassistant.components.climate.const import HVACAction, HVACMode
@@ -38,6 +39,7 @@ from custom_components.better_thermostat.utils.helpers import (
     SETPOINT_MATCH_TOLERANCE,
     configured_calibration_output,
     device_offers_mode,
+    round_by_step,
 )
 
 if TYPE_CHECKING:
@@ -847,6 +849,42 @@ class Trv:
         self.held_ceiling = HeldCeiling(published=self.max_temp, held=held)
         self.remember_setpoint_held(held)
         return True
+
+    def lower_setpoint_ceiling(self, refused: float, step: float) -> float | None:
+        """Record a ceiling one step below a setpoint the device refused.
+
+        A device can publish a maximum above its own active limit (for
+        example Zigbee2MQTT publishing ``max_temp: 35`` while the TRV
+        enforces a lower ``max_heat_setpoint_limit``). Lowering the ceiling
+        by one step lets subsequent attempts walk down to the highest
+        setpoint the device accepts instead of repeating the refused value.
+        The ceiling stays tied to the current ``max_temp`` until the device
+        publishes a new maximum or reports holding a higher setpoint.
+
+        Parameters
+        ----------
+        refused : float
+            the setpoint in °C the device refused as out of range
+        step : float
+            the device's setpoint step in °C
+
+        Returns
+        -------
+        float | None
+            the lowered ceiling in °C, or ``None`` when ``refused`` is
+            already at or below ``min_temp`` or ``step`` is not positive
+        """
+        if not math.isfinite(refused) or not math.isfinite(step) or step <= 0:
+            return None
+        if self.min_temp is None or refused <= self.min_temp + SETPOINT_MATCH_TOLERANCE:
+            return None
+        lowered = max(self.min_temp, round_by_step(refused - step, step))
+        if lowered >= refused - SETPOINT_MATCH_TOLERANCE:
+            return None
+        if lowered >= self.setpoint_ceiling - SETPOINT_MATCH_TOLERANCE:
+            return None
+        self.held_ceiling = HeldCeiling(published=self.max_temp, held=lowered)
+        return lowered
 
     def lift_setpoint_ceiling(self, held: float) -> None:
         """Drop the learned ceiling once the device holds a setpoint above it.
