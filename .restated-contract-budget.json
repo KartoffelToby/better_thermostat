@@ -17,7 +17,6 @@
   "tests/unit/mpc_v2/test_compute_mpc_v2.py": 3,
   "tests/unit/mpc_v2/test_dob.py": 1,
   "tests/unit/mpc_v2/test_kalman.py": 1,
-  "tests/unit/mpc_v2/test_smith.py": 2,
   "tests/unit/test_adapter_write_contract.py": 2,
   "tests/unit/test_calibration_cooling_gates.py": 1,
   "tests/unit/test_climate_baseline.py": 4,
