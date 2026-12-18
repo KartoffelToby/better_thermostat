@@ -707,17 +707,19 @@ rooms, MPC v2 and PID score:
 
 | Edge case | `mpc_v2` | `pid` | `mpc_v2 − pid` |
 |---|---|---|---|
-| none | 0.846 | 0.779 | +0.067 [+0.023, +0.119] |
-| dead time 120 s | 0.832 | 0.756 | +0.076 [+0.030, +0.132] |
-| dead time 300 s | 0.805 | 0.732 | +0.073 [+0.028, +0.126] |
-| dead time 1200 s | 0.645 | 0.641 | +0.004 [−0.045, +0.049] |
-| radiator ×0.5 | 0.915 | 0.904 | +0.011 [−0.001, +0.027] |
-| radiator ×2 | 0.757 | 0.582 | +0.175 [+0.111, +0.241] |
-| radiator ×4 | 0.626 | 0.444 | +0.182 [+0.122, +0.243] |
-| quick-opening valve | 0.795 | 0.734 | +0.061 [+0.026, +0.103] |
+| none | 0.846 | 0.779 | +0.067 [+0.017, +0.126] |
+| dead time 120 s | 0.841 | 0.756 | +0.085 [+0.029, +0.154] |
+| dead time 300 s | 0.830 | 0.732 | +0.098 [+0.039, +0.171] |
+| dead time 1200 s | 0.706 | 0.641 | +0.065 [+0.019, +0.112] |
+| radiator ×0.5 | 0.910 | 0.904 | +0.006 [−0.006, +0.020] |
+| radiator ×2 | 0.790 | 0.582 | +0.208 [+0.133, +0.285] |
+| radiator ×4 | 0.677 | 0.444 | +0.232 [+0.161, +0.304] |
+| quick-opening valve | 0.806 | 0.734 | +0.072 [+0.030, +0.121] |
 
-A long dead time costs MPC v2 its lead; an oversized radiator costs PID
-far more than MPC v2. An undersized radiator raises both scores: the
+MPC v2 assumes a valve dead time of 300 s
+(`ASSUMED_VALVE_DEAD_TIME_S`) and predicts over the commands still in
+flight; a long dead time still costs it, and costs PID as much. An
+oversized radiator costs PID far more than MPC v2. An undersized radiator raises both scores: the
 valve stands open longer, and the reference cannot do better either.
 
 ### Limitations
