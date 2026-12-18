@@ -29,6 +29,9 @@ from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
 from custom_components.better_thermostat.utils.calibration.mpc_v2.controller import (
     MIN_STEP_DT_S,
 )
+from custom_components.better_thermostat.utils.calibration.mpc_v2.params import (
+    ASSUMED_VALVE_DEAD_TIME_S,
+)
 from custom_components.better_thermostat.utils.calibration.mpc_v2.state import (
     _plant_signature_of,
 )
@@ -319,8 +322,17 @@ def test_make_plant_prior_returns_an_independent_preset_copy() -> None:
 
 
 def test_make_plant_prior_auto_preset_has_no_static_entry() -> None:
-    """The AUTO preset yields the PlantParams defaults."""
-    assert make_plant_prior(preset=MpcV2PlantPreset.AUTO) == PlantParams()
+    """The AUTO preset yields the defaults with the assumed valve dead time."""
+    assert make_plant_prior(preset=MpcV2PlantPreset.AUTO) == PlantParams(
+        valve_command_delay_s=ASSUMED_VALVE_DEAD_TIME_S
+    )
+
+
+@pytest.mark.parametrize("preset", list(MpcV2PlantPreset))
+def test_every_plant_prior_assumes_the_valve_dead_time(
+    preset: MpcV2PlantPreset,
+) -> None:
+    assert make_plant_prior(preset).valve_command_delay_s == ASSUMED_VALVE_DEAD_TIME_S
 
 
 def test_plant_signature_change_rebuilds_controller(caplog) -> None:
