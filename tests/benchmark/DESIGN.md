@@ -689,7 +689,9 @@ says "oracle", it means that reference:
   | 5 % | 0.699 | 0.616 | 0.683 | 0.753 | 0.718 |
   | 10 % | 0.691 | 0.601 | 0.682 | 0.768 | 0.742 |
 
-  (Training rooms, balanced; the other modes do not change.) `default`
+  (Training rooms, balanced; the other modes do not change. The
+  `mpc_v2+indirect_trv` column ran an earlier weighting of valve moves;
+  at 5 % the shipped one scores 0.773.) `default`
   moves by 0.031 between 2 and 5 %: at 2 % it ranks behind
   `mpc+indirect_trv` and `aggressive`, at 5 % ahead of both, and its
   motor starts fall from 94 to 26 a day. `no_calibration`

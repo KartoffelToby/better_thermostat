@@ -42,7 +42,7 @@
   "tests/unit/test_mpc_regime_change.py": 1,
   "tests/unit/test_pid.py": 1,
   "tests/unit/test_reconciler.py": 5,
-  "tests/unit/test_state_manager.py": 6,
+  "tests/unit/test_state_manager.py": 4,
   "tests/unit/test_temperature_events.py": 2,
   "tests/unit/test_thermal_learning.py": 1,
   "tests/unit/test_tpi.py": 1,

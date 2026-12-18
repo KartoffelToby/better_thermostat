@@ -264,8 +264,10 @@ def _assert_recovery_without_overshoot(
     """Check the recovery that follows ``event_end_h``.
 
     A reachable setpoint is recovered with the room climbing through
-    distinct temperatures for the first two hours, and never more than
-    ``OVERSHOOT_BOUND_K`` above the setpoint afterwards. An unreachable one
+    distinct temperatures for the first two hours, never more than
+    ``OVERSHOOT_BOUND_K`` above the setpoint afterwards, and back on the
+    setpoint, within ``MEAN_ERROR_BOUND_K`` on average, from
+    ``SETTLED_FROM_H`` on. An unreachable one
     leaves nothing to overshoot: the valve reaches its rail within the rate
     limit and stays there.
     """
@@ -282,6 +284,12 @@ def _assert_recovery_without_overshoot(
     assert len({round(trace.room[i], 2) for i in recovery}) >= len(recovery) // 2
     assert overshoot <= OVERSHOOT_BOUND_K, (
         f"overshoot {overshoot:+.3f} K, valve up to {max(valves)} %"
+    )
+    settled_error = float(
+        np.mean([trace.room[i] - SETPOINT for i in trace.indices_from(SETTLED_FROM_H)])
+    )
+    assert abs(settled_error) <= MEAN_ERROR_BOUND_K, (
+        f"mean settled error {settled_error:+.3f} K after the recovery"
     )
 
 
