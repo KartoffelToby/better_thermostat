@@ -9,9 +9,9 @@ import pytest
 
 from custom_components.better_thermostat.utils.calibration.mpc_v2 import MpcV2Input
 from tests.benchmark import multi_zone_runner
-from tests.benchmark.adapters import mpc_v2_adapter
+from tests.benchmark.adapters import mpc_v2_production_adapter
 from tests.benchmark.adapters.base import BenchmarkContext
-from tests.benchmark.adapters.mpc_v2_adapter import MpcV2Adapter
+from tests.benchmark.adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
 from tests.benchmark.multi_trv_plant import (
     MultiTrvPlant,
     MultiTrvPlantParams,
@@ -637,7 +637,7 @@ def test_a_sweep_needs_at_least_one_room(rooms, capsys):
 
 @pytest.mark.parametrize(
     ("adapter", "expected"),
-    [(CONTROLLER_FACTORIES["mpc_v2"], None), (MpcV2Adapter, 37.0)],
+    [(CONTROLLER_FACTORIES["mpc_v2"], None), (MpcV2ProductionAdapter, 37.0)],
 )
 def test_mpc_v2_gets_no_applied_valve_in_a_multi_trv_room(
     adapter, expected, monkeypatch
@@ -647,13 +647,13 @@ def test_mpc_v2_gets_no_applied_valve_in_a_multi_trv_room(
     A single-TRV adapter still feeds back the valve the plant received.
     """
     seen: list[MpcV2Input] = []
-    compute = mpc_v2_adapter.compute_mpc_v2
+    compute = mpc_v2_production_adapter.compute_mpc_v2
 
     def _recording(inp, params, *, state, now):
         seen.append(inp)
         return compute(inp, params, state=state, now=now)
 
-    monkeypatch.setattr(mpc_v2_adapter, "compute_mpc_v2", _recording)
+    monkeypatch.setattr(mpc_v2_production_adapter, "compute_mpc_v2", _recording)
 
     adapter().step(
         BenchmarkContext(

@@ -12,7 +12,7 @@ from tests.benchmark.adapters.base import (
     BenchmarkOutput,
     ControllerFamily,
 )
-from tests.benchmark.adapters.mpc_v2_adapter import MpcV2Adapter
+from tests.benchmark.adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
 from tests.benchmark.multi_trv_plant import (
     MultiTrvPlant,
     MultiTrvPlantParams,
@@ -173,7 +173,7 @@ def test_the_heating_curve_moves_the_flow_within_its_range() -> None:
     assert max(flows) - min(flows) > 5.0
 
 
-def _plant_water_temperature(adapter: MpcV2Adapter, nominal: float) -> float:
+def _plant_water_temperature(adapter: MpcV2ProductionAdapter, nominal: float) -> float:
     ctx = BenchmarkContext(
         t=0.0,
         dt=30.0,
@@ -185,20 +185,20 @@ def _plant_water_temperature(adapter: MpcV2Adapter, nominal: float) -> float:
         nominal_flow_temperature=nominal,
     )
     adapter.step(ctx)
-    controller = adapter._state.controller
+    controller = adapter.controller_for(21.0)
     assert controller is not None
     return controller.plant_coarse.params.T_water
 
 
 def test_the_configured_variant_runs_on_the_nominal_flow_temperature() -> None:
     """``configure_flow_temperature`` hands the controller the nominal value."""
-    configured = MpcV2Adapter(configure_flow_temperature=True)
+    configured = MpcV2ProductionAdapter(configure_flow_temperature=True)
     assert configured.name == "mpc_v2+flow_temperature"
     assert _plant_water_temperature(configured, 35.0) == 35.0
 
 
 def test_the_default_variant_keeps_the_prior_flow_temperature() -> None:
     """Without the option the controller keeps the default prior."""
-    default = MpcV2Adapter()
+    default = MpcV2ProductionAdapter()
     assert default.name == "mpc_v2"
     assert _plant_water_temperature(default, 35.0) == 65.0

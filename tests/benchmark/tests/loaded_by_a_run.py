@@ -122,6 +122,7 @@ def main() -> None:
     sys.meta_path.insert(0, _OutsideTheKey({Path(name) for name in request["key"]}))
     sys.path.insert(0, str(REPO_ROOT))
     from tests.benchmark import runner
+    from tests.benchmark.edge_cases import EdgeCase
 
     executed: set[Path] = set()
     monitoring = sys.monitoring
@@ -138,6 +139,7 @@ def main() -> None:
     monitoring.set_events(tool, monitoring.events.PY_START)
     for fields in request["cells"]:
         fields["sensor_overrides"] = tuple(map(tuple, fields["sensor_overrides"]))
+        fields["edge_case"] = EdgeCase(**fields["edge_case"])
         runner._run_cell(runner._Cell(**fields))
     monitoring.set_events(tool, 0)
     monitoring.free_tool_id(tool)

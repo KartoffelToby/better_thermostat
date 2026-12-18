@@ -29,6 +29,7 @@ class ActuatorProfile(StrEnum):
     THRESHOLD = "threshold"
     QUADRATIC = "quadratic"
     EQUAL_PERCENTAGE = "equal_percentage"
+    QUICK_OPENING = "quick_opening"
 
 
 @dataclass
@@ -42,6 +43,12 @@ class ActuatorParams:
     # Exponent for equal-percentage profile; ignored by other profiles.
     # Typical values for residential TRVs: 2.5 - 4.0.
     equal_percentage_exponent: float = 3.0
+    # Exponent n of the quick-opening profile, flow = 1 - (1 - x)^n;
+    # ignored by other profiles. A thermostatic radiator valve passes most
+    # of its flow in the first fifth of its lift: Oventrop's type A insert
+    # gives 37 / 54 / 70 % of kvs at 0.22 / 0.33 / 0.44 mm (1 / 1.5 / 2 K
+    # on a 0.22 mm/K head) of a 2 mm stroke, which n = 4 to 5 fits.
+    quick_opening_exponent: float = 4.0
     # Generic deadband: commands strictly below this percent produce zero
     # flow regardless of the profile. Distinct from ``dead_zone_percent``,
     # which only applies inside the THRESHOLD profile.
@@ -63,6 +70,7 @@ class ActuatorParams:
             "hysteresis_percent",
             "quantize_percent",
             "equal_percentage_exponent",
+            "quick_opening_exponent",
             "deadband_percent",
         ):
             value = getattr(self, name)
@@ -91,6 +99,11 @@ class ActuatorParams:
             raise ValueError(
                 "ActuatorParams equal_percentage_exponent must be >= 1, got "
                 f"{self.equal_percentage_exponent}"
+            )
+        if self.quick_opening_exponent < 1.0:
+            raise ValueError(
+                "ActuatorParams quick_opening_exponent must be >= 1, got "
+                f"{self.quick_opening_exponent}"
             )
 
 
@@ -122,6 +135,11 @@ class Actuator:
             return 100.0 * flow**0.5
         if p.profile == ActuatorProfile.EQUAL_PERCENTAGE:
             return 100.0 * flow ** (1.0 / p.equal_percentage_exponent)
+        if p.profile == ActuatorProfile.QUICK_OPENING:
+            if flow >= 1.0:
+                return 100.0
+            # expm1/log1p keep a steep curve from cancelling to zero.
+            return -100.0 * math.expm1(math.log1p(-flow) / p.quick_opening_exponent)
         return 100.0 * flow
 
     def apply(self, command_percent: float) -> float:
@@ -180,6 +198,13 @@ class Actuator:
             # (modified power-law approximation, exponent >= 1 enforced
             # at construction).
             flow = (percent / 100.0) ** p.equal_percentage_exponent
+        elif p.profile == ActuatorProfile.QUICK_OPENING:
+            opening = percent / 100.0
+            flow = (
+                1.0
+                if opening >= 1.0
+                else -math.expm1(p.quick_opening_exponent * math.log1p(-opening))
+            )
         else:  # LINEAR
             flow = percent / 100.0
 

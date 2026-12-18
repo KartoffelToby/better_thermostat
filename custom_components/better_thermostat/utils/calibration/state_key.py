@@ -149,8 +149,7 @@ class StateKey:
         Entity ids hold no colon but a dot between domain and object id,
         so the parts are read from the right. A key ending in a bucket tag
         is a bucket key; a key ending in a dotted segment is a PID loop
-        key. A key of any other shape, such as the shared
-        ``<unique_id>:reid``, is not a state key of a thermostat.
+        key. A key of any other shape is not a state key of a thermostat.
 
         Parameters
         ----------

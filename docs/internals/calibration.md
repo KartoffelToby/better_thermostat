@@ -11,8 +11,9 @@ through one of three **channels** depending on what the device supports:
 
 - **Direct valve** — when `Calibration type` is `DIRECT_VALVE_BASED`, the
   device exposes a writable valve channel, and the configured mode is in
-  `VALVE_CALIBRATION_MODES` (or `Boost` is active), Better Thermostat writes
-  the `0–100 %` valve opening (capped by `Valve Max Opening`) directly.
+  `VALVE_CALIBRATION_MODES`, Better Thermostat writes the `0–100 %` valve
+  opening (capped by `Valve Max Opening`) directly; `Boost` holds it at that
+  cap.
 - **Local offset** — the device exposes a calibration entity; Better
   Thermostat writes an offset so the TRV's internal reading matches the
   room sensor.
@@ -106,9 +107,7 @@ paused controller keeps actuating on the values it holds:
 - MPC skips adaptation, forced loss calibration and dead-zone, profile
   and performance-curve evidence, and restarts its learning interval
   every cycle,
-- MPC v2 holds the disturbance estimate and the error integral, records
-  one paused sample per pause that cuts the re-identification buffer,
-  starts no fit and discards one that completes during the pause.
+- MPC v2 holds the disturbance estimate and the error integral.
 
 State estimates (the EMA, the slope, the MPC virtual temperature, the
 MPC v2 observer, the PID measurement chain) keep tracking the room, so
@@ -119,7 +118,7 @@ The *Release devices* switch holds the learners through the same flag.
 or any TRV is released on its own, and turns off at the end of the first
 control cycle after all of them have ended. For a release that is the cycle the take-back requests, the
 one that writes the devices once, so neither PID, MPC nor MPC v2 learns
-over the released time and the re-identification buffer is cut there.
+over the released time.
 `learning_paused` stays the pause switch's own state; a release does not
 set it.
 

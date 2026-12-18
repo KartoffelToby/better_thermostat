@@ -162,7 +162,6 @@ ATTR_MPC_V2_COUPLING: Final = "mpc_v2_radiator_room_coupling"
 ATTR_MPC_V2_DISTURBANCE: Final = "mpc_v2_disturbance_kelvin_per_min"
 ATTR_MPC_V2_TAU_ROOM: Final = "mpc_v2_tau_room_minutes"
 ATTR_MPC_V2_GROUP_VALVE: Final = "mpc_v2_group_valve_percent"
-ATTR_MPC_V2_REID_TAU_ROOM: Final = "mpc_v2_reid_tau_room_minutes"
 
 # DEPRECATED, remove in 3.0: state attributes under the names 1.9 published,
 # keyed by the current name. The entity publishes each value under
