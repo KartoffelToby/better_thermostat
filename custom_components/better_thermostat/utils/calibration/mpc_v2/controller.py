@@ -421,8 +421,11 @@ class MpcV2Controller:
         if self._next_mpc_t_s is not None and t_s < self._next_mpc_t_s:
             return self._command_u, self._diagnostics()
 
-        # The QP holds its first move for a whole coarse step, so the state
-        # it plans from lies the dead time rounded up to whole steps ahead.
+        # The window is the dead time rounded up to whole QP steps. Beyond the
+        # dead time it replays commands the radiator already received, which
+        # leads the plan by up to one step. Against the exact window the lead
+        # costs nothing on the benchmark and gains where the real dead time
+        # exceeds the assumed one.
         window_s = (
             math.ceil(dead_time_s / self.plant_coarse.dt_s) * self.plant_coarse.dt_s
             if dead_time_s > 0.0
@@ -513,11 +516,17 @@ class MpcV2Controller:
         step, the plan is due now and starts without a preceding control
         interval. The stamp of the last plan needs no reset: the interval
         measured from it is floored at zero and the plan replaces it. The
-        estimates, the error integral and the command history are kept.
+        estimates and the error integral are kept. The command history
+        shrinks to the command the valve holds, stamped now, so no command
+        counts twice when the commands in flight are replayed.
         """
         if self._last_t_s is not None and self._last_t_s - t_s >= MIN_STEP_DT_S:
             self._last_t_s = None
             self._next_mpc_t_s = None
+            self._u_history.clear()
+            self._u_times.clear()
+            self._u_history.append(self._last_u)
+            self._u_times.append(t_s)
 
     def export_snapshot(self) -> ControllerSnapshot:
         """Return a typed snapshot of the controller state for persistence."""

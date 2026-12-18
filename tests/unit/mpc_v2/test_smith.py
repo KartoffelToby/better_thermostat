@@ -117,7 +117,7 @@ def test_a_snapshot_without_command_times_spaces_them_one_step_apart() -> None:
 def test_a_plan_predicts_the_dead_time_rounded_up_to_whole_steps(
     dead_time_s: float, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The QP holds its first move for a whole coarse step, so the window does too."""
+    """The replay window is the dead time rounded up to whole QP steps."""
     controller = _controller(dead_time_s)
     windows: list[float] = []
 
@@ -159,3 +159,19 @@ def test_an_empty_interval_observes_the_last_command() -> None:
     controller._last_u = 0.6
 
     assert controller._mean_input_at_radiator(300.0, 300.0, 120.0) == 0.6
+
+
+def test_a_clock_step_back_keeps_the_commands_in_flight_apart() -> None:
+    """After the clock steps back, no command counts twice over the replay window."""
+    controller = _controller(300.0)
+    controller.step(t_s=1_000.0, T_room=20.0, T_target=21.0, T_outdoor=5.0)
+    controller.step(t_s=1_300.0, T_room=20.1, T_target=21.0, T_outdoor=5.0)
+    held_u = controller._last_u
+
+    controller.step(t_s=0.0, T_room=20.2, T_target=21.0, T_outdoor=5.0)
+
+    assert all(t_s <= 0.0 for t_s in controller._u_times)
+    assert len(controller._u_times) == len(controller._u_history)
+    segments = controller._commands_between(-288.0, 288.0)
+    assert sum(duration for duration, _ in segments) == pytest.approx(576.0)
+    assert segments[0] == (pytest.approx(288.0), pytest.approx(held_u))
