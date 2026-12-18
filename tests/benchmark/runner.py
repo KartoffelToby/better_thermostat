@@ -58,6 +58,7 @@ from .adapters.pid_adapter import PidAdapter
 from .adapters.tpi_adapter import TpiAdapter
 from .bootstrap import ClusteredBootstrap
 from .cell_cache import DEFAULT_CACHE_DIR, CellCache, cache_from_env, code_fingerprint
+from .edge_cases import EdgeCase
 from .input_stage import RoomTemperatureInput
 from .metrics import MetricValues, TimeSeries, compute_metrics
 from .multi_trv_plant import TRV_LAYOUTS
@@ -1157,6 +1158,7 @@ class _Cell:
     equal-percentage actuator of ``--plant-sweep``. ``layout`` names a
     ``multi_trv_plant.TRV_LAYOUTS`` entry that splits the room's radiator
     over a group of TRVs, or is ``None`` for the room's single radiator.
+    ``edge_case`` lays an edge case over the plant and valve the cell runs on.
     """
 
     controller: str
@@ -1168,6 +1170,7 @@ class _Cell:
     step_s: float
     learned_sensor: bool
     layout: str | None = None
+    edge_case: EdgeCase = EdgeCase()
 
 
 def _cell_scenario(cell: _Cell) -> ScenarioConfig:
@@ -1186,11 +1189,30 @@ def _cell_scenario(cell: _Cell) -> ScenarioConfig:
     return realised(scenario, cell.realisation)
 
 
-def _run_cell(cell: _Cell) -> ScenarioResult:
-    """Run one cell; module level so a worker process can run it."""
+def _cell_setup(cell: _Cell) -> tuple[ScenarioConfig, PlantParams, PlantParams | None]:
+    """Return the scenario a cell runs, its plant, and the plant that replaces the scenario's.
+
+    The last is ``None`` where the cell runs the scenario's own plant as
+    it is.
+    """
     scenario = _cell_scenario(cell)
     plant_override = None if cell.plant is None else plant_named(cell.plant)
     plant = plant_override if plant_override is not None else scenario.plant
+    if not cell.edge_case.is_neutral:
+        # The room's valve is found by its plant, so it is fixed before the
+        # edge case changes the plant.
+        scenario = cell.edge_case.scenario(
+            replace(
+                scenario, actuator_params=scenario.actuator_params or valve_of(plant)
+            )
+        )
+        plant = plant_override = cell.edge_case.plant(plant)
+    return scenario, plant, plant_override
+
+
+def _run_cell(cell: _Cell) -> ScenarioResult:
+    """Run one cell; module level so a worker process can run it."""
+    scenario, plant, plant_override = _cell_setup(cell)
     if cell.layout is not None:
         from .multi_trv_runner import (
             group_in,
@@ -1358,6 +1380,7 @@ def _block_cell(
         step_s=args.step_s,
         learned_sensor=args.learned_sensor and not reference,
         layout=block.layout,
+        edge_case=args.edge_case,
     )
 
 
@@ -1538,6 +1561,35 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--dead-time-s",
+        type=float,
+        default=0.0,
+        metavar="S",
+        help=(
+            "Delay every valve command by S seconds on its way to the radiator, "
+            "in every plant the run uses, references included (default 0)."
+        ),
+    )
+    parser.add_argument(
+        "--radiator-scale",
+        type=float,
+        default=1.0,
+        metavar="F",
+        help=(
+            "Give every plant's radiator F times its heat output at the same "
+            "temperatures, references included: below 1 undersized, above 1 "
+            "oversized (default 1)."
+        ),
+    )
+    parser.add_argument(
+        "--quick-opening-valve",
+        action="store_true",
+        help=(
+            "Replace every valve with a quick-opening one, which passes most "
+            "of its flow in the first fifth of its lift, references included."
+        ),
+    )
+    parser.add_argument(
         "--learned-sensor",
         action="store_true",
         help=(
@@ -1625,6 +1677,18 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
     args.sensor_overrides = sensor_overrides
+    try:
+        args.edge_case = EdgeCase(
+            dead_time_s=args.dead_time_s,
+            radiator_scale=args.radiator_scale,
+            quick_opening_valve=args.quick_opening_valve,
+        )
+    except ValueError:
+        print(
+            "--dead-time-s must be finite and >= 0, --radiator-scale finite and > 0",
+            file=sys.stderr,
+        )
+        return 2
     if args.seeds > 1 and (args.plant or args.plant_sweep):
         print(
             "--seeds cannot be combined with --plant or --plant-sweep", file=sys.stderr
@@ -1725,6 +1789,8 @@ def main(argv: list[str] | None = None) -> int:
     for sr in scored:
         by_block[sr.block_label].append(sr)
 
+    if not args.edge_case.is_neutral:
+        print(f"[edge case on every plant: {args.edge_case.describe()}]")
     if args.plant_sweep:
         for label, items in by_block.items():
             print(f"\n[{label}]")
