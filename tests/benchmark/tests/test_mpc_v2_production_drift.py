@@ -3,7 +3,7 @@
 The production-path adapter calls the functions the climate entity and the
 calibration dispatch call, in the order they call them. These tests fail
 when production stops calling one of them, when the adapter stops calling
-the production object, or when the adapter's bucket keying, adoption or
+the production object, or when the adapter's bucket keying or
 persistence parts from what the state manager does. One test runs a day
 through the adapter and through the production learners and calibration
 side by side and holds every cycle of the two equal.
@@ -14,9 +14,8 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 import math
-import time
 from types import CodeType, ModuleType, SimpleNamespace
 from typing import Any, cast, override
 from unittest.mock import MagicMock
@@ -31,7 +30,6 @@ from custom_components.better_thermostat.core.fsm.control_mode import ControlMod
 from custom_components.better_thermostat.utils import hvac_action
 from custom_components.better_thermostat.utils.calibration import mpc, pid, state_key
 from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
-    MpcV2Params,
     MpcV2PlantPreset,
     PlantParams,
     compute,
@@ -40,12 +38,6 @@ from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
     params as params_module,
 )
 from custom_components.better_thermostat.utils.calibration.mpc_v2.io import MpcV2Output
-from custom_components.better_thermostat.utils.calibration.mpc_v2.reid import (
-    MpcV2ReidData,
-)
-from custom_components.better_thermostat.utils.calibration.mpc_v2_internals.plant import (
-    GAIN_HEATER_BOUNDS,
-)
 from custom_components.better_thermostat.utils.const import (
     CONF_CALIBRATION,
     CONF_MPC_V2_PLANT_PRESET,
@@ -58,14 +50,16 @@ from custom_components.better_thermostat.utils.thermal_learning import (
 )
 from tests.benchmark.adapters import mpc_v2_production_adapter as adapter_module
 from tests.benchmark.adapters.base import BenchmarkContext
-from tests.benchmark.adapters.indirect_trv import TADO_PARAMS, IndirectTrvAdapter
-from tests.benchmark.adapters.mpc_v2_production_adapter import (
-    LONG_RUNNING_HOST_SECONDS,
-    SCENARIO_EPOCH,
-    MpcV2ProductionAdapter,
-)
+from tests.benchmark.adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
 from tests.benchmark.runner import HOLDING_DAY_S, run_scenario, starts_holding
 from tests.benchmark.scenarios import S15_DAILY_CYCLE
+
+# The wall clock at scenario time 0 of the production twin.
+SCENARIO_EPOCH = datetime(2026, 1, 5, tzinfo=UTC)
+
+# How long the production twin's host has been running at scenario time 0,
+# in seconds.
+LONG_RUNNING_HOST_SECONDS = 7 * 86400.0
 
 
 def _names(code: CodeType) -> Iterator[str]:
@@ -108,19 +102,6 @@ _CALL_SITES = [
     pytest.param("bucket_tag_of", state_key, pid.build_bucket_key, id="bucket_tag_of"),
 ]
 
-# The re-identification steps the adapter runs with ``reid=True``; the
-# shipped balance calls none of them.
-_REID_STEPS = (
-    "build_reid_sample",
-    "claim_reid_fit",
-    "run_reid_fit",
-    "reid_result_from_outcome",
-    "reid_fits_flow",
-    "adopt_mpc_v2_reid",
-    "get_mpc_v2_reid",
-    "get_mpc_v2_reid_runtime",
-)
-
 # The chain production keys an MPC v2 state through: each caller and the
 # name it loads.
 _KEY_CHAIN = [
@@ -155,12 +136,6 @@ def test_the_balance_runs_in_the_order_of_the_adapter():
 
     adapter = list(_names(MpcV2ProductionAdapter._compute.__code__))
     assert adapter.index("make_plant_prior") < adapter.index("compute_mpc_v2")
-
-
-@pytest.mark.parametrize("step", _REID_STEPS)
-def test_the_shipped_balance_runs_no_reidentification(step):
-    """AUTO adopts nothing from a fit: the balance neither records, fits nor reads one."""
-    assert step not in _module_names(calibration)
 
 
 @pytest.mark.parametrize("learned", ["heat_loss_rate", "heating_power"])
@@ -198,7 +173,7 @@ def test_first_cycle_runs_on_the_shipped_cold_start_prior():
 
     expected = make_plant_prior(MpcV2PlantPreset.MEDIUM_ROOM).tau_room_min
     assert expected == 480.0
-    assert adapter.learning_trace()[0].tau_room_minutes == expected
+    assert adapter.plan_trace()[0].tau_room_minutes == expected
     assert out.diagnostics["tau_room_min"] == expected
 
 
@@ -218,43 +193,6 @@ def test_bucket_tag_matches_the_production_key(target):
     assert adapter_key.rsplit(":", 1)[1] == group_key.rsplit(":", 1)[1]
 
 
-def _reid_result() -> MpcV2ReidData:
-    return MpcV2ReidData(
-        tau_room_minutes=700.0,
-        gain_heater=3.0,
-        fitted_ts=1.0,
-        rmse_prior_kelvin=0.3,
-        rmse_fit_kelvin=0.1,
-        n_segments=3,
-    )
-
-
-def test_adoption_matches_the_state_manager():
-    """Adopting a fit leaves the same states as the state manager's adopt."""
-    adapter = MpcV2ProductionAdapter()
-    twin = MpcV2ProductionAdapter()
-    twin._unique_id = adapter._unique_id
-    schedule = [21.0] * 6 + [18.0] * 6
-    _run(adapter, schedule)
-    _run(twin, schedule)
-    assert len(adapter._live) == 2
-
-    manager = StateManager(MagicMock(), "adopt")
-    for key, live in twin._live.items():
-        manager.set_mpc_v2_live(key, live)
-    result = _reid_result()
-    manager.adopt_mpc_v2_reid(f"{adapter._unique_id}:reid", result)
-    adapter.adopt_reid(result)
-
-    assert adapter._live == {}
-    assert adapter._stored == manager.state.mpc_v2
-    params = MpcV2Params(plant=PlantParams(tau_room_min=700.0, gain_heater=3.0))
-    for key in adapter._stored:
-        assert export_mpc_v2_state(
-            adapter._live_state(key, params)
-        ) == export_mpc_v2_state(manager.get_mpc_v2_live(key, params))
-
-
 def test_a_setback_switches_bucket_and_the_comfort_bucket_resumes():
     """21 → 18 → 21 runs two states, and the 21 °C one carries on."""
     adapter = MpcV2ProductionAdapter()
@@ -270,75 +208,22 @@ def test_a_setback_switches_bucket_and_the_comfort_bucket_resumes():
     assert len(adapter._live) == 2
     assert adapter._live[comfort_key] is comfort
     assert comfort.last_compute_ts == 3600.0
-    assert {p.bucket_tag for p in adapter.learning_trace()} == {"t21.0", "t18.0"}
+    assert {p.bucket_tag for p in adapter.plan_trace()} == {"t21.0", "t18.0"}
 
 
 def test_a_restart_keeps_what_production_persists():
-    """With re-identification, export and reset keep the fit and the states, not the buffer."""
-    adapter = MpcV2ProductionAdapter(reid=True)
+    """Export and reset keep every bucket's state and resume from it."""
+    adapter = MpcV2ProductionAdapter()
     _run(adapter, [21.0] * 6 + [18.0] * 6)
-    adapter.adopt_reid(_reid_result())
-    adapter._reid_runtime.last_fit_attempt_ts = 123.0
-    assert adapter._reid_runtime.buffer.samples
-    stored_keys = set(adapter.export_state()["mpc_v2"])
+    exported = adapter.export_state()
+    stored_keys = set(exported["mpc_v2"])
+    assert len(stored_keys) == 2
 
-    adapter.reset(prior=adapter.export_state())
+    adapter.reset(prior=exported)
 
-    assert adapter._reid_result == _reid_result()
     assert set(adapter._stored) == stored_keys
     assert adapter._live == {}
-    assert adapter._reid_runtime.buffer.samples == []
-    assert adapter._reid_runtime.last_fit_attempt_ts == 0.0
-
-
-def test_a_day_runs_a_fit_and_adopts_it_in_time():
-    """With re-identification, a day with a setback cycle fits, adopts and stays cheap."""
-    adapter = MpcV2ProductionAdapter(reid=True)
-
-    started = time.perf_counter()
-    run_scenario(adapter, S15_DAILY_CYCLE)
-    elapsed = time.perf_counter() - started
-
-    trace = adapter.learning_trace()
-    statuses = [p.fit_status for p in trace if p.fit_status is not None]
-    assert "accepted" in statuses
-    assert trace[0].tau_room_minutes == 480.0
-    assert trace[-1].tau_room_minutes != trace[0].tau_room_minutes
-    assert elapsed < 3.0
-
-
-def test_a_fit_from_the_start_prior_lands_near_the_room():
-    """A re-identified fit lands within a factor of two of S15's room.
-
-    The first fit runs while the room is on the Medium prior, which is also
-    the bar the fit has to beat.
-    """
-    adapter = MpcV2ProductionAdapter(reid=True)
-
-    run_scenario(adapter, S15_DAILY_CYCLE)
-
-    room = S15_DAILY_CYCLE.plant
-    adopted = {
-        (p.tau_room_minutes, p.gain_heater)
-        for p in adapter.learning_trace()
-        if p.tau_room_minutes != 480.0
-    }
-    assert adopted
-    for tau, gain in adopted:
-        assert room.tau_room_min / 2.0 <= tau <= 2.0 * room.tau_room_min
-        assert gain > GAIN_HEATER_BOUNDS[0]
-
-
-def test_behind_a_setpoint_a_reported_position_feeds_the_samples():
-    """An indirect TRV that reports its position records re-ID samples."""
-    reported = replace(TADO_PARAMS, reports_valve_position=True)
-    for params, expected in ((TADO_PARAMS, False), (reported, True)):
-        wrapper = cast(Any, MpcV2ProductionAdapter.behind_setpoint(params))
-        assert isinstance(wrapper, IndirectTrvAdapter)
-        inner = wrapper.inner
-        assert isinstance(inner, MpcV2ProductionAdapter)
-        assert inner._direct_valve is False
-        assert inner._valve_position_reported is expected
+    assert adapter.export_state() == exported
 
 
 class _DoneFuture:
@@ -528,14 +413,12 @@ def _check_cycle(adapter: _TwinnedAdapter, ctx: BenchmarkContext) -> None:
     production = adapter.production
     manager = production.state_mgr
     cycle = adapter.cycles[-1]
-    trace = adapter.learning_trace()[-1]
+    trace = adapter.plan_trace()[-1]
 
     assert production.plant_prior is not None
     assert production.plant_prior.tau_room_min == trace.tau_room_minutes, ctx.t
     assert production.plant_prior.gain_heater == trace.gain_heater, ctx.t
     assert _production_states(manager) == _states_of(adapter), ctx.t
-    assert manager.state.mpc_v2_reid == {}, ctx.t
-    assert adapter._reid_runtime.buffer.samples == [], ctx.t
 
     if cycle.adapter_out.diagnostics.get("early_exit"):
         assert cycle.production_out is None, ctx.t
@@ -570,13 +453,11 @@ def _run_twinned(monkeypatch, preset: MpcV2PlantPreset) -> _TwinnedAdapter:
     "preset", [MpcV2PlantPreset.MEDIUM_ROOM, MpcV2PlantPreset.LARGE_ROOM]
 )
 def test_a_room_size_row_runs_what_production_runs(monkeypatch, preset):
-    """On a room size the adapter keeps production's prior and records no sample."""
+    """On a room size the adapter keeps production's prior."""
     adapter = _run_twinned(monkeypatch, preset)
 
     expected = make_plant_prior(preset=preset).tau_room_min
-    assert {p.tau_room_minutes for p in adapter.learning_trace()} == {expected}
-    assert adapter._reid_runtime.buffer.samples == []
-    assert adapter.reid_attempts() == []
+    assert {p.tau_room_minutes for p in adapter.plan_trace()} == {expected}
 
 
 def test_the_adapter_runs_what_production_runs(monkeypatch):
@@ -585,15 +466,13 @@ def test_the_adapter_runs_what_production_runs(monkeypatch):
     Every cycle of a daily cycle with two open windows runs once through the
     adapter and once through the production learners and
     ``_compute_mpc_v2_balance``; the plant prior, every bucket's controller
-    state and the valve command agree on each cycle, and neither side
-    records or adopts a re-identification.
+    state and the valve command agree on each cycle.
     """
     adapter = _run_twinned(monkeypatch, MpcV2PlantPreset.AUTO)
 
     assert starts_holding(S15_DAILY_CYCLE)
     assert adapter.window_cycles > 0
-    trace = adapter.learning_trace()
+    trace = adapter.plan_trace()
     assert {p.tau_room_minutes for p in trace} == {480.0}
     assert len({p.bucket_tag for p in trace}) >= 3
     assert any(c.production_out is None for c in adapter.cycles)
-    assert adapter._reid_result is None

@@ -573,6 +573,9 @@ says "oracle", it means that reference:
   | 0.25 K | 0.787 | 0.729 | 0.673 | 0.606 | 0.670 | 0.666 | 0.649 | 0.527 |
   | 1 K | 0.860 | 0.818 | 0.806 | 0.646 | 0.753 | 0.763 | 0.797 | 0.656 |
 
+  The `mpc_v2` column ran an earlier weighting of valve moves, which
+  scores 0.829 at 0.5 K; the shipped one scores 0.846 there.
+
   Moving discomfort's threshold alone, with settling's held at 0.5 K,
   changes these scores by at most 0.010 and no pair's order. It moves the controllers
   that leave the room cold: at 0.25 K `default` comes within 0.003 of
@@ -622,6 +625,9 @@ says "oracle", it means that reference:
   | 1 % | 0.831 | 0.780 | 0.751 | 0.745 | 0.722 | 0.720 | 0.700 | 0.590 |
   | 2 % | 0.829 | 0.779 | 0.753 | 0.744 | 0.723 | 0.723 | 0.699 | 0.597 |
   | 5 % | 0.823 | 0.777 | 0.756 | 0.740 | 0.724 | 0.726 | 0.698 | 0.610 |
+
+  The two `mpc_v2` columns ran an earlier weighting of valve moves; at
+  2 % the shipped one scores 0.846 and `mpc_v2+indirect_trv` 0.773.
 
   The first four ranks hold at every price, `heating_power` and `mpc`
   trading the fifth, and of the 120 pairs of the
@@ -686,7 +692,9 @@ says "oracle", it means that reference:
   | 5 % | 0.699 | 0.616 | 0.683 | 0.753 | 0.718 |
   | 10 % | 0.691 | 0.601 | 0.682 | 0.768 | 0.742 |
 
-  (Training rooms, balanced; the other modes do not change.) `default`
+  (Training rooms, balanced; the other modes do not change. The
+  `mpc_v2+indirect_trv` column ran an earlier weighting of valve moves;
+  at 5 % the shipped one scores 0.773.) `default`
   moves by 0.031 between 2 and 5 %: at 2 % it ranks behind
   `mpc+indirect_trv` and `aggressive`, at 5 % ahead of both, and its
   motor starts fall from 94 to 26 a day. `no_calibration`
@@ -758,6 +766,9 @@ says "oracle", it means that reference:
   | 0.25 K | 0.821 | 0.760 | 0.729 | 0.616 | 0.699 | 0.722 | 0.713 | 0.561 |
   | 0.5 K | 0.829 | 0.779 | 0.744 | 0.616 | 0.699 | 0.723 | 0.723 | 0.597 |
   | 1 K | 0.833 | 0.793 | 0.752 | 0.616 | 0.700 | 0.724 | 0.728 | 0.628 |
+
+  The `mpc_v2` column ran an earlier weighting of valve moves; at 0.5 K
+  the shipped one scores 0.846.
 
   `default` and `no_calibration`, which leave the room cold, stay behind
   TPI at every threshold; at 0.25 K `heating_power` ranks above MPC v1,

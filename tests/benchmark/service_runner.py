@@ -24,10 +24,6 @@ PID run in every service run, requested or not, because the regret needs
 them. The rooms are the training rooms unless ``--rooms`` or ``--plant``
 names others; the holdout rooms only confirm a change decided on the
 training rooms.
-
-For a controller that re-identifies its room, ``mpc_v2+reid``, the report
-adds when each room's first fit was accepted, how its fits ended and why
-the others were not accepted.
 """
 
 from __future__ import annotations
@@ -41,7 +37,6 @@ import statistics
 import sys
 
 from .adapters.base import ControllerAdapter
-from .adapters.mpc_v2_production_adapter import ReidAttempt
 from .adapters.oracle import IdealOracleAdapter
 from .bootstrap import CONFIDENCE, ClusteredBootstrap
 from .metrics import MetricValues, TimeSeries, ValveState, compute_metrics, valve_state
@@ -117,8 +112,6 @@ class ServiceResult:
     seed: int
     day_metrics: tuple[MetricValues, ...]
     day_views: tuple[DayView, ...]
-    # The re-identification fits the controller ran, for one that runs any.
-    reid_attempts: tuple[ReidAttempt, ...] = ()
 
 
 def simulate_service(
@@ -262,21 +255,18 @@ def run_service(
     Returns
     -------
     ServiceResult
-        The metrics and the 10–22 h view of each day, and the
-        re-identification fits of a controller that runs any.
+        The metrics and the 10–22 h view of each day.
     """
     adapter = adapter_factory()
     series = simulate_service(
         adapter, plant, scenario, days=days, seed=seed, restart_at_day=restart_at_day
     )
-    attempts = getattr(adapter, "reid_attempts", None)
     return ServiceResult(
         controller=controller or adapter.name,
         plant=plant_name,
         seed=seed,
         day_metrics=tuple(day_metrics(series, days, plant)),
         day_views=tuple(day_views(series, days)),
-        reid_attempts=tuple(attempts()) if callable(attempts) else (),
     )
 
 
@@ -458,99 +448,6 @@ def _room_label(room: str) -> str:
     return f"{room} (assumed)" if is_assumed(room) else room
 
 
-def render_reid(
-    results: Sequence[ServiceResult], controllers: Sequence[str], rooms: Sequence[str]
-) -> list[str]:
-    """Render how each room's re-identification went, per controller that runs it.
-
-    A row gives the seeds whose thermostat accepted a fit, the day of the
-    first acceptance (the median over those seeds), the fits by outcome
-    summed over the seeds, the reason most fits were not accepted (ties
-    broken alphabetically), the room time constant of the latest accepted
-    fit over all seeds (the earlier seed on equal times), and the longest
-    heating run a fit saw while the thermostat still ran its start model,
-    with the room's rise over it. A controller that ran no fit in any room
-    is left out.
-    """
-    by_key: dict[tuple[str, str], list[ServiceResult]] = {}
-    for r in results:
-        by_key.setdefault((r.controller, r.plant), []).append(r)
-    shown = [
-        c
-        for c in controllers
-        if any(r.reid_attempts for room in rooms for r in by_key.get((c, room), []))
-    ]
-    if not shown:
-        return []
-    width = max(len(c) for c in [*shown, "controller"]) + 2
-    room_width = max(len(_room_label(r)) for r in rooms) + 2
-    lines = [
-        "",
-        "Re-identification: seeds with an accepted fit, day of the first "
-        "(median), fits accepted/rejected/insufficient, why most were not "
-        "accepted, tau_room of the latest accepted fit over the seeds, longest "
-        "heating run on the start model and its rise",
-        f"{'controller':<{width}}{'room':<{room_width}}{'seeds':>7}{'day':>7}"
-        f"{'a/r/i':>10}  {'reason':<44}{'tau min':>9}{'heating':>16}",
-    ]
-    for controller in shown:
-        accepted_rooms = 0
-        for room in rooms:
-            runs = by_key.get((controller, room), [])
-            attempts = [a for r in runs for a in r.reid_attempts]
-            firsts = [
-                next(a.t_s for a in r.reid_attempts if a.status == "accepted")
-                for r in runs
-                if any(a.status == "accepted" for a in r.reid_attempts)
-            ]
-            accepted_rooms += bool(firsts)
-            counts = {
-                status: sum(1 for a in attempts if a.status == status)
-                for status in ("accepted", "rejected", "insufficient_data")
-            }
-            reasons = [a.reason for a in attempts if a.reason]
-            reason = max(sorted(set(reasons)), key=reasons.count) if reasons else ""
-            # The latest acceptance over all seeds; on equal times the
-            # earlier seed's, whatever order the runs arrive in.
-            latest = max(
-                (
-                    (a.t_s, -r.seed, a.tau_room_min)
-                    for r in runs
-                    for a in r.reid_attempts
-                    if a.status == "accepted" and a.tau_room_min is not None
-                ),
-                default=None,
-            )
-            last_tau = latest[2] if latest is not None else None
-            longest = max(
-                (a for a in attempts if a.on_start_model),
-                key=lambda a: a.longest_heating_minutes,
-                default=None,
-            )
-            day = (
-                f"{statistics.median(firsts) / SECONDS_PER_DAY + 1:.1f}"
-                if firsts
-                else "-"
-            )
-            lines.append(
-                f"{controller:<{width}}{_room_label(room):<{room_width}}"
-                f"{f'{len(firsts)}/{len(runs)}':>7}{day:>7}"
-                f"{'/'.join(str(v) for v in counts.values()):>10}  "
-                f"{reason[:44]:<44}"
-                f"{'-' if last_tau is None else f'{last_tau:.0f}':>9}"
-                + (
-                    f"{longest.longest_heating_minutes:>8.0f} min"
-                    f"{longest.longest_heating_rise_kelvin:>+5.1f}K"
-                    if longest is not None
-                    else f"{'-':>16}"
-                )
-            )
-        lines.append(
-            f"{controller}: an accepted fit in {accepted_rooms} of {len(rooms)} rooms"
-        )
-    return lines
-
-
 def render_report(
     results: Sequence[ServiceResult],
     controllers: Sequence[str],
@@ -696,7 +593,6 @@ def render_report(
                 f"{_room_label(row.worst_regret_room):<{room_width}}"
                 + ("!" if row.flagged else "")
             )
-    lines.extend(render_reid(results, shown, rooms))
     if bootstrap is not None and len(ranking) > 1:
         lines.append("")
         lines.append(

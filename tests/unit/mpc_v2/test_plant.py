@@ -12,34 +12,16 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pytest
 
-from custom_components.better_thermostat.utils import state_manager as _state_manager
-from custom_components.better_thermostat.utils.calibration.mpc_v2 import reid as _reid
 from custom_components.better_thermostat.utils.calibration.mpc_v2_internals import (
     plant as _plant,
 )
 from custom_components.better_thermostat.utils.calibration.mpc_v2_internals.plant import (
-    GAIN_HEATER_BOUNDS,
-    TAU_ROOM_BOUNDS_MIN,
     PlantModelRC2,
     PlantParams,
 )
 
 if TYPE_CHECKING:
     from sys import TraceFunction
-
-
-class TestPlantPriorBands:
-    """Every producer and consumer of a plant prior reads one band."""
-
-    def test_reid_reads_the_bands_from_plant(self) -> None:
-        """The offline fit clamps its emission against these very tuples."""
-        assert _reid.TAU_ROOM_BOUNDS_MIN is TAU_ROOM_BOUNDS_MIN
-        assert _reid.GAIN_HEATER_BOUNDS is GAIN_HEATER_BOUNDS
-
-    def test_state_manager_reads_the_bands_from_plant(self) -> None:
-        """The restore gate rejects against these very tuples."""
-        assert _state_manager.TAU_ROOM_BOUNDS_MIN is TAU_ROOM_BOUNDS_MIN
-        assert _state_manager.GAIN_HEATER_BOUNDS is GAIN_HEATER_BOUNDS
 
 
 def test_state_dim_is_two() -> None:

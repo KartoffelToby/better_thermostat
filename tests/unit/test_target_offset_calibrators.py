@@ -10,10 +10,6 @@ from custom_components.better_thermostat.utils.calibration.mpc import MpcState
 from custom_components.better_thermostat.utils.calibration.mpc_v2 import MpcV2State
 from custom_components.better_thermostat.utils.calibration.pid import PIDState
 from custom_components.better_thermostat.utils.calibration.tpi import TpiState
-from custom_components.better_thermostat.utils.state_manager import (
-    MpcV2ReidData,
-    MpcV2ReidRuntime,
-)
 from tests.factories import ThermostatStandIn, make_state, trv_record
 
 _TRV = "climate.trv"
@@ -26,11 +22,9 @@ class _Store:
 
     def __init__(self) -> None:
         self.pid: dict[str, PIDState] = {}
-        self.mpc_v2_reid: dict[str, MpcV2ReidData] = {}
         self._tpi: dict[str, TpiState] = {}
         self.mpc: dict[str, MpcState] = {}
         self._mpc_v2: dict[str, MpcV2State] = {}
-        self._reid_runtime: dict[str, MpcV2ReidRuntime] = {}
 
     @property
     def state(self) -> _Store:
@@ -56,12 +50,6 @@ class _Store:
 
     def set_mpc_v2_live(self, key, value):
         self._mpc_v2[key] = value
-
-    def get_mpc_v2_reid(self, key):
-        return None
-
-    def get_mpc_v2_reid_runtime(self, key):
-        return self._reid_runtime.setdefault(key, MpcV2ReidRuntime())
 
 
 def _room() -> ThermostatStandIn:

@@ -122,9 +122,6 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     "mpc_v2+large_room": lambda: MpcV2ProductionAdapter(
         preset=MpcV2PlantPreset.LARGE_ROOM
     ),
-    # MPC v2 on AUTO with re-identification: an accepted fit replaces the
-    # room model. Not shipped; it measures what learning the room would do.
-    "mpc_v2+reid": lambda: MpcV2ProductionAdapter(reid=True),
     "tpi": TpiAdapter,
     "pid": PidAdapter,
     "heating_power": HeatingPowerAdapter,
@@ -1364,19 +1361,6 @@ def _block_cell(
     )
 
 
-# Rows that run a room with several TRVs exactly as another row does:
-# production re-identifies no group, so ``mpc_v2+reid`` runs a group as
-# ``mpc_v2``. A multi-TRV block leaves them out.
-GROUP_DUPLICATES: frozenset[str] = frozenset({"mpc_v2+reid"})
-
-
-def _block_controllers(block: _Block, controllers: list[str]) -> list[str]:
-    """Return the controllers ``block`` runs: a multi-TRV block skips duplicates."""
-    if block.layout is None:
-        return controllers
-    return [c for c in controllers if c not in GROUP_DUPLICATES]
-
-
 def _cli_cache(args: argparse.Namespace) -> CellCache | None:
     """Return the cache the command line asks for, or ``None`` for ``--no-cache``."""
     return None if args.no_cache else CellCache(args.cache_dir)
@@ -1393,10 +1377,7 @@ def _score_blocks(
         _block_cell(block, controller, scenario, seed, args)
         for seed in range(args.seeds)
         for block in blocks
-        for controller in [
-            *ORACLE_RUNS.values(),
-            *_block_controllers(block, controllers),
-        ]
+        for controller in [*ORACLE_RUNS.values(), *controllers]
         for scenario in block.scenarios
     ]
     cache = _cli_cache(args)
@@ -1418,7 +1399,7 @@ def _score_blocks(
                 )
             grouped[block.label] = [
                 results[_block_cell(block, controller, scenario, seed, args)]
-                for controller in _block_controllers(block, controllers)
+                for controller in controllers
                 for scenario in block.scenarios
             ]
         per_seed.append(score_results(grouped, oracles, profile))
@@ -1874,8 +1855,6 @@ def _render_multi_trv(
             continue
         labels = {block.label for block in rooms}
         items = [sr for sr in scored if sr.block_label in labels]
-        if not items:
-            continue
         print(
             f"\n[multi-TRV {layout}, mean over the {len(rooms)} "
             f"{ROOM_SET_TITLES[args.rooms]}{seeds_note}]"
@@ -1896,11 +1875,7 @@ def _render_multi_trv(
                         if block.plant in ROOM_HOMES
                     },
                 ),
-                compare=[
-                    pair
-                    for pair in labelled_pairs
-                    if not GROUP_DUPLICATES.intersection(pair)
-                ],
+                compare=labelled_pairs,
                 dimensions={
                     dimension: score_grids(items, dimension)
                     for dimension in ("comfort", "actuator", "energy")
