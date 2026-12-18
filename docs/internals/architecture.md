@@ -108,7 +108,7 @@ SENSOR_FALLBACK it runs calibration on top of the setpoint; on HOLD it
 sends the setpoint uncalibrated and writes no offset and no calibrated
 valve percentage. The one valve write left on HOLD is the close on an
 OFF intent: a direct-valve TRV whose valve BT drives (by a calibration
-mode that writes the valve, or by boost) still gets it closed to 0 %.
+mode that writes the valve) still gets it closed to 0 %.
 
 The release tier is the user's *Release devices* switch. Its intent
 addresses no TRV and is marked as released, and the shell reads the mark:

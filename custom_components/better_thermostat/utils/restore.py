@@ -158,6 +158,17 @@ def restore_cooling_target(
     return _saved_celsius(saved, device_name, "startup()", system_unit)
 
 
+def restore_reported_minimum(
+    saved: object, device_name: str, system_unit: str
+) -> float | None:
+    """Return the saved minimum that switched the room off in Celsius.
+
+    ``None`` when nothing usable was saved, which is the room being off for
+    another reason or on.
+    """
+    return _saved_celsius(saved, device_name, "startup()", system_unit)
+
+
 def restore_target_temperature(
     saved: object,
     states: list[State],

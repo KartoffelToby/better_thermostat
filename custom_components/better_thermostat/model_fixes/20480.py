@@ -47,7 +47,10 @@ both sides alike and does not flip the answer.
 A state is held for :data:`MIN_STATE_HOLD_SECONDS` before the quirk switches
 back, so a demand that flickers around zero does not run the motor from end
 to end every cycle. A room at or above its target closes the valve at once,
-so the hold never heats past the target.
+so the hold never heats past the target. Only a state the head was sent is
+held: a cycle that computes a setpoint and sends none, as one in OFF or one
+the write budget holds back, holds nothing, and neither does a state sent
+before the TRV was last released or taken back.
 
 Firmware 1.1.12 applies the offset, but only from -2.5 to 2.5 °C: a value
 beyond that is taken into the entity and changes the reported temperature no
@@ -76,6 +79,7 @@ from custom_components.better_thermostat.model_fixes.types import (
     IgnoredOffsetQuirk,
     InitialTweakQuirk,
     ModelFixHost,
+    ModelFixTrv,
     ModelQuirks,
     OffsetRangeQuirk,
     RegistryHost,
@@ -147,7 +151,32 @@ def _room_reached_target(self: ModelFixHost) -> bool:
     return room is not None and room >= regulation_target(self)
 
 
-def _heating_state(self: ModelFixHost, entity_id: str, heat_wanted: bool) -> bool:
+def _held_state(trv: ModelFixTrv, lowest: float) -> bool | None:
+    """Return the state a hold keeps the head in, or None when no hold is in force.
+
+    A hold is in force for the state the quirk last chose only while the head
+    holds it: a setpoint went out after the state was chosen, the last one
+    sent lies on that state's side of the middle of the head's range, and the
+    TRV has been neither released nor taken back since. A state chosen in a
+    cycle that sent no setpoint never reached the head, and one from before a
+    handover says nothing about the head now.
+    """
+    heating = trv.extra.get("_liljebagge_heating")
+    if (
+        not isinstance(heating, bool)
+        or trv.extra.get("_liljebagge_handovers") != trv.handovers
+        or trv.extra.get("_liljebagge_write_id", trv.last_setpoint_write_id)
+        >= trv.last_setpoint_write_id
+    ):
+        return None
+    sent = trv.commanded_setpoint
+    middle = (lowest + trv.max_temp) / 2
+    return heating if sent is not None and (sent > middle) == heating else None
+
+
+def _heating_state(
+    self: ModelFixHost, entity_id: str, heat_wanted: bool, lowest: float
+) -> bool:
     """Return whether the head heats this cycle, and record a switch.
 
     Parameters
@@ -158,18 +187,23 @@ def _heating_state(self: ModelFixHost, entity_id: str, heat_wanted: bool) -> boo
         Entity id of the TRV.
     heat_wanted : bool
         Whether the calibration asks for heat this cycle.
+    lowest : float
+        Lowest setpoint the head publishes, in Celsius.
 
     Returns
     -------
     bool
         True for the heating setpoint, False for the closing one.
     """
-    scratchpad = self.real_trvs[entity_id].extra
+    trv = self.real_trvs[entity_id]
+    scratchpad = trv.extra
     now = monotonic()
-    heating = scratchpad.get("_liljebagge_heating")
+    heating = _held_state(trv, lowest)
     if heating is None or heating == heat_wanted:
         if heating is None:
             scratchpad["_liljebagge_switched_at"] = now
+            scratchpad["_liljebagge_handovers"] = trv.handovers
+            scratchpad["_liljebagge_write_id"] = trv.last_setpoint_write_id
         scratchpad["_liljebagge_heating"] = heat_wanted
         return heat_wanted
 
@@ -188,6 +222,7 @@ def _heating_state(self: ModelFixHost, entity_id: str, heat_wanted: bool) -> boo
 
     scratchpad["_liljebagge_heating"] = heat_wanted
     scratchpad["_liljebagge_switched_at"] = now
+    scratchpad["_liljebagge_write_id"] = trv.last_setpoint_write_id
     return heat_wanted
 
 
@@ -218,7 +253,7 @@ def fix_target_temperature_calibration(
     if reading is None or lowest is None:
         return temperature
 
-    heating = _heating_state(self, entity_id, temperature > reading)
+    heating = _heating_state(self, entity_id, temperature > reading, lowest)
     setpoint = trv.max_temp if heating else lowest
     if setpoint != temperature:
         _LOGGER.debug(

@@ -70,7 +70,7 @@ async def test_a_mode_that_left_mid_window_is_confirmed_a_full_window_after_its_
 
     assert watching.done()
     assert trv.last_hvac_mode_sent is None
-    assert trv.system_mode_received is True
+    assert trv.system_mode_received
 
 
 async def test_a_setpoint_that_left_mid_window_is_confirmed_a_full_window_after_its_return(
@@ -100,5 +100,5 @@ async def test_a_setpoint_that_left_mid_window_is_confirmed_a_full_window_after_
     await _time_reaches(hass, origin, FLIP_AT_S + WRITE_CONFIRM_SETTLE_SECONDS + 0.5)
 
     assert watching.done()
-    assert trv.target_temperature_received is True
+    assert trv.target_temperature_received
     assert trv.confirmed_write_id == trv.last_setpoint_write_id

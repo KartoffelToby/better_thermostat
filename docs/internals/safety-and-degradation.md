@@ -62,7 +62,7 @@ a returning room sensor lifts HOLD straight to OPTIMAL.
   only valve write on HOLD is the overheat-safe close: an OFF intent
   (room switched off, open window, no heat demand) closes the valve to
   0 % on a direct-valve TRV whose valve BT drives, by a calibration mode
-  that writes the valve or by boost.
+  that writes the valve.
   A room switched off turns its devices off on HOLD as on every other
   rung: the last known target is not locked in, and a TRV without an OFF
   mode receives its minimum setpoint.

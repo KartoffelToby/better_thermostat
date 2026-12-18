@@ -20,6 +20,7 @@ user inputs Home Assistant restores on its own sit outside that line.
 | Climate target and HVAC mode | persists | `RestoreEntity` (HA-owned) |
 | Release devices switch | persists | `RestoreEntity` of the climate entity, as its `devices_released` attribute, read before startup writes to any device |
 | Release switch of each TRV | persists | `RestoreEntity` of the climate entity, as its `released_trvs` attribute (a list of entity ids), read before startup writes to any device; a TRV no longer configured drops out |
+| Room switched off by a TRV without an off mode reporting its minimum | persists | `RestoreEntity` of the climate entity, as its `off_from_reported_minimum` attribute (that minimum, in the system unit), read only when the restored mode is off |
 | User inputs on the other helper entities (preset temperatures, valve max opening, child-lock switch) | persists | `RestoreEntity` (HA-owned) |
 
 The discrete mode flags (window open, startup, maintenance, degraded)

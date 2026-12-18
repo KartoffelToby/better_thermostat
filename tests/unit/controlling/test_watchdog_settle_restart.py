@@ -65,7 +65,7 @@ async def test_a_mode_flipping_away_and_back_settles_again(hass):
     await _settle_window_passes(hass, WRITE_CONFIRM_SETTLE_SECONDS + 1)
 
     assert watching.done()
-    assert trv.last_hvac_mode_sent is None
+    assert bt.real_trvs[ENTITY].last_hvac_mode_sent is None
     assert trv.system_mode_received is True
 
 
@@ -91,4 +91,4 @@ async def test_a_setpoint_flipping_away_and_back_settles_again(hass):
     await _settle_window_passes(hass, WRITE_CONFIRM_SETTLE_SECONDS + 1)
 
     assert watching.done()
-    assert trv.target_temperature_received is True
+    assert trv.target_temperature_received

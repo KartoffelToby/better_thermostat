@@ -154,7 +154,7 @@ Chooses one of the **8 control algorithms**—see **[Calibration types & algorit
 - **What it does:** Some TRV integrations map `heat` to an uncontrolled full-open "boost" mode while `auto` represents normal temperature control. Enable this checkbox to swap the two so Better Thermostat sends `auto` during normal heating.
 
 #### `If your thermostat has no own maintenance mode, you can use this one` *(Default: `Off`)*
-- **What it does:** Periodically exercises the valve pin fully open and closed so mineral scale does not jam the pin during long summer shutdowns. The next scheduled run appears on the `climate` entity's `next_valve_maintenance` attribute, and you can also trigger a run manually via `better_thermostat.run_valve_maintenance`.
+- **What it does:** Periodically exercises the valve pin fully open and closed so mineral scale does not jam the pin during long summer shutdowns. The next scheduled run appears on the `climate` entity's `next_valve_maintenance` attribute, and you can also trigger a run manually via `better_thermostat.run_valve_maintenance`. A TRV on `Direct Valve Based` whose calibration mode computes no valve opening (`Aggressive`, `External Sensor Offset Only`, `No Calibration`) is exercised through its setpoint, as on `Target Temperature Based`, since nothing would open its valve again after the run.
 
 #### `Ignore all inputs on the TRV like a child lock` *(Default: `Off`)*
 - **What it does:** Reverts any manual knob turns (or direct HA service calls) made on the physical TRV so only changes on the Better Thermostat entity take effect. Also exposed live as a per-TRV **`Child Lock`** switch entity (which toggles the TRV's native hardware child-lock entity too when available!).

@@ -162,6 +162,7 @@ from .utils.const import (
     ATTR_STATE_LEARNING_PAUSED,
     ATTR_STATE_MAIN_MODE,
     ATTR_STATE_NEXT_VALVE_MAINTENANCE,
+    ATTR_STATE_OFF_FROM_REPORTED_MINIMUM,
     ATTR_STATE_OFF_TEMPERATURE,
     ATTR_STATE_PRESET_COOL_TEMPERATURE,
     ATTR_STATE_PRESET_COOL_TEMPERATURES,
@@ -280,6 +281,7 @@ from .utils.restore import (
     mean_trv_target,
     offset_in_trv_setpoints,
     restore_cooling_target,
+    restore_reported_minimum,
     restore_target_temperature,
     saved_cooling_target,
     saved_heating_target,
@@ -1644,6 +1646,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         # the room is switched into onto it; get_hvac_bt_mode() publishes it
         # and mode_remap() spells it for each device.
         self._bt_hvac_mode: HVACMode | None = None
+        # The minimum setpoint in °C a device without an off mode reported that
+        # switched the room off, while the room is off for that report alone;
+        # ``None`` otherwise. Any other change of the room's mode clears it.
+        self.off_from_reported_minimum: float | None = None
         self.call_for_heat = True
         # The user has handed the room's devices over: Better Thermostat
         # writes nothing to them, takes over nothing they report and learns
@@ -3110,6 +3116,15 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                         self.device_name,
                         old_state.state,
                     )
+            # A room a device without an off mode switched off by reporting its
+            # minimum comes back knowing so, so a preset above that minimum
+            # heats it again.
+            if self.bt_hvac_mode == HVACMode.OFF:
+                self.off_from_reported_minimum = restore_reported_minimum(
+                    old_state.attributes.get(ATTR_STATE_OFF_FROM_REPORTED_MINIMUM),
+                    self.device_name,
+                    self.hass.config.units.temperature_unit,
+                )
             # call_for_heat and humidity are observations, not UI state:
             # they are rebuilt from live data within the first cycles, so
             # they are deliberately not restored from entity attributes.
@@ -4889,6 +4904,19 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             ATTR_STATE_PRESET_COOL_TEMPERATURE: self._preset_cool_temperature,
             ATTR_STATE_MAIN_MODE: self.last_main_hvac_mode,
             ATTR_STATE_OFF_TEMPERATURE: self.off_temperature,
+            # Published in the system unit and read back in it at startup.
+            ATTR_STATE_OFF_FROM_REPORTED_MINIMUM: (
+                None
+                if self.off_from_reported_minimum is None
+                else round(
+                    TemperatureConverter.convert(
+                        self.off_from_reported_minimum,
+                        UnitOfTemperature.CELSIUS,
+                        self.hass.config.units.temperature_unit,
+                    ),
+                    2,
+                )
+            ),
             CONF_TOLERANCE: self.tolerance,
             ATTR_STATE_LEARNING_PAUSED: self.learning_paused,
             ATTR_STATE_HEATING_BLOCKED_BY: (
@@ -5098,6 +5126,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
     def bt_hvac_mode(self, value: HVACMode) -> None:
         """Set the BT-internal HVAC mode and advance the mode region."""
         self._bt_hvac_mode = value
+        self.off_from_reported_minimum = None
         self.kernel_state = replace(
             self.kernel_state, mode=mode_set_hvac_mode(self.kernel_state.mode, value)
         )
@@ -6359,6 +6388,16 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 previous_cooltemp = self.cool_target_temperature
                 if new_temperature is not None:
                     self.heat_target_temperature = self._applied_target(new_temperature)
+                    # A room that a device without an off mode switched off by
+                    # reporting its minimum heats again for a preset above that
+                    # minimum: on such a device the setpoint is the only way the
+                    # room can be switched on, and the preset names one.
+                    if (
+                        self.off_from_reported_minimum is not None
+                        and self.heat_target_temperature
+                        > self.off_from_reported_minimum
+                    ):
+                        self.bt_hvac_mode = HVACMode.HEAT
                     if (
                         self.cooler_entity_id is not None
                         and preset_mode != PRESET_NONE
