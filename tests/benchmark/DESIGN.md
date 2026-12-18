@@ -620,6 +620,9 @@ says "oracle", it means that reference:
   | 2 % | 0.829 | 0.779 | 0.753 | 0.744 | 0.723 | 0.723 | 0.699 | 0.597 |
   | 5 % | 0.823 | 0.777 | 0.756 | 0.740 | 0.724 | 0.726 | 0.698 | 0.610 |
 
+  The two `mpc_v2` columns ran an earlier weighting of valve moves; at
+  2 % the shipped one scores 0.846 and `mpc_v2+indirect_trv` 0.773.
+
   The first four ranks hold at every price, `heating_power` and `mpc`
   trading the fifth, and of the 120 pairs of the
   16 candidates 3 swap between 1 and 2 % and 4 between 2 and 5 %, each
@@ -755,6 +758,9 @@ says "oracle", it means that reference:
   | 0.25 K | 0.821 | 0.760 | 0.729 | 0.616 | 0.699 | 0.722 | 0.713 | 0.561 |
   | 0.5 K | 0.829 | 0.779 | 0.744 | 0.616 | 0.699 | 0.723 | 0.723 | 0.597 |
   | 1 K | 0.833 | 0.793 | 0.752 | 0.616 | 0.700 | 0.724 | 0.728 | 0.628 |
+
+  The `mpc_v2` column ran an earlier weighting of valve moves; at 0.5 K
+  the shipped one scores 0.846.
 
   `default` and `no_calibration`, which leave the room cold, stay behind
   TPI at every threshold; at 0.25 K `heating_power` ranks above MPC v1,
