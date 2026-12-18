@@ -264,7 +264,7 @@ that inverts the plant's steady state and feeds back proportionally on the true 
 (`SteadyStateOracleAdapter`, which normalises no score) is
 beaten in the training matrix by `mpc_v2`, `tpi`,
 `pid`, `mpc`, `heating_power`, `bangbang`, linear P, `default`,
-`aggressive` and `no_calibration` (7540 runs) 3796 times on discomfort,
+`aggressive` and `no_calibration` (7540 runs) 3798 times on discomfort,
 by up to 1.1 K on average over the scored phase, 567 times on
 overshoot, by up to 2.8 K, and 113 times on settling.
 
@@ -314,7 +314,7 @@ discomfort saturates there for each of `mpc_v2`, `pid`, `tpi`,
 S16 and in seven in S30. That lowers every candidate's
 comfort score in those scenarios and leaves less of the scale to tell
 them apart there. Settling is measured so that it keeps a slope there
-(§5): over the 26 training rooms it reaches its failure in 0.7 to 10 %
+(§5): over the 26 training rooms it reaches its failure in 1.5 to 10 %
 of the settling runs of those five, and only where the room stays far
 from the setpoint does it saturate: in 70, 54 and 99 % of the runs of
 `default`, linear P and `no_calibration`, which leave the room cold.
@@ -565,8 +565,8 @@ says "oracle", it means that reference:
 
   | threshold | `mpc_v2` | `pid` | `tpi` | `no_calibration` | `default` | `mpc` | `heating_power` | `bangbang` |
   |---|---|---|---|---|---|---|---|---|
-  | 0.25 K | 0.787 | 0.802 | 0.673 | 0.606 | 0.670 | 0.666 | 0.649 | 0.527 |
-  | 1 K | 0.860 | 0.874 | 0.806 | 0.646 | 0.753 | 0.763 | 0.797 | 0.656 |
+  | 0.25 K | 0.787 | 0.805 | 0.673 | 0.606 | 0.670 | 0.666 | 0.649 | 0.527 |
+  | 1 K | 0.860 | 0.877 | 0.806 | 0.646 | 0.753 | 0.763 | 0.797 | 0.656 |
 
   Moving discomfort's threshold alone, with settling's held at 0.5 K,
   changes these scores by at most 0.010 and no pair's order. It moves the controllers
@@ -614,9 +614,9 @@ says "oracle", it means that reference:
 
   | start cost | `mpc_v2` | `pid` | `mpc_v2+indirect_trv` | `tpi` | `heating_power` | `mpc` | `default` | `bangbang` |
   |---|---|---|---|---|---|---|---|---|
-  | 1 % | 0.831 | 0.845 | 0.754 | 0.745 | 0.722 | 0.720 | 0.700 | 0.590 |
-  | 2 % | 0.829 | 0.842 | 0.756 | 0.744 | 0.723 | 0.723 | 0.699 | 0.597 |
-  | 5 % | 0.823 | 0.835 | 0.758 | 0.740 | 0.724 | 0.726 | 0.698 | 0.610 |
+  | 1 % | 0.831 | 0.846 | 0.754 | 0.745 | 0.722 | 0.720 | 0.700 | 0.590 |
+  | 2 % | 0.829 | 0.845 | 0.756 | 0.744 | 0.723 | 0.723 | 0.699 | 0.597 |
+  | 5 % | 0.823 | 0.843 | 0.758 | 0.740 | 0.724 | 0.726 | 0.698 | 0.610 |
 
   The first five ranks hold at every price, and every pair of the 16
   candidates that swaps between two prices lies within 0.025 at either
@@ -632,7 +632,7 @@ says "oracle", it means that reference:
   the travel ceiling (112 cells) the oracle's actuator mean is 0.974.
 
   *A logarithm, not a line.* The cost spans two orders of magnitude:
-  the oracle's median is 123 % a day, `default`'s 192, `pid`'s 347,
+  the oracle's median is 123 % a day, `default`'s 192, `pid`'s 296,
   `mpc`'s 2007 and `aggressive`'s 3417 (medians over the training
   cells). The linear scale that failed at five times the yardstick put
   57 % of `mpc`'s runs at 0, where halving their wear changed nothing. On the logarithm each doubling of the offset cost
@@ -733,7 +733,7 @@ says "oracle", it means that reference:
   7.8 % of `bangbang`'s do.
   The fixed 1 K of heat that warms the room air keeps short runs from
   failing on the heat a radiator still holds when the run ends: without
-  it the 5 h runs of S07 and S11 would reach 0 in 4 and 7 % of the
+  it the 5 h runs of S07 and S11 would reach 0 in 4 and 8 % of the
   runs of the first five controllers of §5.
 
   Heating less than the oracle earns nothing, so a controller cannot buy
@@ -748,9 +748,9 @@ says "oracle", it means that reference:
 
   | threshold | `mpc_v2` | `pid` | `tpi` | `no_calibration` | `default` | `heating_power` | `mpc` | `bangbang` |
   |---|---|---|---|---|---|---|---|---|
-  | 0.25 K | 0.821 | 0.830 | 0.729 | 0.616 | 0.699 | 0.722 | 0.713 | 0.561 |
-  | 0.5 K | 0.829 | 0.842 | 0.744 | 0.616 | 0.699 | 0.723 | 0.723 | 0.597 |
-  | 1 K | 0.833 | 0.849 | 0.752 | 0.616 | 0.700 | 0.724 | 0.728 | 0.628 |
+  | 0.25 K | 0.821 | 0.833 | 0.729 | 0.616 | 0.699 | 0.722 | 0.713 | 0.561 |
+  | 0.5 K | 0.829 | 0.845 | 0.744 | 0.616 | 0.699 | 0.723 | 0.723 | 0.597 |
+  | 1 K | 0.833 | 0.852 | 0.752 | 0.616 | 0.700 | 0.724 | 0.728 | 0.628 |
 
   `default` and `no_calibration`, which leave the room cold, stay behind
   TPI at every threshold; at 0.25 K `heating_power` ranks above MPC v1,
@@ -997,8 +997,8 @@ controller's own offset only as fast as it drifts there; the
 The day of holding makes the PID's integral matter little: started
 without it, a PID closes the valve on a room at its setpoint, lets it
 cool and winds the integral up again during that day, and its mean
-overall score in the training rooms falls by 0.002 to 0.840 (actuator
-by 0.005 to 0.901). Over the first hour of holding 21 °C against
+overall score in the training rooms stays at 0.845 (actuator falls by
+0.001 to 0.918). Over the first hour of holding 21 °C against
 5 °C outdoor with the default sensor, started fresh with the holding
 valve, the PID keeps the room within 0.05 K in every training room but
 the one with the least headroom (`ideal_139_kitchen1315`, 0.27 K), TPI

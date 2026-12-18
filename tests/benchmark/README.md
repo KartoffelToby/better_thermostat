@@ -160,7 +160,7 @@ a still valve and on energy, which never rewards a cold room
 (underfloor, a 42 °C supply, a pipe delay, the heat pumps, the
 cold-climate weeks) run apart and rank nothing (DESIGN.md §8). Their
 mean, training realisation (holdout realisation in brackets):
-`pid` 0.920 (0.929), `mpc_v2` 0.913 (0.912), `tpi` 0.815 (0.822),
+`pid` 0.944 (0.955), `mpc_v2` 0.913 (0.912), `tpi` 0.815 (0.822),
 `mpc` 0.798 (0.791), `heating_power` 0.773 (0.789), `bangbang` 0.721
 (0.717).
 
@@ -170,7 +170,7 @@ Across five seeds (`--seeds 5`) the means of `mpc_v2`, `tpi`, `pid`,
 `mpc`, `heating_power` and `bangbang` move by at most 0.004
 (`heating_power`), but a single room × scenario cell moves by up to 0.67
 (`bangbang` on S11 in `ideal_105_bedroom1114`), and the better of two of
-them changes between seeds in 1277 of 11310 cell × pair comparisons.
+them changes between seeds in 1257 of 11310 cell × pair comparisons.
 Averaged over the five seeds, every verdict among these six stays the
 one of the single seed. Read the matrix from one seed; read
 `--per-scenario` with `--seeds`, and a difference between two
@@ -372,21 +372,21 @@ scenarios that run in every room, in each of the 26 training rooms):
 | σ | threshold | mpc_v2 | mpc_v2 learned | tpi | pid | mpc | heating_power | bangbang |
 |---|---|---|---|---|---|---|---|---|
 | 0.00 K | 0.1 K | 0.834 | 0.834 | 0.778 | 0.847 | 0.721 | 0.754 | 0.597 |
-| **0.02 K** | **0.1 K** | **0.829** | **0.829** | **0.744** | **0.842** | **0.723** | **0.723** | **0.597** |
-| 0.05 K | 0.1 K | 0.807 | 0.808 | 0.688 | 0.815 | 0.718 | 0.652 | 0.595 |
-| 0.00 K | 0.5 K | 0.805 | 0.806 | 0.759 | 0.770 | 0.649 | 0.735 | 0.562 |
-| 0.02 K | 0.5 K | 0.801 | 0.805 | 0.757 | 0.763 | 0.651 | 0.733 | 0.564 |
-| 0.05 K | 0.5 K | 0.793 | 0.795 | 0.753 | 0.751 | 0.657 | 0.729 | 0.561 |
+| **0.02 K** | **0.1 K** | **0.829** | **0.829** | **0.744** | **0.845** | **0.723** | **0.723** | **0.597** |
+| 0.05 K | 0.1 K | 0.807 | 0.808 | 0.688 | 0.833 | 0.718 | 0.652 | 0.595 |
+| 0.00 K | 0.5 K | 0.805 | 0.806 | 0.759 | 0.772 | 0.649 | 0.735 | 0.562 |
+| 0.02 K | 0.5 K | 0.801 | 0.805 | 0.757 | 0.766 | 0.651 | 0.733 | 0.564 |
+| 0.05 K | 0.5 K | 0.793 | 0.795 | 0.753 | 0.758 | 0.657 | 0.729 | 0.561 |
 
 Bold is the default; the 0.5 K rows add an hourly report. TPI depends on
 the noise most: on a noise-free 0.1 K sensor it scores 0.778, behind
 PID's 0.847; at the default 0.02 K it falls to 0.744, and at 0.05 K to
 0.688, behind PID and MPC v1. Its actuator score falls from 0.86 to 0.56
-over those three rows, while PID's falls from 0.92 to 0.81. On a 0.5 K
+over those three rows, while PID's falls from 0.92 to 0.88. On a 0.5 K
 sensor TPI scores 0.75–0.76 at every noise level, level with PID
-(0.75–0.77). PID depends on the threshold: 0.82–0.85 on a 0.1 K sensor,
-0.75–0.77 on a 0.5 K sensor, where its actuator score falls to
-0.79–0.84.
+(0.76–0.77). PID depends on the threshold: 0.83–0.85 on a 0.1 K sensor,
+0.76–0.77 on a 0.5 K sensor, where its actuator score falls to
+0.82–0.87.
 Read the ranking of TPI, PID, `heating_power` and MPC v2 as dependent on
 the sensor. MPC v2 learns the sensor's reporting threshold from the steps
 between readings, treats a repeated value as "still within that
@@ -446,7 +446,7 @@ training rooms with its 95 % interval, and the holdout mean:
 
 | controller | symmetric [95 %] | asymmetric | heterogeneous | holdout, symmetric |
 |---|---|---|---|---|
-| `pid` | 0.839 [0.792, 0.888] | 0.839 | 0.848 | 0.847 |
+| `pid` | 0.843 [0.796, 0.891] | 0.843 | 0.853 | 0.849 |
 | `mpc_v2` | 0.826 [0.782, 0.871] | 0.826 | 0.832 | 0.835 |
 | `tpi` | 0.743 [0.711, 0.775] | 0.744 | 0.763 | 0.727 |
 | `heating_power` | 0.723 [0.689, 0.757] | 0.724 | 0.731 | 0.734 |
@@ -456,19 +456,18 @@ training rooms with its 95 % interval, and the holdout mean:
 | `bangbang` | 0.594 [0.504, 0.687] | 0.593 | 0.606 | 0.621 |
 
 In the symmetric and asymmetric layouts every controller scores within
-0.004 of its single-TRV score. The verdicts among PID, MPC v2 and TPI
-are the single-TRV ones in the training rooms in those two layouts: PID
-and MPC v2 cannot be told apart (symmetric: +0.013 [−0.003, +0.035] for
-PID), and PID is ahead of TPI (symmetric: +0.096 [+0.063, +0.132]). In
-`heterogeneous` PID comes out ahead of MPC v2 as well, by +0.016
-[+0.000, +0.036]. The holdout rooms give the same verdicts: PID and
-MPC v2 not distinguishable in the symmetric and asymmetric layouts
-(symmetric: +0.012 [−0.007, +0.036]), PID ahead in `heterogeneous`
-(+0.018 [+0.000, +0.042]), and PID ahead of TPI in every layout. Per
-dimension PID moves the valves least of the three: it is ahead of MPC v2
-in actuator (symmetric: +0.087 [+0.054, +0.125]) and of TPI (+0.155
-[+0.109, +0.204]), while MPC v2 is ahead in energy (+0.026 [+0.006,
-+0.046]). The deadband of `heterogeneous` helps TPI most (+0.020 against `symmetric`) and costs
+0.004 of its single-TRV score. In the training rooms PID and MPC v2
+cannot be told apart in the symmetric layout, as with one TRV (+0.017
+[−0.000, +0.037] for PID); in `asymmetric` (+0.016 [+0.000, +0.037])
+and `heterogeneous` (+0.021 [+0.004, +0.040]) PID comes out ahead. PID
+is ahead of TPI in every layout (symmetric: +0.100 [+0.064, +0.137]).
+In the holdout rooms PID and MPC v2 cannot be told apart in the
+symmetric and asymmetric layouts (symmetric: +0.014 [−0.005, +0.036]),
+PID is ahead in `heterogeneous` (+0.022 [+0.004, +0.044]), and PID is
+ahead of TPI in every layout. Per dimension PID moves the valves least
+of the three: it is ahead of MPC v2 in actuator (symmetric: +0.101
+[+0.067, +0.138]) and of TPI (+0.169 [+0.121, +0.218]), while MPC v2 is
+ahead in energy (+0.026 [+0.007, +0.044]). The deadband of `heterogeneous` helps TPI most (+0.020 against `symmetric`) and costs
 `default` most (−0.019).
 
 The room is one node, so the plant cannot show a TRV in a colder part of
@@ -603,18 +602,18 @@ setpoint's moves.
 
 | controller | days 8–14 [95 %] | day 1 | 10–22 h, days 8–14: mean \|error\| / swing / travel per 12 h |
 |---|---|---|---|
-| `pid` | 0.668 [0.641, 0.710] | 0.703 | 0.42 K / 0.61 K / 113 % |
+| `pid` | 0.674 [0.646, 0.715] | 0.705 | 0.42 K / 0.62 K / 93 % |
 | `mpc_v2` | 0.655 [0.630, 0.697] | 0.679 | 0.40 K / 0.54 K / 263 % |
 | `tpi` | 0.610 [0.592, 0.636] | 0.615 | 0.70 K / 0.40 K / 233 % |
 
-PID and MPC v2 cannot be told apart (+0.013 [−0.000, +0.026]); MPC v2
+PID is `better` than MPC v2 (+0.019 [+0.005, +0.031]); MPC v2
 is `better` than TPI (+0.045 [+0.024, +0.068]). The service scores sit below the
 scenario matrix because each day brings two setpoint changes that the
 clairvoyant reference heats ahead of.
 PID scores highest on day 1 and after a week and moves the valve least,
-104 % per 12 h on day 1 and 113 % on days 8–14. TPI leaves the largest
-error; MPC v2 holds the room as close as PID at more than twice its
-travel. On days 8–14 PID scores best in 15 of the 26 rooms, MPC v2 in 5
+87 % per 12 h on day 1 and 93 % on days 8–14. TPI leaves the largest
+error; MPC v2 holds the room as close as PID at almost three times its
+travel. On days 8–14 PID scores best in 17 of the 26 rooms, MPC v2 in 3
 and TPI in 3, and three rooms tie; in `ideal_139_kitchen1315`, the room
 with the least headroom, MPC v2 and PID tie at 1.000, because the
 reference saturates there, and the room gives the service runs no
@@ -646,9 +645,9 @@ from the TRV's own reading (see [Signal path](#signal-path)); the
 scenario's `trv_sensor_rad_fraction`, 0.1 by default, sets how much of
 the radiator's excess that reading picks up. The fraction is an
 estimate, and it moves the ranking (mean over the training rooms). PID
-leads behind Tado and Bosch at every fraction, ahead of MPC v2 by 0.003
-to 0.010; MPC v2 leads behind Sonoff and Tuya at every fraction, by as
-little as 0.001 on Sonoff at 0.05 and 0.005 on Tuya at 0.05 and 0.2.
+leads behind Tado and Bosch at every fraction, ahead of MPC v2 by 0.002
+to 0.011; MPC v2 leads behind Sonoff and Tuya at every fraction, by as
+little as 0.001 on Sonoff at 0.05 and 0.002 on Tuya at 0.2.
 Behind Sonoff `heating_power` comes next at 0.05 and 0.1 and PID at
 0.2; behind Tuya PID comes next at every fraction. Absolute scores move
 by up to 0.101 between 0.05 and 0.2, PID behind a Tado the most.
