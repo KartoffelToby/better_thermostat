@@ -573,6 +573,9 @@ says "oracle", it means that reference:
   | 0.25 K | 0.787 | 0.729 | 0.673 | 0.606 | 0.670 | 0.666 | 0.649 | 0.527 |
   | 1 K | 0.860 | 0.818 | 0.806 | 0.646 | 0.753 | 0.763 | 0.797 | 0.656 |
 
+  The `mpc_v2` column ran an earlier weighting of valve moves, which
+  scores 0.829 at 0.5 K; the shipped one scores 0.846 there.
+
   Moving discomfort's threshold alone, with settling's held at 0.5 K,
   changes these scores by at most 0.010 and no pair's order. It moves the controllers
   that leave the room cold: at 0.25 K `default` comes within 0.003 of
