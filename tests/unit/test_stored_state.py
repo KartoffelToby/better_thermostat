@@ -13,13 +13,11 @@ from collections import deque
 from collections.abc import Callable, Mapping
 from dataclasses import fields
 import json
-import math
 from pathlib import Path
 
 from homeassistant.helpers.json import prepare_save_json
 import pytest
 
-from custom_components.better_thermostat.utils import state_manager
 from custom_components.better_thermostat.utils.calibration.mpc import (
     MpcState,
     TrvProfile,
@@ -31,12 +29,10 @@ from custom_components.better_thermostat.utils.calibration.pid import PIDState
 from custom_components.better_thermostat.utils.calibration.tpi import TpiState
 from custom_components.better_thermostat.utils.state_manager import (
     _STORED_MPC_KEYS,
-    _STORED_MPC_V2_REID_KEYS,
     _STORED_PID_KEYS,
     _STORED_ROOM_TEMPERATURE_EMA,
     _STORED_TEMPERATURE_SLOPE,
     FilterState,
-    MpcV2ReidData,
     MpcV2StateData,
     RuntimeState,
     ThermalStats,
@@ -44,7 +40,6 @@ from custom_components.better_thermostat.utils.state_manager import (
     _serialize,
     write_filters,
     write_mpc_state,
-    write_mpc_v2_reid,
     write_mpc_v2_state,
     write_pid_state,
     write_thermal,
@@ -53,7 +48,6 @@ from custom_components.better_thermostat.utils.state_manager import (
 from custom_components.better_thermostat.utils.stored_state import (
     StoredFilterState,
     StoredMpcState,
-    StoredMpcV2Reid,
     StoredMpcV2State,
     StoredPidState,
     StoredRuntimeState,
@@ -150,18 +144,6 @@ def _populated_state() -> RuntimeState:
             ),
             "bt:defaults": MpcV2StateData(),
         },
-        mpc_v2_reid={
-            "bt:full": MpcV2ReidData(
-                tau_room_minutes=480.0,
-                gain_heater=0.055,
-                fitted_ts=1700000011.0,
-                rmse_prior_kelvin=0.31,
-                rmse_fit_kelvin=0.12,
-                n_segments=9,
-                flow_temperature=40.0,
-            ),
-            "bt:defaults": MpcV2ReidData(),
-        },
         pid={
             "bt:full": PIDState(
                 pid_integral=4.5,
@@ -208,21 +190,39 @@ def test_a_populated_state_is_written_as_the_golden_payload():
     assert _stored_bytes(_populated_state()) == GOLDEN_PATH.read_bytes().rstrip(b"\n")
 
 
-def test_the_golden_payload_reads_back_as_the_populated_state(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """Every stored key is read into its field, so nothing is left at its default.
-
-    The fixture's re-identification results sit outside the plausible band
-    the reader enforces, so the band is opened for this read.
-    """
-    unbounded = (-math.inf, math.inf)
-    monkeypatch.setattr(f"{state_manager.__name__}.TAU_ROOM_BOUNDS_MIN", unbounded)
-    monkeypatch.setattr(f"{state_manager.__name__}.GAIN_HEATER_BOUNDS", unbounded)
+def test_the_golden_payload_reads_back_as_the_populated_state():
+    """Every stored key is read into its field, so nothing is left at its default."""
     poisoned: list[str] = []
     restored = _deserialize(json.loads(GOLDEN_PATH.read_bytes()), poisoned=poisoned)
     assert poisoned == []
     assert restored == _populated_state()
+
+
+def test_a_stored_re_identification_section_is_dropped_on_load():
+    """A store from a release that kept room fits loads without them.
+
+    The section is not read, so it neither poisons the load nor reaches the
+    restored state, and the next save writes the store without it.
+    """
+    payload = json.loads(GOLDEN_PATH.read_bytes())
+    payload["mpc_v2_reid"] = {
+        "entry:reid": {
+            "tau_room_min": 900.0,
+            "gain_heater": 2.5,
+            "fitted_ts": 1700000011.0,
+            "n_segments": 9,
+            "rmse_prior_K": 0.31,
+            "rmse_fit_K": 0.12,
+            "flow_temperature": 65.0,
+        }
+    }
+    poisoned: list[str] = []
+
+    restored = _deserialize(payload, poisoned=poisoned)
+
+    assert poisoned == []
+    assert restored == _populated_state()
+    assert "mpc_v2_reid" not in _serialize(restored)
 
 
 def test_serializing_leaves_the_live_state_unshared():
@@ -249,7 +249,6 @@ _FILTER_KEYS = {
 _SECTIONS: list[tuple[type, type, Mapping[str, str]]] = [
     (MpcState, StoredMpcState, _STORED_MPC_KEYS),
     (MpcV2StateData, StoredMpcV2State, {}),
-    (MpcV2ReidData, StoredMpcV2Reid, _STORED_MPC_V2_REID_KEYS),
     (PIDState, StoredPidState, _STORED_PID_KEYS),
     (TpiState, StoredTpiState, {}),
     (ThermalStats, StoredThermalStats, {}),
@@ -286,7 +285,6 @@ def test_every_dataclass_field_has_exactly_one_stored_key(
 _WRITERS: list[tuple[Callable[[], Mapping[str, object]], type]] = [
     (lambda: write_mpc_state(MpcState()), StoredMpcState),
     (lambda: write_mpc_v2_state(MpcV2StateData()), StoredMpcV2State),
-    (lambda: write_mpc_v2_reid(MpcV2ReidData()), StoredMpcV2Reid),
     (lambda: write_pid_state(PIDState()), StoredPidState),
     (lambda: write_tpi_state(TpiState()), StoredTpiState),
     (lambda: write_thermal(ThermalStats()), StoredThermalStats),

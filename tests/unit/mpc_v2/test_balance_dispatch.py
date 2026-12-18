@@ -1,0 +1,221 @@
+"""MPC v2 dispatch: preset resolution, compute failures, flow temperature, valve feedback."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock, patch
+
+from homeassistant.components.climate.const import HVACMode
+import pytest
+
+from custom_components.better_thermostat.calibration import (
+    _compute_mpc_v2_balance,
+    _confirmed_valve_percent,
+)
+from custom_components.better_thermostat.core.clock import FakeClock
+from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
+from custom_components.better_thermostat.trv import Trv
+from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
+    MpcV2Input,
+    MpcV2Params,
+    PlantParams,
+    compute_mpc_v2,
+    export_mpc_v2_state,
+    import_mpc_v2_state,
+)
+from custom_components.better_thermostat.utils.calibration.mpc_v2.state import (
+    _plant_signature_of,
+)
+from custom_components.better_thermostat.utils.calibration.plant_preset import (
+    DEFAULT_FLOW_TEMPERATURE,
+)
+from custom_components.better_thermostat.utils.const import (
+    CalibrationMode,
+    CalibrationOutput,
+    MpcV2PlantPreset,
+)
+from custom_components.better_thermostat.utils.entry_schema import StoredChoice
+from custom_components.better_thermostat.utils.state_manager import StateManager
+from tests.factories import trv_record
+
+
+def _make_manager() -> StateManager:
+    """Build a StateManager with a mocked HA Store."""
+    with patch("custom_components.better_thermostat.utils.state_manager.Store"):
+        return StateManager(AsyncMock(), "test_entry")
+
+
+def _make_trv(entity_id: str, preset: StoredChoice) -> Trv:
+    """Build a Trv configured for MPC v2 calibration with a given preset."""
+    return trv_record(
+        entity_id=entity_id,
+        current_temperature=19.0,
+        valve_max_opening=100.0,
+        advanced={
+            "calibration": CalibrationOutput.DIRECT_VALVE_BASED,
+            "calibration_mode": CalibrationMode.MPC_V2_CALIBRATION,
+            "mpc_v2_plant_preset": preset,
+        },
+        valve_position_writable=True,
+        valve_position_entity="number.trv_valve",
+        max_temp=30.0,
+    )
+
+
+def _make_bt(preset: StoredChoice = MpcV2PlantPreset.AUTO) -> Any:
+    """Build a minimal BT-shaped namespace with a real StateManager."""
+    return SimpleNamespace(
+        real_trvs={"climate.x": _make_trv("climate.x", preset)},
+        heat_target_temperature=21.0,
+        room_temperature=19.5,
+        learning_held=False,
+        tolerance=0.0,
+        window_open=False,
+        contact_open=False,
+        call_for_heat=True,
+        contact_sensed_open=False,
+        kernel_state=SimpleNamespace(
+            control_mode=SimpleNamespace(mode=ControlMode.OPTIMAL)
+        ),
+        device_name="BT_TEST",
+        bt_hvac_mode=HVACMode.HEAT,
+        heating_power=0.04,
+        heat_loss_rate=0.02,
+        outdoor_sensor_entity_id=None,
+        weather_entity_id=None,
+        hass=None,
+        unique_id=None,
+        state_mgr=_make_manager(),
+        clock=FakeClock(monotonic_value=1_000_000.0),
+        schedule_save_state=MagicMock(),
+        is_removed=False,
+    )
+
+
+def _live_controller(bt: Any) -> Any:
+    """Return the one live MPC v2 controller the dispatch built."""
+    (live,) = bt.state_mgr._mpc_v2_live.values()
+    assert live.controller is not None
+    return live.controller
+
+
+def test_dispatch_reads_an_unknown_stored_preset_as_auto() -> None:
+    """A preset this version does not know runs as AUTO, on the Medium prior."""
+    bt = _make_bt(preset="retired_preset")
+    bt.real_trvs["climate.x"].last_valve_percent = 37
+
+    out, _ = _compute_mpc_v2_balance(bt, "climate.x")
+
+    assert out is not None
+    assert _live_controller(bt).plant_fine.params.tau_room_min == 480.0
+
+
+def test_a_failed_compute_publishes_no_valve() -> None:
+    """A compute that raises leaves the TRV without a balance."""
+    bt = _make_bt()
+
+    with patch(
+        "custom_components.better_thermostat.calibration.compute_mpc_v2",
+        side_effect=ValueError("boom"),
+    ):
+        out, supports_valve = _compute_mpc_v2_balance(bt, "climate.x")
+
+    assert out is None
+    assert supports_valve is False
+    assert bt.real_trvs["climate.x"].calibration_balance is None
+
+
+@pytest.mark.parametrize("preset", list(MpcV2PlantPreset))
+@pytest.mark.parametrize("stored", [None, 40.0, "45"], ids=["absent", "number", "text"])
+def test_the_controller_models_the_default_flow_temperature(
+    preset: MpcV2PlantPreset, stored: object
+) -> None:
+    """Every room model runs on 65 °C, whatever flow temperature the TRV stores."""
+    bt = _make_bt(preset)
+    if stored is not None:
+        bt.real_trvs["climate.x"].advanced["mpc_v2_flow_temperature"] = stored
+
+    out, _ = _compute_mpc_v2_balance(bt, "climate.x")
+
+    assert out is not None
+    controller = _live_controller(bt)
+    assert controller.plant_coarse.params.T_water == DEFAULT_FLOW_TEMPERATURE
+    assert controller.plant_fine.params.T_water == DEFAULT_FLOW_TEMPERATURE
+
+
+def test_a_flow_temperature_change_never_rebuilds_a_running_controller() -> None:
+    """The flow temperature is no part of the plant signature.
+
+    A new flow temperature arrives with the entry reload an options change
+    triggers, never on a running controller.
+    """
+    assert _plant_signature_of(
+        MpcV2Params(plant=PlantParams(T_water=40.0))
+    ) == _plant_signature_of(MpcV2Params(plant=PlantParams(T_water=65.0)))
+
+
+def test_the_reload_after_a_flow_temperature_change_keeps_the_observer_state() -> None:
+    """The controller rebuilt on reload models the new supply water.
+
+    What the observer learned about the room, the Kalman estimate, the
+    disturbance reading, the error integral, the governor and the command
+    history, comes back from the snapshot the unload stored.
+    """
+    mgr = _make_manager()
+    params = MpcV2Params()
+    state = mgr.get_mpc_v2_live("k", params)
+    _out, state = compute_mpc_v2(
+        MpcV2Input(
+            key="k",
+            target_temperature=22.0,
+            room_temperature=19.0,
+            outdoor_temperature=5.0,
+            heating_allowed=True,
+            window_open=False,
+        ),
+        params,
+        state=state,
+        now=0.0,
+    )
+    mgr.set_mpc_v2_live("k", state)
+    old = mgr.get_mpc_v2_live("k", params)
+    assert old.controller is not None
+    payload = export_mpc_v2_state(old)
+    assert payload is not None
+
+    reloaded = import_mpc_v2_state(
+        payload, MpcV2Params(plant=PlantParams(T_water=40.0)), key="k"
+    )
+
+    assert reloaded.controller is not None
+    assert reloaded.controller.plant_coarse.params.T_water == 40.0
+    assert reloaded.controller.export_snapshot() == old.controller.export_snapshot()
+
+
+@pytest.mark.parametrize(
+    ("reported", "sent", "expected"),
+    [
+        (42.0, 10, 42.0),
+        (None, 10, 10.0),
+        ("junk", 25, 25.0),
+        (float("nan"), 25, 25.0),
+        (120.0, None, None),
+        (None, None, None),
+    ],
+    ids=["reported", "sent", "unreadable", "nan", "out_of_range", "unknown"],
+)
+def test_the_valve_feedback_reads_the_first_usable_value(
+    reported: Any, sent: Any, expected: float | None
+) -> None:
+    """The reported position wins; an unreadable one falls back to the sent one."""
+    trv = _make_trv("climate.x", MpcV2PlantPreset.AUTO)
+    trv.valve_position = reported
+    trv.last_valve_percent = sent
+
+    assert _confirmed_valve_percent(trv) == expected
+
+
+def test_no_trv_has_no_valve_feedback() -> None:
+    """Without a TRV record the valve input is unknown, not closed."""
+    assert _confirmed_valve_percent(None) is None
