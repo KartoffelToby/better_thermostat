@@ -683,6 +683,43 @@ previous command; on, the opening the TRV actually chose, which Better
 Thermostat reads from a `valve_position` attribute on the TRV's climate
 entity.
 
+### Edge cases (`--dead-time-s`, `--radiator-scale`, `--quick-opening-valve`)
+
+The fitted rooms run a motorised valve on a heat source that is always
+ready. Three flags lay one installation the controller cannot see over
+every room of the run, at a level a datasheet or a field study supports
+(`edge_cases.py` names the sources):
+
+* `--dead-time-s S` delays every valve command by `S` seconds more. A
+  thermoelectric actuator waits 1 to 2 min and strokes for 3 to 4.5 min;
+  a boiler's anti-cycling lock holds the burner off for up to 13 min, a
+  heat pump's start limit for up to 20 min.
+* `--radiator-scale F` multiplies the radiator's output. Radiators in
+  existing houses give 0.5 to 4.5 times the room's design heat load, 1 to
+  6 times within one house.
+* `--quick-opening-valve` replaces the room's valve with a thermostatic
+  insert's curve, which passes most of the flow in the first fifth of the
+  lift (`1 − (1 − x)⁴`); the room keeps its deadband and quantisation.
+
+The reference runs on the changed plant and valve too, so a score stays
+relative to what the room allows. The flags combine. Under the training
+rooms, MPC v2 and PID score:
+
+| Edge case | `mpc_v2` | `pid` | `mpc_v2 − pid` |
+|---|---|---|---|
+| none | 0.846 | 0.779 | +0.067 [+0.023, +0.119] |
+| dead time 120 s | 0.832 | 0.756 | +0.076 [+0.030, +0.132] |
+| dead time 300 s | 0.805 | 0.732 | +0.073 [+0.028, +0.126] |
+| dead time 1200 s | 0.645 | 0.641 | +0.004 [−0.045, +0.049] |
+| radiator ×0.5 | 0.915 | 0.904 | +0.011 [−0.001, +0.027] |
+| radiator ×2 | 0.757 | 0.582 | +0.175 [+0.111, +0.241] |
+| radiator ×4 | 0.626 | 0.444 | +0.182 [+0.122, +0.243] |
+| quick-opening valve | 0.795 | 0.734 | +0.061 [+0.026, +0.103] |
+
+A long dead time costs MPC v2 its lead; an oversized radiator costs PID
+far more than MPC v2. An undersized radiator raises both scores: the
+valve stands open longer, and the reference cannot do better either.
+
 ### Limitations
 
 [DESIGN.md §10](DESIGN.md#10--what-not-to-conclude) lists what a result
@@ -783,7 +820,8 @@ tests/benchmark/
 ├── multi_zone_plant.py   One radiator per air zone, zones exchanging heat
 ├── sensor.py             Room sensor (lag, resolution, reporting, faults) + TRV sensor
 ├── input_stage.py        BT's acceptance gate, EMA and slope of the room temperature
-├── actuator.py           Linear / threshold / quadratic / equal-percentage flow
+├── actuator.py           Linear / threshold / quadratic / equal-percentage / quick-opening flow
+├── edge_cases.py         Dead time, radiator size and valve curve laid over every room
 ├── schedules.py          Setpoint / outdoor / disturbance schedule builders
 ├── scenarios.py          ScenarioConfig library
 ├── weather/              Synthetic AR(1) outdoor + solar generator

@@ -15,6 +15,7 @@ import pytest
 
 from tests.benchmark import cell_cache, runner
 from tests.benchmark.cell_cache import REPO_ROOT, CellCache
+from tests.benchmark.edge_cases import EdgeCase
 from tests.benchmark.metrics import MetricValues
 from tests.benchmark.reporter import ScenarioResult
 from tests.benchmark.scoring import DimensionScores
@@ -50,7 +51,7 @@ def _traced_cells(label: str) -> list[runner._Cell]:
 
     A window, a sensor dropout, random events, a controller restart that
     reads its stored state back, a user override, the realistic sensor
-    with the learned sensor, and a multi-TRV room.
+    with the learned sensor, a multi-TRV room, and every edge case at once.
     """
     cells = [
         runner._Cell(label, scenario, _ROOM, 0, False, (), 60.0, False)
@@ -76,6 +77,14 @@ def _traced_cells(label: str) -> list[runner._Cell]:
             60.0,
             False,
             runner.MULTI_TRV_LAYOUTS[0],
+        )
+    )
+    cells.append(
+        dataclasses.replace(
+            cells[-2],
+            edge_case=EdgeCase(
+                dead_time_s=120.0, radiator_scale=2.0, quick_opening_valve=True
+            ),
         )
     )
     return cells
