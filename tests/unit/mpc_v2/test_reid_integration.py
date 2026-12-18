@@ -10,7 +10,6 @@ from typing import Any, override
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.components.climate.const import HVACMode
-from homeassistant.core import State
 import pytest
 
 from custom_components.better_thermostat.calibration import _compute_mpc_v2_balance
@@ -26,6 +25,7 @@ from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
     compute_mpc_v2,
     export_mpc_v2_state,
     import_mpc_v2_state,
+    make_plant_prior,
 )
 from custom_components.better_thermostat.utils.calibration.mpc_v2.state import (
     _plant_signature_of,
@@ -50,7 +50,7 @@ from custom_components.better_thermostat.utils.state_manager import (
 from tests.factories import trv_record
 
 _REID = MpcV2ReidData(
-    tau_room_minutes=240.0,
+    tau_room_minutes=333.0,
     gain_heater=3.0,
     fitted_ts=1000.0,
     rmse_prior_kelvin=0.4,
@@ -121,7 +121,7 @@ def test_adopt_marks_dirty_and_result_readable() -> None:
     assert mgr.dirty is True
     stored = mgr.get_mpc_v2_reid("k")
     assert stored is not None
-    assert stored.tau_room_minutes == 240.0
+    assert stored.tau_room_minutes == 333.0
 
 
 def test_reid_result_survives_serialization_round_trip() -> None:
@@ -130,7 +130,7 @@ def test_reid_result_survives_serialization_round_trip() -> None:
     mgr.adopt_mpc_v2_reid("k", _REID)
     raw = _serialize(mgr.state)
     restored = _deserialize(raw)
-    assert restored.mpc_v2_reid["k"].tau_room_minutes == 240.0
+    assert restored.mpc_v2_reid["k"].tau_room_minutes == 333.0
     assert restored.mpc_v2_reid["k"].gain_heater == 3.0
     assert restored.mpc_v2_reid["k"].n_segments == 4
 
@@ -193,31 +193,31 @@ def _make_bt(preset: StoredChoice = MpcV2PlantPreset.AUTO) -> Any:
     )
 
 
-def test_auto_prior_uses_adopted_reid_result() -> None:
-    """Under AUTO, an adopted re-ID result overrides the heat-loss heuristic."""
+@pytest.mark.parametrize("key", ["bt:reid", "bt:climate.x:t21.0"])
+def test_auto_ignores_a_stored_reid_result(key: str) -> None:
+    """A fit an earlier version stored, under either key, leaves AUTO on Medium."""
     bt = _make_bt()
-    out, _ = _compute_mpc_v2_balance(bt, "climate.x")
-    assert out is not None
-    key = next(iter(bt.state_mgr._mpc_v2_live))
+    bt.unique_id = "bt"
     bt.state_mgr.adopt_mpc_v2_reid(key, _REID)
 
     out, _ = _compute_mpc_v2_balance(bt, "climate.x")
+
     assert out is not None
-    live = bt.state_mgr.get_mpc_v2_live(key, MpcV2Params())
+    live = next(iter(bt.state_mgr._mpc_v2_live.values()))
     assert live.controller is not None
-    assert live.controller.plant_fine.params.tau_room_min == _REID.tau_room_minutes
-    assert live.controller.plant_fine.params.gain_heater == _REID.gain_heater
-    debug = bt.real_trvs["climate.x"].calibration_balance["debug"]
-    assert debug["reid_tau_room"] == _REID.tau_room_minutes
+    medium = make_plant_prior(MpcV2PlantPreset.MEDIUM_ROOM)
+    assert live.controller.plant_fine.params == medium
+    assert bt.state_mgr.get_mpc_v2_reid(key) == _REID
+    assert bt.state_mgr._mpc_v2_reid_live == {}
 
 
 def test_out_of_band_stored_prior_never_reaches_the_controller() -> None:
-    """A store entry outside the band is dropped, so AUTO keeps its heuristic.
+    """A store entry outside the band is dropped, and AUTO runs the Medium prior.
 
     Restored through the real ``_deserialize`` on a JSON round trip and read
-    back by the dispatcher: the controller must run on the heat-loss-derived
-    prior (15.0 K / 0.02 K per min = 750 min) and the valve must not sit on a
-    rail, which is what a ``tau_room_min`` of 5e-324 commands.
+    back by the dispatcher: the controller must run on the Medium prior and
+    the valve must not sit on a rail, which is what a ``tau_room_min`` of
+    5e-324 commands.
     """
     mgr = _make_manager()
     raw = _serialize(RuntimeState())
@@ -241,7 +241,7 @@ def test_out_of_band_stored_prior_never_reaches_the_controller() -> None:
     assert out is not None
     live = next(iter(mgr._mpc_v2_live.values()))
     assert live.controller is not None
-    assert live.controller.plant_fine.params.tau_room_min == 750.0
+    assert live.controller.plant_fine.params.tau_room_min == 480.0
     assert 0.0 < bt.real_trvs["climate.x"].calibration_balance["valve_percent"] < 100.0
 
 
@@ -260,69 +260,12 @@ def test_explicit_preset_beats_reid_result() -> None:
     assert live.controller.plant_fine.params.tau_room_min == 180.0  # small_room
 
 
-def test_dispatch_records_reid_samples_under_auto() -> None:
-    """AUTO re-ID records the previously confirmed valve input."""
-    bt = _make_bt()
-    bt.real_trvs["climate.x"].last_valve_percent = 37
-    out, _ = _compute_mpc_v2_balance(bt, "climate.x")
-    assert out is not None
-    key = next(iter(bt.state_mgr._mpc_v2_reid_live))
-    runtime = bt.state_mgr.get_mpc_v2_reid_runtime(key)
-    assert len(runtime.buffer.samples) == 1
-    sample = runtime.buffer.samples[0]
-    assert sample.T_room == 19.5
-    assert sample.u_frac == 0.37
-    assert sample.window_open is False
-
-
 def test_dispatch_does_not_identify_from_an_unconfirmed_recommendation() -> None:
     """The first command cannot enter re-ID before a write is confirmed."""
     bt = _make_bt()
     out, _ = _compute_mpc_v2_balance(bt, "climate.x")
     assert out is not None
     assert bt.state_mgr._mpc_v2_reid_live == {}
-
-
-def test_dispatch_skips_sampling_when_control_mode_degraded() -> None:
-    """Samples are recorded only on the OPTIMAL rung of the fail-soft ladder.
-
-    Under SENSOR_FALLBACK ``room_temperature`` freezes at the last valid reading
-    while the valve keeps moving; recording such samples would fit the
-    plant against a frozen temperature tail. HOLD has no usable reading
-    at all. Both rungs must leave the buffer untouched.
-    """
-    bt = _make_bt()
-    # The TRV stays reachable and reports its temperature, so SENSOR_FALLBACK
-    # reads its internal temperature.
-    bt.hass = SimpleNamespace(
-        states=SimpleNamespace(
-            get=lambda entity_id: (
-                State(entity_id, "heat", {"current_temperature": 19.0})
-                if entity_id == "climate.x"
-                else None
-            )
-        ),
-        config=SimpleNamespace(units=SimpleNamespace(temperature_unit="°C")),
-    )
-    bt.real_trvs["climate.x"].last_valve_percent = 37
-    out, _ = _compute_mpc_v2_balance(bt, "climate.x")
-    assert out is not None
-    key = next(iter(bt.state_mgr._mpc_v2_reid_live))
-    runtime = bt.state_mgr.get_mpc_v2_reid_runtime(key)
-    assert len(runtime.buffer.samples) == 1
-
-    for degraded_mode in (ControlMode.SENSOR_FALLBACK, ControlMode.HOLD):
-        bt.kernel_state.control_mode = SimpleNamespace(mode=degraded_mode)
-        bt.clock.advance(120.0)
-        out, _ = _compute_mpc_v2_balance(bt, "climate.x")
-        assert out is not None
-        assert len(runtime.buffer.samples) == 1
-
-    bt.kernel_state.control_mode = SimpleNamespace(mode=ControlMode.OPTIMAL)
-    bt.clock.advance(120.0)
-    out, _ = _compute_mpc_v2_balance(bt, "climate.x")
-    assert out is not None
-    assert len(runtime.buffer.samples) == 2
 
 
 def test_fallback_episode_gap_splits_reid_segments() -> None:
@@ -411,129 +354,7 @@ class _FakeHass:
         return _FakeFuture(func(*args))
 
 
-def test_fit_scheduling_adopts_accepted_outcome(monkeypatch) -> None:
-    """A due fit runs via the executor and adopts an accepted result once."""
-    from custom_components.better_thermostat import calibration as cal
-    from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
-        ReidFit,
-        ReidOutcome,
-        ReidSample,
-    )
-
-    bt = _make_bt()
-    bt.hass = _FakeHass()
-    bt.real_trvs["climate.x"].last_valve_percent = 50
-    out, _ = _compute_mpc_v2_balance(bt, "climate.x")
-    assert out is not None
-    key = next(iter(bt.state_mgr._mpc_v2_reid_live))
-    runtime = bt.state_mgr.get_mpc_v2_reid_runtime(key)
-    # Replace the dispatch's wall-clock sample with a dense synthetic history;
-    # mixed time bases would trip the buffer's spacing dedupe.
-    runtime.buffer.samples.clear()
-    for i in range(300):
-        runtime.buffer.append(ReidSample(t_s=float(i * 300), T_room=20.0, u_frac=0.5))
-    runtime.last_fit_attempt_ts = 0.0
-
-    calls: list[int] = []
-
-    def _fake_fit(samples, prior):
-        calls.append(len(samples))
-        return ReidOutcome(
-            status="accepted",
-            n_segments=4,
-            n_samples=300,
-            fit=ReidFit(
-                tau_room_min=_REID.tau_room_minutes,
-                gain_heater=_REID.gain_heater,
-                rmse_prior_K=0.4,
-                rmse_fit_K=0.1,
-            ),
-        )
-
-    monkeypatch.setattr(cal, "run_reid_fit", _fake_fit)
-
-    cal._maybe_start_mpc_v2_reid_fit(bt, key, MpcV2Params())
-    assert calls == [len(runtime.buffer.samples)]
-    adopted = bt.state_mgr.get_mpc_v2_reid(key)
-    assert adopted is not None
-    assert adopted.tau_room_minutes == _REID.tau_room_minutes
-    assert adopted.gain_heater == _REID.gain_heater
-    assert (adopted.rmse_prior_kelvin, adopted.rmse_fit_kelvin) == (0.4, 0.1)
-    assert adopted.n_segments == 4
-    assert runtime.fit_inflight is False
-    bt.schedule_save_state.assert_called()
-
-    # A second immediate call is throttled by the attempt interval.
-    cal._maybe_start_mpc_v2_reid_fit(bt, key, MpcV2Params())
-    assert len(calls) == 1
-
-
-def test_accepted_fit_is_stamped_on_the_wall_clock(monkeypatch) -> None:
-    """An accepted fit records when it happened on the wall clock.
-
-    The stamp is persisted and outlives a host reboot, which starts the
-    monotonic clock over; the wall clock continues across it.
-    """
-    from custom_components.better_thermostat import calibration as cal
-    from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
-        ReidFit,
-        ReidOutcome,
-        ReidSample,
-    )
-
-    bt = _make_bt()
-    bt.hass = _FakeHass()
-    bt.real_trvs["climate.x"].last_valve_percent = 50
-    _compute_mpc_v2_balance(bt, "climate.x")
-    key = next(iter(bt.state_mgr._mpc_v2_reid_live))
-    runtime = bt.state_mgr.get_mpc_v2_reid_runtime(key)
-    runtime.buffer.samples.clear()
-    for i in range(300):
-        runtime.buffer.append(ReidSample(t_s=float(i * 300), T_room=20.0, u_frac=0.5))
-    runtime.last_fit_attempt_ts = 0.0
-    monkeypatch.setattr(
-        cal,
-        "run_reid_fit",
-        lambda samples, prior: ReidOutcome(
-            status="accepted",
-            n_segments=4,
-            n_samples=300,
-            fit=ReidFit(
-                tau_room_min=_REID.tau_room_minutes,
-                gain_heater=_REID.gain_heater,
-                rmse_prior_K=0.4,
-                rmse_fit_K=0.1,
-            ),
-        ),
-    )
-
-    cal._maybe_start_mpc_v2_reid_fit(bt, key, MpcV2Params())
-
-    adopted = bt.state_mgr.get_mpc_v2_reid(key)
-    assert adopted is not None
-    assert adopted.fitted_ts == bt.clock.now().timestamp()
-    assert adopted.fitted_ts != bt.clock.monotonic()
-
-
 # -- Target-independent re-ID keying ------------------------------------------
-
-
-def test_reid_buffer_is_shared_across_target_buckets() -> None:
-    """A setpoint move past a bucket boundary keeps feeding one buffer."""
-    bt = _make_bt()
-    bt.real_trvs["climate.x"].last_valve_percent = 37
-    out, _ = _compute_mpc_v2_balance(bt, "climate.x")
-    assert out is not None
-
-    bt.clock.advance(120.0)
-    bt.heat_target_temperature = 22.5  # different half-degree bucket
-    out, _ = _compute_mpc_v2_balance(bt, "climate.x")
-    assert out is not None
-
-    reid_keys = list(bt.state_mgr._mpc_v2_reid_live)
-    assert len(reid_keys) == 1
-    runtime = bt.state_mgr.get_mpc_v2_reid_runtime(reid_keys[0])
-    assert len(runtime.buffer.samples) == 2
 
 
 def test_adopt_transfers_all_live_controllers_bumplessly() -> None:
@@ -610,72 +431,23 @@ def test_shared_reid_key_survives_serialization_round_trip() -> None:
     mgr = _make_manager()
     mgr.adopt_mpc_v2_reid("uid:reid", _REID)
     restored = _deserialize(_serialize(mgr.state))
-    assert restored.mpc_v2_reid["uid:reid"].tau_room_minutes == 240.0
-
-
-def test_prior_lookup_falls_back_to_legacy_bucket_keys() -> None:
-    """A result persisted under a per-bucket key still seeds the prior."""
-    bt = _make_bt()
-    # Legacy layout: result stored under the entity's target-bucket key.
-    bt.state_mgr.adopt_mpc_v2_reid("bt:climate.x:t21.0", _REID)
-
-    out, _ = _compute_mpc_v2_balance(bt, "climate.x")
-    assert out is not None
-    live = next(iter(bt.state_mgr._mpc_v2_live.values()))
-    assert live.controller is not None
-    assert live.controller.plant_fine.params.tau_room_min == _REID.tau_room_minutes
-
-
-def test_prior_lookup_prefers_shared_key_over_bucket_entries() -> None:
-    """When both layouts exist, the shared-key result wins."""
-    from custom_components.better_thermostat.calibration import _lookup_mpc_v2_reid
-
-    bt = _make_bt()
-    legacy = MpcV2ReidData(
-        tau_room_minutes=600.0, gain_heater=1.0, fitted_ts=2_000_000.0, n_segments=3
-    )
-    bt.state_mgr.adopt_mpc_v2_reid("bt:climate.x:t21.0", legacy)
-    bt.state_mgr.adopt_mpc_v2_reid("bt:reid", _REID)
-
-    found = _lookup_mpc_v2_reid(
-        bt, "bt:reid", "bt:climate.x:t21.0", DEFAULT_FLOW_TEMPERATURE
-    )
-    assert found is _REID
-
-
-def test_prior_lookup_picks_freshest_legacy_bucket_entry() -> None:
-    """Among legacy bucket entries, the most recently fitted one wins."""
-    from custom_components.better_thermostat.calibration import _lookup_mpc_v2_reid
-
-    bt = _make_bt()
-    stale = MpcV2ReidData(
-        tau_room_minutes=600.0, gain_heater=1.0, fitted_ts=100.0, n_segments=3
-    )
-    fresh = MpcV2ReidData(
-        tau_room_minutes=300.0, gain_heater=2.5, fitted_ts=200.0, n_segments=3
-    )
-    bt.state_mgr.adopt_mpc_v2_reid("bt:climate.x:t19.0", stale)
-    bt.state_mgr.adopt_mpc_v2_reid("bt:climate.x:t21.0", fresh)
-
-    found = _lookup_mpc_v2_reid(
-        bt, "bt:reid", "bt:climate.x:t22.0", DEFAULT_FLOW_TEMPERATURE
-    )
-    assert found is fresh
+    assert restored.mpc_v2_reid["uid:reid"].tau_room_minutes == 333.0
 
 
 # -- Preset and compute failures ----------------------------------------------
 
 
 def test_dispatch_reads_an_unknown_stored_preset_as_auto() -> None:
-    """A preset this version does not know runs as AUTO and keeps sampling."""
+    """A preset this version does not know runs as AUTO, on the Medium prior."""
     bt = _make_bt(preset="retired_preset")
     bt.real_trvs["climate.x"].last_valve_percent = 37
 
     out, _ = _compute_mpc_v2_balance(bt, "climate.x")
 
     assert out is not None
-    key = next(iter(bt.state_mgr._mpc_v2_reid_live))
-    assert len(bt.state_mgr.get_mpc_v2_reid_runtime(key).buffer.samples) == 1
+    live = next(iter(bt.state_mgr._mpc_v2_live.values()))
+    assert live.controller is not None
+    assert live.controller.plant_fine.params.tau_room_min == 480.0
 
 
 def test_a_failed_compute_publishes_no_valve() -> None:
@@ -717,55 +489,6 @@ class _RaisingFuture(_FakeFuture):
         raise RuntimeError("fit crashed")
 
 
-def test_a_fit_already_running_starts_no_second_one(monkeypatch) -> None:
-    from custom_components.better_thermostat import calibration as cal
-
-    bt = _make_bt()
-    bt.hass = _FakeHass()
-    key, runtime = _due_fit(bt)
-    runtime.fit_inflight = True
-    started: list[int] = []
-    monkeypatch.setattr(cal, "run_reid_fit", lambda samples, prior: started.append(1))
-
-    cal._maybe_start_mpc_v2_reid_fit(bt, key, MpcV2Params())
-
-    assert started == []
-    runtime = bt.state_mgr.get_mpc_v2_reid_runtime(key)
-    assert runtime.fit_inflight is True
-
-
-def test_a_rejected_fit_leaves_the_prior_alone(monkeypatch) -> None:
-    from custom_components.better_thermostat import calibration as cal
-    from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
-        ReidFit,
-        ReidOutcome,
-    )
-
-    bt = _make_bt()
-    bt.hass = _FakeHass()
-    key, runtime = _due_fit(bt)
-    monkeypatch.setattr(
-        cal,
-        "run_reid_fit",
-        lambda samples, prior: ReidOutcome(
-            status="rejected",
-            n_segments=4,
-            n_samples=300,
-            fit=ReidFit(
-                tau_room_min=_REID.tau_room_minutes,
-                gain_heater=_REID.gain_heater,
-                rmse_prior_K=0.4,
-                rmse_fit_K=0.38,
-            ),
-        ),
-    )
-
-    cal._maybe_start_mpc_v2_reid_fit(bt, key, MpcV2Params())
-
-    assert bt.state_mgr.get_mpc_v2_reid(key) is None
-    assert runtime.fit_inflight is False
-
-
 class _PendingFuture(_FakeFuture):
     """Future double that resolves only when the test says so."""
 
@@ -782,80 +505,6 @@ class _PendingFuture(_FakeFuture):
         """Run the held callbacks, as the loop does once the job returns."""
         for cb in self._callbacks:
             cb(self)
-
-
-def test_a_fit_finishing_after_the_removal_is_not_adopted(monkeypatch) -> None:
-    """A thermostat removed while its fit runs adopts and saves nothing.
-
-    The fit runs in the executor, where the removal cannot stop it. Its
-    result belongs to a thermostat whose final save is already written.
-    """
-    from custom_components.better_thermostat import calibration as cal
-    from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
-        ReidFit,
-        ReidOutcome,
-    )
-
-    outcome = ReidOutcome(
-        status="accepted",
-        n_segments=4,
-        n_samples=300,
-        fit=ReidFit(
-            tau_room_min=_REID.tau_room_minutes,
-            gain_heater=_REID.gain_heater,
-            rmse_prior_K=0.4,
-            rmse_fit_K=0.1,
-        ),
-    )
-    pending = _PendingFuture(outcome)
-    bt = _make_bt()
-    bt.hass = SimpleNamespace(
-        async_add_executor_job=lambda func, *args: pending, config=_METRIC_CONFIG
-    )
-    key, runtime = _due_fit(bt)
-    bt.schedule_save_state.reset_mock()
-
-    cal._maybe_start_mpc_v2_reid_fit(bt, key, MpcV2Params())
-    bt.is_removed = True
-    pending.resolve()
-
-    assert bt.state_mgr.get_mpc_v2_reid(key) is None
-    bt.schedule_save_state.assert_not_called()
-    assert runtime.fit_inflight is False
-
-
-def test_a_fit_that_crashes_frees_the_next_attempt(caplog) -> None:
-    """A crashed fit is reported and does not block every later one."""
-    from custom_components.better_thermostat import calibration as cal
-
-    bt = _make_bt()
-    bt.hass = SimpleNamespace(
-        async_add_executor_job=lambda func, *args: _RaisingFuture(None),
-        config=_METRIC_CONFIG,
-    )
-    key, runtime = _due_fit(bt)
-
-    cal._maybe_start_mpc_v2_reid_fit(bt, key, MpcV2Params())
-
-    assert runtime.fit_inflight is False
-    assert bt.state_mgr.get_mpc_v2_reid(key) is None
-    assert "re-identification failed" in caplog.text
-
-
-def test_a_fit_that_cannot_be_scheduled_frees_the_next_attempt(caplog) -> None:
-    from custom_components.better_thermostat import calibration as cal
-
-    def _refuse(func, *args):
-        raise RuntimeError("executor shut down")
-
-    bt = _make_bt()
-    bt.hass = SimpleNamespace(async_add_executor_job=_refuse, config=_METRIC_CONFIG)
-    key, runtime = _due_fit(bt)
-
-    cal._maybe_start_mpc_v2_reid_fit(bt, key, MpcV2Params())
-
-    assert runtime.fit_inflight is False
-    assert "could not schedule MPC v2 re-identification" in caplog.text
 
 
 # -- Missing state store ------------------------------------------------------
@@ -887,79 +536,6 @@ def test_the_controller_models_the_default_flow_temperature(
     controller = _live_controller(bt)
     assert controller.plant_coarse.params.T_water == DEFAULT_FLOW_TEMPERATURE
     assert controller.plant_fine.params.T_water == DEFAULT_FLOW_TEMPERATURE
-
-
-def test_an_accepted_fit_records_the_flow_temperature_it_was_fitted_under(
-    monkeypatch,
-) -> None:
-    """The stored result names the supply water its heater gain belongs to."""
-    from custom_components.better_thermostat import calibration as cal
-    from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
-        ReidFit,
-        ReidOutcome,
-    )
-
-    bt = _make_bt()
-    bt.hass = _FakeHass()
-    key, _runtime = _due_fit(bt)
-    priors: list[PlantParams] = []
-
-    def _fake_fit(samples, prior):
-        priors.append(prior)
-        return ReidOutcome(
-            status="accepted",
-            n_segments=4,
-            n_samples=300,
-            fit=ReidFit(
-                tau_room_min=_REID.tau_room_minutes,
-                gain_heater=_REID.gain_heater,
-                rmse_prior_K=0.4,
-                rmse_fit_K=0.1,
-            ),
-        )
-
-    monkeypatch.setattr(cal, "run_reid_fit", _fake_fit)
-
-    cal._maybe_start_mpc_v2_reid_fit(
-        bt, key, MpcV2Params(plant=PlantParams(T_water=42.0))
-    )
-
-    assert [prior.T_water for prior in priors] == [42.0]
-    adopted = bt.state_mgr.get_mpc_v2_reid(key)
-    assert adopted is not None
-    assert adopted.flow_temperature == 42.0
-
-
-@pytest.mark.parametrize("shared", [True, False], ids=["shared_key", "bucket_key"])
-@pytest.mark.parametrize(
-    ("fitted", "applies"),
-    [(DEFAULT_FLOW_TEMPERATURE, True), (40.0, False)],
-    ids=["default_flow", "other_flow"],
-)
-def test_a_fit_seeds_the_prior_only_under_the_modelled_flow_temperature(
-    shared: bool, fitted: float, applies: bool
-) -> None:
-    """A gain fitted under another flow temperature misstates the room.
-
-    A result fitted under the flow temperature the plant models seeds the
-    prior. One fitted under another leaves the room on the heat-loss prior
-    until a new fit is adopted, wherever the old result is stored.
-    """
-    from custom_components.better_thermostat import calibration as cal
-
-    bt = _make_bt()
-    key = cal._build_mpc_v2_reid_key(bt) if shared else "bt:climate.x:t21.0"
-    bt.state_mgr.adopt_mpc_v2_reid(key, replace(_REID, flow_temperature=fitted))
-
-    out, _ = _compute_mpc_v2_balance(bt, "climate.x")
-
-    assert out is not None
-    plant = _live_controller(bt).plant_coarse.params
-    assert plant.T_water == DEFAULT_FLOW_TEMPERATURE
-    assert (plant.tau_room_min == _REID.tau_room_minutes) is applies
-    assert (plant.gain_heater == _REID.gain_heater) is applies
-    debug = bt.real_trvs["climate.x"].calibration_balance["debug"]
-    assert (debug["reid_gain"] == _REID.gain_heater) is applies
 
 
 def test_a_stored_fit_without_a_flow_temperature_was_fitted_under_the_default() -> None:
@@ -1016,57 +592,6 @@ def test_the_reload_after_a_flow_temperature_change_keeps_the_observer_state() -
     assert reloaded.controller.export_snapshot() == old.controller.export_snapshot()
 
 
-def test_a_fit_under_a_new_flow_temperature_replaces_the_old_result(
-    monkeypatch,
-) -> None:
-    """One result per thermostat: going back only helps before the next fit.
-
-    Under a new flow temperature the stored result stays put and applies
-    again when its own flow temperature comes back. The next accepted fit is
-    stored under the same key with the new flow temperature, and from then
-    on the old one finds nothing.
-    """
-    from custom_components.better_thermostat import calibration as cal
-    from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
-        ReidFit,
-        ReidOutcome,
-    )
-
-    bt = _make_bt()
-    bt.hass = _FakeHass()
-    key, _runtime = _due_fit(bt)
-    mpc_key = "bt:climate.x:t21.0"
-    bt.state_mgr.adopt_mpc_v2_reid(key, replace(_REID, flow_temperature=65.0))
-
-    assert cal._lookup_mpc_v2_reid(bt, key, mpc_key, 40.0) is None
-    back = cal._lookup_mpc_v2_reid(bt, key, mpc_key, 65.0)
-    assert back is not None
-    assert back.flow_temperature == 65.0
-
-    def _fake_fit(samples, prior):
-        return ReidOutcome(
-            status="accepted",
-            n_segments=4,
-            n_samples=300,
-            fit=ReidFit(
-                tau_room_min=180.0, gain_heater=1.5, rmse_prior_K=0.4, rmse_fit_K=0.1
-            ),
-        )
-
-    monkeypatch.setattr(cal, "run_reid_fit", _fake_fit)
-    cal._maybe_start_mpc_v2_reid_fit(
-        bt, key, MpcV2Params(plant=PlantParams(T_water=40.0))
-    )
-
-    assert [
-        data.flow_temperature for data in bt.state_mgr.state.mpc_v2_reid.values()
-    ] == [40.0]
-    assert cal._lookup_mpc_v2_reid(bt, key, mpc_key, 65.0) is None
-    fitted = cal._lookup_mpc_v2_reid(bt, key, mpc_key, 40.0)
-    assert fitted is not None
-    assert fitted.gain_heater == 1.5
-
-
 # -- Paused learning ----------------------------------------------------------
 
 
@@ -1087,33 +612,6 @@ def _accepted_outcome() -> Any:
             rmse_fit_K=0.1,
         ),
     )
-
-
-def test_a_held_dispatch_records_a_sample_that_cuts_the_buffer() -> None:
-    """While learning is held each cycle records a paused sample, valve known or not."""
-    bt = _make_bt()
-    bt.learning_held = True
-    out, _ = _compute_mpc_v2_balance(bt, "climate.x")
-
-    assert out is not None
-    key = next(iter(bt.state_mgr._mpc_v2_reid_live))
-    samples = bt.state_mgr.get_mpc_v2_reid_runtime(key).buffer.samples
-    assert [sample.learning_paused for sample in samples] == [True]
-
-
-def test_a_long_pause_leaves_the_recorded_samples_in_the_buffer() -> None:
-    """A pause records one cut, however many cycles it holds."""
-    bt = _make_bt()
-    bt.real_trvs["climate.x"].last_valve_percent = 37
-    _compute_mpc_v2_balance(bt, "climate.x")
-    bt.learning_held = True
-    for _ in range(5):
-        bt.clock.advance(300.0)
-        _compute_mpc_v2_balance(bt, "climate.x")
-
-    key = next(iter(bt.state_mgr._mpc_v2_reid_live))
-    samples = bt.state_mgr.get_mpc_v2_reid_runtime(key).buffer.samples
-    assert [sample.learning_paused for sample in samples] == [False, True]
 
 
 def test_a_pause_shorter_than_the_gap_still_splits_the_segments() -> None:
@@ -1155,49 +653,3 @@ def test_a_paused_sample_inside_the_spacing_floor_marks_the_one_before() -> None
 
     assert len(buffer.samples) == 1
     assert buffer.samples[0].learning_paused is True
-
-
-def test_no_fit_starts_while_learning_is_held(monkeypatch) -> None:
-    """A fit that is due waits for the pause to end."""
-    from custom_components.better_thermostat import calibration as cal
-
-    bt = _make_bt()
-    bt.hass = _FakeHass()
-    key, runtime = _due_fit(bt)
-    calls: list[int] = []
-    monkeypatch.setattr(
-        cal,
-        "run_reid_fit",
-        lambda samples, prior: calls.append(len(samples)) or _accepted_outcome(),
-    )
-
-    bt.learning_held = True
-    cal._maybe_start_mpc_v2_reid_fit(bt, key, MpcV2Params())
-    assert calls == []
-    assert runtime.last_fit_attempt_ts == 0.0
-
-    bt.learning_held = False
-    cal._maybe_start_mpc_v2_reid_fit(bt, key, MpcV2Params())
-    assert len(calls) == 1
-    assert bt.state_mgr.get_mpc_v2_reid(key) is not None
-
-
-def test_a_fit_finishing_while_learning_is_held_is_discarded(monkeypatch) -> None:
-    """A fit started before the pause adopts nothing when it completes during it."""
-    from custom_components.better_thermostat import calibration as cal
-
-    pending = _PendingFuture(_accepted_outcome())
-    bt = _make_bt()
-    bt.hass = SimpleNamespace(
-        async_add_executor_job=lambda func, *args: pending, config=_METRIC_CONFIG
-    )
-    key, runtime = _due_fit(bt)
-    bt.schedule_save_state.reset_mock()
-
-    cal._maybe_start_mpc_v2_reid_fit(bt, key, MpcV2Params())
-    bt.learning_held = True
-    pending.resolve()
-
-    assert bt.state_mgr.get_mpc_v2_reid(key) is None
-    bt.schedule_save_state.assert_not_called()
-    assert runtime.fit_inflight is False

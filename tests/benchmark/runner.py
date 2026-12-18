@@ -25,6 +25,9 @@ from typing import Any, Literal, Protocol
 import zlib
 
 from custom_components.better_thermostat.core.watchdog import CONTROL_TICK_S
+from custom_components.better_thermostat.utils.calibration.plant_preset import (
+    MpcV2PlantPreset,
+)
 
 from . import schedules
 from .actuator import Actuator, ActuatorParams, ActuatorProfile, least_opening
@@ -44,7 +47,7 @@ from .adapters.indirect_trv import (
     IndirectTrvAdapter,
 )
 from .adapters.mpc_adapter import MpcAdapter
-from .adapters.mpc_v2_adapter import MpcV2Adapter
+from .adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
 from .adapters.oracle import OBJECTIVES, IdealOracleAdapter, Objective
 from .adapters.passive_modes import (
     AggressiveCalibrationAdapter,
@@ -108,8 +111,20 @@ from .sensor import REALISTIC_SENSOR_PARAMS, Sensor, trv_sensor_reading
 
 ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     "mpc": MpcAdapter,
-    "mpc_v2": MpcV2Adapter,
-    "mpc_v2+flow_temperature": lambda: MpcV2Adapter(configure_flow_temperature=True),
+    # MPC v2 as it ships on AUTO: the Medium room model and one controller
+    # state per target bucket.
+    "mpc_v2": MpcV2ProductionAdapter,
+    "mpc_v2+flow_temperature": lambda: MpcV2ProductionAdapter(
+        configure_flow_temperature=True
+    ),
+    # MPC v2 on the Large room size, which the documentation recommends for
+    # underfloor heating.
+    "mpc_v2+large_room": lambda: MpcV2ProductionAdapter(
+        preset=MpcV2PlantPreset.LARGE_ROOM
+    ),
+    # MPC v2 on AUTO with re-identification: an accepted fit replaces the
+    # room model. Not shipped; it measures what learning the room would do.
+    "mpc_v2+reid": lambda: MpcV2ProductionAdapter(reid=True),
     "tpi": TpiAdapter,
     "pid": PidAdapter,
     "heating_power": HeatingPowerAdapter,
@@ -126,7 +141,7 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     # live in adapters/indirect_trv.py.
     "pid+indirect_tado": lambda: IndirectTrvAdapter(PidAdapter(), TADO_PARAMS),
     "mpc+indirect_tado": lambda: IndirectTrvAdapter(MpcAdapter(), TADO_PARAMS),
-    "mpc_v2+indirect_tado": lambda: IndirectTrvAdapter(MpcV2Adapter(), TADO_PARAMS),
+    "mpc_v2+indirect_tado": lambda: MpcV2ProductionAdapter.behind_setpoint(TADO_PARAMS),
     "tpi+indirect_tado": lambda: IndirectTrvAdapter(TpiAdapter(), TADO_PARAMS),
     "heating_power+indirect_tado": lambda: IndirectTrvAdapter(
         HeatingPowerAdapter(), TADO_PARAMS
@@ -134,7 +149,9 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     # Bosch BTH-RA — wider hysteresis + command latency.
     "pid+indirect_bosch": lambda: IndirectTrvAdapter(PidAdapter(), BOSCH_PARAMS),
     "mpc+indirect_bosch": lambda: IndirectTrvAdapter(MpcAdapter(), BOSCH_PARAMS),
-    "mpc_v2+indirect_bosch": lambda: IndirectTrvAdapter(MpcV2Adapter(), BOSCH_PARAMS),
+    "mpc_v2+indirect_bosch": lambda: MpcV2ProductionAdapter.behind_setpoint(
+        BOSCH_PARAMS
+    ),
     "tpi+indirect_bosch": lambda: IndirectTrvAdapter(TpiAdapter(), BOSCH_PARAMS),
     "heating_power+indirect_bosch": lambda: IndirectTrvAdapter(
         HeatingPowerAdapter(), BOSCH_PARAMS
@@ -142,7 +159,7 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     # Tuya TS0601 family — 1 K setpoint quantisation.
     "pid+indirect_tuya": lambda: IndirectTrvAdapter(PidAdapter(), TUYA_PARAMS),
     "mpc+indirect_tuya": lambda: IndirectTrvAdapter(MpcAdapter(), TUYA_PARAMS),
-    "mpc_v2+indirect_tuya": lambda: IndirectTrvAdapter(MpcV2Adapter(), TUYA_PARAMS),
+    "mpc_v2+indirect_tuya": lambda: MpcV2ProductionAdapter.behind_setpoint(TUYA_PARAMS),
     "tpi+indirect_tuya": lambda: IndirectTrvAdapter(TpiAdapter(), TUYA_PARAMS),
     "heating_power+indirect_tuya": lambda: IndirectTrvAdapter(
         HeatingPowerAdapter(), TUYA_PARAMS
@@ -154,8 +171,8 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     "mpc+indirect_sonoff": lambda: IndirectTrvAdapter(
         MpcAdapter(), SONOFF_TRVZB_PARAMS
     ),
-    "mpc_v2+indirect_sonoff": lambda: IndirectTrvAdapter(
-        MpcV2Adapter(), SONOFF_TRVZB_PARAMS
+    "mpc_v2+indirect_sonoff": lambda: MpcV2ProductionAdapter.behind_setpoint(
+        SONOFF_TRVZB_PARAMS
     ),
     "tpi+indirect_sonoff": lambda: IndirectTrvAdapter(
         TpiAdapter(), SONOFF_TRVZB_PARAMS
@@ -826,6 +843,7 @@ def _drive_adapter(
             ),
             nominal_flow_temperature=nominal_flow_temperature,
             heat_delivered=heat_delivered,
+            room_from_trv=room_input.room_temperature is None,
         )
 
         out = adapter.step(ctx)
@@ -1346,6 +1364,19 @@ def _block_cell(
     )
 
 
+# Rows that run a room with several TRVs exactly as another row does:
+# production re-identifies no group, so ``mpc_v2+reid`` runs a group as
+# ``mpc_v2``. A multi-TRV block leaves them out.
+GROUP_DUPLICATES: frozenset[str] = frozenset({"mpc_v2+reid"})
+
+
+def _block_controllers(block: _Block, controllers: list[str]) -> list[str]:
+    """Return the controllers ``block`` runs: a multi-TRV block skips duplicates."""
+    if block.layout is None:
+        return controllers
+    return [c for c in controllers if c not in GROUP_DUPLICATES]
+
+
 def _cli_cache(args: argparse.Namespace) -> CellCache | None:
     """Return the cache the command line asks for, or ``None`` for ``--no-cache``."""
     return None if args.no_cache else CellCache(args.cache_dir)
@@ -1362,7 +1393,10 @@ def _score_blocks(
         _block_cell(block, controller, scenario, seed, args)
         for seed in range(args.seeds)
         for block in blocks
-        for controller in [*ORACLE_RUNS.values(), *controllers]
+        for controller in [
+            *ORACLE_RUNS.values(),
+            *_block_controllers(block, controllers),
+        ]
         for scenario in block.scenarios
     ]
     cache = _cli_cache(args)
@@ -1384,7 +1418,7 @@ def _score_blocks(
                 )
             grouped[block.label] = [
                 results[_block_cell(block, controller, scenario, seed, args)]
-                for controller in controllers
+                for controller in _block_controllers(block, controllers)
                 for scenario in block.scenarios
             ]
         per_seed.append(score_results(grouped, oracles, profile))
@@ -1840,6 +1874,8 @@ def _render_multi_trv(
             continue
         labels = {block.label for block in rooms}
         items = [sr for sr in scored if sr.block_label in labels]
+        if not items:
+            continue
         print(
             f"\n[multi-TRV {layout}, mean over the {len(rooms)} "
             f"{ROOM_SET_TITLES[args.rooms]}{seeds_note}]"
@@ -1860,7 +1896,11 @@ def _render_multi_trv(
                         if block.plant in ROOM_HOMES
                     },
                 ),
-                compare=labelled_pairs,
+                compare=[
+                    pair
+                    for pair in labelled_pairs
+                    if not GROUP_DUPLICATES.intersection(pair)
+                ],
                 dimensions={
                     dimension: score_grids(items, dimension)
                     for dimension in ("comfort", "actuator", "energy")

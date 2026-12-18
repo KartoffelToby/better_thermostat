@@ -125,7 +125,7 @@ def test_the_registry_reads_every_factory() -> None:
     assert set(registry.modules) == set(runner.ADAPTER_FACTORIES)
     assert registry.modules["pid"] == {_ADAPTERS / "pid_adapter.py"}
     assert registry.modules["mpc_v2+indirect_tado"] == {
-        _ADAPTERS / "mpc_v2_adapter.py",
+        _ADAPTERS / "mpc_v2_production_adapter.py",
         _ADAPTERS / "indirect_trv.py",
     }
     assert _ADAPTERS / "oracle.py" not in registry.factory_only
@@ -151,7 +151,7 @@ def test_a_reference_key_holds_no_controller() -> None:
 
 def test_a_controller_key_holds_its_own_code_and_no_other_adapter() -> None:
     mpc_v2 = cell_cache.code_files("mpc_v2")
-    assert _ADAPTERS / "mpc_v2_adapter.py" in mpc_v2
+    assert _ADAPTERS / "mpc_v2_production_adapter.py" in mpc_v2
     assert _CALIBRATION / "mpc_v2" / "compute.py" in mpc_v2
     assert _ADAPTERS / "pid_adapter.py" not in mpc_v2
     assert cell_cache.code_files(None) < mpc_v2
@@ -228,11 +228,19 @@ def test_editing_one_controllers_adapter_changes_only_its_keys(
 ) -> None:
     keys = _fingerprints_after_editing(
         monkeypatch,
-        _ADAPTERS / "mpc_v2_adapter.py",
-        [None, "mpc_v2", "mpc_v2+indirect_bosch", "pid", "tpi", "default"],
+        _ADAPTERS / "mpc_v2_production_adapter.py",
+        [
+            None,
+            "mpc_v2",
+            "mpc_v2+indirect_bosch",
+            "mpc_v2+large_room",
+            "pid",
+            "tpi",
+            "default",
+        ],
     )
     changed = {label for label, (old, new) in keys.items() if old != new}
-    assert changed == {"mpc_v2", "mpc_v2+indirect_bosch"}
+    assert changed == {"mpc_v2", "mpc_v2+indirect_bosch", "mpc_v2+large_room"}
 
 
 def test_editing_shared_code_changes_every_key(monkeypatch: pytest.MonkeyPatch) -> None:

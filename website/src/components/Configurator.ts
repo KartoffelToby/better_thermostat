@@ -1198,13 +1198,13 @@ export class BtConfigurator extends LitElement {
       if (roomProfile === 'compact_bath' || isOversized) {
         return 'Small room (~10 m², fast response)';
       }
-      if (isUnderfloor || isMultiTrv) {
+      if (isUnderfloor) {
         return 'Large room (~40 m², slow envelope)';
       }
       if (priority === 'fast_heatup') {
         return 'Medium room (~20 m², standard)';
       }
-      return 'Auto (use learned heat-loss rate)';
+      return 'Auto (medium room model, adapts to disturbances)';
     };
 
     const setMpcV2 = (reason: string, alternative: string | null = 'TPI Controller') => {

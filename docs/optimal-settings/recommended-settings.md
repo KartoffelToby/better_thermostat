@@ -31,7 +31,7 @@ Home Assistant's config form starts three sliders at conservative neutral values
 
 - **`Calibration type`:** **`Direct Valve Based`**
 - **`Calibration mode`:** **`(AI) MPC v2 (QP + Kalman, experimental)`** *(or **`TPI Controller`**)*
-- **`MPC v2 room size`:** **`Auto`** *(learns the room model; `Small` / `Medium` / `Large` fix the model for that room size and do not learn it)*
+- **`MPC v2 room size`:** **`Auto`** *(the `Medium` room model; pick `Large` for underfloor heating)*
 - **`Tolerance`:** **`0.2–0.3 °C`**
 - **Tip:** If the radiator is oversized for a small room (like a guest WC or small study), set **`number.<trv>_valve_max_opening`** to **`60–75 %`** on the device page so it warms gently instead of blasting full flow.
 

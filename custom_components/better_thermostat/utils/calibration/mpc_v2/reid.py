@@ -16,6 +16,8 @@ everything else leaves the prior untouched.
 room-temperature output they are weakly identifiable, and across realistic
 building profiles a fixed value is more robust than per-room derivation.
 
+The module also holds the per-cycle learning decisions the entity applies.
+
 Everything here is pure CPU work with no HA dependencies. The caller runs
 :func:`run_reid_fit` in an executor and applies an accepted result through
 the state manager's bumpless adopt path.
@@ -26,13 +28,25 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 import math
-from typing import Literal
+from typing import Final, Literal
 
 from ..mpc_v2_internals.plant import (
     GAIN_HEATER_BOUNDS,
     TAU_ROOM_BOUNDS_MIN,
     PlantParams,
 )
+from ..plant_preset import DEFAULT_FLOW_TEMPERATURE
+
+# Offline re-identification cadence: at most one fit attempt per key in this
+# interval, and only once the sample buffer holds enough history to plausibly
+# contain full transients (240 samples ≈ 4-20 h depending on cycle rate).
+REID_FIT_INTERVAL_SECONDS: Final = 6 * 3600.0
+REID_MIN_SAMPLES: Final = 240
+
+# A stored re-identification result counts as fitted under the flow
+# temperature the plant model uses when the two differ by less than this, in
+# kelvin. It absorbs float error, not a real change.
+REID_FLOW_TOLERANCE_KELVIN: Final = 0.05
 
 # The activity a sample shows: valve well open, valve (almost) closed, or
 # neither, which no segment is cut from.
@@ -94,6 +108,40 @@ class ReidBuffer:
 
 
 @dataclass
+class MpcV2ReidData:
+    """Persisted result of an accepted offline re-identification.
+
+    Carries the fitted plant-prior components plus the validation metrics
+    of the accepting fit; the sample buffer that produced it is in-memory
+    only and never persisted. ``flow_temperature`` is the supply water
+    temperature in °C the fit simulated the room with: the fitted gain
+    absorbs any error in it, so the result only describes the room under
+    that flow temperature.
+    """
+
+    tau_room_minutes: float = 0.0
+    gain_heater: float = 0.0
+    fitted_ts: float = 0.0
+    rmse_prior_kelvin: float = 0.0
+    rmse_fit_kelvin: float = 0.0
+    n_segments: int = 0
+    flow_temperature: float = DEFAULT_FLOW_TEMPERATURE
+
+
+@dataclass
+class MpcV2ReidRuntime:
+    """In-memory collection/scheduling state for one MPC key.
+
+    Lost on restart by design: the buffer refills within a day and the
+    attempt timer simply starts over.
+    """
+
+    buffer: ReidBuffer = field(default_factory=ReidBuffer)
+    last_fit_attempt_ts: float = 0.0
+    fit_inflight: bool = False
+
+
+@dataclass
 class Segment:
     """A contiguous, informative transient cut from the sample buffer."""
 
@@ -104,6 +152,12 @@ class Segment:
     def end_t_s(self) -> float:
         """Timestamp of the segment's last sample."""
         return self.samples[-1].t_s
+
+
+# Room time constants (minutes) the fit also starts from besides the prior.
+# The training error has local minima at the parameter bounds; a single start
+# from a prior far from the room can settle in one of them.
+_FIT_START_TAU_ROOM_MIN: Final = (120.0, 480.0, 1500.0)
 
 
 @dataclass
@@ -345,8 +399,10 @@ def run_reid_fit(
 
     The holdout is the most recent segment; training needs at least one
     heat-up (the only place ``gain_heater`` is identifiable — cool-downs
-    constrain only ``tau_room_min``). The candidate is accepted when its
-    holdout RMSE beats the prior's by at least ``config.min_improvement``.
+    constrain only ``tau_room_min``). The fit starts from the prior and from
+    each of :data:`_FIT_START_TAU_ROOM_MIN` and keeps the lowest training
+    error. The candidate is accepted when its holdout RMSE beats the prior's
+    by at least ``config.min_improvement``.
 
     A holdout without meaningful heating (all valve fractions at or below
     ``config.u_idle_frac``) carries no information about ``gain_heater``: the
@@ -374,12 +430,19 @@ def run_reid_fit(
     def objective(x: list[float]) -> float:
         return _sse(_params_from_x(x, prior), train, config)
 
-    x0 = [
-        math.log(_clamp(prior.tau_room_min, TAU_ROOM_BOUNDS_MIN)),
-        math.log(_clamp(prior.gain_heater, GAIN_HEATER_BOUNDS)),
+    start_gain = math.log(_clamp(prior.gain_heater, GAIN_HEATER_BOUNDS))
+    starts = [
+        [math.log(_clamp(tau, TAU_ROOM_BOUNDS_MIN)), start_gain]
+        for tau in dict.fromkeys((prior.tau_room_min, *_FIT_START_TAU_ROOM_MIN))
     ]
-    x_best = _nelder_mead(
-        objective, x0, step=math.log(1.3), max_iterations=config.max_iterations
+    x_best = min(
+        (
+            _nelder_mead(
+                objective, x0, step=math.log(1.3), max_iterations=config.max_iterations
+            )
+            for x0 in starts
+        ),
+        key=objective,
     )
     fitted = _params_from_x(x_best, prior)
 
@@ -405,4 +468,128 @@ def run_reid_fit(
             rmse_prior_K=rmse_prior,
             rmse_fit_K=rmse_fit,
         ),
+    )
+
+
+def reid_fits_flow(data: MpcV2ReidData, flow_temperature: float) -> bool:
+    """Return whether ``data`` was fitted under ``flow_temperature`` (°C).
+
+    Its heater gain carries whatever error the flow temperature of the fit
+    had, so under another one it misstates the room.
+    """
+    return abs(data.flow_temperature - flow_temperature) < REID_FLOW_TOLERANCE_KELVIN
+
+
+def build_reid_sample(
+    *,
+    room_temperature: float,
+    applied_valve_percent: float | None,
+    trv_temperature: float | None,
+    outdoor_temperature: float | None,
+    learning_held: bool,
+    last_sample: ReidSample | None,
+    read_time_seconds: Callable[[], float],
+    read_sensor_optimal: Callable[[], bool],
+    read_contact_open: Callable[[], bool],
+) -> ReidSample | None:
+    """Return the observation one control cycle adds to the buffer, if any.
+
+    The three readers are called only on the path that needs them: the
+    monotonic time only for a sample this returns, the rung only on a cycle
+    that is not held, and the contact only for a real sample.
+
+    Sampling is gated to the OPTIMAL rung of the fail-soft ladder
+    (``read_sensor_optimal``): under SENSOR_FALLBACK
+    ``room_temperature`` freezes at the last valid reading while the valve
+    keeps moving, so a recorded sample would pair a frozen temperature with
+    live valve activity and bias the tau/gain fit (the holdout is drawn from
+    the same buffer and cannot catch this). The resulting recording pause
+    leaves a time gap that the segmenter cuts on (``ReidConfig.max_gap_s``),
+    keeping transients on either side of a degraded episode separate.
+
+    ``applied_valve_percent`` is the valve input the room saw; without one
+    the cycle records nothing, because a proposal is not evidence of a
+    physical valve input. ``read_contact_open`` reports an open window or door
+    whether or not window detection acts on it: the fit learns the room's
+    physics, and an open-contact sample never enters a fit but cuts the
+    segment at the right place.
+
+    While learning is held the cycle returns a paused sample instead, which
+    cuts the buffer like an open contact, so no fitted transient spans the
+    pause however short it is, but only when ``last_sample`` is not one
+    already: more would only push real samples out of the bounded buffer
+    during a long pause. A pause cuts the buffer on any rung.
+    """
+    if learning_held:
+        if last_sample is None or not last_sample.learning_paused:
+            return ReidSample(
+                t_s=read_time_seconds(),
+                T_room=room_temperature,
+                u_frac=0.0,
+                learning_paused=True,
+            )
+        return None
+    if not read_sensor_optimal():
+        return None
+    if applied_valve_percent is None:
+        return None
+    u_frac = applied_valve_percent / 100.0
+    if not math.isfinite(u_frac):
+        return None
+    u_frac = max(0.0, min(1.0, u_frac))
+    return ReidSample(
+        t_s=read_time_seconds(),
+        T_room=room_temperature,
+        u_frac=u_frac,
+        T_outdoor=outdoor_temperature,
+        T_trv=trv_temperature if isinstance(trv_temperature, (int, float)) else None,
+        window_open=read_contact_open(),
+    )
+
+
+def claim_reid_fit(
+    runtime: MpcV2ReidRuntime, *, now_seconds: float, learning_held: bool
+) -> list[ReidSample] | None:
+    """Claim a due fit for ``runtime`` and return the samples it runs on.
+
+    A fit is due at most once per :data:`REID_FIT_INTERVAL_SECONDS` of the
+    monotonic ``now_seconds``, only once the buffer holds
+    :data:`REID_MIN_SAMPLES` samples, never while one is in flight and
+    never while learning is held. Claiming stamps the attempt and marks the
+    fit in flight; the caller clears ``fit_inflight`` once it finishes or
+    fails to start. The samples are a snapshot, so a fit running on another
+    thread never races later appends.
+    """
+    if learning_held:
+        return None
+    if runtime.fit_inflight:
+        return None
+    if now_seconds - runtime.last_fit_attempt_ts < REID_FIT_INTERVAL_SECONDS:
+        return None
+    if len(runtime.buffer.samples) < REID_MIN_SAMPLES:
+        return None
+    runtime.last_fit_attempt_ts = now_seconds
+    runtime.fit_inflight = True
+    return list(runtime.buffer.samples)
+
+
+def reid_result_from_outcome(
+    outcome: ReidOutcome, *, fitted_at_seconds: float, flow_temperature: float
+) -> MpcV2ReidData | None:
+    """Return the result to store for ``outcome``, or ``None`` unless accepted.
+
+    ``fitted_at_seconds`` is the wall-clock time of the fit and
+    ``flow_temperature`` (°C) the one of the prior the fit started from.
+    """
+    fit = outcome.accepted_fit
+    if fit is None:
+        return None
+    return MpcV2ReidData(
+        tau_room_minutes=fit.tau_room_min,
+        gain_heater=fit.gain_heater,
+        fitted_ts=fitted_at_seconds,
+        rmse_prior_kelvin=fit.rmse_prior_K,
+        rmse_fit_kelvin=fit.rmse_fit_K,
+        n_segments=outcome.n_segments,
+        flow_temperature=flow_temperature,
     )

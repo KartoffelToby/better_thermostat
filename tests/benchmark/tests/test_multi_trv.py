@@ -8,8 +8,12 @@ import math
 import numpy as np
 import pytest
 
+from custom_components.better_thermostat.utils.calibration.mpc_v2 import MpcV2Input
+from tests.benchmark import runner
 from tests.benchmark.actuator import Actuator, ActuatorParams
+from tests.benchmark.adapters import mpc_v2_production_adapter
 from tests.benchmark.adapters.base import BenchmarkContext, BenchmarkOutput
+from tests.benchmark.adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
 from tests.benchmark.adapters.oracle import IdealOracleAdapter
 from tests.benchmark.adapters.pid_adapter import PidAdapter
 from tests.benchmark.multi_trv_plant import (
@@ -259,6 +263,39 @@ def test_make_multi_trv_adapter_for_non_plant_aware():
     assert isinstance(adapter, PidAdapter)
 
 
+@pytest.mark.parametrize(
+    "name", ["mpc_v2", "mpc_v2+flow_temperature", "mpc_v2+large_room", "mpc_v2+reid"]
+)
+def test_make_multi_trv_adapter_runs_mpc_v2_as_it_ships_for_a_group(name):
+    """A group's MPC v2 gets no applied valve and re-identifies nothing."""
+    adapter = make_multi_trv_adapter(name, group_in(PROFILE_MEASURED_P50, "symmetric"))
+    assert isinstance(adapter, MpcV2ProductionAdapter)
+    assert adapter.name == name
+    assert adapter._direct_valve is False
+    assert adapter._valve_position_reported is False
+    assert adapter._reid is False
+
+
+def test_a_group_run_hands_mpc_v2_no_applied_valve(monkeypatch):
+    """Through a whole group run MPC v2 sees no valve as applied, as in production."""
+    seen: list[MpcV2Input] = []
+    compute = mpc_v2_production_adapter.compute_mpc_v2
+
+    def _recording(inp, params, *, state, now):
+        seen.append(inp)
+        return compute(inp, params, state=state, now=now)
+
+    monkeypatch.setattr(mpc_v2_production_adapter, "compute_mpc_v2", _recording)
+    group = group_in(PROFILE_MEASURED_P50, "heterogeneous")
+    result = run_multi_trv_scenario(
+        make_multi_trv_adapter("mpc_v2", group), _S01_SHORT, group, step_s=60.0
+    )
+
+    assert seen
+    assert {inp.applied_valve_percent for inp in seen} == {None}
+    assert result.metrics.total_valve_travel_percent > 0.0
+
+
 def test_run_multi_trv_scenario_completes():
     group = group_in(PROFILE_MEASURED_P50, "heterogeneous")
     result = run_multi_trv_scenario(
@@ -498,3 +535,13 @@ def test_a_layout_cell_keeps_the_scenarios_valve(
     assert [v.hysteresis_percent for v in group.valves] == [5.0, 5.0, 5.0]
     assert [v.deadband_percent for v in group.valves] == [0.0, 22.0, 0.0]
     assert all(v.profile == stiction.profile for v in group.valves)
+
+
+def test_a_multi_trv_block_skips_the_rows_that_run_a_group_as_another_row():
+    """``mpc_v2+reid`` runs a group as ``mpc_v2`` does, so a group block leaves it out."""
+    controllers = ["mpc_v2", "mpc_v2+reid", "pid"]
+    room = runner._Block("room", "room", ("S01",))
+    group = runner._Block("room symmetric", "room", ("S01",), layout="symmetric")
+
+    assert runner._block_controllers(room, controllers) == controllers
+    assert runner._block_controllers(group, controllers) == ["mpc_v2", "pid"]

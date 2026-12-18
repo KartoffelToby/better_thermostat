@@ -105,12 +105,15 @@ sensor, and actuator.
 > `heating_power` formula to its production source so the re-implementation
 > cannot silently diverge.
 
-> Prior caveat: the `mpc_v2` adapter starts MPC v2 on the benchmark's
-> plant prior, the room time constant of 480 min that
-> `make_plant_prior()` returns without inputs. A new installation does not
-> start there: the integration derives its prior from the heat-loss rate
-> it has learned and, under `Auto`, from a re-identified fit. The `mpc_v2`
-> rows score MPC v2 on the benchmark's prior, not as it ships.
+> Production path: the `mpc_v2` rows run MPC v2 through the functions the
+> integration calls on every control cycle (`MpcV2ProductionAdapter`): the
+> plant prior of the room size, on `Auto` the `Medium` one, and one
+> controller state per 0.5 °C target bucket. A twin test
+> (`tests/test_mpc_v2_production_drift.py`) runs a day through the adapter
+> and through `_compute_mpc_v2_balance` side by side and holds every cycle
+> of the two equal. Figures below that have not been re-run since ran the
+> same 480 min model without the target buckets; the re-run ones moved by
+> at most 0.003.
 
 ---
 
@@ -616,11 +619,12 @@ says "oracle", it means that reference:
 
   | start cost | `mpc_v2` | `pid` | `mpc_v2+indirect_trv` | `tpi` | `heating_power` | `mpc` | `default` | `bangbang` |
   |---|---|---|---|---|---|---|---|---|
-  | 1 % | 0.831 | 0.780 | 0.754 | 0.745 | 0.722 | 0.720 | 0.700 | 0.590 |
-  | 2 % | 0.829 | 0.779 | 0.756 | 0.744 | 0.723 | 0.723 | 0.699 | 0.597 |
-  | 5 % | 0.823 | 0.777 | 0.758 | 0.740 | 0.724 | 0.726 | 0.698 | 0.610 |
+  | 1 % | 0.831 | 0.780 | 0.751 | 0.745 | 0.722 | 0.720 | 0.700 | 0.590 |
+  | 2 % | 0.829 | 0.779 | 0.753 | 0.744 | 0.723 | 0.723 | 0.699 | 0.597 |
+  | 5 % | 0.823 | 0.777 | 0.756 | 0.740 | 0.724 | 0.726 | 0.698 | 0.610 |
 
-  The first five ranks hold at every price, and of the 120 pairs of the
+  The first four ranks hold at every price, `heating_power` and `mpc`
+  trading the fifth, and of the 120 pairs of the
   16 candidates 3 swap between 1 and 2 % and 4 between 2 and 5 %, each
   pair lying within 0.025 of each other at either price.
 
@@ -679,7 +683,7 @@ says "oracle", it means that reference:
   | motor deadband | `default` | `no_calibration` | `aggressive` | `mpc_v2+indirect_trv` | `tpi+indirect_trv` |
   |---|---|---|---|---|---|
   | 2 % | 0.668 | 0.629 | 0.682 | 0.750 | 0.713 |
-  | 5 % | 0.699 | 0.616 | 0.683 | 0.756 | 0.718 |
+  | 5 % | 0.699 | 0.616 | 0.683 | 0.753 | 0.718 |
   | 10 % | 0.691 | 0.601 | 0.682 | 0.768 | 0.742 |
 
   (Training rooms, balanced; the other modes do not change.) `default`

@@ -8,13 +8,26 @@ from typing import Any, override
 
 import pytest
 
+from custom_components.better_thermostat.utils.calibration.mpc_v2.reid import (
+    ReidConfig,
+    ReidFit,
+    ReidOutcome,
+    ReidSample,
+    ReidStatus,
+)
 from tests.benchmark import service_runner
 from tests.benchmark.adapters.base import BenchmarkContext, BenchmarkOutput
+from tests.benchmark.adapters.mpc_v2_production_adapter import (
+    ReidAttempt,
+    _longest_heating_run,
+    describe_reid_attempt,
+)
 from tests.benchmark.adapters.pid_adapter import PidAdapter
 from tests.benchmark.adapters.tpi_adapter import TpiAdapter
 from tests.benchmark.metrics import TimeSeries
 from tests.benchmark.plant import PROFILE_MEASURED_P50, PROFILE_MEASURED_P90
 from tests.benchmark.runner import (
+    ADAPTER_FACTORIES,
     HOLDOUT_RULE,
     MEASURED_ROOMS,
     REALISATION_BASE,
@@ -461,3 +474,256 @@ def test_a_serial_sweep_leaves_logging_on(capsys: pytest.CaptureFixture[str]) ->
     )
     capsys.readouterr()
     assert logging.root.manager.disable == logging.NOTSET
+
+
+def _sample(t_min: float, room: float, u: float, **kwargs: Any) -> ReidSample:
+    return ReidSample(t_s=t_min * 60.0, T_room=room, u_frac=u, T_outdoor=5.0, **kwargs)
+
+
+def test_the_longest_heating_run_is_cut_where_a_segment_is_cut() -> None:
+    """A window, a valve below the threshold and a long gap each end a run."""
+    samples = [
+        *(_sample(m, 20.0 + 0.01 * m, 0.6) for m in range(0, 30, 5)),
+        _sample(30, 20.3, 0.6, window_open=True),
+        *(_sample(m, 20.0 + 0.02 * (m - 35), 0.8) for m in range(35, 80, 5)),
+        _sample(80, 20.9, 0.2),
+        _sample(85, 20.9, 0.6),
+        _sample(200, 21.0, 0.6),
+    ]
+
+    minutes, rise = _longest_heating_run(samples, ReidConfig())
+
+    assert minutes == pytest.approx(40.0)
+    assert rise == pytest.approx(0.8)
+
+
+@pytest.mark.parametrize(
+    ("outcome", "reason"),
+    [
+        (ReidOutcome(status="insufficient_data", n_segments=1), "1 of 3 segments"),
+        (
+            ReidOutcome(
+                status="rejected",
+                n_segments=3,
+                fit=ReidFit(
+                    tau_room_min=900.0,
+                    gain_heater=2.0,
+                    rmse_prior_K=0.2,
+                    rmse_fit_K=0.19,
+                ),
+            ),
+            "fit does not beat the prior on the holdout",
+        ),
+    ],
+)
+def test_an_attempt_says_why_it_was_not_accepted(
+    outcome: ReidOutcome, reason: str
+) -> None:
+    """A fit that was not adopted names its reason; a rejected one its fit."""
+    attempt = describe_reid_attempt(
+        60.0, [_sample(0, 20.0, 0.6)], outcome, on_start_model=True
+    )
+
+    assert attempt.reason == reason
+    assert attempt.status == outcome.status
+    assert attempt.tau_room_min == (900.0 if outcome.fit is not None else None)
+
+
+def test_three_segments_without_a_heat_up_before_the_holdout_say_so() -> None:
+    """Enough segments with the only heat-up last is a reason of its own."""
+    samples = [
+        *(_sample(m, 21.0 - 0.01 * m, 0.0) for m in range(0, 60, 5)),
+        *(_sample(m, 21.0 - 0.01 * (m - 100), 0.0) for m in range(100, 160, 5)),
+        *(_sample(m, 20.0 + 0.03 * (m - 200), 0.9) for m in range(200, 260, 5)),
+    ]
+    outcome = ReidOutcome(status="insufficient_data", n_segments=3)
+
+    attempt = describe_reid_attempt(0.0, samples, outcome, on_start_model=True)
+
+    assert (attempt.heatups, attempt.cooldowns) == (1, 2)
+    assert attempt.reason == "no heat-up before the holdout"
+
+
+def test_a_service_records_the_fits_mpc_v2_ran() -> None:
+    """MPC v2 with re-identification runs fits during service; the result keeps them."""
+    result = run_service(
+        ADAPTER_FACTORIES["mpc_v2+reid"],
+        PROFILE_MEASURED_P50,
+        setback_sine(2),
+        days=2,
+        seed=0,
+    )
+    pid = run_service(PidAdapter, PROFILE_MEASURED_P50, setback_sine(2), days=2, seed=0)
+    shipped = run_service(
+        ADAPTER_FACTORIES["mpc_v2"],
+        PROFILE_MEASURED_P50,
+        setback_sine(2),
+        days=2,
+        seed=0,
+    )
+
+    assert result.reid_attempts
+    assert all(0.0 < a.t_s < 2 * SECONDS_PER_DAY for a in result.reid_attempts)
+    assert pid.reid_attempts == ()
+    assert shipped.reid_attempts == ()
+    first = next(
+        (i for i, a in enumerate(result.reid_attempts) if a.status == "accepted"),
+        len(result.reid_attempts),
+    )
+    assert all(a.on_start_model for a in result.reid_attempts[: first + 1])
+    assert not any(a.on_start_model for a in result.reid_attempts[first + 1 :])
+
+
+def _attempt(
+    t_s: float,
+    status: ReidStatus,
+    reason: str = "",
+    tau: float | None = None,
+    *,
+    heating_minutes: float = 24.0,
+    on_start_model: bool = True,
+) -> ReidAttempt:
+    return ReidAttempt(
+        t_s=t_s,
+        status=status,
+        reason=reason,
+        heatups=1,
+        cooldowns=2,
+        longest_heating_minutes=heating_minutes,
+        longest_heating_rise_kelvin=0.4,
+        tau_room_min=tau,
+        gain_heater=None if tau is None else 2.0,
+        on_start_model=on_start_model,
+    )
+
+
+def _result(controller: str, room: str, seed: int, *attempts: ReidAttempt):
+    return service_runner.ServiceResult(
+        controller=controller,
+        plant=room,
+        seed=seed,
+        day_metrics=(),
+        day_views=(),
+        reid_attempts=attempts,
+    )
+
+
+def test_the_reid_report_gives_each_room_its_first_fit_and_reason() -> None:
+    """Accepted seeds, the first day, counts and the commonest reason per room."""
+    results = [
+        _result(
+            "mpc_v2",
+            "measured_p50",
+            0,
+            _attempt(HOUR, "insufficient_data", "1 of 3 segments"),
+            _attempt(SECONDS_PER_DAY + 12 * HOUR, "accepted", tau=700.0),
+        ),
+        _result("mpc_v2", "measured_p50", 1, _attempt(HOUR, "rejected", "worse")),
+        _result(
+            "mpc_v2", "measured_p90", 0, _attempt(HOUR, "insufficient_data", "too few")
+        ),
+        _result("pid", "measured_p50", 0),
+    ]
+
+    lines = service_runner.render_reid(
+        results, ["mpc_v2", "pid"], ["measured_p50", "measured_p90"]
+    )
+
+    row_a = next(
+        line for line in lines if line.startswith("mpc_v2") and " measured_p50 " in line
+    )
+    row_b = next(
+        line for line in lines if line.startswith("mpc_v2") and " measured_p90 " in line
+    )
+    assert row_a.split()[2:5] == ["1/2", "2.5", "1/1/1"]
+    assert "700" in row_a
+    assert row_b.split()[2:5] == ["0/1", "-", "0/0/1"]
+    assert "too few" in row_b
+    assert not any(line.startswith("pid") for line in lines)
+    assert lines[-1] == "mpc_v2: an accepted fit in 1 of 2 rooms"
+
+
+def test_the_reid_report_is_empty_without_a_fit() -> None:
+    """A sweep without a re-identifying controller adds no re-identification table."""
+    assert (
+        service_runner.render_reid(
+            [_result("pid", "measured_p50", 0)], ["pid"], ["measured_p50"]
+        )
+        == []
+    )
+
+
+def _row(lines: list[str], room: str) -> str:
+    return next(
+        line for line in lines if line.startswith("mpc_v2") and f" {room} " in line
+    )
+
+
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)], ids=["seed-order", "reversed"])
+def test_the_reid_report_takes_the_latest_acceptance_over_the_seeds(order) -> None:
+    """The time constant shown is the latest accepted fit, whatever the seed order."""
+    seeds = {
+        0: _result(
+            "mpc_v2",
+            "measured_p50",
+            0,
+            _attempt(HOUR, "accepted", tau=500.0),
+            _attempt(3 * SECONDS_PER_DAY, "accepted", tau=900.0, on_start_model=False),
+        ),
+        1: _result(
+            "mpc_v2",
+            "measured_p50",
+            1,
+            _attempt(2 * SECONDS_PER_DAY, "accepted", tau=700.0),
+        ),
+    }
+
+    lines = service_runner.render_reid(
+        [seeds[i] for i in order], ["mpc_v2"], ["measured_p50"]
+    )
+
+    cells = _row(lines, "measured_p50").split()
+    assert cells[4] == "3/0/0"
+    assert cells[5] == "900"
+
+
+def test_the_reid_report_breaks_a_tie_between_reasons_alphabetically() -> None:
+    """Two reasons given equally often show the same one in every process."""
+    results = [
+        _result(
+            "mpc_v2",
+            "measured_p50",
+            0,
+            _attempt(HOUR, "rejected", "fit does not beat the prior on the holdout"),
+            _attempt(2 * HOUR, "insufficient_data", "1 of 3 segments"),
+        )
+    ]
+
+    lines = service_runner.render_reid(results, ["mpc_v2"], ["measured_p50"])
+
+    assert "1 of 3 segments" in _row(lines, "measured_p50")
+
+
+def test_the_reid_report_measures_heating_runs_on_the_start_model_only() -> None:
+    """A heating run a fit saw after the first adoption is left out."""
+    results = [
+        _result(
+            "mpc_v2",
+            "measured_p50",
+            0,
+            _attempt(HOUR, "accepted", tau=500.0, heating_minutes=30.0),
+            _attempt(
+                2 * HOUR,
+                "rejected",
+                "worse",
+                tau=600.0,
+                heating_minutes=800.0,
+                on_start_model=False,
+            ),
+        )
+    ]
+
+    lines = service_runner.render_reid(results, ["mpc_v2"], ["measured_p50"])
+
+    assert "30 min" in _row(lines, "measured_p50")
+    assert "800 min" not in _row(lines, "measured_p50")
