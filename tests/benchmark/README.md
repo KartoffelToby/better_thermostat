@@ -702,7 +702,9 @@ every room of the run, at a level a datasheet or a field study supports
   lift (`1 − (1 − x)⁴`); the room keeps its deadband and quantisation.
 
 The reference runs on the changed plant and valve too, so a score stays
-relative to what the room allows. The flags combine. Under the training
+relative to what the room allows. The flags combine;
+`--dead-time-s` does not combine with `--multi-trv`, whose TRV group has
+no valve delay. Under the training
 rooms, MPC v2 and PID score:
 
 | Edge case | `mpc_v2` | `pid` | `mpc_v2 − pid` |

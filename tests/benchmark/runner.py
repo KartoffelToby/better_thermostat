@@ -1701,6 +1701,10 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
+    if args.multi_trv and args.dead_time_s > 0.0:
+        # A TRV group's plant has no valve delay to carry the dead time.
+        print("--dead-time-s cannot be combined with --multi-trv", file=sys.stderr)
+        return 2
 
     if args.rooms is not None and args.plant:
         print("--rooms cannot be combined with --plant", file=sys.stderr)

@@ -136,7 +136,10 @@ class Actuator:
         if p.profile == ActuatorProfile.EQUAL_PERCENTAGE:
             return 100.0 * flow ** (1.0 / p.equal_percentage_exponent)
         if p.profile == ActuatorProfile.QUICK_OPENING:
-            return 100.0 * (1.0 - (1.0 - flow) ** (1.0 / p.quick_opening_exponent))
+            if flow >= 1.0:
+                return 100.0
+            # expm1/log1p keep a steep curve from cancelling to zero.
+            return -100.0 * math.expm1(math.log1p(-flow) / p.quick_opening_exponent)
         return 100.0 * flow
 
     def apply(self, command_percent: float) -> float:
@@ -196,7 +199,12 @@ class Actuator:
             # at construction).
             flow = (percent / 100.0) ** p.equal_percentage_exponent
         elif p.profile == ActuatorProfile.QUICK_OPENING:
-            flow = 1.0 - (1.0 - percent / 100.0) ** p.quick_opening_exponent
+            opening = percent / 100.0
+            flow = (
+                1.0
+                if opening >= 1.0
+                else -math.expm1(p.quick_opening_exponent * math.log1p(-opening))
+            )
         else:  # LINEAR
             flow = percent / 100.0
 

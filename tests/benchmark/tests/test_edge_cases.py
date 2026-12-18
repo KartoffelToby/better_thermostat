@@ -86,9 +86,16 @@ def test_a_quick_opening_valve_passes_most_of_its_flow_in_the_first_fifth() -> N
     assert valve.flow_for(100.0) == 1.0
 
 
+@pytest.mark.parametrize("exponent", [4.0, 1e20])
 @pytest.mark.parametrize("flow", [0.0, 0.1, 0.59, 0.9, 1.0])
-def test_the_quick_opening_command_gives_the_flow_asked_for(flow: float) -> None:
-    valve = Actuator(ActuatorParams(profile=ActuatorProfile.QUICK_OPENING))
+def test_the_quick_opening_command_gives_the_flow_asked_for(
+    flow: float, exponent: float
+) -> None:
+    valve = Actuator(
+        ActuatorParams(
+            profile=ActuatorProfile.QUICK_OPENING, quick_opening_exponent=exponent
+        )
+    )
 
     assert valve.flow_for(valve.command_for_flow(flow)) == pytest.approx(flow)
 
@@ -170,6 +177,13 @@ def test_the_cli_rejects_an_impossible_edge_case(extra: list[str]) -> None:
 
     assert rc == 2
     assert "--dead-time-s" in out
+
+
+def test_the_cli_rejects_a_dead_time_on_a_trv_group() -> None:
+    rc, out = _main(["--controller", "linear_p", "--multi-trv", "--dead-time-s", "60"])
+
+    assert rc == 2
+    assert "--dead-time-s cannot be combined with --multi-trv" in out
 
 
 @pytest.mark.slow
