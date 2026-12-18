@@ -59,10 +59,8 @@ def _plant_signature_of(params: MpcV2Params) -> PlantSignature:
 
 
 # Relative per-component drift below this fraction is absorbed without a
-# controller rebuild. Under AUTO the prior moves when a re-identification is
-# adopted, and successive fits of the same room differ by a few percent; a
-# rebuild for each would re-grid the plan for a change too small to matter.
-# Preset switches move the signature far beyond this tolerance. A rebuild
+# controller rebuild: a rebuild would re-grid the plan for a change too small
+# to matter. Preset switches move the signature far beyond this tolerance. A rebuild
 # carries the observer state (Kalman, DOB, integral, governor, command
 # history) over to the new controller.
 _SIGNATURE_REL_TOL = 0.1

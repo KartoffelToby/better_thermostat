@@ -153,26 +153,6 @@
       "snapshot": {}
     }
   },
-  "mpc_v2_reid": {
-    "bt:full": {
-      "tau_room_min": 480.0,
-      "gain_heater": 0.055,
-      "fitted_ts": 1700000011.0,
-      "n_segments": 9,
-      "rmse_prior_K": 0.31,
-      "rmse_fit_K": 0.12,
-      "flow_temperature": 40.0
-    },
-    "bt:defaults": {
-      "tau_room_min": 0.0,
-      "gain_heater": 0.0,
-      "fitted_ts": 0.0,
-      "n_segments": 0,
-      "rmse_prior_K": 0.0,
-      "rmse_fit_K": 0.0,
-      "flow_temperature": 65.0
-    }
-  },
   "pid": {
     "bt:full": {
       "pid_integral": 4.5,

@@ -64,10 +64,10 @@ class MpcBalanceDebugInfo(MpcDebugInfo, GroupValveShare):
     """MPC debug payload with the per-TRV share of the group valve."""
 
 
-# MPC v2 debug payload: the controller diagnostics, the per-TRV share of the
-# group valve and the adopted re-identification. The keys are read by the
-# MPC v2 sensors and attributes, so they stay as they are; the functional
-# syntax keeps them as strings rather than identifiers.
+# MPC v2 debug payload: the controller diagnostics and the per-TRV share of
+# the group valve. The keys are read by the MPC v2 sensors and attributes, so
+# they stay as they are; the functional syntax keeps them as strings rather
+# than identifiers.
 MpcV2BalanceDebugInfo = TypedDict(  # noqa: UP013
     "MpcV2BalanceDebugInfo",
     {

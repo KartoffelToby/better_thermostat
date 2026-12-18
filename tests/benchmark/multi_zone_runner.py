@@ -77,7 +77,7 @@ SCENARIOS: dict[str, ScenarioConfig] = {
     )
 }
 # MPC v2 runs as production runs it for a room with several TRVs: no applied
-# valve and no re-identification.
+# valve.
 CONTROLLER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     "mpc": MpcAdapter,
     "mpc_v2": MpcV2ProductionAdapter.for_a_group,

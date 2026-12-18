@@ -122,9 +122,6 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     "mpc_v2+large_room": lambda: MpcV2ProductionAdapter(
         preset=MpcV2PlantPreset.LARGE_ROOM
     ),
-    # MPC v2 on AUTO with re-identification: an accepted fit replaces the
-    # room model. Not shipped; it measures what learning the room would do.
-    "mpc_v2+reid": lambda: MpcV2ProductionAdapter(reid=True),
     "tpi": TpiAdapter,
     "pid": PidAdapter,
     "heating_power": HeatingPowerAdapter,

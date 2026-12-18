@@ -263,16 +263,14 @@ def test_make_multi_trv_adapter_for_non_plant_aware():
 
 
 @pytest.mark.parametrize(
-    "name", ["mpc_v2", "mpc_v2+flow_temperature", "mpc_v2+large_room", "mpc_v2+reid"]
+    "name", ["mpc_v2", "mpc_v2+flow_temperature", "mpc_v2+large_room"]
 )
 def test_make_multi_trv_adapter_runs_mpc_v2_as_it_ships_for_a_group(name):
-    """A group's MPC v2 gets no applied valve and re-identifies nothing."""
+    """A group's MPC v2 gets no applied valve."""
     adapter = make_multi_trv_adapter(name, group_in(PROFILE_MEASURED_P50, "symmetric"))
     assert isinstance(adapter, MpcV2ProductionAdapter)
     assert adapter.name == name
     assert adapter._direct_valve is False
-    assert adapter._valve_position_reported is False
-    assert adapter._reid is False
 
 
 def test_a_group_run_hands_mpc_v2_no_applied_valve(monkeypatch):

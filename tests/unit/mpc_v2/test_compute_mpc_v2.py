@@ -1413,10 +1413,10 @@ def _hold_room_with_feedback(
 
 
 def test_a_drifting_prior_hands_the_room_over_without_a_valve_jump() -> None:
-    """A learned prior that moves past the rebuild tolerance keeps the valve calm.
+    """A prior that moves past the rebuild tolerance keeps the valve calm.
 
-    Under AUTO an adopted re-identification moves ``tau_room`` by more than
-    the tolerance in normal operation. The rebuilt controller takes
+    A room model that moves ``tau_room`` by more than the tolerance rebuilds
+    the controller. The rebuilt controller takes
     over the estimates, the disturbance reading and the error integral, so the
     opening it commands continues from where the old controller held the room
     instead of re-learning the offset from a cold start.

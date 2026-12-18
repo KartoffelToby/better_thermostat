@@ -93,7 +93,6 @@
   "custom_components/better_thermostat/utils/calibration/mpc_v2/controller.py": 100.0,
   "custom_components/better_thermostat/utils/calibration/mpc_v2/io.py": 100.0,
   "custom_components/better_thermostat/utils/calibration/mpc_v2/params.py": 100.0,
-  "custom_components/better_thermostat/utils/calibration/mpc_v2/reid.py": 96.4,
   "custom_components/better_thermostat/utils/calibration/mpc_v2/state.py": 100.0,
   "custom_components/better_thermostat/utils/calibration/mpc_v2_internals/__init__.py": 100.0,
   "custom_components/better_thermostat/utils/calibration/mpc_v2_internals/_types.py": 100.0,

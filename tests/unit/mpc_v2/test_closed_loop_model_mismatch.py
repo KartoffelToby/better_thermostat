@@ -34,10 +34,13 @@ from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
     compute_mpc_v2,
 )
 from custom_components.better_thermostat.utils.calibration.mpc_v2_internals.plant import (
-    TAU_ROOM_BOUNDS_MIN,
     PlantModelRC2,
     PlantParams,
 )
+
+# A room model eight times faster than the Medium one, against the default
+# room of 480 min.
+FAST_PRIOR_TAU_ROOM_MIN = 60.0
 
 CYCLE_S = 300.0
 ROOM_STEP_S = 30.0
@@ -90,8 +93,8 @@ def _settled_run(prior: PlantParams) -> tuple[float, list[int]]:
             replace(PLANT_PRESETS[MpcV2PlantPreset.SMALL_ROOM]), id="small_room"
         ),
         pytest.param(
-            replace(PlantParams(), tau_room_min=TAU_ROOM_BOUNDS_MIN[0]),
-            id="auto_fastest",
+            replace(PlantParams(), tau_room_min=FAST_PRIOR_TAU_ROOM_MIN),
+            id="fast_prior",
         ),
     ],
 )
@@ -129,7 +132,7 @@ def _setpoint_at(hour: float) -> float:
 def test_setpoint_steps_on_a_fast_prior_keep_the_narrow_bound() -> None:
     """Setpoint steps on a prior far faster than the room do not overheat it.
 
-    The prior is the fastest AUTO derives, against the default room. 20 → 22 °C at hour 1 and back to 21 °C at hour 3, outdoor sensor present.
+    The prior is eight times faster than the default room. 20 → 22 °C at hour 1 and back to 21 °C at hour 3, outdoor sensor present.
     The room may overshoot 22 °C by at most 0.1 K, 21 °C by at most 1.1 K
     after the drop (the radiator still holds its heat), and from hour 5 on may
     sit at most 0.25 K below 21 °C. A disturbance bound that widens during
@@ -138,7 +141,7 @@ def test_setpoint_steps_on_a_fast_prior_keep_the_narrow_bound() -> None:
     """
     room = PlantModelRC2(PlantParams(), dt_s=ROOM_STEP_S)
     params = MpcV2Params(
-        plant=replace(PlantParams(), tau_room_min=TAU_ROOM_BOUNDS_MIN[0])
+        plant=replace(PlantParams(), tau_room_min=FAST_PRIOR_TAU_ROOM_MIN)
     )
     x = np.array([20.0, 20.0 + (20.0 - STEP_OUTDOOR)])
     state: MpcV2State | None = None
