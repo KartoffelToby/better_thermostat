@@ -309,7 +309,7 @@
       "fields": {
         "apply_pid_defaults": {
           "name": "Zastosuj domyślne wartości PID po resecie",
-          "description": "Jeśli włączone, bieżące przedziały docelowe zostaną wstępnie wypełnione domyślnymi wzmocnieniami PID (kp/ki/kd). Wartości domyślne można nadpisać poniżej."
+          "description": "Jeśli włączone, po resecie wzmocnienia PID (kp/ki/kd) każdej głowicy termostatycznej zostaną ustawione na wartości domyślne. Wartości domyślne można nadpisać poniżej."
         },
         "defaults_kp": {
           "name": "Domyślne kp",
@@ -622,12 +622,6 @@
       "release_trv_no_trv": {
         "name": "Zwolnienie TRV"
       },
-      "pid_auto_tune": {
-        "name": "{trv_name} Automatyczne strojenie PID"
-      },
-      "pid_auto_tune_no_trv": {
-        "name": "Automatyczne strojenie PID"
-      },
       "child_lock": {
         "name": "{trv_name} Blokada rodzicielska"
       },
@@ -866,9 +860,6 @@
     },
     "pid_state_not_ready": {
       "message": "{device_name} nie wczytał jeszcze wyuczonego stanu. Spróbuj ponownie po jego uruchomieniu."
-    },
-    "pid_defaults_without_target": {
-      "message": "{device_name} nie ma temperatury docelowej, do której można zastosować domyślne wartości PID. Nic nie zostało zresetowane."
     },
     "pid_reset_failed": {
       "message": "Resetowanie nauki PID dla {device_name} nie powiodło się. Szczegóły są w logu."

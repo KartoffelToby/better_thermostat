@@ -301,11 +301,12 @@ def write_mpc_v2_state(data: MpcV2StateData) -> StoredMpcV2State:
     }
 
 
-def write_pid_state(state: PIDState) -> StoredPidState:
+def write_pid_state(state: PIDState, *, loop_entry: bool = False) -> StoredPidState:
     """Return the stored form of one PID state.
 
     The fields with a legacy store name (:data:`_STORED_PID_KEYS`) are
-    written under that name.
+    written under that name. A loop entry (``loop_entry``) writes the
+    auto-tuning flag off, whatever it was read with.
     """
     return {
         "pid_integral": state.pid_integral,
@@ -315,9 +316,13 @@ def write_pid_state(state: PIDState) -> StoredPidState:
         "pid_kp": state.pid_kp,
         "pid_ki": state.pid_ki,
         "pid_kd": state.pid_kd,
-        "auto_tune": state.auto_tune,
-        "last_tune_ts": state.last_tune_ts,
-        "last_delta_sign": state.last_delta_sign,
+        # The three auto-tuning keys stay in the stored format so an older
+        # release reads the entry. A loop entry carries the flag off, so
+        # such a release keeps the gains set by hand instead of tuning them;
+        # a bucket entry not yet carried over keeps the flag it was read with.
+        "auto_tune": False if loop_entry else state.auto_tune,
+        "last_tune_ts": 0.0,
+        "last_delta_sign": None,
         "last_error_sign": state.last_error_sign,
         "previous_abs_error": state.previous_abs_error,
         "last_abs_error": state.last_abs_error,
@@ -350,6 +355,12 @@ def write_filters(filters: FilterState) -> StoredFilterState:
     }
 
 
+def _is_pid_loop_key(key: str) -> bool:
+    """Return whether ``key`` is the key of a TRV's PID loop entry."""
+    parsed = StateKey.parse(key)
+    return parsed is not None and parsed.bucket_tag is None
+
+
 def _serialize(state: RuntimeState) -> StoredRuntimeState:
     """Return the payload the Store writes for *state*.
 
@@ -360,7 +371,10 @@ def _serialize(state: RuntimeState) -> StoredRuntimeState:
         "version": state.version,
         "mpc": {key: write_mpc_state(mpc) for key, mpc in state.mpc.items()},
         "mpc_v2": {key: write_mpc_v2_state(data) for key, data in state.mpc_v2.items()},
-        "pid": {key: write_pid_state(pid) for key, pid in state.pid.items()},
+        "pid": {
+            key: write_pid_state(pid, loop_entry=_is_pid_loop_key(key))
+            for key, pid in state.pid.items()
+        },
         "tpi": {key: write_tpi_state(tpi) for key, tpi in state.tpi.items()},
         "thermal": write_thermal(state.thermal),
         "filters": write_filters(state.filters),
@@ -878,15 +892,15 @@ def deserialize_pid(
 
     A non-finite number in a float field rejects the whole entry: learning
     restarts from defaults rather than continuing on corrupt math. This
-    state's two integer fields record a direction and are read as integers
+    state's integer field records a direction and is read as an integer
     instead, so a value ``int()`` cannot make sense of — ``"NaN"`` and
     ``"Infinity"`` among them, the spellings a stored file delivers a
     non-finite number in — keeps its default and leaves the rest of the
     entry standing.
 
     A stored ``null`` rejects the entry wherever the field's type has no
-    ``None``, because that is the shape a saved NaN comes back in; both
-    direction fields are declared ``int | None`` and keep theirs.
+    ``None``, because that is the shape a saved NaN comes back in; the
+    direction field is declared ``int | None`` and keeps its own.
 
     Parameters
     ----------
@@ -912,10 +926,6 @@ def deserialize_pid(
             pid_ki=read.optional("pid_ki", number, held.pid_ki),
             pid_kd=read.optional("pid_kd", number, held.pid_kd),
             auto_tune=read.optional("auto_tune", _stored_flag, held.auto_tune),
-            last_tune_ts=read.required("last_tune_ts", number, held.last_tune_ts),
-            last_delta_sign=read.optional(
-                "last_delta_sign", _stored_direction, held.last_delta_sign
-            ),
             last_error_sign=read.optional(
                 "last_error_sign", _stored_direction, held.last_error_sign
             ),

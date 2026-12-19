@@ -103,7 +103,7 @@ input dataclasses, PID as a `compute_pid()` argument. Unlike standby, a
 paused controller keeps actuating on the values it holds:
 
 - the trackers abort the cycle in progress and start none,
-- PID holds its integral and gains and restarts the auto-tune context,
+- PID holds its integral,
 - MPC skips adaptation, forced loss calibration and dead-zone, profile
   and performance-curve evidence, and restarts its learning interval
   every cycle,

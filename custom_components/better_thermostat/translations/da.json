@@ -309,7 +309,7 @@
       "fields": {
         "apply_pid_defaults": {
           "name": "Anvend PID-standardværdier efter nulstilling",
-          "description": "Hvis aktiveret, forudfyldes de aktuelle målintervaller med PID-standardforstærkninger (kp/ki/kd). Du kan tilsidesætte standardværdierne nedenfor."
+          "description": "Hvis aktiveret, sættes PID-forstærkningerne (kp/ki/kd) for hver termostat til standardværdierne efter nulstillingen. Du kan tilsidesætte standardværdierne nedenfor."
         },
         "defaults_kp": {
           "name": "Standard-kp",
@@ -622,12 +622,6 @@
       "release_trv_no_trv": {
         "name": "TRV-frigivelse"
       },
-      "pid_auto_tune": {
-        "name": "{trv_name} PID-autotuning"
-      },
-      "pid_auto_tune_no_trv": {
-        "name": "PID-autotuning"
-      },
       "child_lock": {
         "name": "{trv_name} Børnesikring"
       },
@@ -866,9 +860,6 @@
     },
     "pid_state_not_ready": {
       "message": "{device_name} har endnu ikke indlæst sin lærte tilstand. Prøv igen, når den er startet."
-    },
-    "pid_defaults_without_target": {
-      "message": "{device_name} har ingen måltemperatur at anvende PID-standardværdierne på. Intet blev nulstillet."
     },
     "pid_reset_failed": {
       "message": "Nulstilling af PID-læringen for {device_name} mislykkedes. Loggen har detaljerne."

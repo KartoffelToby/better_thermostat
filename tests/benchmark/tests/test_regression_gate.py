@@ -27,13 +27,17 @@ run to run.
 
 from __future__ import annotations
 
+from dataclasses import replace
 import math
 import os
 import statistics
+from typing import override
 
 import pytest
 
 from tests.benchmark import runner
+from tests.benchmark.adapters.base import BenchmarkContext, BenchmarkOutput
+from tests.benchmark.adapters.pid_adapter import PidAdapter
 from tests.benchmark.metrics import MetricValues
 from tests.benchmark.runner import ORACLE_RUNS, ROOM_SETS, reference_metrics
 from tests.benchmark.scenarios import (
@@ -48,6 +52,7 @@ from tests.benchmark.scoring import (
     DimensionScores,
     beaten_components,
     compute_scores,
+    energy_score,
     reference_settling_is_scored,
     settling_penalty,
 )
@@ -70,7 +75,7 @@ _ROOMS = ROOM_SETS["gate"]
 _FLOORS: dict[str, dict[str, float]] = {
     "mpc": {"overall": 0.72, "comfort": 0.86, "actuator": 0.33, "energy": 0.95},
     "mpc_v2": {"overall": 0.87, "comfort": 0.91, "actuator": 0.77, "energy": 0.95},
-    "pid": {"overall": 0.85, "comfort": 0.91, "actuator": 0.75, "energy": 0.88},
+    "pid": {"overall": 0.92, "comfort": 0.93, "actuator": 0.91, "energy": 0.94},
     "tpi": {"overall": 0.73, "comfort": 0.69, "actuator": 0.65, "energy": 0.94},
     "default": {"overall": 0.64, "comfort": 0.35, "actuator": 0.91, "energy": 0.98},
 }
@@ -251,17 +256,54 @@ def test_settling_saturates_only_where_discomfort_has_failed(
             assert excess / duration_h >= 0.25, f"{name} on {run}"
 
 
-def test_energy_separates_the_controllers_that_over_heat(
-    scenario_scores: dict[str, dict[_Run, DimensionScores]],
-) -> None:
-    """Energy spreads the gated controllers without pinning them at its floor.
+#: How far above the target the over-heating stand-in regulates: half of
+#: ``ENERGY_FAILURE_K``, so held over a run it costs about half the score.
+_OVER_HEAT_K = 0.25
 
-    The spread is at least twice the slack a floor may keep, so energy
-    tells the gated controllers apart by more than the gate lets one of
-    them drift.
+_OVER_HEATING = "pid:over_heating"
+
+
+class _OverHeatingPid(PidAdapter):
+    """The PID regulating ``_OVER_HEAT_K`` above every target it is given."""
+
+    @override
+    def _compute(self, ctx: BenchmarkContext) -> BenchmarkOutput:
+        """Run the PID's cycle with the target raised by ``_OVER_HEAT_K``."""
+        warmer = replace(ctx, target_temperature=ctx.target_temperature + _OVER_HEAT_K)
+        return super()._compute(warmer)
+
+
+@pytest.fixture(scope="module")
+def over_heating_energy(run_metrics: dict[str, dict[_Run, MetricValues]]) -> float:
+    """Mean energy score of the over-heating stand-in over the gate's runs.
+
+    Its runs go in-process: the stand-in is registered here only, so a
+    worker process would not know it, and without a fingerprint its runs
+    bypass the cache.
+    """
+    runner.ADAPTER_FACTORIES[_OVER_HEATING] = _OverHeatingPid
+    try:
+        cells = {run: _cell(_OVER_HEATING, *run) for run in run_metrics["reference"]}
+        results = runner._run_cells(list(cells.values()), 1, cache=None)
+    finally:
+        del runner.ADAPTER_FACTORIES[_OVER_HEATING]
+    return statistics.mean(
+        energy_score(results[cell].metrics, run_metrics["reference"][run])
+        for run, cell in cells.items()
+    )
+
+
+def test_energy_separates_a_controller_that_over_heats(
+    scenario_scores: dict[str, dict[_Run, DimensionScores]], over_heating_energy: float
+) -> None:
+    """Energy marks a controller that holds the room warm, without pinning the others.
+
+    The stand-in falls below every gated controller by at least twice the
+    slack a floor may keep, so energy tells over-heating apart by more
+    than the gate lets a controller drift. Few gated runs sit at 0.
     """
     means = [_mean(scenario_scores, name, "energy") for name in _FLOORS]
-    assert max(means) - min(means) >= 2.0 * _MAX_FLOOR_SLACK
+    assert min(means) - over_heating_energy >= 2.0 * _MAX_FLOOR_SLACK
     runs = [s.energy for name in _FLOORS for s in scenario_scores[name].values()]
     assert sum(1 for energy in runs if energy <= 0.0) <= 0.05 * len(runs)
 

@@ -20,7 +20,7 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.better_thermostat.utils.calibration.pid import (
     PIDState,
-    build_pid_key,
+    build_pid_loop_key,
 )
 from custom_components.better_thermostat.utils.const import CalibrationMode
 from custom_components.better_thermostat.utils.helpers import entry_issue_id
@@ -73,15 +73,13 @@ async def _reloaded(hass, entry, before):
 
 def _learn_kp(bt, trv_entity_id, kp=LEARNED_KP) -> None:
     assert bt.state_mgr is not None
-    # Auto-tuning off, so the gain stays what the test learned it to be.
-    bt.state_mgr.set_pid(
-        build_pid_key(bt, trv_entity_id), PIDState(pid_kp=kp, auto_tune=False)
-    )
+    # A gain set by hand, so every cycle keeps it.
+    bt.state_mgr.set_pid(build_pid_loop_key(bt, trv_entity_id), PIDState(pid_kp=kp))
 
 
 def _stored_kp(bt, trv_entity_id) -> float | None:
     assert bt.state_mgr is not None
-    pid_state = bt.state_mgr.state.pid.get(build_pid_key(bt, trv_entity_id))
+    pid_state = bt.state_mgr.state.pid.get(build_pid_loop_key(bt, trv_entity_id))
     return None if pid_state is None else pid_state.pid_kp
 
 

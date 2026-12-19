@@ -154,8 +154,6 @@ def _populated_state() -> RuntimeState:
                 pid_ki=0.012,
                 pid_kd=1800.0,
                 auto_tune=True,
-                last_tune_ts=1700000013.0,
-                last_delta_sign=-1,
                 last_error_sign=1,
                 previous_abs_error=0.8,
                 last_abs_error=0.6,
@@ -258,6 +256,11 @@ _SECTIONS: list[tuple[type, type, Mapping[str, str]]] = [
     (RuntimeState, StoredRuntimeState, {}),
 ]
 
+# Stored keys no field holds: they keep a format an older release reads.
+_WRITE_ONLY_KEYS: Mapping[type, frozenset[str]] = {
+    PIDState: frozenset({"last_tune_ts", "last_delta_sign"})
+}
+
 
 @pytest.mark.parametrize(
     ("persisted", "stored", "renamed"),
@@ -273,6 +276,7 @@ def test_every_dataclass_field_has_exactly_one_stored_key(
     substituted, and every key is required.
     """
     expected = {renamed.get(f.name, f.name) for f in fields(persisted)}
+    expected |= _WRITE_ONLY_KEYS.get(persisted, frozenset())
     assert set(renamed) <= {f.name for f in fields(persisted)}
     assert stored.__required_keys__ == expected
     assert stored.__optional_keys__ == frozenset()
@@ -297,3 +301,35 @@ def test_each_writer_emits_exactly_its_stored_keys(
 ):
     """A writer produces every key of its on-disk shape and nothing else."""
     assert set(write()) == stored.__required_keys__
+
+
+def test_the_auto_tuning_flag_is_written_as_the_entry_holds_it():
+    """A bucket entry not carried over keeps its flag."""
+    assert write_pid_state(PIDState(auto_tune=False))["auto_tune"] is False
+    assert write_pid_state(PIDState(auto_tune=True))["auto_tune"] is True
+
+
+@pytest.mark.parametrize("held", [True, None, False])
+def test_a_loop_entry_writes_the_auto_tuning_flag_off(held: bool | None):
+    """A loop entry read with the flag on goes out with it off."""
+    assert (
+        write_pid_state(PIDState(auto_tune=held), loop_entry=True)["auto_tune"] is False
+    )
+
+
+def test_a_save_writes_the_flag_off_on_loop_entries_only():
+    """A loop entry no cycle has run on yet is saved with the flag off."""
+    state = RuntimeState()
+    state.pid["uid:climate.trv"] = PIDState(auto_tune=True, pid_kp=150.0)
+    state.pid["uid:climate.trv:t21.0"] = PIDState(auto_tune=True, pid_kp=80.0)
+
+    stored = _serialize(state)["pid"]
+
+    assert stored["uid:climate.trv"]["auto_tune"] is False
+    assert stored["uid:climate.trv:t21.0"]["auto_tune"] is True
+
+
+def test_the_auto_tuning_keys_are_written_as_a_cycle_never_tuned():
+    """The two auto-tuning stamps no field holds go out at their resting values."""
+    written = write_pid_state(PIDState(pid_last_time=1700000012.0))
+    assert (written["last_tune_ts"], written["last_delta_sign"]) == (0.0, None)

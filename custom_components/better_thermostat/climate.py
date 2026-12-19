@@ -144,8 +144,7 @@ from .model_fixes.types import ExternalTemperatureQuirk, OffsetResetNotSentError
 from .switch import restored_child_lock, restored_window_detection
 from .trv import Trv
 from .utils.advanced_flags import advanced_flag
-from .utils.calibration.pid import PIDParams, resolve_unique_id
-from .utils.calibration.state_key import StateKey, format_bucket, round_to_bucket
+from .utils.calibration.pid import PIDParams, build_pid_loop_key
 from .utils.clock import SystemClock, wait_for_change, wait_for_ha_timer
 from .utils.command_context import CommandContexts, call_context
 from .utils.const import (
@@ -6489,19 +6488,15 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
     ) -> None:
         """Entity service: reset learned PID state for this entity.
 
-        Clears every cached PIDState entry of this entity (all TRVs and
-        buckets) and schedules a save. With ``apply_pid_defaults`` it then
-        seeds the given gains, or the PIDParams defaults, into the bucket of
-        the current regulation target and its ±0.5 °C neighbours on every TRV.
+        Clears every PIDState entry of this entity (all TRVs) and schedules
+        a save. With ``apply_pid_defaults`` it then sets the given gains, or
+        the PIDParams defaults, as the gains set by hand on every TRV.
 
         Raises
         ------
         HomeAssistantError
             when startup has not loaded the learned state yet, or the reset
             fails
-        ServiceValidationError
-            when defaults are asked for but the target is not finite, so it
-            picks no bucket; nothing is reset then
         """
         state_mgr = self.state_mgr
         if not self.state_loaded:
@@ -6510,18 +6505,6 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 translation_key="pid_state_not_ready",
                 translation_placeholders={"device_name": self.device_name},
             )
-        buckets: list[str] = []
-        if apply_pid_defaults:
-            target = regulation_target(self)
-            if not math.isfinite(target):
-                raise ServiceValidationError(
-                    translation_domain=DOMAIN,
-                    translation_key="pid_defaults_without_target",
-                    translation_placeholders={"device_name": self.device_name},
-                )
-            base = round_to_bucket(target)
-            buckets = [format_bucket(base + step) for step in (0.0, 0.5, -0.5)]
-
         try:
             prefix = f"{self._unique_id}:"
             count = state_mgr.reset_pid_states(prefix)
@@ -6537,24 +6520,22 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 kp = float(defaults_kp) if defaults_kp is not None else defaults.kp
                 ki = float(defaults_ki) if defaults_ki is not None else defaults.ki
                 kd = float(defaults_kd) if defaults_kd is not None else defaults.kd
-                uid = resolve_unique_id(self)
                 for entity_id in self.real_trvs:
-                    for bucket in buckets:
-                        key = str(StateKey(uid, entity_id, bucket))
-                        pid_state = state_mgr.get_pid(key)
-                        pid_state.pid_kp = kp
-                        pid_state.pid_ki = ki
-                        pid_state.pid_kd = kd
-                        state_mgr.set_pid(key, pid_state)
-                        seeded += 1
+                    key = build_pid_loop_key(self, entity_id)
+                    pid_state = state_mgr.get_pid(key)
+                    pid_state.pid_kp = kp
+                    pid_state.pid_ki = ki
+                    pid_state.pid_kd = kd
+                    pid_state.auto_tune = False
+                    state_mgr.set_pid(key, pid_state)
+                    seeded += 1
                 _LOGGER.info(
-                    "better_thermostat %s: applied PID defaults (kp=%.3f ki=%.3f kd=%.3f) to %d bucket state(s) across %d TRV(s)",
+                    "better_thermostat %s: applied PID defaults (kp=%.3f ki=%.3f kd=%.3f) to %d TRV(s)",
                     self.device_name,
                     kp,
                     ki,
                     kd,
                     seeded,
-                    len(self.real_trvs),
                 )
             self.schedule_save_state()
             announce_learned_state(self.hass, self._unique_id)

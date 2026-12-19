@@ -309,7 +309,7 @@
       "fields": {
         "apply_pid_defaults": {
           "name": "PID-Standardwerte nach dem Zurücksetzen anwenden",
-          "description": "Wenn aktiviert, wird der aktuelle Ziel-Bereich mit den PID-Standardverstärkungen (kp/ki/kd) vorbelegt. Die Standardwerte können unten überschrieben werden."
+          "description": "Wenn aktiviert, werden die PID-Verstärkungen (kp/ki/kd) jedes Thermostats nach dem Zurücksetzen auf die Standardwerte gesetzt. Die Standardwerte können unten überschrieben werden."
         },
         "defaults_kp": {
           "name": "Standard-kp",
@@ -622,12 +622,6 @@
       "release_trv_no_trv": {
         "name": "TRV-Freigabe"
       },
-      "pid_auto_tune": {
-        "name": "{trv_name} PID Auto-Tuning"
-      },
-      "pid_auto_tune_no_trv": {
-        "name": "PID Auto-Tuning"
-      },
       "child_lock": {
         "name": "{trv_name} Kindersicherung"
       },
@@ -866,9 +860,6 @@
     },
     "pid_state_not_ready": {
       "message": "{device_name} hat seinen gelernten Zustand noch nicht geladen. Versuche es erneut, sobald es gestartet ist."
-    },
-    "pid_defaults_without_target": {
-      "message": "{device_name} hat keine Zieltemperatur, auf die die PID-Standardwerte angewendet werden können. Es wurde nichts zurückgesetzt."
     },
     "pid_reset_failed": {
       "message": "Das Zurücksetzen der PID-Lernwerte von {device_name} ist fehlgeschlagen. Details stehen im Log."
