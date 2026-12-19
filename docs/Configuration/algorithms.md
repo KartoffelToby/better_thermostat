@@ -115,7 +115,8 @@ Qualitative ratings below reflect the single-TRV `balanced` profile of Better Th
 ### Which algorithm should I choose in 15 seconds?
 
 - **Just starting out?** Keep **`(AI) Time Based (Default)`** or pick **`TPI Controller`**. Both are rock-solid across standard radiators.
-- **Room overshoots target or has multiple radiators?** Pick **`TPI Controller`**.
+- **Room overshoots target?** Pick **`TPI Controller`**.
+- **Room has several radiators?** Group them in one Better Thermostat and pick the mode you would pick for one radiator on that TRV type. In the benchmark every mode keeps about its single-radiator score when three radiators share a room, and MPC v2 stays ahead on `Direct Valve Based` TRVs.
 - **Using a `Direct Valve Based` TRV (Sonoff TRVZB, Shelly BLU TRV, Spirit) and want cutting-edge predictive control?** Try **`(AI) MPC v2 (QP + Kalman, experimental)`** (or **`PID Controller`** if your room gets sudden sun/cooking heat and has a fast `0.1 °C` sensor).
 - **Cold, leaky room takes forever to warm up?** Pick **`Aggressive`** (with `Overheating protection?` turned **On**).
 
