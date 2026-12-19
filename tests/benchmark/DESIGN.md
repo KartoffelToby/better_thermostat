@@ -629,9 +629,10 @@ says "oracle", it means that reference:
   shipped one scores 0.849, 0.846 and 0.839 at 1, 2 and 5 %, and
   `mpc_v2+indirect_trv` 0.771, 0.773 and 0.773.
 
-  With the shipped weighting, of the 136 pairs of the 17 candidates one
-  swaps between 1 and 2 %, `linear_p` and `aggressive`, within 0.005 of
-  each other at either price, and none between 2 and 5 %.
+  With the shipped weighting, of the 136 pairs of the 17 candidates two
+  swap between 1 and 2 % and five between 2 and 5 %, each pair within
+  0.016 of each other at either price; `mpc_v2` stays ahead of `pid` at
+  all three prices.
 
   *The reference's starts.* The oracle commands a continuous valve and
   pays nothing per command, so its plan moves the valve at almost every

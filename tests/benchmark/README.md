@@ -142,9 +142,10 @@ ones too.
 | `heating_power` − `bangbang` | +0.127 [+0.039, +0.222] | better | +0.111, **not distinguishable** | +0.141, **not distinguishable** |
 
 Every verdict that differs loses its training verdict to an interval
-that reaches zero. Two overall differences change sign in the holdout
-rooms, `tpi` − `mpc` (−0.021) and `mpc` − `heating_power` (+0.015),
-and neither can be told apart from zero on either side. MPC v2 and
+that reaches zero. Three overall differences change sign in the holdout
+rooms, `mpc_v2` − `pid` (−0.003), `tpi` − `mpc` (−0.021) and
+`mpc` − `heating_power` (+0.015), and none can be told apart from zero
+on either side. MPC v2 and
 PID, the two leading modes, cannot be told apart in the training rooms,
 the holdout rooms or the never-trained ones; both are ahead of TPI in
 all three.
