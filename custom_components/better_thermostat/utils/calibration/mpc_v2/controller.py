@@ -459,6 +459,10 @@ class MpcV2Controller:
             u_max=u_max,
             move_suppression_factor=self.report_band.move_suppression_factor,
         )
+        if not self._u_times:
+            # The valve held the previous input until this first command.
+            self._u_history.append(self._last_u)
+            self._u_times.append(t_s)
         self._last_u = u
         self._command_u = u
         self._u_history.append(u)
@@ -617,8 +621,7 @@ class MpcV2Controller:
         """
         u = max(0.0, min(1.0, u))
         self._last_u = u
-        if self._u_history:
-            self._u_history[-1] = u
+        self._record_input(u)
 
     def set_command_u(self, u: float) -> None:
         """Record this cycle's bounded command pending device confirmation.
@@ -628,8 +631,25 @@ class MpcV2Controller:
         """
         self._command_u = max(0.0, min(1.0, u))
         self._last_u = self._command_u
-        if self._u_history:
-            self._u_history[-1] = self._last_u
+        self._record_input(self._last_u)
+
+    def _record_input(self, u: float) -> None:
+        """Record ``u`` as the valve input from the last cycle on.
+
+        An input that changes after the newest command was sent starts a new
+        entry at the last cycle; one on the cycle of that command replaces it.
+        """
+        if not self._u_times:
+            return
+        if (
+            self._last_t_s is not None
+            and self._last_t_s > self._u_times[-1]
+            and u != self._u_history[-1]
+        ):
+            self._u_history.append(u)
+            self._u_times.append(self._last_t_s)
+        else:
+            self._u_history[-1] = u
 
     def _commands_between(
         self, start_s: float, end_s: float

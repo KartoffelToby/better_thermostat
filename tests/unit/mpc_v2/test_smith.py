@@ -175,3 +175,45 @@ def test_a_clock_step_back_keeps_the_commands_in_flight_apart() -> None:
     segments = controller._commands_between(-288.0, 288.0)
     assert sum(duration for duration, _ in segments) == pytest.approx(576.0)
     assert segments[0] == (pytest.approx(288.0), pytest.approx(held_u))
+
+
+def test_before_the_first_command_the_valve_held_the_previous_input() -> None:
+    controller = _controller(300.0)
+    held_u = controller._last_u
+
+    controller.step(t_s=1_000.0, T_room=18.0, T_target=21.0, T_outdoor=5.0)
+
+    assert controller._last_u != held_u
+    assert controller._commands_between(700.0, 1_000.0) == [(300.0, held_u)]
+
+
+def test_an_input_that_changes_between_plans_starts_at_its_cycle() -> None:
+    controller = _controller(300.0)
+    _sent(controller, [(1_000.0, 0.4)])
+    controller._last_t_s = 1_060.0
+
+    controller.set_command_u(0.2)
+
+    assert controller._commands_between(1_000.0, 1_120.0) == [(60.0, 0.4), (60.0, 0.2)]
+
+
+@pytest.mark.parametrize("record", ["set_command_u", "set_applied_u"])
+def test_an_input_on_the_cycle_of_its_command_replaces_it(record: str) -> None:
+    controller = _controller(300.0)
+    _sent(controller, [(1_000.0, 0.4)])
+    controller._last_t_s = 1_000.0
+
+    getattr(controller, record)(0.35)
+
+    assert list(controller._u_times) == [1_000.0]
+    assert list(controller._u_history) == [0.35]
+
+
+def test_an_unchanged_input_between_plans_adds_no_entry() -> None:
+    controller = _controller(300.0)
+    _sent(controller, [(1_000.0, 0.4)])
+    controller._last_t_s = 1_060.0
+
+    controller.set_applied_u(0.4)
+
+    assert list(controller._u_times) == [1_000.0]
