@@ -28,7 +28,7 @@ their own; it ranks nothing. [Results](#results) gives the current
 numbers.
 
 The single-TRV runs spread over one worker process per CPU (`--jobs`);
-the full default run, all 34 controllers, takes about eighteen minutes
+the full default run, all 33 controllers, takes about eighteen minutes
 with 12 workers on a 14-core machine, the same in the holdout rooms.
 `--compare` without `--controller` runs only the compared controllers
 and the reference.
@@ -108,7 +108,7 @@ The `mpc_v2` row runs MPC v2 as it ships on `Auto`, through the
 integration's own functions (`adapters/mpc_v2_production_adapter.py`,
 DESIGN.md §2): the room model of the `Medium` room size, a room time
 constant of 480 min, and one controller state per 0.5 °C target bucket.
-The seed, indirect-TRV mapping and valve-split figures further
+The per-preset indirect-TRV and the valve-split figures further
 down ran an earlier weighting of valve moves (43 against 400,
 growing with the square of the sensor threshold rather than with the
 threshold); the matrix above rose by 0.017 with the present one.
@@ -174,7 +174,7 @@ Across five seeds (`--seeds 5`) the means of `mpc_v2`, `tpi`, `pid`,
 `mpc`, `heating_power` and `bangbang` move by at most 0.006
 (`pid`), but a single room × scenario cell moves by up to 0.72
 (`pid` on S07 in `ideal_242_bathroom2258`), and the better of two of
-them changes between seeds in 1406 of 11310 cell × pair comparisons.
+them changes between seeds in 1370 of 11310 cell × pair comparisons.
 Averaged over the five seeds, every verdict among these six stays the
 one of the single seed. Read the matrix from one seed; read
 `--per-scenario` with `--seeds`, and a difference between two
