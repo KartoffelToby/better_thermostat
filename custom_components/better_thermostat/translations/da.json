@@ -2,6 +2,62 @@
   "title": "Better Thermostat",
   "config": {
     "step": {
+      "menu": {
+        "title": "Opsæt Better Thermostat",
+        "description": "**Enkel** spørger om enhederne og rummet og vælger de øvrige indstillinger for dig. **Avanceret** spørger om hver indstilling. Alle indstillinger kan ændres senere under \"Konfigurer\".",
+        "menu_options": {
+          "quick": "Enkel (anbefalet)",
+          "full": "Avanceret"
+        }
+      },
+      "quick": {
+        "title": "Enkel opsætning",
+        "description": "Vælg enhederne i dette rum, og beskriv rummet. Better Thermostat vælger kalibreringen ud fra, hvad hver termostat kan. Alle indstillinger kan ændres senere under \"Konfigurer\".\n\n**Detaljeret information:** {docs_url}",
+        "data": {
+          "name": "Navn",
+          "thermostat": "Den rigtige termostat",
+          "cooler": "Køleenhed (valgfri)",
+          "temperature_sensor": "Rumtemperaturføler",
+          "room_type": "Rumtype",
+          "room_size": "Rumstørrelse"
+        },
+        "data_description": {
+          "name": "Navnet på denne termostat og dens enhed i Home Assistant.",
+          "thermostat": "Radiatortermostaterne (TRV'er) i dette rum. Better Thermostat styrer dem samlet.",
+          "cooler": "Valgfri. Et klimaanlæg eller en anden klimaenhed, der køler rummet sammen med termostaterne.",
+          "temperature_sensor": "Rumtemperaturføleren, som Better Thermostat regulerer efter. Placer den væk fra radiatoren.",
+          "room_type": "Hvad rummet bruges til.\n***Stue eller kontor***: Et rum, du opholder dig i om dagen.\n***Soveværelse eller børneværelse***: Et rum, du sover i.\n***Badeværelse***: Et rum, der hurtigt skal blive varmt igen efter udluftning.\n***Køkken***: Et rum, som madlavning også opvarmer.\n***Gang eller andet***: Alle andre rum.",
+          "room_size": "Det omtrentlige gulvareal. Det bestemmer den rummodel, som MPC v2-kalibreringen starter med.\n***Lille (under 12 m²)***: Et rum, der hurtigt bliver varmt.\n***Mellem (12–25 m²)***: Et gennemsnitligt rum.\n***Stort (over 25 m²)***: Et rum, der langsomt bliver varmt.\n***Ved ikke***: Better Thermostat bruger rummodellen for et mellemstort rum og tilpasser sig rummet under drift. Vælg dette, hvis du er i tvivl."
+        },
+        "sections": {
+          "sensors": {
+            "name": "Valgfrie sensorer",
+            "description": "Vindues-, dør-, fugtigheds- og udendørssensorer finjusterer indstillingerne. Hvert felt kan stå tomt.",
+            "data": {
+              "humidity_sensor": "Fugtighedssensor",
+              "window_sensors": "Vinduessensor",
+              "door_sensors": "Dørsensor",
+              "outdoor_sensor": "Udetemperaturføler",
+              "weather": "Din vejrentitet for at få udendørstemperaturen"
+            },
+            "data_description": {
+              "humidity_sensor": "Valgfri. Værdien vises på termostaten og bruges af fugtighedsudløserne.",
+              "window_sensors": "Valgfri. En sensor eller gruppe, der melder et åbent vindue; så længe den gør det, holder varmen pause.",
+              "door_sensors": "Valgfri. Virker som vinduessensoren, med sine egne forsinkelser.",
+              "outdoor_sensor": "Valgfri. Leverer udetemperaturen til udetærsklen og har forrang for vejrenheden.",
+              "weather": "Valgfri. Leverer udetemperaturen, når der ikke er valgt en udendørssensor."
+            }
+          }
+        }
+      },
+      "quick_confirm": {
+        "title": "Bekræft den nemme opsætning",
+        "description": "Du er ved at tilføje `{name}` til Home Assistant.\n\nBetter Thermostat har valgt disse indstillinger.\n\nTermostater (kalibreringstype · kalibreringstilstand · MPC v2 rumstørrelse):\n{trvs}\n\nRum:\n- Tolerance: {tolerance}\n- Vindue: Termostaten slukker efter {window_open_delay} og tænder igen efter {window_close_delay} (minutter:sekunder)\n- Dør: Termostaten slukker efter {door_open_delay} og tænder igen efter {door_close_delay} (minutter:sekunder)\n- Sommerafbrydelse: {summer_cutoff}\n\nDu kan ændre hver værdi senere under \"Konfigurer\"."
+      },
+      "quick_confirm_no_off_mode": {
+        "title": "Bekræft den nemme opsætning",
+        "description": "Du er ved at tilføje `{name}` til Home Assistant.\n\nBetter Thermostat har valgt disse indstillinger.\n\nTermostater (kalibreringstype · kalibreringstilstand · MPC v2 rumstørrelse):\n{trvs}\n\nRum:\n- Tolerance: {tolerance}\n- Vindue: Termostaten slukker efter {window_open_delay} og tænder igen efter {window_close_delay} (minutter:sekunder)\n- Dør: Termostaten slukker efter {door_open_delay} og tænder igen efter {door_close_delay} (minutter:sekunder)\n- Sommerafbrydelse: {summer_cutoff}\n\nDisse termostater har ingen slukket-tilstand: {trv_without_off_mode}. Better Thermostat bruger minimumstemperaturen i stedet for slukket for dem.\n\nDu kan ændre hver værdi senere under \"Konfigurer\"."
+      },
       "user": {
         "description": "Konfigurer din Better Thermostat til at integrere med Home Assistant\n\n**Detaljerede oplysninger:** {docs_url}",
         "data": {
@@ -74,9 +130,9 @@
           "homematicip": "Sender kommandoer sjældnere, så HomematicIP-enheder holder sig inden for deres duty cycle.",
           "valve_maintenance": "Åbner og lukker ventilen en gang imellem, så den ikke sætter sig fast. Til TRV'er uden egen vedligeholdelse.",
           "calibration": "Hvordan kalibreringen anvendes på TRV'en\n***Baseret på måltemperatur***: Anvend kalibreringen på måltemperaturen.\n***Baseret på forskydning***: Anvend kalibreringen på temperaturforskydningen. Tilbydes kun, når TRV'en har en skrivbar temperaturforskydning.\n***Direkte ventilstyring***: Indstil ventilåbningen direkte. Tilbydes kun, når TRV'en har en skrivbar ventilposition. Kalibreringstilstande, der ikke giver en ventilåbning, sender i stedet en måltemperatur.",
-          "calibration_mode": "Hvordan kalibreringen beregnes\n***AI tidsbaseret (standard)***: Lærer rummets varmeeffekt over tid og udleder kalibreringen af den.\n***Kun ekstern sensorforskydning***: Korrigerer TRV'ens interne sensor med din eksterne temperatursensor. Der kører ingen regulator ovenpå.\n***MPC forudsigende (beta)***: Forudsiger rumtemperaturen og beregner en ventilåbning ud fra den. Lærer rummets termiske adfærd.\n***(AI) MPC v2 (QP + Kalman, eksperimentel)***: Estimerer rummets tilstand med et Kalman-filter og beregner en ventilåbning med en modelprædiktiv regulator. Indstillingen MPC v2 rumstørrelse vælger rummodellen: lært fra rummet (automatisk) eller fast for en rumstørrelse (lille, mellemstort, stort).\n***Aggressiv***: Hæver kalibreringen, mens rummet opvarmes, og springer toleranceforsinkelsen over, så TRV'en begynder at varme tidligere. Nyttigt, hvis dit rum varmes langsomt op.\n***TPI-regulator***: Beregner varmecyklussernes driftstid ud fra temperaturforskellen.\n***PID-regulator***: Beregner en ventilåbning ud fra temperaturafvigelsen med et proportional-, integral- og differentialled.\n***Ingen kalibrering***: Sender måltemperaturen uændret til TRV'en og foretager ingen korrektion.",
+          "calibration_mode": "Hvordan kalibreringen beregnes\n***AI tidsbaseret (standard)***: Lærer rummets varmeeffekt over tid og udleder kalibreringen af den.\n***Kun ekstern sensorforskydning***: Korrigerer TRV'ens interne sensor med din eksterne temperatursensor. Der kører ingen regulator ovenpå.\n***MPC forudsigende (beta)***: Forudsiger rumtemperaturen og beregner en ventilåbning ud fra den. Lærer rummets termiske adfærd.\n***(AI) MPC v2 (QP + Kalman, eksperimentel)***: Estimerer rummets tilstand med et Kalman-filter og beregner en ventilåbning med en modelprædiktiv regulator. Indstillingen MPC v2 rumstørrelse vælger rummodellen: et mellemstort rums (automatisk) eller en valgt rumstørrelses (lille, mellemstort, stort).\n***Aggressiv***: Hæver kalibreringen, mens rummet opvarmes, og springer toleranceforsinkelsen over, så TRV'en begynder at varme tidligere. Nyttigt, hvis dit rum varmes langsomt op.\n***TPI-regulator***: Beregner varmecyklussernes driftstid ud fra temperaturforskellen.\n***PID-regulator***: Beregner en ventilåbning ud fra temperaturafvigelsen med et proportional-, integral- og differentialled.\n***Ingen kalibrering***: Sender måltemperaturen uændret til TRV'en og foretager ingen korrektion.",
           "no_off_system_mode": "Med denne indstilling sender Better Thermostat TRV'en dens minimumstemperatur i stedet for 'slukket'. En TRV, der rapporterer sin minimumstemperatur, regnes som slukket: når alle rummets TRV'er er slukket, slukker rummet, og når en drejeknap skrues op, tænder det igen. Et drej, mens et vindue eller en dør er åben, tæller også; opvarmningen venter så, til alle vinduer og døre er lukket. En TRV uden 'slukket'-tilstand får sin minimumstemperatur også uden denne indstilling. Slå den til for en TRV, hvis 'slukket'-tilstand ikke virker, eller for en TRV uden 'slukket'-tilstand, hvis drejeknap skal tænde og slukke Better Thermostat.",
-          "mpc_v2_plant_preset": "Bruges kun af kalibreringstilstanden MPC v2.\n***Automatisk***: Udleder rummodellen af det, Better Thermostat har lært om rummet, f.eks. dets varmetabsrate.\n***Lille, mellemstort eller stort rum***: Starter fra en fast rummodel for den rumstørrelse.",
+          "mpc_v2_plant_preset": "Bruges kun af kalibreringstilstanden MPC v2.\n***Automatisk***: Bruger rummodellen for et mellemstort rum og tilpasser sig varmetilskud og -tab, som modellen ikke dækker, f.eks. sol eller en åben dør. Den lærer ikke rummodellen ud fra rummets data.\n***Lille, mellemstort eller stort rum***: Starter fra en fast rummodel for den rumstørrelse.",
           "keep_sensor_selection": "For TRV'er, der kan regulere efter en ekstern temperatur (Sonoff TRVZB og TRV-ZBT, Aqara SRTS-A01). Fra: Better Thermostat skifter TRV'en til den eksterne temperatur, den skriver, også efter en nulstilling eller ny parring. Til: den sensor, du har valgt på TRV'en, forbliver valgt, og rumtemperaturen skrives stadig til den eksterne indgang. En TRV, der falder tilbage til sin egen sensor, skiftes så ikke tilbage."
         }
       },
@@ -180,9 +236,9 @@
           "homematicip": "Sender kommandoer sjældnere, så HomematicIP-enheder holder sig inden for deres duty cycle.",
           "valve_maintenance": "Åbner og lukker ventilen en gang imellem, så den ikke sætter sig fast. Til TRV'er uden egen vedligeholdelse.",
           "calibration": "Hvordan kalibreringen anvendes på TRV'en\n***Baseret på måltemperatur***: Anvend kalibreringen på måltemperaturen.\n***Baseret på forskydning***: Anvend kalibreringen på temperaturforskydningen. Tilbydes kun, når TRV'en har en skrivbar temperaturforskydning.\n***Direkte ventilstyring***: Indstil ventilåbningen direkte. Tilbydes kun, når TRV'en har en skrivbar ventilposition. Kalibreringstilstande, der ikke giver en ventilåbning, sender i stedet en måltemperatur.",
-          "calibration_mode": "Hvordan kalibreringen beregnes\n***AI tidsbaseret (standard)***: Lærer rummets varmeeffekt over tid og udleder kalibreringen af den.\n***Kun ekstern sensorforskydning***: Korrigerer TRV'ens interne sensor med din eksterne temperatursensor. Der kører ingen regulator ovenpå.\n***MPC forudsigende (beta)***: Forudsiger rumtemperaturen og beregner en ventilåbning ud fra den. Lærer rummets termiske adfærd.\n***(AI) MPC v2 (QP + Kalman, eksperimentel)***: Estimerer rummets tilstand med et Kalman-filter og beregner en ventilåbning med en modelprædiktiv regulator. Indstillingen MPC v2 rumstørrelse vælger rummodellen: lært fra rummet (automatisk) eller fast for en rumstørrelse (lille, mellemstort, stort).\n***Aggressiv***: Hæver kalibreringen, mens rummet opvarmes, og springer toleranceforsinkelsen over, så TRV'en begynder at varme tidligere. Nyttigt, hvis dit rum varmes langsomt op.\n***TPI-regulator***: Beregner varmecyklussernes driftstid ud fra temperaturforskellen.\n***PID-regulator***: Beregner en ventilåbning ud fra temperaturafvigelsen med et proportional-, integral- og differentialled.\n***Ingen kalibrering***: Sender måltemperaturen uændret til TRV'en og foretager ingen korrektion.",
+          "calibration_mode": "Hvordan kalibreringen beregnes\n***AI tidsbaseret (standard)***: Lærer rummets varmeeffekt over tid og udleder kalibreringen af den.\n***Kun ekstern sensorforskydning***: Korrigerer TRV'ens interne sensor med din eksterne temperatursensor. Der kører ingen regulator ovenpå.\n***MPC forudsigende (beta)***: Forudsiger rumtemperaturen og beregner en ventilåbning ud fra den. Lærer rummets termiske adfærd.\n***(AI) MPC v2 (QP + Kalman, eksperimentel)***: Estimerer rummets tilstand med et Kalman-filter og beregner en ventilåbning med en modelprædiktiv regulator. Indstillingen MPC v2 rumstørrelse vælger rummodellen: et mellemstort rums (automatisk) eller en valgt rumstørrelses (lille, mellemstort, stort).\n***Aggressiv***: Hæver kalibreringen, mens rummet opvarmes, og springer toleranceforsinkelsen over, så TRV'en begynder at varme tidligere. Nyttigt, hvis dit rum varmes langsomt op.\n***TPI-regulator***: Beregner varmecyklussernes driftstid ud fra temperaturforskellen.\n***PID-regulator***: Beregner en ventilåbning ud fra temperaturafvigelsen med et proportional-, integral- og differentialled.\n***Ingen kalibrering***: Sender måltemperaturen uændret til TRV'en og foretager ingen korrektion.",
           "no_off_system_mode": "Med denne indstilling sender Better Thermostat TRV'en dens minimumstemperatur i stedet for 'slukket'. En TRV, der rapporterer sin minimumstemperatur, regnes som slukket: når alle rummets TRV'er er slukket, slukker rummet, og når en drejeknap skrues op, tænder det igen. Et drej, mens et vindue eller en dør er åben, tæller også; opvarmningen venter så, til alle vinduer og døre er lukket. En TRV uden 'slukket'-tilstand får sin minimumstemperatur også uden denne indstilling. Slå den til for en TRV, hvis 'slukket'-tilstand ikke virker, eller for en TRV uden 'slukket'-tilstand, hvis drejeknap skal tænde og slukke Better Thermostat.",
-          "mpc_v2_plant_preset": "Bruges kun af kalibreringstilstanden MPC v2.\n***Automatisk***: Udleder rummodellen af det, Better Thermostat har lært om rummet, f.eks. dets varmetabsrate.\n***Lille, mellemstort eller stort rum***: Starter fra en fast rummodel for den rumstørrelse.",
+          "mpc_v2_plant_preset": "Bruges kun af kalibreringstilstanden MPC v2.\n***Automatisk***: Bruger rummodellen for et mellemstort rum og tilpasser sig varmetilskud og -tab, som modellen ikke dækker, f.eks. sol eller en åben dør. Den lærer ikke rummodellen ud fra rummets data.\n***Lille, mellemstort eller stort rum***: Starter fra en fast rummodel for den rumstørrelse.",
           "keep_sensor_selection": "For TRV'er, der kan regulere efter en ekstern temperatur (Sonoff TRVZB og TRV-ZBT, Aqara SRTS-A01). Fra: Better Thermostat skifter TRV'en til den eksterne temperatur, den skriver, også efter en nulstilling eller ny parring. Til: den sensor, du har valgt på TRV'en, forbliver valgt, og rumtemperaturen skrives stadig til den eksterne indgang. En TRV, der falder tilbage til sin egen sensor, skiftes så ikke tilbage."
         }
       }
@@ -406,10 +462,27 @@
     },
     "mpc_v2_plant_preset": {
       "options": {
-        "auto": "Automatisk (brug den lærte varmetabsrate)",
+        "auto": "Automatisk (model for mellemstort rum, tilpasser sig forstyrrelser)",
         "small_room": "Lille rum (~10 m², hurtig reaktion)",
         "medium_room": "Mellemstort rum (~20 m², standard)",
         "large_room": "Stort rum (~40 m², langsom klimaskærm)"
+      }
+    },
+    "room_type": {
+      "options": {
+        "living": "Stue eller kontor",
+        "bedroom": "Soveværelse eller børneværelse",
+        "bathroom": "Badeværelse",
+        "kitchen": "Køkken",
+        "other": "Gang eller andet"
+      }
+    },
+    "room_size": {
+      "options": {
+        "small": "Lille (under 12 m²)",
+        "medium": "Mellem (12–25 m²)",
+        "large": "Stort (over 25 m²)",
+        "auto": "Ved ikke"
       }
     }
   },
@@ -534,6 +607,9 @@
       },
       "tolerance": {
         "name": "Tolerance"
+      },
+      "target_offset": {
+        "name": "Måltemperaturforskydning"
       }
     },
     "switch": {
@@ -576,7 +652,11 @@
           "degraded_mode_entered": "gik i degraderet tilstand fordi nogle sensorer er utilgængelige",
           "degraded_mode_resolved": "forlod degraderet tilstand fordi alle sensorer er tilgængelige",
           "door_open": "turned off because a door was opened",
-          "door_close": "resumed heating because a door was closed"
+          "door_close": "resumed heating because a door was closed",
+          "target_changed": "changed the target temperature",
+          "cooling_target_changed": "changed the cooling target",
+          "mode_changed": "switched the mode",
+          "preset_changed": "changed the preset"
         }
       },
       "external_temp_ema": {
@@ -623,6 +703,125 @@
       },
       "pid_error": {
         "name": "PID-afvigelse"
+      },
+      "target_change": {
+        "name": "Last target change",
+        "state": {
+          "set_temperature": "Target set",
+          "set_hvac_mode": "Mode set",
+          "preset": "Preset",
+          "preset_temperature": "Preset temperature",
+          "trv": "Thermostat valve",
+          "cooler": "Cooler",
+          "range": "Device range",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "Changed by",
+            "state": {
+              "user": "User",
+              "automation": "Automation",
+              "service": "Service call",
+              "device": "Device",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "Changed at"
+          },
+          "heat_target_before": {
+            "name": "Heating target before"
+          },
+          "heat_target_after": {
+            "name": "Heating target after"
+          },
+          "cool_target_before": {
+            "name": "Cooling target before"
+          },
+          "cool_target_after": {
+            "name": "Cooling target after"
+          },
+          "source_entity_id": {
+            "name": "Source device"
+          },
+          "user_id": {
+            "name": "User ID"
+          },
+          "context_id": {
+            "name": "Context ID"
+          },
+          "temperature_unit": {
+            "name": "Temperature unit"
+          }
+        }
+      },
+      "mode_change": {
+        "name": "Last mode change",
+        "state": {
+          "set_temperature": "Target set",
+          "set_hvac_mode": "Mode set",
+          "preset": "Preset",
+          "preset_temperature": "Preset temperature",
+          "trv": "Thermostat valve",
+          "cooler": "Cooler",
+          "range": "Device range",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "Changed by",
+            "state": {
+              "user": "User",
+              "automation": "Automation",
+              "service": "Service call",
+              "device": "Device",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "Changed at"
+          },
+          "hvac_mode_before": {
+            "name": "Mode before"
+          },
+          "hvac_mode_after": {
+            "name": "Mode after"
+          },
+          "preset_before": {
+            "name": "Preset before"
+          },
+          "preset_after": {
+            "name": "Preset after"
+          },
+          "source_entity_id": {
+            "name": "Source device"
+          },
+          "user_id": {
+            "name": "User ID"
+          },
+          "context_id": {
+            "name": "Context ID"
+          }
+        }
+      },
+      "trv_status": {
+        "name": "TRV status",
+        "state": {
+          "offline": "Offline",
+          "write_failing": "Writes failing",
+          "setpoint_not_applied": "Setpoint not applied",
+          "valve_refused": "Valve position refused",
+          "offset_at_limit": "Offset at limit",
+          "initializing": "Initializing",
+          "released": "Released",
+          "ok": "OK"
+        },
+        "state_attributes": {
+          "trvs": {
+            "name": "TRVs"
+          }
+        }
       }
     }
   },

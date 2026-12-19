@@ -37,6 +37,7 @@ from pytest_homeassistant.common import async_fire_time_changed
 
 from custom_components.better_thermostat.utils import controlling
 from custom_components.better_thermostat.utils.controlling import (
+    SUPERSEDED_SETPOINT_ECHO_SECONDS,
     WRITE_CONFIRM_TIMEOUT_S,
 )
 
@@ -1258,9 +1259,19 @@ async def test_a_setpoint_is_an_echo_only_when_it_is_what_was_written(hass, turn
         # The routine report carries the setpoint unchanged, so it is a state
         # change for its temperature alone.
         _report(fake_trv)
+        await _handled(hass, bt)
     else:
-        _operate(fake_trv, temperature=reported)
-    await _handled(hass, bt)
+        # The turn comes once the setpoint the device held before the write
+        # is no longer one it may still report: the toward value can be that
+        # setpoint.
+        system_monotonic = bt.clock.monotonic
+        with patch.object(
+            bt.clock,
+            "monotonic",
+            lambda: system_monotonic() + SUPERSEDED_SETPOINT_ECHO_SECONDS + 1.0,
+        ):
+            _operate(fake_trv, temperature=reported)
+            await _handled(hass, bt)
     assert fake_trv.native_target_temperature == pytest.approx(reported)
 
     expected = target if turn == "none" else reported
@@ -1368,11 +1379,27 @@ async def test_an_optimistic_write_followed_by_a_stale_report_is_not_adopted(has
                     _operate(fake_trv, temperature=new_setpoint)
         return result
 
+    async def polled_wait(_hass, _entity_ids, until, **_kwargs) -> bool:
+        # The device's script runs on the pauses it is given; a watchdog
+        # wait is one second of them and reports a change, a settle window
+        # runs its length and passes without one.
+        if isinstance(until, float | int):
+            await scaled_sleep(until)
+            return False
+        await scaled_sleep(1)
+        return True
+
     with (
         patch(WRITE_BUDGET, 0.0),
         patch(CONFIRM_TIMEOUT, 10**9),
         patch.object(fake_trv, "async_set_temperature", capture_written),
         patch.object(controlling.asyncio, "sleep", scaled_sleep),
+        patch.object(
+            controlling,
+            "wait_for_ha_timer",
+            lambda _hass, seconds: scaled_sleep(seconds),
+        ),
+        patch.object(controlling, "wait_for_change", polled_wait),
     ):
         await _command(hass, temperature=15.0)
         assert await poll_until(
@@ -1385,7 +1412,7 @@ async def test_an_optimistic_write_followed_by_a_stale_report_is_not_adopted(has
         )
         await _handled(hass, bt)
 
-    assert injected_stale is True
+    assert injected_stale
     assert bt.heat_target_temperature == pytest.approx(15.0)
 
 

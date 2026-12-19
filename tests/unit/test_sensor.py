@@ -582,8 +582,6 @@ class TestMpcV2SensorState:
             "group_valve_pct": 40.0,
             "distributed_valve_pct": 40.0,
             "controller_version": "v2",
-            "reid_tau_room": None,
-            "reid_gain": None,
         }
         return cls._trv(name, CalibrationMode.MPC_V2_CALIBRATION, **(debug | overrides))
 
@@ -1015,8 +1013,8 @@ class TestAsyncSetupEntry:
         async_add_entities.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_creates_five_core_sensors(self):
-        """Should create 5 core sensors when climate exists."""
+    async def test_creates_eight_core_sensors(self):
+        """Should create 8 core sensors when climate exists."""
         bt = _make_bt_climate()
         hass = MagicMock()
         entry = _make_entry(climate=bt)
@@ -1035,7 +1033,7 @@ class TestAsyncSetupEntry:
 
         async_add_entities.assert_called_once()
         sensors = async_add_entities.call_args[0][0]
-        assert len(sensors) == 5
+        assert len(sensors) == 8
 
     @pytest.mark.asyncio
     async def test_a_setup_retried_after_a_failure_creates_the_algorithm_sensors(self):

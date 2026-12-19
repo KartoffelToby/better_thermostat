@@ -1,20 +1,14 @@
 """Smith predictor — roll the observer state forward through in-flight commands.
 
-When ``valve_command_delay_s`` > 0 (boiler→radiator pipe transport lag), the
-Kalman state reflects the plant *as it is now*, but the MPC needs the state
-*as it will be after the last few commands take effect*. The Smith predictor
-re-runs those queued commands through the linear plant model so the
-optimiser plans against the right initial state.
-
-The command history holds one entry per MPC re-plan, so the entries are
-spaced at the QP step (``qp.step_s``). The plant handed to this predictor
-must therefore be discretised on that same grid — the controller binds the
-coarse plant, not the fine observer plant.
+When ``valve_command_delay_s`` > 0 (a thermoelectric actuator, a cold pipe or
+an idle heat source), the radiator receives each command that much later.
+The Kalman state reflects the plant *as it is now*, but a new command acts
+only after the commands already in flight. The Smith predictor runs those
+through the plant model, each for exactly as long as it will act, so the
+optimiser plans from the state the new command meets.
 """
 
 from __future__ import annotations
-
-import math
 
 from ._types import FloatArray
 from .plant import PlantModelRC2
@@ -37,22 +31,19 @@ class SmithPredictor:
     def predict(
         self,
         x_now: FloatArray,
-        u_recent_history: list[float],
+        commands_in_flight: list[tuple[float, float]],
         T_outdoor: float,
-        dead_time_s: float,
+        disturbance_rate: float = 0.0,
     ) -> FloatArray:
-        """Propagate ``x_now`` through the recent commands spanning the dead time.
+        """Propagate ``x_now`` through the commands still on their way to the radiator.
 
-        Replays the last ``ceil(dead_time_s / dt_s)`` commands through the
-        plant model and returns the predicted state — ``ceil`` because a
-        command whose interval only partially overlaps the delay window is
-        still in flight and must be replayed. With no dead time or no command
-        history it returns a copy of ``x_now`` unchanged.
+        ``commands_in_flight`` holds ``(duration_s, u)`` pairs, oldest first,
+        that together span the dead time: the commands sent over the last
+        ``dead_time_s``, which the radiator receives over the next. Returns
+        the state the plan starts from once they have arrived; with none in
+        flight, a copy of ``x_now``.
         """
-        if dead_time_s <= 0.0 or not u_recent_history:
-            return x_now.copy()
-        n_steps = max(1, math.ceil(dead_time_s / self.plant.dt_s))
         x = x_now.copy()
-        for u in u_recent_history[-n_steps:]:
-            x = self.plant.discrete_step(x, u, T_outdoor)
+        for duration_s, u in commands_in_flight:
+            x = self.plant.propagate(x, u, T_outdoor, duration_s, disturbance_rate)
         return x

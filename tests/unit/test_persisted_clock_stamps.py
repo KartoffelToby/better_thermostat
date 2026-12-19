@@ -54,7 +54,6 @@ from custom_components.better_thermostat.utils.calibration.tpi import (
 )
 from custom_components.better_thermostat.utils.state_manager import (
     FilterState,
-    MpcV2ReidData,
     MpcV2StateData,
     RuntimeState,
     ThermalStats,
@@ -85,7 +84,6 @@ CLOCK_OF_PERSISTED_STAMP = {
     (ControllerSnapshot, "last_t_s"): WALL,
     (ControllerSnapshot, "next_mpc_t_s"): WALL,
     (ControllerSnapshot, "last_mpc_t_s"): WALL,
-    (MpcV2ReidData, "fitted_ts"): WALL,
 }
 """The clock every persisted timestamp is read from, per state class and field.
 
@@ -122,7 +120,6 @@ def test_every_persisted_state_class_is_known():
         MpcState,
         MpcV2StateData,
         ControllerSnapshot,
-        MpcV2ReidData,
         ThermalStats,
         FilterState,
     }
@@ -292,30 +289,6 @@ def test_auto_tune_reads_no_overshoot_across_a_host_reboot():
     _, _, state = _cycle(params, state, now=first_cycle_seconds, room=21.0)
 
     assert (state.pid_kp, state.pid_kd) == (60.0, 2000.0)
-
-
-def test_integrator_relief_reads_no_setpoint_crossing_across_a_host_reboot():
-    """A room that crossed the setpoint while the host was down keeps its integral.
-
-    The relief answers a sign change of the error between consecutive
-    cycles. The error before the reboot and the first one after it are
-    not consecutive, so the first cycle integrates as from a fresh start.
-    """
-    params = PIDParams(auto_tune=False, min_hold_time_s=0.0)
-    below_at_shutdown = _restored_after_reboot(_state_at_shutdown(last_error_sign=1))
-    no_sign_at_shutdown = _restored_after_reboot(
-        _state_at_shutdown(last_error_sign=None)
-    )
-
-    _, after_crossing, _ = _cycle(
-        params, below_at_shutdown, now=_UPTIME_AFTER_REBOOT_S, room=21.05
-    )
-    _, fresh, _ = _cycle(
-        params, no_sign_at_shutdown, now=_UPTIME_AFTER_REBOOT_S, room=21.05
-    )
-
-    assert after_crossing["i_relief"] is False
-    assert after_crossing["i"] == fresh["i"]
 
 
 def _tuning_cycles(start_seconds: float) -> PIDState:

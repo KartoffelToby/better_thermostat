@@ -19,7 +19,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from custom_components.better_thermostat.calibration import (
-    _build_mpc_v2_reid_key,
     _compute_mpc_balance,
     _compute_mpc_v2_balance,
     _compute_pid_balance,
@@ -333,12 +332,10 @@ async def test_the_take_back_cycle_adapts_no_mpc_estimate(released):
     "released", ["room", "trv", None], ids=["released", "trv_released", "controlled"]
 )
 @pytest.mark.asyncio
-async def test_the_take_back_cycle_holds_mpc_v2_and_cuts_the_reid_buffer(released):
+async def test_the_take_back_cycle_holds_mpc_v2(released):
     """MPC v2 moves neither its disturbance nor its integral on the take-back cycle.
 
-    The re-identification buffer gets the paused sample that cuts its
-    segments there, so no fitted transient spans the release. Under control
-    the same cycle steps both estimates and records no such sample.
+    Under control the same cycle steps both estimates.
     """
     trvs = {ENTITY_ID: _valve_trv(ENTITY_ID, CalibrationMode.MPC_V2_CALIBRATION)}
     bt = _make_releasable(_bt(trvs, window_open=False, door_open=False))
@@ -364,6 +361,3 @@ async def test_the_take_back_cycle_holds_mpc_v2_and_cuts_the_reid_buffer(release
 
     assert output is not None
     assert (_held(state) == before) is (released is not None)
-    samples = bt.state_mgr.get_mpc_v2_reid_runtime(_build_mpc_v2_reid_key(bt)).buffer
-    cut = bool(samples.samples) and samples.samples[-1].learning_paused
-    assert cut is (released is not None)

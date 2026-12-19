@@ -10,9 +10,9 @@ operation.
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import replace
 from datetime import datetime, timedelta
+from functools import partial
 import logging
 import math
 from typing import TYPE_CHECKING, Final, TypedDict
@@ -47,6 +47,7 @@ from custom_components.better_thermostat.model_fixes.model_quirks import (
     local_calibration_shifts_setpoint,
     trv_state_unknown_as_available,
 )
+from custom_components.better_thermostat.utils.clock import wait_for_ha_timer
 from custom_components.better_thermostat.utils.helpers import (
     async_fire_logbook_entry,
     attr_to_celsius,
@@ -966,7 +967,7 @@ async def await_optional_sensors(
         Defaults to ``DEFAULT_OPTIONAL_SENSOR_DELAYS`` (3/5/10/15/25 s).
     _sleep :
         Injectable sleep coroutine for testing.  Defaults to
-        ``asyncio.sleep``.
+        ``wait_for_ha_timer`` on the thermostat's Home Assistant.
 
     Returns
     -------
@@ -975,7 +976,7 @@ async def await_optional_sensors(
         all retries have been exhausted (empty if all came online).
     """
     if _sleep is None:
-        _sleep = asyncio.sleep
+        _sleep = partial(wait_for_ha_timer, self.hass)
 
     elapsed = 0
     pending: list[str] = []
@@ -1058,7 +1059,7 @@ async def await_critical_entities(
         Defaults to ``DEFAULT_CRITICAL_ENTITY_DELAYS`` (3/5/10/15/25/30 s).
     _sleep :
         Injectable sleep coroutine for testing.  Defaults to
-        ``asyncio.sleep``.
+        ``wait_for_ha_timer`` on the thermostat's Home Assistant.
 
     Returns
     -------
@@ -1067,7 +1068,7 @@ async def await_critical_entities(
         retries have been exhausted (empty if all came online).
     """
     if _sleep is None:
-        _sleep = asyncio.sleep
+        _sleep = partial(wait_for_ha_timer, self.hass)
 
     elapsed = 0
     pending: list[str] = []

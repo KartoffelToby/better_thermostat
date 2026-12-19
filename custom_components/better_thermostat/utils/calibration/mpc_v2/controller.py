@@ -123,6 +123,9 @@ class ControllerSnapshot:
     # from which the sensor's reporting threshold is estimated.
     last_room_reading: float | None = None
     room_report_steps: list[float] = field(default_factory=list)
+    # When each command of ``u_history`` was sent, in wall-clock seconds.
+    # Empty for a snapshot written before they were stored.
+    u_times: list[float] = field(default_factory=list)
 
     def to_mapping(self) -> dict[str, object]:
         """Return the mapping the HA Store persists."""
@@ -149,7 +152,7 @@ class ControllerSnapshot:
         yet"; a snapshot of version 2 or older marks that with ``0.0`` in
         ``last_t_s`` and a negative number in the other two, which load as
         ``None``. ``x_hat``,
-        ``u_history``, ``room_report_steps``, ``kalman_P`` and each row of
+        ``u_history``, ``room_report_steps``, ``u_times``, ``kalman_P`` and each row of
         ``kalman_P`` have to be lists; a value of any other shape drops the
         snapshot as non-numeric. A 2×2 ``kalman_P``, as version 3 and older
         store it, holds no disturbance; the restore keeps its default variance.
@@ -190,6 +193,7 @@ class ControllerSnapshot:
                 room_report_steps=_stored_floats(
                     raw.get("room_report_steps", []), "room_report_steps"
                 ),
+                u_times=_stored_floats(raw.get("u_times", []), "u_times"),
             )
         except TypeError, ValueError, OverflowError:
             _LOGGER.warning("MPC v2 snapshot contains non-numeric data; ignoring")
@@ -199,6 +203,7 @@ class ControllerSnapshot:
             *(x for row in snapshot.kalman_P for x in row),
             *snapshot.u_history,
             *snapshot.room_report_steps,
+            *snapshot.u_times,
             snapshot.D_hat_K_per_min,
             snapshot.last_u,
             snapshot.e_integral_K_min,
@@ -267,14 +272,13 @@ class MpcV2Controller:
             disturbance_bound_K_per_min=self.dob.bound_K_per_min,
         )
         self.report_band = ReportBand()
-        # The Smith predictor replays the command history, which holds one
-        # entry per MPC re-plan — its time base is the QP step, so it runs
-        # on the coarse plant, not the fine observer plant.
-        self.smith = SmithPredictor(self.plant_coarse)
+        self.smith = SmithPredictor(self.plant_fine)
         self.optimiser = QpOptimiser(self.plant_coarse, mpc_params.qp)
         self.governor = ScalarReferenceGovernor(self.plant_coarse, mpc_params.governor)
 
         self._u_history: deque[float] = deque(maxlen=64)
+        # When each entry of ``_u_history`` was commanded, oldest first.
+        self._u_times: deque[float] = deque(maxlen=64)
         # ``_last_u`` is the best known plant input of the previous cycle: the
         # applied valve fraction once the caller confirms one, the command
         # until then. The observer, the integral and the rate limit read it.
@@ -384,9 +388,14 @@ class MpcV2Controller:
         )
         self._paused = False
         band_K = self._report_band_for(T_room, learn, room_reading_from_trvs)
+        dead_time_s = self.params.plant.valve_command_delay_s
         x_hat = self.kalman.update(
             T_room,
-            self._last_u,
+            (
+                self._last_u
+                if dead_time_s <= 0.0
+                else self._mean_input_at_radiator(t_s - dt_s, t_s, dead_time_s)
+            ),
             T_outdoor,
             dt_s=dt_s,
             band_K=band_K,
@@ -412,9 +421,21 @@ class MpcV2Controller:
         if self._next_mpc_t_s is not None and t_s < self._next_mpc_t_s:
             return self._command_u, self._diagnostics()
 
-        plant_delay_s = self.params.plant.valve_command_delay_s
+        # The window is the dead time rounded up to whole QP steps. Beyond the
+        # dead time it replays commands the radiator already received, which
+        # leads the plan by up to one step. Against the exact window the lead
+        # costs nothing on the benchmark and gains where the real dead time
+        # exceeds the assumed one.
+        window_s = (
+            math.ceil(dead_time_s / self.plant_coarse.dt_s) * self.plant_coarse.dt_s
+            if dead_time_s > 0.0
+            else 0.0
+        )
         x_pred = self.smith.predict(
-            x_hat, list(self._u_history), T_outdoor, plant_delay_s
+            x_hat,
+            self._commands_between(t_s - window_s, t_s),
+            T_outdoor,
+            self.dob.planning_rate,
         )
 
         # Hand over the time since the previous plan; the optimiser counts at
@@ -438,9 +459,14 @@ class MpcV2Controller:
             u_max=u_max,
             move_suppression_factor=self.report_band.move_suppression_factor,
         )
+        if not self._u_times:
+            # The valve held the previous input until this first command.
+            self._u_history.append(self._last_u)
+            self._u_times.append(t_s)
         self._last_u = u
         self._command_u = u
         self._u_history.append(u)
+        self._u_times.append(t_s)
         self._last_mpc_t_s = t_s
         self._next_mpc_t_s = t_s + self.params.qp.step_s
 
@@ -494,11 +520,17 @@ class MpcV2Controller:
         step, the plan is due now and starts without a preceding control
         interval. The stamp of the last plan needs no reset: the interval
         measured from it is floored at zero and the plan replaces it. The
-        estimates, the error integral and the command history are kept.
+        estimates and the error integral are kept. The command history
+        shrinks to the command the valve holds, stamped now, so no command
+        counts twice when the commands in flight are replayed.
         """
         if self._last_t_s is not None and self._last_t_s - t_s >= MIN_STEP_DT_S:
             self._last_t_s = None
             self._next_mpc_t_s = None
+            self._u_history.clear()
+            self._u_times.clear()
+            self._u_history.append(self._last_u)
+            self._u_times.append(t_s)
 
     def export_snapshot(self) -> ControllerSnapshot:
         """Return a typed snapshot of the controller state for persistence."""
@@ -518,6 +550,7 @@ class MpcV2Controller:
             last_command_u=self._command_u,
             last_room_reading=self.report_band.last_reading,
             room_report_steps=self.report_band.steps,
+            u_times=[float(t) for t in self._u_times],
         )
 
     def restore_snapshot(self, snap: ControllerSnapshot) -> None:
@@ -552,6 +585,16 @@ class MpcV2Controller:
         )
         for u in snap.u_history:
             self._u_history.append(u)
+        if len(snap.u_times) == len(self._u_history):
+            self._u_times.extend(snap.u_times)
+        elif snap.last_mpc_t_s is not None:
+            # A snapshot without command times: the plans ran about one QP
+            # step apart, the newest at the last plan.
+            newest = len(self._u_history) - 1
+            for k in range(len(self._u_history)):
+                self._u_times.append(
+                    snap.last_mpc_t_s - (newest - k) * self.params.qp.step_s
+                )
         self.governor.restore(snap.rg_v)
         self._last_t_s = snap.last_t_s
         self._next_mpc_t_s = snap.next_mpc_t_s
@@ -569,17 +612,17 @@ class MpcV2Controller:
         Kalman observer, Smith predictor and rate limiter must see the applied
         value on the next cycle rather than the optimiser's uncapped request,
         otherwise their state drifts from the real plant input. The command
-        returned between re-plans stays the planned one.
+        returned between re-plans stays the planned one. The history of sent
+        commands, which the Smith predictor replays and the observer delays
+        by the dead time, keeps what was sent: a position report that lags
+        the valve would otherwise overwrite a command still in flight.
 
         Parameters
         ----------
         u : float
             Applied valve fraction in ``[0, 1]``.
         """
-        u = max(0.0, min(1.0, u))
-        self._last_u = u
-        if self._u_history:
-            self._u_history[-1] = u
+        self._last_u = max(0.0, min(1.0, u))
 
     def set_command_u(self, u: float) -> None:
         """Record this cycle's bounded command pending device confirmation.
@@ -589,8 +632,62 @@ class MpcV2Controller:
         """
         self._command_u = max(0.0, min(1.0, u))
         self._last_u = self._command_u
-        if self._u_history:
-            self._u_history[-1] = self._last_u
+        self._record_input(self._last_u)
+
+    def _record_input(self, u: float) -> None:
+        """Record ``u`` as the command sent from the last cycle on.
+
+        A command that changes after the newest one was sent starts a new
+        entry at the last cycle; one on the cycle of that command replaces it.
+        """
+        if not self._u_times:
+            return
+        if (
+            self._last_t_s is not None
+            and self._last_t_s > self._u_times[-1]
+            and u != self._u_history[-1]
+        ):
+            self._u_history.append(u)
+            self._u_times.append(self._last_t_s)
+        else:
+            self._u_history[-1] = u
+
+    def _commands_between(
+        self, start_s: float, end_s: float
+    ) -> list[tuple[float, float]]:
+        """Return the commands in force over ``[start_s, end_s)``, oldest first.
+
+        Each entry is ``(duration_s, u)``. Before the oldest command with a
+        time, the valve held that command, or ``_last_u`` without one.
+        """
+        if end_s <= start_s:
+            return []
+        times = list(self._u_times)
+        if not times:
+            return [(end_s - start_s, self._last_u)]
+        values = list(self._u_history)[-len(times) :]
+        # Command k is in force from times[k] until the next command; the
+        # oldest also covers everything before it.
+        bounds = [-math.inf, *times[1:], math.inf]
+        segments: list[tuple[float, float]] = []
+        for k, u in enumerate(values):
+            lo, hi = max(start_s, bounds[k]), min(end_s, bounds[k + 1])
+            if hi > lo:
+                segments.append((hi - lo, u))
+        return segments
+
+    def _mean_input_at_radiator(
+        self, start_s: float, end_s: float, dead_time_s: float
+    ) -> float:
+        """Return the mean valve fraction the radiator received over ``[start_s, end_s)``.
+
+        The radiator receives each command ``dead_time_s`` after it was sent.
+        """
+        segments = self._commands_between(start_s - dead_time_s, end_s - dead_time_s)
+        total = sum(duration for duration, _ in segments)
+        if total <= 0.0:
+            return self._last_u
+        return sum(duration * u for duration, u in segments) / total
 
     def _diagnostics(self) -> MpcV2Diagnostics:
         return MpcV2Diagnostics(

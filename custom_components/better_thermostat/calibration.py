@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 import logging
@@ -34,12 +33,8 @@ from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
     MpcV2Input,
     MpcV2Output,
     MpcV2Params,
-    PlantParams,
-    ReidOutcome,
-    ReidSample,
     compute_mpc_v2,
     make_plant_prior,
-    run_reid_fit,
 )
 from custom_components.better_thermostat.utils.calibration.pid import (
     PIDParams,
@@ -51,14 +46,9 @@ from custom_components.better_thermostat.utils.calibration.pid import (
     pid_cycle_params,
     pid_cycle_state,
     pid_loop_state,
-    resolve_unique_id,
     sanitize_pid_state,
     settle_pid_cycle,
 )
-from custom_components.better_thermostat.utils.calibration.plant_preset import (
-    DEFAULT_FLOW_TEMPERATURE,
-)
-from custom_components.better_thermostat.utils.calibration.state_key import StateKey
 from custom_components.better_thermostat.utils.calibration.strategies import (
     BalanceCalibrator,
     BalanceStrategy,
@@ -93,9 +83,9 @@ from custom_components.better_thermostat.utils.helpers import (
     heating_power_valve_position,
     normalize_step,
     published_setpoint_grid,
+    regulation_target,
     round_by_step,
 )
-from custom_components.better_thermostat.utils.state_manager import MpcV2ReidData
 from custom_components.better_thermostat.utils.telemetry import (
     HeatingPowerBalance,
     MpcBalance,
@@ -110,12 +100,6 @@ if TYPE_CHECKING:
     from custom_components.better_thermostat.trv import Trv
 
 _LOGGER = logging.getLogger(__name__)
-
-# Offline re-identification cadence: at most one fit attempt per key in this
-# interval, and only once the sample buffer holds enough history to plausibly
-# contain full transients (240 samples ≈ 4-20 h depending on cycle rate).
-_MPC_V2_REID_INTERVAL_S = 6 * 3600.0
-_MPC_V2_REID_MIN_SAMPLES = 240
 
 # Post-adjustment gates that fire because Better Thermostat is not calling for
 # heat take the same arm while the cooler runs: a TRV valve that opens works
@@ -190,16 +174,23 @@ def effective_room_temperature(self: BetterThermostat) -> float:
 
 
 def _get_current_outdoor_temperature(self: BetterThermostat) -> float | None:
-    """Get current outdoor temperature from outdoor sensor or weather entity."""
+    """Get current outdoor temperature from outdoor sensor or weather entity.
+
+    The outdoor sensor wins while it reports a number. The weather entity's
+    temperature stands in when no sensor is configured, or when the sensor
+    has no state or reports none (``unavailable``, ``unknown``, unparseable).
+    """
     if self.outdoor_sensor_entity_id is not None:
         state = self.hass.states.get(self.outdoor_sensor_entity_id)
         if state:
-            return convert_to_float_celsius(
+            sensor_temperature = convert_to_float_celsius(
                 state.state,
                 self.device_name,
                 "_get_current_outdoor_temperature()",
                 unit_of_measurement=state.attributes.get("unit_of_measurement"),
             )
+            if sensor_temperature is not None:
+                return sensor_temperature
 
     if self.weather_entity_id is not None:
         state = self.hass.states.get(self.weather_entity_id)
@@ -482,7 +473,7 @@ def _compute_mpc_balance(
         mpc_output, mpc_state = compute_mpc(
             MpcInput(
                 key=mpc_key,
-                target_temperature=self.heat_target_temperature,
+                target_temperature=regulation_target(self),
                 room_temperature=mpc_room_temperature,
                 room_temperature_filtered=mpc_room_temperature_filtered,
                 trv_temperature=trv_state.current_temperature,
@@ -544,141 +535,6 @@ def _compute_mpc_balance(
     return trv_output, supports_valve
 
 
-def _build_mpc_v2_reid_key(self: BetterThermostat) -> str:
-    """Return the target-independent re-identification key for this BT.
-
-    The plant prior describes the room, not an operating point, so the
-    re-ID buffer, its fit cadence, and the adopted result are shared
-    across all target-temperature buckets and all TRVs of a group.
-    """
-    uid = resolve_unique_id(self)
-    return f"{uid}:reid"
-
-
-# A stored re-identification result counts as fitted under the flow
-# temperature the plant model uses when the two differ by less than this, in
-# kelvin. It absorbs float error, not a real change.
-_REID_FLOW_TEMPERATURE_TOLERANCE_KELVIN: Final = 0.05
-
-
-def _lookup_mpc_v2_reid(
-    self: BetterThermostat, reid_key: str, mpc_key: str, flow_temperature: float
-) -> MpcV2ReidData | None:
-    """Return the adopted re-ID result, preferring the shared key.
-
-    Results persisted under per-target-bucket keys (``uid:entity:tX.X`` or
-    ``uid:group:tX.X``) remain readable: when nothing is stored under the
-    shared key yet, the freshest bucket entry for this entity (or group)
-    still seeds the prior until a fit is adopted under the shared key.
-
-    Only a result fitted under ``flow_temperature`` (°C) is returned: its
-    heater gain carries whatever error the flow temperature of the fit had,
-    so under another one it misstates the room. A mismatching result stays
-    stored until the next accepted fit, which is stored under ``reid_key``
-    with the flow temperature of the plant model, so it replaces the result
-    and drops this thermostat's legacy bucket entries.
-    """
-    state_mgr = self.state_mgr
-
-    def fitted_under_this_flow(data: MpcV2ReidData) -> bool:
-        return (
-            abs(data.flow_temperature - flow_temperature)
-            < _REID_FLOW_TEMPERATURE_TOLERANCE_KELVIN
-        )
-
-    result = state_mgr.get_mpc_v2_reid(reid_key)
-    if result is not None:
-        return result if fitted_under_this_flow(result) else None
-    own = StateKey.parse(mpc_key)
-    if own is None:
-        return None
-    candidates = [
-        data
-        for key, data in state_mgr.state.mpc_v2_reid.items()
-        if (stored := StateKey.parse(key)) is not None
-        and stored.is_bucket_of(own)
-        and fitted_under_this_flow(data)
-    ]
-    if not candidates:
-        return None
-    return max(candidates, key=lambda data: data.fitted_ts)
-
-
-def _record_mpc_v2_reid_sample(
-    self: BetterThermostat,
-    reid_key: str,
-    *,
-    applied_valve_percent: float | None,
-    trv_temperature: float | None,
-    outdoor_temperature: float | None,
-) -> None:
-    """Append one observation to the re-identification buffer for a key.
-
-    The buffer's spacing floor collapses the per-TRV dispatches of a group
-    pass into a single sample, and its finiteness checks reject anything a
-    later fit could choke on. Open-contact samples (window or door) are
-    recorded on purpose: they never enter a fit but cut segments at the
-    right place.
-
-    Sampling is gated to the OPTIMAL rung of the fail-soft ladder: under
-    SENSOR_FALLBACK ``room_temperature`` freezes at the last valid reading while
-    the valve keeps moving, so a recorded sample would pair a frozen
-    temperature with live valve activity and bias the tau/gain fit (the
-    holdout is drawn from the same buffer and cannot catch this). The
-    resulting recording pause leaves a time gap that the segmenter cuts
-    on (``ReidConfig.max_gap_s``), keeping transients on either side of
-    a degraded episode separate.
-
-    While learning is paused the first held cycle records a paused sample
-    instead, which cuts the buffer like an open contact, so no fitted
-    transient spans the pause however short it is; the later held cycles
-    record nothing, so a long pause does not push the real samples out. The
-    room temperature is the one the control law uses, so a pause under
-    SENSOR_FALLBACK also cuts the buffer.
-    """
-    state_mgr = self.state_mgr
-    t_room = effective_room_temperature(self)
-    if self.learning_held:
-        buffer = state_mgr.get_mpc_v2_reid_runtime(reid_key).buffer
-        # One paused sample cuts the run; more would only push real samples
-        # out of the bounded buffer during a long pause.
-        if not buffer.samples or not buffer.samples[-1].learning_paused:
-            buffer.append(
-                ReidSample(
-                    t_s=self.clock.monotonic(),
-                    T_room=t_room,
-                    u_frac=0.0,
-                    learning_paused=True,
-                )
-            )
-        return
-    if self.kernel_state.control_mode.mode != ControlMode.OPTIMAL:
-        return
-    if applied_valve_percent is None:
-        # A current MPC proposal is not evidence of a physical valve input:
-        # the write can still be deferred, clamped, or fail.
-        return
-    u_frac = applied_valve_percent / 100.0
-    if not math.isfinite(u_frac):
-        return
-    u_frac = max(0.0, min(1.0, u_frac))
-    runtime = state_mgr.get_mpc_v2_reid_runtime(reid_key)
-    runtime.buffer.append(
-        ReidSample(
-            t_s=self.clock.monotonic(),
-            T_room=t_room,
-            u_frac=u_frac,
-            T_outdoor=outdoor_temperature,
-            T_trv=trv_temperature
-            if isinstance(trv_temperature, (int, float))
-            else None,
-            # The fit learns the room's physics, so a window counts as open
-            # whether or not window detection acts on it.
-            window_open=self.contact_sensed_open,
-        )
-    )
-
-
 def _confirmed_valve_percent(trv_state: Trv | None) -> float | None:
     """Return the best known prior valve input for model feedback.
 
@@ -699,131 +555,6 @@ def _confirmed_valve_percent(trv_state: Trv | None) -> float | None:
         if math.isfinite(percent) and 0.0 <= percent <= 100.0:
             return percent
     return None
-
-
-def _maybe_start_mpc_v2_reid_fit(
-    self: BetterThermostat, reid_key: str, v2_params: MpcV2Params
-) -> None:
-    """Kick off an offline re-identification fit in the executor when due.
-
-    At most one attempt per key per ``_MPC_V2_REID_INTERVAL_S``, only once
-    the buffer plausibly contains full transients, never concurrently and
-    never while learning is paused; a fit that completes during a pause is
-    discarded.
-    The fit itself is pure CPU work; an accepted result is adopted through
-    the state manager's bumpless path on the completion callback, so the
-    event loop never blocks on the optimisation. Adoption bumplessly
-    transfers every cached live controller; the result itself is stored
-    under ``reid_key``.
-    """
-    hass = self.hass
-    if hass is None:
-        return
-    state_mgr = self.state_mgr
-    if self.learning_held:
-        return
-    runtime = state_mgr.get_mpc_v2_reid_runtime(reid_key)
-    # Monotonic for the cadence gate and buffer timing (immune to wall-clock
-    # jumps); a separate wall-clock stamp records *when* an accepted fit
-    # happened for the persisted result and diagnostics.
-    now = self.clock.monotonic()
-    if runtime.fit_inflight:
-        return
-    if now - runtime.last_fit_attempt_ts < _MPC_V2_REID_INTERVAL_S:
-        return
-    if len(runtime.buffer.samples) < _MPC_V2_REID_MIN_SAMPLES:
-        return
-    runtime.last_fit_attempt_ts = now
-    runtime.fit_inflight = True
-    fitted_wall_ts = self.clock.now().timestamp()
-    # Snapshot the buffer so the executor thread never races the event
-    # loop's appends; the current prior is the validation baseline.
-    samples = list(runtime.buffer.samples)
-    prior = v2_params.plant
-    device_name = self.device_name
-    schedule_save = self.schedule_save_state
-
-    def _on_fit_done(future: asyncio.Future[ReidOutcome]) -> None:
-        runtime.fit_inflight = False
-        try:
-            outcome = future.result()
-        except Exception as err:
-            _LOGGER.warning(
-                "better_thermostat %s: MPC v2 re-identification failed for %s: %s",
-                device_name,
-                reid_key,
-                err,
-                exc_info=True,
-            )
-            return
-        # The fit runs in the executor and nothing cancels it on removal. A
-        # result arriving after the removal belongs to a thermostat whose
-        # final save is already written; adopting it would only hand its
-        # store a write after that.
-        if self.is_removed:
-            return
-        if self.learning_held:
-            _LOGGER.debug(
-                "better_thermostat %s: MPC v2 re-identification for %s finished "
-                "while learning is paused; result discarded",
-                device_name,
-                reid_key,
-            )
-            return
-        fit = outcome.accepted_fit
-        if fit is not None:
-            state_mgr.adopt_mpc_v2_reid(
-                reid_key,
-                MpcV2ReidData(
-                    tau_room_minutes=fit.tau_room_min,
-                    gain_heater=fit.gain_heater,
-                    fitted_ts=fitted_wall_ts,
-                    rmse_prior_kelvin=fit.rmse_prior_K,
-                    rmse_fit_kelvin=fit.rmse_fit_K,
-                    n_segments=outcome.n_segments,
-                    flow_temperature=prior.T_water,
-                ),
-            )
-            schedule_save()
-            _LOGGER.info(
-                "better_thermostat %s: adopted re-identified MPC v2 plant prior "
-                "for %s: tau_room=%.0f min gain=%.2f (holdout RMSE %.3f -> %.3f K, "
-                "%d segments)",
-                device_name,
-                reid_key,
-                fit.tau_room_min,
-                fit.gain_heater,
-                fit.rmse_prior_K,
-                fit.rmse_fit_K,
-                outcome.n_segments,
-            )
-        else:
-            _LOGGER.debug(
-                "better_thermostat %s: MPC v2 re-identification for %s: %s "
-                "(segments=%d, samples=%d)",
-                device_name,
-                reid_key,
-                outcome.status,
-                outcome.n_segments,
-                outcome.n_samples,
-            )
-
-    try:
-        future = hass.async_add_executor_job(run_reid_fit, samples, prior)
-    except Exception as err:
-        # Submitting the job failed before it could run; clear the guard so a
-        # later cycle can retry instead of blocking fits forever.
-        runtime.fit_inflight = False
-        _LOGGER.warning(
-            "better_thermostat %s: could not schedule MPC v2 re-identification "
-            "for %s: %s",
-            device_name,
-            reid_key,
-            err,
-            exc_info=True,
-        )
-        return
-    future.add_done_callback(_on_fit_done)
 
 
 def _compute_mpc_v2_balance(
@@ -872,47 +603,21 @@ def _compute_mpc_v2_balance(
     except ValueError:
         preset = MpcV2PlantPreset.AUTO
 
-    # Plant-prior resolution: an explicit preset always wins; under AUTO a
-    # validated offline re-identification result beats the heat-loss
-    # heuristic, which remains the fallback until the first accepted fit.
-    reid_key = _build_mpc_v2_reid_key(self)
-    reid_result = (
-        _lookup_mpc_v2_reid(self, reid_key, mpc_key, DEFAULT_FLOW_TEMPERATURE)
-        if preset == MpcV2PlantPreset.AUTO
-        else None
-    )
-    if reid_result is not None:
-        plant_prior = PlantParams(
-            tau_room_min=reid_result.tau_room_minutes,
-            gain_heater=reid_result.gain_heater,
-        )
-    else:
-        plant_prior = make_plant_prior(
-            heating_power=self.heating_power,
-            heat_loss_rate=self.heat_loss_rate,
-            preset=preset,
-        )
-    v2_params = MpcV2Params(plant=plant_prior)
+    v2_params = MpcV2Params(plant=make_plant_prior(preset))
 
     outdoor_temperature = _get_current_outdoor_temperature(self)
-    # The single-TRV path has one physical input.  A group controller's
-    # per-TRV outputs, each held to its own TRV's cap, are intentionally not
-    # collapsed into a fictional single valve fraction; it keeps its
-    # optimistic command until group actuator aggregation has an explicit
-    # plant contract.
-    confirmed_valve_percent = (
-        None if is_multi_trv else _confirmed_valve_percent(trv_state)
-    )
     # The controller's applied input is the anchor of its rate limit and of
     # the smoothing its next plan weighs, so it may only be an opening BT
     # wrote itself. A TRV steered through its setpoint opens by its own
     # regulator: fed back, that opening would pull BT's next plan towards it,
-    # raise the setpoint and open the TRV further. The re-identification
-    # samples below keep the reported opening, which there is a measurement
-    # of the room's input.
+    # raise the setpoint and open the TRV further. A group's controller gets
+    # none either: its per-TRV outputs, each held to its own TRV's cap, are
+    # not collapsed into a fictional single valve fraction, and it keeps its
+    # optimistic command until group actuator aggregation has an explicit
+    # plant contract.
     controller_applied_percent = (
-        confirmed_valve_percent
-        if _supports_direct_valve_control(self, entity_id)
+        _confirmed_valve_percent(trv_state)
+        if not is_multi_trv and _supports_direct_valve_control(self, entity_id)
         else None
     )
 
@@ -928,7 +633,7 @@ def _compute_mpc_v2_balance(
             mpc_output, mpc_v2_state = compute_mpc_v2(
                 MpcV2Input(
                     key=mpc_key,
-                    target_temperature=self.heat_target_temperature,
+                    target_temperature=regulation_target(self),
                     room_temperature=mpc_room_temperature,
                     trv_temperature=trv_state.current_temperature,
                     window_open=self.contact_open,
@@ -961,16 +666,6 @@ def _compute_mpc_v2_balance(
 
     state_mgr.set_mpc_v2_live(mpc_key, mpc_v2_state)
 
-    if preset == MpcV2PlantPreset.AUTO and not is_multi_trv:
-        _record_mpc_v2_reid_sample(
-            self,
-            reid_key,
-            applied_valve_percent=confirmed_valve_percent,
-            trv_temperature=trv_state.current_temperature,
-            outdoor_temperature=outdoor_temperature,
-        )
-        _maybe_start_mpc_v2_reid_fit(self, reid_key, v2_params)
-
     if mpc_output is None:
         trv_state.calibration_balance = None
         return None, False
@@ -994,10 +689,6 @@ def _compute_mpc_v2_balance(
             "group_valve_pct": group_valve_percent,
             "distributed_valve_pct": this_trv_percent,
             "controller_version": "v2",
-            "reid_tau_room": (
-                reid_result.tau_room_minutes if reid_result is not None else None
-            ),
-            "reid_gain": (reid_result.gain_heater if reid_result is not None else None),
         },
     )
 
@@ -1037,7 +728,7 @@ def _compute_tpi_balance(
             TpiInput(
                 key=key,
                 room_temperature=_room_temperature,
-                target_temperature=self.heat_target_temperature,
+                target_temperature=regulation_target(self),
                 outdoor_temperature=_get_current_outdoor_temperature(self),
                 window_open=self.contact_open,
                 heating_allowed=self.call_for_heat,
@@ -1138,7 +829,7 @@ def _compute_pid_balance(
     if self.learning_held:
         # The gains in use stay as they are; no bucket takes any.
         params = replace(params, auto_tune=False)
-    cycle = pid_cycle_state(loop, params, self.heat_target_temperature)
+    cycle = pid_cycle_state(loop, params, regulation_target(self))
 
     _LOGGER.debug(
         "better_thermostat %s: Running PID calibration for %s",
@@ -1149,7 +840,7 @@ def _compute_pid_balance(
     try:
         percent, debug, cycle = compute_pid(
             params,
-            self.heat_target_temperature,
+            regulation_target(self),
             _pid_room_temperature,
             trv_state.current_temperature,
             self.temperature_slope,
@@ -1352,7 +1043,7 @@ def calculate_calibration_local(self: BetterThermostat, entity_id: str) -> float
     )
 
     _cur_external_temperature = effective_room_temperature(self)
-    _cur_target_temperature = self.heat_target_temperature
+    _cur_target_temperature = regulation_target(self)
 
     if traits.uses_tolerance_band:
         # Add tolerance check – use asymmetric band [target - tol, target]
@@ -1595,7 +1286,7 @@ def calculate_calibration_setpoint(
     )
 
     _cur_external_temperature = effective_room_temperature(self)
-    _cur_target_temperature = self.heat_target_temperature
+    _cur_target_temperature = regulation_target(self)
 
     _cur_trv_temperature_raw = self.real_trvs[entity_id].current_temperature
     _cur_trv_temperature = _convert_to_float(_cur_trv_temperature_raw)

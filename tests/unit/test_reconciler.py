@@ -6,14 +6,16 @@ non-safety writes to one TRV keep a minimum spacing.
 
 import asyncio
 from dataclasses import replace
+from datetime import UTC, datetime
 import logging
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 from homeassistant.components.climate.const import HVACMode
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import State
+from homeassistant.core import Context, State
 import pytest
 
+from custom_components.better_thermostat.adapters.delegate import WriteOutage
 from custom_components.better_thermostat.core.clock import FakeClock
 from custom_components.better_thermostat.core.decide import running_kernel_state
 from custom_components.better_thermostat.core.fsm.mode import ModeState
@@ -28,6 +30,7 @@ from custom_components.better_thermostat.utils.const import (
 from custom_components.better_thermostat.utils.controlling import (
     MIN_WRITE_INTERVAL_S,
     ValveReadback,
+    _requeue_failed_cycle,
     _valve_readback,
     control_trv,
     reconcile_tick,
@@ -548,15 +551,22 @@ class TestBudgetRetry:
         assert captured == []
 
         bt.clock.advance(10.0)
+        deferring_cycle = Context(user_id="a-user")
+        bt.context = deferring_cycle
         set_temperature = await _run_setpoint_cycle(bt, target=23.0)
         set_temperature.assert_not_called()
         assert len(captured) == 1
         coro, name = captured[0]
         assert "budget_retry" in name
+        # The deferring cycle has ended before the retry fires.
+        bt.context = bt.command_contexts.open_unrelated()
 
         with patch("asyncio.sleep", new=AsyncMock()):
             await coro
         bt.control_queue_task.put_nowait.assert_called_once()
+        # The retry answers the cause of the cycle that deferred the write.
+        retry_context = bt.command_contexts.open()
+        assert retry_context.parent_id == deferring_cycle.id
         assert bt.real_trvs["climate.trv"].budget_retry_pending is False
 
     @pytest.mark.asyncio
@@ -571,6 +581,26 @@ class TestBudgetRetry:
         await _run_setpoint_cycle(bt, target=23.5)
         assert len(captured) == 1
         captured[0][0].close()
+
+    @pytest.mark.asyncio
+    async def test_a_coalesced_retry_answers_the_latest_deferring_cycle(self):
+        """The one pending retry writes under the cause of the last deferral."""
+        bt = _control_bt()
+        captured = self._capture_retries(bt)
+        await _run_setpoint_cycle(bt, target=22.0)
+        first, latest = Context(user_id="first"), Context(user_id="latest")
+        bt.clock.advance(5.0)
+        bt.context = first
+        await _run_setpoint_cycle(bt, target=23.0)
+        bt.clock.advance(5.0)
+        bt.context = latest
+        await _run_setpoint_cycle(bt, target=23.5)
+        assert len(captured) == 1
+
+        with patch("asyncio.sleep", new=AsyncMock()):
+            await captured[0][0]
+
+        assert bt.command_contexts.open().parent_id == latest.id
 
 
 class TestWatchdogHeartbeat:
@@ -1287,8 +1317,8 @@ class TestValveReadbackInEntityUnits:
 class TestAClosedValveReportedOpen:
     """A closed valve is not written again unless the device reports it open."""
 
-    async def _close(self, valve_position, percent=0, answered=False):
-        bt = _control_bt()
+    async def _close(self, valve_position, percent=0, answered=False, bt=None):
+        bt = bt or _control_bt()
         trv = bt.real_trvs["climate.trv"]
         trv.last_valve_percent = percent
         trv.valve_position = valve_position
@@ -1331,6 +1361,64 @@ class TestAClosedValveReportedOpen:
     async def test_an_open_valve_at_its_target_is_not_written_again(self):
         """Only a closed valve is held against the report; 50 % is not rewritten."""
         assert await self._close(0.5, percent=50) == []
+
+    @pytest.mark.asyncio
+    async def test_a_valve_holding_its_target_ends_a_refusal_run(self):
+        """Refused writes and a failing valve channel end once the valve holds."""
+        bt = _control_bt()
+        trv = bt.real_trvs["climate.trv"]
+        trv.refused_valve_writes = 2
+        trv.last_valve_method = "adapter"
+        trv.unreachable_write_channels = {
+            "valve adapter": WriteOutage(
+                since=datetime(2026, 12, 7, 8, tzinfo=UTC), reported_at=0.0
+            )
+        }
+
+        with patch(f"{_CTRL}._valve_repeat_readback", return_value=ValveReadback.HOLDS):
+            assert await self._close(0.0, bt=bt) == []
+
+        assert trv.refused_valve_writes == 0
+        assert trv.unreachable_write_channels == {}
+
+    @pytest.mark.asyncio
+    async def test_a_valve_holding_its_target_ends_a_run_when_a_keepalive_is_due(self):
+        """The keepalive still goes out, and the refusals before it are over."""
+        bt = _control_bt()
+        trv = bt.real_trvs["climate.trv"]
+        trv.refused_valve_writes = 2
+        trv.last_valve_method = "adapter"
+        trv.unreachable_write_channels = {
+            "valve adapter": WriteOutage(
+                since=datetime(2026, 12, 7, 8, tzinfo=UTC), reported_at=0.0
+            )
+        }
+
+        with (
+            patch(f"{_CTRL}._valve_repeat_readback", return_value=ValveReadback.HOLDS),
+            patch(f"{_CTRL}._valve_keepalive_due", return_value=True),
+        ):
+            assert await self._close(0.0, bt=bt) == [0]
+
+        assert trv.refused_valve_writes == 0
+        assert trv.unreachable_write_channels == {}
+
+    @pytest.mark.asyncio
+    async def test_a_valve_holding_its_target_leaves_the_other_channels_outage(self):
+        """Only the channel that put the position there is back in reach."""
+        bt = _control_bt()
+        trv = bt.real_trvs["climate.trv"]
+        trv.last_valve_method = "adapter"
+        since = datetime(2026, 12, 7, 8, tzinfo=UTC)
+        trv.unreachable_write_channels = {
+            "valve adapter": WriteOutage(since=since, reported_at=0.0),
+            "valve override": WriteOutage(since=since, reported_at=0.0),
+        }
+
+        with patch(f"{_CTRL}._valve_repeat_readback", return_value=ValveReadback.HOLDS):
+            assert await self._close(0.0, bt=bt) == []
+
+        assert set(trv.unreachable_write_channels) == {"valve override"}
 
 
 class TestReconcileOnADualRoleEntity:
@@ -1647,3 +1735,15 @@ class TestReleasedDevices:
         retry.assert_not_called()
         set_temperature.assert_not_called()
         set_hvac_mode.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_a_failed_cycles_retry_answers_the_failed_cycles_cause():
+    bt = _control_bt()
+    failed_cycle = Context()
+
+    with patch("asyncio.sleep", new=AsyncMock()):
+        await _requeue_failed_cycle(bt, 30.0, failed_cycle)
+
+    bt.control_queue_task.put_nowait.assert_called_once()
+    assert bt.command_contexts.open().parent_id == failed_cycle.id

@@ -84,6 +84,60 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 
+class _RegulationTargetHost(Protocol):
+    """The heating target read by regulation and device quirks."""
+
+    @property
+    def heat_target_temperature(self) -> float:
+        """Return the unshifted heating target."""
+        ...
+
+
+def target_offset_of(host: object) -> float:
+    """Return the host's target offset in kelvin, or 0 when it is not finite."""
+    target_offset = getattr(host, "target_offset", 0.0)
+    if not isinstance(target_offset, (int, float)) or not math.isfinite(target_offset):
+        return 0.0
+    return target_offset
+
+
+def cooling_target_cap(host: object) -> float | None:
+    """Return the highest regulation target one step below cooling, if a cooler sets one."""
+    cool_target_temperature = getattr(host, "cool_target_temperature", None)
+    if getattr(host, "cooler_entity_id", None) is None or not (
+        isinstance(cool_target_temperature, (int, float))
+        and math.isfinite(cool_target_temperature)
+    ):
+        return None
+    step = normalize_step(getattr(host, "bt_target_temperature_step", None))
+    return cool_target_temperature - step
+
+
+def regulation_target(self: _RegulationTargetHost) -> float:
+    """Return an offset heating target clamped to Better Thermostat's range.
+
+    The shifted target stops one step below the cooling target, so the offset
+    never has to move the cooling target to keep the two apart.
+    """
+    base_target = self.heat_target_temperature
+    target_offset = target_offset_of(self)
+    if target_offset == 0.0:
+        return base_target
+    target = base_target + target_offset
+    if not math.isfinite(target):
+        return target
+    cap = cooling_target_cap(self)
+    if cap is not None:
+        target = min(target, max(base_target, cap))
+    lower = getattr(self, "bt_min_temp", None)
+    upper = getattr(self, "bt_max_temp", None)
+    if not isinstance(lower, (int, float)) or not math.isfinite(lower):
+        lower = CLIMATE_DEFAULT_MIN_TEMP
+    if not isinstance(upper, (int, float)) or not math.isfinite(upper):
+        upper = CLIMATE_DEFAULT_MAX_TEMP
+    return min(max(target, lower), upper)
+
+
 class _CalibrationConfiguredTrv(Protocol):
     """The per-TRV record a calibration-mode question reads."""
 
@@ -1321,7 +1375,9 @@ def heating_power_valve_position(
     | 0.4       | 0.3232  | 0.6227  | 1.0000   |
     | 0.5       | 0.3992  | 0.7691  | 1.0000   |
     """
-    target_temperature = self.heat_target_temperature
+    target_temperature = (
+        regulation_target(self) if self.heat_target_temperature is not None else None
+    )
     if room_temperature is None or target_temperature is None:
         _LOGGER.debug(
             "better_thermostat %s: %s / heating_power_valve_position - no room "
@@ -1963,6 +2019,7 @@ def resolve_inbound_setpoint(
     step: float,
     log_source: str,
     cooling: bool = False,
+    echo_offset: float = 0.0,
 ) -> InboundSetpoint | None:
     """Prepare a setpoint reported by a controlled device for adoption.
 
@@ -2003,6 +2060,9 @@ def resolve_inbound_setpoint(
     cooling : bool
             whether the setpoint is adopted into the cooling channel, which
             bounds it by the cooling range instead of the heating one
+    echo_offset : float
+            Offset between the reported setpoint and the displayed heating
+            target, used to compare bounded reports with device writes.
 
     Returns
     -------
@@ -2032,9 +2092,18 @@ def resolve_inbound_setpoint(
         clamped = True
 
     echo_window = setpoint_echo_window(step)
+    echo_value = raw - echo_offset
+    if lower is not None and echo_value < lower:
+        echo_value = lower
+    if upper is not None and upper < echo_value:
+        echo_value = upper
+    echo_value += echo_offset
     is_echo = any(
         isinstance(known, (int, float))
-        and (abs(raw - known) < echo_window or abs(value - known) < echo_window)
+        and (
+            abs(raw - known) < echo_window
+            or (clamped and abs(echo_value - known) < echo_window)
+        )
         for known in known_values
     )
     return InboundSetpoint(raw=raw, value=value, clamped=clamped, is_echo=is_echo)
@@ -2378,6 +2447,15 @@ def state_is_assumed(state: State | None) -> bool:
     return state is not None and state.attributes.get(ATTR_ASSUMED_STATE) is True
 
 
+def is_own_context(self: BetterThermostat, context: object) -> bool:
+    """Return whether a state change carries the context of one of BT's writes.
+
+    BT writes each control cycle under a context of its own, and a device
+    reports under the context of a write for a few seconds after it.
+    """
+    return context == self.context or context in self.command_contexts
+
+
 def resolve_state_change_event(
     self: BetterThermostat,
     event: Event[EventStateChangedData],
@@ -2389,8 +2467,8 @@ def resolve_state_change_event(
 
     Shared prologue of the device event handlers: an event is actionable when
     it carries both states, both are States with attributes, it names an
-    entity, and, unless ``skip_own_context`` is False, it does not carry
-    ``self.context``, the context of BT's own service calls.
+    entity, and, unless ``skip_own_context`` is False, it does not carry the
+    context of one of BT's own writes.
 
     Parameters
     ----------
@@ -2450,7 +2528,7 @@ def resolve_state_change_event(
         )
         return None
 
-    if skip_own_context and self.context == event.context:
+    if skip_own_context and is_own_context(self, event.context):
         return None
 
     return old_state, new_state, entity_id
@@ -2929,12 +3007,13 @@ _VALVE_CLOSING_DESCRIPTORS = ("valve_closing_degree", "valve closing degree")
 _VALVE_IDLE_DESCRIPTORS = ("idle_valve_position",)
 
 # Device models whose valve takes a position only as a pair of numbers that
-# their model quirk writes together. The adapter's channel writes the one
-# number this lookup finds, which would leave the other at its old opening,
-# so on these models that number is read back but not offered as writable.
-# The names are lower case and compared without regard to case, as the
-# quirk modules match.
-_MODELS_WITH_A_PAIRED_VALVE = frozenset({"trv-zbt"})
+# their model quirk writes together: the Sonoff TRVZB's opening and closing
+# degree, the TRV-ZBT's heating and idle opening. The adapter's channel
+# writes the one number this lookup finds, which would leave the other at
+# its old value, so on these models that number is read back but not
+# offered as writable. The names are lower case and compared without regard
+# to case, as the quirk modules match.
+_MODELS_WITH_A_PAIRED_VALVE = frozenset({"trv-zbt", "trvzb"})
 
 
 async def find_valve_entity(
@@ -2984,6 +3063,9 @@ async def find_valve_entity(
     )
     if not base_model and trv is not None:
         base_model = trv.model
+    # The name is cut before the parentheses as the model the quirk is
+    # loaded for is, so a model this set names here is driven by the quirk
+    # that writes the pair.
     paired_valve = (
         isinstance(base_model, str)
         and re.sub(r"\s*\(.*\)\s*$", "", base_model).strip().lower()

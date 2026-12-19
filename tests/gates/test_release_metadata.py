@@ -22,6 +22,7 @@ PYPROJECT = ROOT / "pyproject.toml"
 HACS = ROOT / "hacs.json"
 CONST = ROOT / "custom_components" / "better_thermostat" / "utils" / "const.py"
 DOCS = ROOT / "docs"
+RELEASE_ASSET_WORKFLOW = ROOT / ".github" / "workflows" / "release-asset.yaml"
 # Matched against prose with its Markdown links reduced to their text and its
 # emphasis and code markers removed; whitespace includes line breaks, because
 # the Markdown sources wrap.
@@ -88,6 +89,28 @@ def test_hacs_gate_is_the_declared_home_assistant_floor() -> None:
     )
 
 
+def test_a_zip_release_has_a_workflow_that_attaches_the_zip() -> None:
+    """HACS installs only the release asset once ``zip_release`` is set.
+
+    A release without that asset cannot be installed or updated through HACS,
+    so the workflow that builds and attaches it must exist and publish under
+    the name ``hacs.json`` declares.
+    """
+    hacs = json.loads(HACS.read_text())
+    if not hacs.get("zip_release"):
+        pytest.skip("hacs.json does not install from a release asset")
+
+    assert hacs.get("filename", "").endswith(".zip"), (
+        "hacs.json sets zip_release but names no .zip filename"
+    )
+    assert RELEASE_ASSET_WORKFLOW.is_file(), (
+        f"hacs.json sets zip_release but {RELEASE_ASSET_WORKFLOW.name} is missing"
+    )
+    assert "jq -r '.filename" in RELEASE_ASSET_WORKFLOW.read_text(), (
+        f"{RELEASE_ASSET_WORKFLOW.name} no longer takes the asset name from hacs.json"
+    )
+
+
 def test_readme_states_the_declared_home_assistant_floor() -> None:
     """The README requirement line is what users read before installing."""
     readme = (ROOT / "README.md").read_text()
@@ -106,7 +129,9 @@ def test_runtime_check_uses_the_declared_home_assistant_floor() -> None:
     declared_floor = _declared_homeassistant_floor()
 
     match = re.search(
-        r'^MIN_HOME_ASSISTANT_VERSION: Final = "([0-9.]+)"$', CONST.read_text(), re.M
+        r'^MIN_HOME_ASSISTANT_VERSION: Final = "([0-9.]+)"$',
+        CONST.read_text(),
+        re.MULTILINE,
     )
     assert match, "utils/const.py no longer declares MIN_HOME_ASSISTANT_VERSION"
     assert match.group(1) == declared_floor, (

@@ -62,6 +62,7 @@ from custom_components.better_thermostat.model_fixes.types import (
     InitialTweakQuirk,
     ModelFixHost,
     ModelQuirks,
+    OffsetResetNotSentError,
 )
 from custom_components.better_thermostat.utils.helpers import (
     device_released,
@@ -590,11 +591,24 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
     """Run the default tweaks, bring the selector in line and start watching it.
 
     A thermostat that starts on ``SENSOR_FALLBACK`` writes the input not a
-    single time, so the selector is brought in line here as well.
+    single time, so the selector is brought in line here as well. An offset
+    reset the default tweaks could not send is raised once the selector is
+    taken care of.
+
+    Raises
+    ------
+    OffsetResetNotSentError
+        When the default tweaks could not send the offset reset.
     """
-    await default_initial_tweak(self, entity_id)
+    unsent_offset_reset: OffsetResetNotSentError | None = None
+    try:
+        await default_initial_tweak(self, entity_id)
+    except OffsetResetNotSentError as exc:
+        unsent_offset_reset = exc
     _watch_selector(self, entity_id)
     await _keep_selector_once(self, entity_id)
+    if unsent_offset_reset is not None:
+        raise unsent_offset_reset
 
 
 def _input_number(self: ModelFixHost, entity_id: str) -> str | None:
