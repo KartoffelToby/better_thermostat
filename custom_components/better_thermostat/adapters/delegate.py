@@ -8,19 +8,24 @@ from dataclasses import dataclass
 from datetime import datetime
 import logging
 import math
+import re
 import time
 from typing import TYPE_CHECKING, Final, Literal, NamedTuple
 
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.importlib import async_import_module
 from homeassistant.util import dt as dt_util
 
 from custom_components.better_thermostat.utils.helpers import (
+    SETPOINT_MATCH_TOLERANCE,
+    celsius_to_system_temperature,
     defers_to_bound_sensor,
     device_released,
     published_setpoint_grid,
     round_by_step,
     sibling_disabled_at_write,
+    supports_single_target_temperature,
+    supports_temperature_range,
 )
 
 from ..model_fixes.model_quirks import (
@@ -43,7 +48,7 @@ from ..utils.retry import (
 from .types import TrvAdapter
 
 if TYPE_CHECKING:
-    from homeassistant.core import HomeAssistant
+    from homeassistant.core import HomeAssistant, State
 
     from custom_components.better_thermostat.climate import BetterThermostat
 
@@ -52,6 +57,103 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 _ADAPTER_PACKAGE: Final = "custom_components.better_thermostat.adapters"
+
+_OUT_OF_RANGE_TRANSLATION_KEYS: Final = frozenset(
+    {"temp_out_of_range", "temperature_out_of_range"}
+)
+_OUT_OF_RANGE_RE: Final = re.compile(
+    r"out of range|temp_out_of_range|accepted range|valid range|"
+    r"above (?:the )?max(?:imum)?|exceeds .*max|max_heat_setpoint_limit|"
+    r"too high|greater than .*max|must be <=",
+    re.IGNORECASE,
+)
+_LOWER_BOUND_REFUSAL_RE: Final = re.compile(
+    r"below (?:the )?min(?:imum)?|under .*min|min_heat_setpoint_limit|"
+    r"too low|less than .*min|must be >=",
+    re.IGNORECASE,
+)
+_MAX_OUT_OF_RANGE_STEP_DOWNS: Final = 10
+
+
+class _SetpointOutOfRangeError(ServiceValidationError):
+    """Wrap a setpoint refusal so ``async_retry`` stops on the first attempt."""
+
+    def __init__(self, original: Exception) -> None:
+        super().__init__(str(original))
+        self.original = original
+
+
+def _placeholder_float(placeholders: object, key: str) -> float | None:
+    """Return a finite float for ``key`` from translation placeholders."""
+    if not isinstance(placeholders, Mapping) or key not in placeholders:
+        return None
+    try:
+        value = float(placeholders[key])
+    except TypeError, ValueError:
+        return None
+    return value if math.isfinite(value) else None
+
+
+def _has_preserved_range_high(state: State | None, outgoing_low: float) -> bool:
+    """Return True when a range-only entity preserves ``target_temp_high`` above ``outgoing_low``."""
+    if state is None or not isinstance(getattr(state, "attributes", None), Mapping):
+        return False
+    if not isinstance(state.attributes.get("supported_features", 0), int):
+        return False
+    if not supports_temperature_range(state) or supports_single_target_temperature(
+        state
+    ):
+        return False
+    try:
+        high = float(state.attributes["target_temp_high"])
+    except KeyError, TypeError, ValueError:
+        return False
+    return math.isnan(high) or high > outgoing_low
+
+
+def _is_out_of_range_refusal(
+    exc: Exception,
+    *,
+    candidate_system: float | None = None,
+    has_preserved_range_high: bool = False,
+) -> bool:
+    """Return True when ``exc`` reports the outgoing heating setpoint above the ceiling."""
+    if not isinstance(exc, HomeAssistantError):
+        return False
+    if _LOWER_BOUND_REFUSAL_RE.search(str(exc)) is not None:
+        return False
+    if (
+        isinstance(exc, ServiceValidationError)
+        and getattr(exc, "translation_key", None) in _OUT_OF_RANGE_TRANSLATION_KEYS
+    ):
+        placeholders = getattr(exc, "translation_placeholders", None)
+        reported_temperature = _placeholder_float(placeholders, "check_temp")
+        reported_minimum = _placeholder_float(placeholders, "min_temp")
+        compared_temperature = (
+            reported_temperature
+            if reported_temperature is not None
+            else candidate_system
+        )
+        if (
+            compared_temperature is not None
+            and reported_minimum is not None
+            and compared_temperature < reported_minimum
+        ):
+            return False
+        if (
+            reported_temperature is not None
+            and candidate_system is not None
+            and not math.isclose(
+                reported_temperature, candidate_system, rel_tol=0.0, abs_tol=1e-9
+            )
+        ):
+            return False
+        if has_preserved_range_high and reported_temperature is None:
+            return False
+        return True
+    if has_preserved_range_high:
+        return False
+    return _OUT_OF_RANGE_RE.search(str(exc)) is not None
 
 
 class AdapterContractError(ImportError):
@@ -301,17 +403,85 @@ async def set_temperature(
     # ``set_calibration_offset`` records after its write for the opposite reason: its
     # record says a calibration command is in flight, which a write that never
     # went out must not claim.
-    self.real_trvs[entity_id].commanded_setpoint = rounded
+    trv = self.real_trvs[entity_id]
+    adapter_write = _adapter(self, entity_id).set_temperature
 
-    with contextlib.suppress(WriteWithheldError):
-        await _write_on_channel(
-            self,
-            entity_id,
-            "temperature",
-            f"setpoint {rounded}",
-            _adapter(self, entity_id).set_temperature,
-            rounded,
+    async def _write_checked(
+        host: BetterThermostat, target: str, payload: float
+    ) -> None:
+        candidate_system = celsius_to_system_temperature(host.hass, payload)
+        has_preserved_high = _has_preserved_range_high(
+            host.hass.states.get(target), candidate_system
         )
+        try:
+            await adapter_write(host, target, payload)
+        except Exception as exc:
+            if _is_out_of_range_refusal(
+                exc,
+                candidate_system=candidate_system,
+                has_preserved_range_high=has_preserved_high,
+            ):
+                raise _SetpointOutOfRangeError(exc) from exc
+            raise
+
+    candidate = rounded
+    initial_ceiling = trv.held_ceiling
+    warned_ceiling = False
+    for step_down in range(_MAX_OUT_OF_RANGE_STEP_DOWNS + 1):
+        attempt_maximum = trv.max_temp
+        trv.commanded_setpoint = candidate
+        try:
+            with contextlib.suppress(WriteWithheldError):
+                await _write_on_channel(
+                    self,
+                    entity_id,
+                    "temperature",
+                    f"setpoint {candidate}",
+                    _write_checked,
+                    candidate,
+                )
+        except _SetpointOutOfRangeError as refused:
+            lowered = trv.lower_setpoint_ceiling(
+                candidate, step, published_max=attempt_maximum
+            )
+            if lowered is None or step_down >= _MAX_OUT_OF_RANGE_STEP_DOWNS:
+                if (
+                    trv.min_temp is not None
+                    and candidate <= trv.min_temp + SETPOINT_MATCH_TOLERANCE
+                ):
+                    if (
+                        initial_ceiling is not None
+                        and initial_ceiling.published == trv.max_temp
+                    ):
+                        trv.held_ceiling = initial_ceiling
+                    elif (
+                        trv.held_ceiling is not None
+                        and trv.held_ceiling.published == trv.max_temp
+                    ):
+                        trv.held_ceiling = None
+                raise refused.original from None
+            if not warned_ceiling:
+                _LOGGER.warning(
+                    "better_thermostat %s: %s refused setpoint %s as out of range; "
+                    "lowering setpoint ceiling to %s",
+                    self.device_name,
+                    entity_id,
+                    candidate,
+                    lowered,
+                )
+                warned_ceiling = True
+            else:
+                _LOGGER.debug(
+                    "better_thermostat %s: %s refused setpoint %s as out of range; "
+                    "lowering setpoint ceiling to %s",
+                    self.device_name,
+                    entity_id,
+                    candidate,
+                    lowered,
+                )
+            candidate = lowered
+            continue
+        return
 
 
 def _onto_device_grid(
@@ -548,6 +718,8 @@ async def _write_on_channel[H: AdapterHost, T, R](
     try:
         answer = await attempt(self, entity_id, value)
     except WriteWithheldError:
+        raise
+    except _SetpointOutOfRangeError:
         raise
     except Exception:
         now = time.monotonic()

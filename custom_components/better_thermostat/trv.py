@@ -14,6 +14,7 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
+import math
 from typing import TYPE_CHECKING, Literal
 
 from homeassistant.components.climate.const import HVACAction, HVACMode
@@ -38,6 +39,7 @@ from custom_components.better_thermostat.utils.helpers import (
     SETPOINT_MATCH_TOLERANCE,
     configured_calibration_output,
     device_offers_mode,
+    round_by_step,
 )
 
 if TYPE_CHECKING:
@@ -804,10 +806,13 @@ class Trv:
         """Return the highest setpoint in °C a write to the device carries.
 
         That is the published maximum, or the setpoint the device held in its
-        place while it still publishes that maximum.
+        place while it still publishes that maximum and that ceiling remains
+        at or above ``min_temp``.
         """
         ceiling = self.held_ceiling
         if ceiling is None or ceiling.published != self.max_temp:
+            return self.max_temp
+        if self.min_temp is not None and ceiling.held < self.min_temp:
             return self.max_temp
         return ceiling.held
 
@@ -847,6 +852,63 @@ class Trv:
         self.held_ceiling = HeldCeiling(published=self.max_temp, held=held)
         self.remember_setpoint_held(held)
         return True
+
+    def lower_setpoint_ceiling(
+        self, refused: float, step: float, *, published_max: float | None = None
+    ) -> float | None:
+        """Record a ceiling one step below a setpoint the device refused.
+
+        A device can publish a maximum above its own active limit (for
+        example Zigbee2MQTT publishing ``max_temp: 35`` while the TRV
+        enforces a lower ``max_heat_setpoint_limit``). Lowering the ceiling
+        by one step lets subsequent attempts walk down to the highest
+        setpoint the device accepts instead of repeating the refused value.
+        The ceiling stays tied to the ``max_temp`` that was active when the
+        refused write started until the device publishes a new maximum or
+        reports holding a higher setpoint.
+
+        Parameters
+        ----------
+        refused : float
+            the setpoint in °C the device refused as out of range
+        step : float
+            the device's setpoint step in °C
+        published_max : float | None, optional
+            the ``max_temp`` active when the refused write started; when
+            supplied and ``self.max_temp`` has already changed in flight,
+            no ceiling is bound against the new maximum
+
+        Returns
+        -------
+        float | None
+            the lowered ceiling in °C, or ``None`` when ``refused`` is
+            already at or below ``min_temp``, ``step`` is not positive, or
+            ``max_temp`` changed while the write was in flight
+        """
+        if not math.isfinite(refused) or not math.isfinite(step) or step <= 0:
+            return None
+        if published_max is not None and self.max_temp != published_max:
+            return None
+        if self.min_temp is None or refused <= self.min_temp + SETPOINT_MATCH_TOLERANCE:
+            if (
+                self.min_temp is not None
+                and self.held_ceiling is not None
+                and self.held_ceiling.published == self.max_temp
+                and self.held_ceiling.held <= self.min_temp + SETPOINT_MATCH_TOLERANCE
+            ):
+                self.held_ceiling = None
+            return None
+        rounded_refused = round_by_step(refused, step)
+        if rounded_refused < refused - SETPOINT_MATCH_TOLERANCE:
+            lowered = max(self.min_temp, rounded_refused)
+        else:
+            lowered = max(self.min_temp, round_by_step(refused - step, step))
+        if lowered >= refused - SETPOINT_MATCH_TOLERANCE:
+            return None
+        if lowered >= self.setpoint_ceiling - SETPOINT_MATCH_TOLERANCE:
+            return None
+        self.held_ceiling = HeldCeiling(published=self.max_temp, held=lowered)
+        return lowered
 
     def lift_setpoint_ceiling(self, held: float) -> None:
         """Drop the learned ceiling once the device holds a setpoint above it.
