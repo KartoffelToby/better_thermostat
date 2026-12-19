@@ -33,6 +33,13 @@ class MpcV2Params:
     plant_step_s: float = 30.0
 
 
+# The valve dead time every preset assumes. Thermoelectric actuators, boiler
+# anti-cycling and heat-pump start limits delay a valve command by minutes;
+# an assumed 300 s recovers part of that when it is there and costs nothing
+# on a valve that acts at once, where a longer assumption does.
+ASSUMED_VALVE_DEAD_TIME_S: Final = 300.0
+
+
 # Static plant priors per room size. The presets differ only in
 # ``tau_room_min`` — the envelope speed that tracks room size. Gain, radiator
 # time constant and coupling stay at the robust default: across realistic
@@ -41,13 +48,25 @@ class MpcV2Params:
 PLANT_PRESETS: Final[Mapping[MpcV2PlantPreset, PlantParams]] = MappingProxyType(
     {
         MpcV2PlantPreset.SMALL_ROOM: PlantParams(
-            tau_room_min=180.0, tau_rad_min=15.0, gain_heater=2.0, coupling_rad_room=1.0
+            tau_room_min=180.0,
+            tau_rad_min=15.0,
+            gain_heater=2.0,
+            coupling_rad_room=1.0,
+            valve_command_delay_s=ASSUMED_VALVE_DEAD_TIME_S,
         ),
         MpcV2PlantPreset.MEDIUM_ROOM: PlantParams(
-            tau_room_min=480.0, tau_rad_min=15.0, gain_heater=2.0, coupling_rad_room=1.0
+            tau_room_min=480.0,
+            tau_rad_min=15.0,
+            gain_heater=2.0,
+            coupling_rad_room=1.0,
+            valve_command_delay_s=ASSUMED_VALVE_DEAD_TIME_S,
         ),
         MpcV2PlantPreset.LARGE_ROOM: PlantParams(
-            tau_room_min=720.0, tau_rad_min=15.0, gain_heater=2.0, coupling_rad_room=1.0
+            tau_room_min=720.0,
+            tau_rad_min=15.0,
+            gain_heater=2.0,
+            coupling_rad_room=1.0,
+            valve_command_delay_s=ASSUMED_VALVE_DEAD_TIME_S,
         ),
     }
 )
