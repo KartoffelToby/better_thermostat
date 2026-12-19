@@ -29,6 +29,9 @@ from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
 from custom_components.better_thermostat.utils.calibration.mpc_v2.controller import (
     MIN_STEP_DT_S,
 )
+from custom_components.better_thermostat.utils.calibration.mpc_v2.params import (
+    ASSUMED_VALVE_DEAD_TIME_S,
+)
 from custom_components.better_thermostat.utils.calibration.mpc_v2.state import (
     _plant_signature_of,
 )
@@ -288,9 +291,9 @@ def test_a_fixed_step_keeps_the_configured_horizon_grid() -> None:
 def test_a_command_before_the_first_step_records_no_history() -> None:
     """Nothing has been planned yet, so there is no entry to overwrite.
 
-    `set_command_u` and `set_applied_u` amend the command the last cycle
-    planned. Called on a controller that has never stepped, they must clamp the
-    value and leave the empty history alone rather than index into it.
+    `set_command_u` amends the command the last cycle planned, and
+    `set_applied_u` only moves the plant input. Called on a controller that has
+    never stepped, both must clamp the value and leave the empty history alone.
     """
     controller = MpcV2Controller(MpcV2Params())
 
@@ -319,8 +322,17 @@ def test_make_plant_prior_returns_an_independent_preset_copy() -> None:
 
 
 def test_make_plant_prior_auto_preset_has_no_static_entry() -> None:
-    """The AUTO preset yields the PlantParams defaults."""
-    assert make_plant_prior(preset=MpcV2PlantPreset.AUTO) == PlantParams()
+    """The AUTO preset yields the defaults with the assumed valve dead time."""
+    assert make_plant_prior(preset=MpcV2PlantPreset.AUTO) == PlantParams(
+        valve_command_delay_s=ASSUMED_VALVE_DEAD_TIME_S
+    )
+
+
+@pytest.mark.parametrize("preset", list(MpcV2PlantPreset))
+def test_every_plant_prior_assumes_the_valve_dead_time(
+    preset: MpcV2PlantPreset,
+) -> None:
+    assert make_plant_prior(preset).valve_command_delay_s == ASSUMED_VALVE_DEAD_TIME_S
 
 
 def test_plant_signature_change_rebuilds_controller(caplog) -> None:

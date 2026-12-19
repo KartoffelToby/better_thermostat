@@ -28,7 +28,7 @@ their own; it ranks nothing. [Results](#results) gives the current
 numbers.
 
 The single-TRV runs spread over one worker process per CPU (`--jobs`);
-the full default run, all 34 controllers, takes about eighteen minutes
+the full default run, all 33 controllers, takes about eighteen minutes
 with 12 workers on a 14-core machine, the same in the holdout rooms.
 `--compare` without `--controller` runs only the compared controllers
 and the reference.

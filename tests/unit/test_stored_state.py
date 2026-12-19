@@ -114,6 +114,7 @@ def _populated_snapshot() -> dict[str, object]:
         last_u=0.42,
         e_integral_K_min=1.5,
         u_history=[0.4, 0.41, 0.42],
+        u_times=[85500.0, 85800.0, 86100.0],
         rg_v=21.0,
         last_t_s=86400.0,
         next_mpc_t_s=86700.0,
