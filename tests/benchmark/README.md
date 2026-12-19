@@ -143,7 +143,7 @@ ones too.
 
 Every verdict that differs loses its training verdict to an interval
 that reaches zero. Three overall differences change sign in the holdout
-rooms, `mpc_v2` − `pid` (−0.003), `tpi` − `mpc` (−0.021) and
+rooms, `mpc_v2` − `pid` (−0.005), `tpi` − `mpc` (−0.021) and
 `mpc` − `heating_power` (+0.015), and none can be told apart from zero
 on either side. MPC v2 and
 PID, the two leading modes, cannot be told apart in the training rooms,
