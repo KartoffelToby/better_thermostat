@@ -3,11 +3,18 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from homeassistant.components.climate import ClimateEntityFeature
+from homeassistant.const import UnitOfTemperature
+from homeassistant.core import State
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 import pytest
 
 from custom_components.better_thermostat.adapters import delegate
 from custom_components.better_thermostat.adapters.base import AdapterCapabilities
+from custom_components.better_thermostat.events.trv import _adopt_reported_range
+from custom_components.better_thermostat.utils.helpers import (
+    celsius_to_system_temperature,
+)
 from tests.factories import ThermostatStandIn, trv_record
 
 ENTITY_ID = "climate.danfoss_trv"
@@ -230,3 +237,257 @@ class TestOutOfRangeSetpointRefusal:
         assert floor_trv.lower_setpoint_ceiling(20.0, 0.5, published_max=21.0) is None
         assert floor_trv.held_ceiling is None
         assert floor_trv.setpoint_ceiling == 21.0
+
+    @pytest.mark.asyncio
+    async def test_range_only_preserved_high_refusal_does_not_lower_heating_ceiling(
+        self,
+    ):
+        attempts: list[float] = []
+
+        async def _refuse_preserved_high(_host, _entity_id, temperature: float) -> None:
+            attempts.append(temperature)
+            raise ServiceValidationError(
+                "Provided temperature 35.0 is not valid. Accepted range is 5.0 to 32.0",
+                translation_domain="climate",
+                translation_key="temp_out_of_range",
+                translation_placeholders={
+                    "check_temp": "35.0",
+                    "min_temp": "5.0",
+                    "max_temp": "32.0",
+                },
+            )
+
+        thermostat, trv = _thermostat(_refuse_preserved_high, minimum=5.0, maximum=35.0)
+        thermostat.hass.states.get.return_value = State(
+            ENTITY_ID,
+            "heat_cool",
+            {
+                "supported_features": ClimateEntityFeature.TARGET_TEMPERATURE_RANGE,
+                "target_temp_low": 20.0,
+                "target_temp_high": 35.0,
+            },
+        )
+        with (
+            patch(f"{_RETRY}.asyncio.sleep", new=AsyncMock()),
+            pytest.raises(ServiceValidationError, match="35.0"),
+        ):
+            await delegate.set_temperature(thermostat, ENTITY_ID, 20.0)
+
+        assert attempts == [20.0]
+        assert trv.held_ceiling is None
+        assert trv.setpoint_ceiling == 35.0
+
+        # Unstructured out-of-range errors on a range-only payload with a higher
+        # preserved target_temp_high also avoid lowering the heating ceiling.
+        async def _unstructured_refusal(_host, _entity_id, temperature: float) -> None:
+            raise HomeAssistantError("Temperature is out of range")
+
+        thermostat2, trv2 = _thermostat(
+            _unstructured_refusal, minimum=5.0, maximum=35.0
+        )
+        thermostat2.hass.states.get.return_value = State(
+            ENTITY_ID,
+            "heat_cool",
+            {
+                "supported_features": ClimateEntityFeature.TARGET_TEMPERATURE_RANGE,
+                "target_temp_low": 20.0,
+                "target_temp_high": 35.0,
+            },
+        )
+        with (
+            patch(f"{_RETRY}.asyncio.sleep", new=AsyncMock()),
+            pytest.raises(HomeAssistantError, match="out of range"),
+        ):
+            await delegate.set_temperature(thermostat2, ENTITY_ID, 20.0)
+
+        assert trv2.held_ceiling is None
+        assert trv2.setpoint_ceiling == 35.0
+
+    @pytest.mark.asyncio
+    async def test_range_only_low_refusal_walks_down_and_stops_when_high_refuses(self):
+        attempts: list[float] = []
+
+        async def _write(_host, _entity_id, temperature: float) -> None:
+            attempts.append(temperature)
+            if temperature > 32.0:
+                raise ServiceValidationError(
+                    f"Provided temperature {temperature} is not valid. Accepted range is 5.0 to 32.0",
+                    translation_domain="climate",
+                    translation_key="temp_out_of_range",
+                    translation_placeholders={
+                        "check_temp": str(temperature),
+                        "min_temp": "5.0",
+                        "max_temp": "32.0",
+                    },
+                )
+            raise ServiceValidationError(
+                "Provided temperature 35.0 is not valid. Accepted range is 5.0 to 32.0",
+                translation_domain="climate",
+                translation_key="temp_out_of_range",
+                translation_placeholders={
+                    "check_temp": "35.0",
+                    "min_temp": "5.0",
+                    "max_temp": "32.0",
+                },
+            )
+
+        thermostat, trv = _thermostat(_write, minimum=5.0, maximum=35.0)
+        thermostat.hass.states.get.return_value = State(
+            ENTITY_ID,
+            "heat_cool",
+            {
+                "supported_features": ClimateEntityFeature.TARGET_TEMPERATURE_RANGE,
+                "target_temp_low": 20.0,
+                "target_temp_high": 35.0,
+            },
+        )
+        with (
+            patch(f"{_RETRY}.asyncio.sleep", new=AsyncMock()),
+            pytest.raises(ServiceValidationError, match="35.0"),
+        ):
+            await delegate.set_temperature(thermostat, ENTITY_ID, 33.0)
+
+        assert attempts == [33.0, 32.5, 32.0]
+        assert trv.setpoint_ceiling == 32.0
+
+    @pytest.mark.asyncio
+    async def test_fahrenheit_placeholders_compare_in_system_unit(self):
+        attempts: list[float] = []
+
+        async def _write(host, _entity_id, temperature: float) -> None:
+            attempts.append(temperature)
+            fahrenheit = celsius_to_system_temperature(host.hass, temperature)
+            if fahrenheit > 90.0:
+                raise ServiceValidationError(
+                    f"Provided temperature {fahrenheit} is not valid. Accepted range is 50.0 to 90.0",
+                    translation_domain="climate",
+                    translation_key="temp_out_of_range",
+                    translation_placeholders={
+                        "check_temp": str(fahrenheit),
+                        "min_temp": "50.0",
+                        "max_temp": "90.0",
+                    },
+                )
+
+        thermostat, trv = _thermostat(_write, minimum=5.0, maximum=35.0)
+        thermostat.hass.config.units.temperature_unit = UnitOfTemperature.FAHRENHEIT
+        thermostat.hass.states.get.return_value = State(
+            ENTITY_ID,
+            "heat",
+            {
+                "supported_features": ClimateEntityFeature.TARGET_TEMPERATURE,
+                "target_temp_step": 1.0,
+            },
+        )
+        with patch(f"{_RETRY}.asyncio.sleep", new=AsyncMock()):
+            await delegate.set_temperature(thermostat, ENTITY_ID, 35.0)
+
+        assert len(attempts) > 1
+        assert celsius_to_system_temperature(thermostat.hass, attempts[-1]) <= 90.0
+        assert trv.setpoint_ceiling == attempts[-1]
+
+        # A Fahrenheit lower-bound refusal (even without check_temp) does not
+        # lower the upper ceiling.
+        async def _refuse_low_f(_host, _entity_id, _temperature: float) -> None:
+            raise ServiceValidationError(
+                "Provided temperature 44.6 is not valid. Accepted range is 50.0 to 90.0",
+                translation_domain="climate",
+                translation_key="temp_out_of_range",
+                translation_placeholders={"min_temp": "50.0", "max_temp": "90.0"},
+            )
+
+        thermostat_low, trv_low = _thermostat(_refuse_low_f, minimum=5.0, maximum=35.0)
+        thermostat_low.hass.config.units.temperature_unit = UnitOfTemperature.FAHRENHEIT
+        thermostat_low.hass.states.get.return_value = State(
+            ENTITY_ID,
+            "heat",
+            {"supported_features": ClimateEntityFeature.TARGET_TEMPERATURE},
+        )
+        with (
+            patch(f"{_RETRY}.asyncio.sleep", new=AsyncMock()),
+            pytest.raises(ServiceValidationError, match="Accepted range"),
+        ):
+            await delegate.set_temperature(thermostat_low, ENTITY_ID, 7.0)
+
+        assert trv_low.held_ceiling is None
+        assert trv_low.setpoint_ceiling == 35.0
+
+    def test_raised_minimum_never_leaves_learned_ceiling_below_minimum(self):
+        thermostat, trv = _thermostat(AsyncMock(), minimum=5.0, maximum=35.0)
+        thermostat.hass.config.units.temperature_unit = UnitOfTemperature.CELSIUS
+        thermostat.hass.states.get.return_value = None
+        assert trv.lower_setpoint_ceiling(32.5, 0.5) == 32.0
+        assert trv.setpoint_ceiling == 32.0
+
+        # Direct min_temp rise above held_ceiling never clamps writes below min_temp.
+        trv.min_temp = 33.0
+        assert trv.setpoint_ceiling == 35.0
+        assert delegate.setpoint_on_device_grid(thermostat, ENTITY_ID, 34.0) == 34.0
+
+        # Adopting a minimum-only range report clears the stale ceiling below the new floor.
+        trv.min_temp = 5.0
+        assert trv.setpoint_ceiling == 32.0
+        reported = State(ENTITY_ID, "heat", {"min_temp": 33.0, "max_temp": 35.0})
+        assert _adopt_reported_range(thermostat, ENTITY_ID, trv, reported) is True
+        assert trv.min_temp == 33.0
+        assert trv.held_ceiling is None
+        assert trv.setpoint_ceiling == 35.0
+        assert delegate.setpoint_on_device_grid(thermostat, ENTITY_ID, 34.0) == 34.0
+
+    @pytest.mark.asyncio
+    async def test_range_only_small_delta_and_strict_lower_bound_attribution(self):
+        # A preserved high barely above low (32.005 vs 32.0) is still attributed
+        # to target_temp_high rather than lowering the heating ceiling.
+        async def _refuse_close_high(_host, _entity_id, _temperature: float) -> None:
+            raise ServiceValidationError(
+                "Provided temperature 32.005 is not valid. Accepted range is 5.0 to 32.0",
+                translation_domain="climate",
+                translation_key="temp_out_of_range",
+                translation_placeholders={
+                    "check_temp": "32.005",
+                    "min_temp": "5.0",
+                    "max_temp": "32.0",
+                },
+            )
+
+        thermostat, trv = _thermostat(_refuse_close_high, minimum=5.0, maximum=35.0)
+        thermostat.hass.states.get.return_value = State(
+            ENTITY_ID,
+            "heat_cool",
+            {
+                "supported_features": ClimateEntityFeature.TARGET_TEMPERATURE_RANGE,
+                "target_temp_low": 32.0,
+                "target_temp_high": 32.005,
+            },
+        )
+        with (
+            patch(f"{_RETRY}.asyncio.sleep", new=AsyncMock()),
+            pytest.raises(ServiceValidationError, match="32.005"),
+        ):
+            await delegate.set_temperature(thermostat, ENTITY_ID, 32.0)
+
+        assert trv.held_ceiling is None
+        assert trv.setpoint_ceiling == 35.0
+
+        # A temperature strictly below min_temp (even within 0.01) is treated as a
+        # lower-bound refusal and does not lower the upper ceiling.
+        below_min_error = ServiceValidationError(
+            "Provided temperature 9.299999999999999 is not valid. Accepted range is 9.3 to 32.0",
+            translation_domain="climate",
+            translation_key="temp_out_of_range",
+            translation_placeholders={
+                "check_temp": "9.299999999999999",
+                "min_temp": "9.3",
+                "max_temp": "32.0",
+            },
+        )
+        assert (
+            delegate._is_out_of_range_refusal(
+                below_min_error, candidate_system=9.299999999999999
+            )
+            is False
+        )
+
+        # Off-grid maximum steps down to the nearest grid point below it first.
+        off_grid_trv = trv_record(entity_id=ENTITY_ID, min_temp=5.0, max_temp=30.2)
+        assert off_grid_trv.lower_setpoint_ceiling(30.2, 0.5) == 30.0

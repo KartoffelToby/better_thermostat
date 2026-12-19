@@ -18,11 +18,14 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.better_thermostat.utils.helpers import (
     SETPOINT_MATCH_TOLERANCE,
+    celsius_to_system_temperature,
     defers_to_bound_sensor,
     device_released,
     published_setpoint_grid,
     round_by_step,
     sibling_disabled_at_write,
+    supports_single_target_temperature,
+    supports_temperature_range,
 )
 
 from ..model_fixes.model_quirks import (
@@ -45,7 +48,7 @@ from ..utils.retry import (
 from .types import TrvAdapter
 
 if TYPE_CHECKING:
-    from homeassistant.core import HomeAssistant
+    from homeassistant.core import HomeAssistant, State
 
     from custom_components.better_thermostat.climate import BetterThermostat
 
@@ -80,8 +83,41 @@ class _SetpointOutOfRangeError(ServiceValidationError):
         self.original = original
 
 
-def _is_out_of_range_refusal(exc: Exception, candidate: float | None = None) -> bool:
-    """Return True when ``exc`` reports a setpoint refused above the device ceiling."""
+def _placeholder_float(placeholders: object, key: str) -> float | None:
+    """Return a finite float for ``key`` from translation placeholders."""
+    if not isinstance(placeholders, Mapping) or key not in placeholders:
+        return None
+    try:
+        value = float(placeholders[key])
+    except TypeError, ValueError:
+        return None
+    return value if math.isfinite(value) else None
+
+
+def _has_preserved_range_high(state: State | None, outgoing_low: float) -> bool:
+    """Return True when a range-only entity preserves ``target_temp_high`` above ``outgoing_low``."""
+    if state is None or not isinstance(getattr(state, "attributes", None), Mapping):
+        return False
+    if not isinstance(state.attributes.get("supported_features", 0), int):
+        return False
+    if not supports_temperature_range(state) or supports_single_target_temperature(
+        state
+    ):
+        return False
+    try:
+        high = float(state.attributes["target_temp_high"])
+    except KeyError, TypeError, ValueError:
+        return False
+    return math.isnan(high) or high > outgoing_low
+
+
+def _is_out_of_range_refusal(
+    exc: Exception,
+    *,
+    candidate_system: float | None = None,
+    has_preserved_range_high: bool = False,
+) -> bool:
+    """Return True when ``exc`` reports the outgoing heating setpoint above the ceiling."""
     if not isinstance(exc, HomeAssistantError):
         return False
     if _LOWER_BOUND_REFUSAL_RE.search(str(exc)) is not None:
@@ -91,22 +127,32 @@ def _is_out_of_range_refusal(exc: Exception, candidate: float | None = None) -> 
         and getattr(exc, "translation_key", None) in _OUT_OF_RANGE_TRANSLATION_KEYS
     ):
         placeholders = getattr(exc, "translation_placeholders", None)
+        reported_temperature = _placeholder_float(placeholders, "check_temp")
+        reported_minimum = _placeholder_float(placeholders, "min_temp")
+        compared_temperature = (
+            reported_temperature
+            if reported_temperature is not None
+            else candidate_system
+        )
         if (
-            candidate is not None
-            and isinstance(placeholders, Mapping)
-            and "min_temp" in placeholders
+            compared_temperature is not None
+            and reported_minimum is not None
+            and compared_temperature < reported_minimum
         ):
-            try:
-                reported_minimum = float(placeholders["min_temp"])
-            except TypeError, ValueError:
-                reported_minimum = None
-            if (
-                reported_minimum is not None
-                and math.isfinite(reported_minimum)
-                and candidate < reported_minimum - SETPOINT_MATCH_TOLERANCE
-            ):
-                return False
+            return False
+        if (
+            reported_temperature is not None
+            and candidate_system is not None
+            and not math.isclose(
+                reported_temperature, candidate_system, rel_tol=0.0, abs_tol=1e-9
+            )
+        ):
+            return False
+        if has_preserved_range_high and reported_temperature is None:
+            return False
         return True
+    if has_preserved_range_high:
+        return False
     return _OUT_OF_RANGE_RE.search(str(exc)) is not None
 
 
@@ -363,10 +409,18 @@ async def set_temperature(
     async def _write_checked(
         host: BetterThermostat, target: str, payload: float
     ) -> None:
+        candidate_system = celsius_to_system_temperature(host.hass, payload)
+        has_preserved_high = _has_preserved_range_high(
+            host.hass.states.get(target), candidate_system
+        )
         try:
             await adapter_write(host, target, payload)
         except Exception as exc:
-            if _is_out_of_range_refusal(exc, payload):
+            if _is_out_of_range_refusal(
+                exc,
+                candidate_system=candidate_system,
+                has_preserved_range_high=has_preserved_high,
+            ):
                 raise _SetpointOutOfRangeError(exc) from exc
             raise
 

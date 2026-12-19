@@ -806,10 +806,13 @@ class Trv:
         """Return the highest setpoint in °C a write to the device carries.
 
         That is the published maximum, or the setpoint the device held in its
-        place while it still publishes that maximum.
+        place while it still publishes that maximum and that ceiling remains
+        at or above ``min_temp``.
         """
         ceiling = self.held_ceiling
         if ceiling is None or ceiling.published != self.max_temp:
+            return self.max_temp
+        if self.min_temp is not None and ceiling.held < self.min_temp:
             return self.max_temp
         return ceiling.held
 
@@ -895,7 +898,11 @@ class Trv:
             ):
                 self.held_ceiling = None
             return None
-        lowered = max(self.min_temp, round_by_step(refused - step, step))
+        rounded_refused = round_by_step(refused, step)
+        if rounded_refused < refused - SETPOINT_MATCH_TOLERANCE:
+            lowered = max(self.min_temp, rounded_refused)
+        else:
+            lowered = max(self.min_temp, round_by_step(refused - step, step))
         if lowered >= refused - SETPOINT_MATCH_TOLERANCE:
             return None
         if lowered >= self.setpoint_ceiling - SETPOINT_MATCH_TOLERANCE:

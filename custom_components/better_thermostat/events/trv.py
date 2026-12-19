@@ -527,8 +527,13 @@ def _adopt_reported_range(
         trv.max_temp,
     )
     # A setpoint the device held in place of its old maximum says nothing
-    # about the one it publishes now, and the next write of it finds out.
-    if _ceiling != trv.max_temp:
+    # about the one it publishes now, and a ceiling below a newly raised
+    # minimum is no longer inside the device's valid range.
+    if _ceiling != trv.max_temp or (
+        _floor is not None
+        and trv.held_ceiling is not None
+        and trv.held_ceiling.held < _floor
+    ):
         trv.held_ceiling = None
     trv.min_temp = _floor
     trv.max_temp = _ceiling
