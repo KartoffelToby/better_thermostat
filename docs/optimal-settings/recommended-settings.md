@@ -39,7 +39,7 @@ Home Assistant's config form starts three sliders at conservative neutral values
 
 - **Setup:** Select **all** TRVs of that room inside **one** Better Thermostat entry (never create two Better Thermostats for one open room).
 - **`Calibration type`:** `Direct Valve Based` (if supported) or `Target Temperature Based` / `Offset Based`
-- **`Calibration mode`:** **`TPI Controller`** *(steadiest multi-radiator behavior; avoids two valves chasing each other)*
+- **`Calibration mode`:** as in Profile A or B for the TRVs' type. Every TRV of the group gets the same command, so a mode keeps about its single-radiator behavior.
 - **`Tolerance`:** **`0.3 °C`**
 - **Tip:** If one radiator sits right next to the dining table and gets uncomfortably hot faster than the second radiator across the room, cap that radiator's **`Valve Max Opening`** slider (e.g. `70 %`, `Direct Valve Based` only) ([Virtual hydraulic balancing](/deep-explanations/hydraulic-balance/)).
 
