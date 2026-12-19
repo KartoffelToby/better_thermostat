@@ -850,7 +850,9 @@ class Trv:
         self.remember_setpoint_held(held)
         return True
 
-    def lower_setpoint_ceiling(self, refused: float, step: float) -> float | None:
+    def lower_setpoint_ceiling(
+        self, refused: float, step: float, *, published_max: float | None = None
+    ) -> float | None:
         """Record a ceiling one step below a setpoint the device refused.
 
         A device can publish a maximum above its own active limit (for
@@ -858,8 +860,9 @@ class Trv:
         enforces a lower ``max_heat_setpoint_limit``). Lowering the ceiling
         by one step lets subsequent attempts walk down to the highest
         setpoint the device accepts instead of repeating the refused value.
-        The ceiling stays tied to the current ``max_temp`` until the device
-        publishes a new maximum or reports holding a higher setpoint.
+        The ceiling stays tied to the ``max_temp`` that was active when the
+        refused write started until the device publishes a new maximum or
+        reports holding a higher setpoint.
 
         Parameters
         ----------
@@ -867,16 +870,30 @@ class Trv:
             the setpoint in °C the device refused as out of range
         step : float
             the device's setpoint step in °C
+        published_max : float | None, optional
+            the ``max_temp`` active when the refused write started; when
+            supplied and ``self.max_temp`` has already changed in flight,
+            no ceiling is bound against the new maximum
 
         Returns
         -------
         float | None
             the lowered ceiling in °C, or ``None`` when ``refused`` is
-            already at or below ``min_temp`` or ``step`` is not positive
+            already at or below ``min_temp``, ``step`` is not positive, or
+            ``max_temp`` changed while the write was in flight
         """
         if not math.isfinite(refused) or not math.isfinite(step) or step <= 0:
             return None
+        if published_max is not None and self.max_temp != published_max:
+            return None
         if self.min_temp is None or refused <= self.min_temp + SETPOINT_MATCH_TOLERANCE:
+            if (
+                self.min_temp is not None
+                and self.held_ceiling is not None
+                and self.held_ceiling.published == self.max_temp
+                and self.held_ceiling.held <= self.min_temp + SETPOINT_MATCH_TOLERANCE
+            ):
+                self.held_ceiling = None
             return None
         lowered = max(self.min_temp, round_by_step(refused - step, step))
         if lowered >= refused - SETPOINT_MATCH_TOLERANCE:

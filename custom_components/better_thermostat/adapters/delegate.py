@@ -17,6 +17,7 @@ from homeassistant.helpers.importlib import async_import_module
 from homeassistant.util import dt as dt_util
 
 from custom_components.better_thermostat.utils.helpers import (
+    SETPOINT_MATCH_TOLERANCE,
     defers_to_bound_sensor,
     device_released,
     published_setpoint_grid,
@@ -63,6 +64,11 @@ _OUT_OF_RANGE_RE: Final = re.compile(
     r"too high|greater than .*max|must be <=",
     re.IGNORECASE,
 )
+_LOWER_BOUND_REFUSAL_RE: Final = re.compile(
+    r"below (?:the )?min(?:imum)?|under .*min|min_heat_setpoint_limit|"
+    r"too low|less than .*min|must be >=",
+    re.IGNORECASE,
+)
 _MAX_OUT_OF_RANGE_STEP_DOWNS: Final = 10
 
 
@@ -74,14 +80,32 @@ class _SetpointOutOfRangeError(ServiceValidationError):
         self.original = original
 
 
-def _is_out_of_range_refusal(exc: Exception) -> bool:
-    """Return True when ``exc`` reports a setpoint refused as out of range."""
+def _is_out_of_range_refusal(exc: Exception, candidate: float | None = None) -> bool:
+    """Return True when ``exc`` reports a setpoint refused above the device ceiling."""
     if not isinstance(exc, HomeAssistantError):
+        return False
+    if _LOWER_BOUND_REFUSAL_RE.search(str(exc)) is not None:
         return False
     if (
         isinstance(exc, ServiceValidationError)
         and getattr(exc, "translation_key", None) in _OUT_OF_RANGE_TRANSLATION_KEYS
     ):
+        placeholders = getattr(exc, "translation_placeholders", None)
+        if (
+            candidate is not None
+            and isinstance(placeholders, Mapping)
+            and "min_temp" in placeholders
+        ):
+            try:
+                reported_minimum = float(placeholders["min_temp"])
+            except TypeError, ValueError:
+                reported_minimum = None
+            if (
+                reported_minimum is not None
+                and math.isfinite(reported_minimum)
+                and candidate < reported_minimum - SETPOINT_MATCH_TOLERANCE
+            ):
+                return False
         return True
     return _OUT_OF_RANGE_RE.search(str(exc)) is not None
 
@@ -342,13 +366,15 @@ async def set_temperature(
         try:
             await adapter_write(host, target, payload)
         except Exception as exc:
-            if _is_out_of_range_refusal(exc):
+            if _is_out_of_range_refusal(exc, payload):
                 raise _SetpointOutOfRangeError(exc) from exc
             raise
 
     candidate = rounded
+    initial_ceiling = trv.held_ceiling
     warned_ceiling = False
     for step_down in range(_MAX_OUT_OF_RANGE_STEP_DOWNS + 1):
+        attempt_maximum = trv.max_temp
         trv.commanded_setpoint = candidate
         try:
             with contextlib.suppress(WriteWithheldError):
@@ -361,8 +387,24 @@ async def set_temperature(
                     candidate,
                 )
         except _SetpointOutOfRangeError as refused:
-            lowered = trv.lower_setpoint_ceiling(candidate, step)
+            lowered = trv.lower_setpoint_ceiling(
+                candidate, step, published_max=attempt_maximum
+            )
             if lowered is None or step_down >= _MAX_OUT_OF_RANGE_STEP_DOWNS:
+                if (
+                    trv.min_temp is not None
+                    and candidate <= trv.min_temp + SETPOINT_MATCH_TOLERANCE
+                ):
+                    if (
+                        initial_ceiling is not None
+                        and initial_ceiling.published == trv.max_temp
+                    ):
+                        trv.held_ceiling = initial_ceiling
+                    elif (
+                        trv.held_ceiling is not None
+                        and trv.held_ceiling.published == trv.max_temp
+                    ):
+                        trv.held_ceiling = None
                 raise refused.original from None
             if not warned_ceiling:
                 _LOGGER.warning(
