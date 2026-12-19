@@ -612,16 +612,17 @@ class MpcV2Controller:
         Kalman observer, Smith predictor and rate limiter must see the applied
         value on the next cycle rather than the optimiser's uncapped request,
         otherwise their state drifts from the real plant input. The command
-        returned between re-plans stays the planned one.
+        returned between re-plans stays the planned one. The history of sent
+        commands, which the Smith predictor replays and the observer delays
+        by the dead time, keeps what was sent: a position report that lags
+        the valve would otherwise overwrite a command still in flight.
 
         Parameters
         ----------
         u : float
             Applied valve fraction in ``[0, 1]``.
         """
-        u = max(0.0, min(1.0, u))
-        self._last_u = u
-        self._record_input(u)
+        self._last_u = max(0.0, min(1.0, u))
 
     def set_command_u(self, u: float) -> None:
         """Record this cycle's bounded command pending device confirmation.
@@ -634,9 +635,9 @@ class MpcV2Controller:
         self._record_input(self._last_u)
 
     def _record_input(self, u: float) -> None:
-        """Record ``u`` as the valve input from the last cycle on.
+        """Record ``u`` as the command sent from the last cycle on.
 
-        An input that changes after the newest command was sent starts a new
+        A command that changes after the newest one was sent starts a new
         entry at the last cycle; one on the cycle of that command replaces it.
         """
         if not self._u_times:

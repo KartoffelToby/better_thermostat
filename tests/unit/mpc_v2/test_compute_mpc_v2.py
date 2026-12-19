@@ -291,9 +291,9 @@ def test_a_fixed_step_keeps_the_configured_horizon_grid() -> None:
 def test_a_command_before_the_first_step_records_no_history() -> None:
     """Nothing has been planned yet, so there is no entry to overwrite.
 
-    `set_command_u` and `set_applied_u` amend the command the last cycle
-    planned. Called on a controller that has never stepped, they must clamp the
-    value and leave the empty history alone rather than index into it.
+    `set_command_u` amends the command the last cycle planned, and
+    `set_applied_u` only moves the plant input. Called on a controller that has
+    never stepped, both must clamp the value and leave the empty history alone.
     """
     controller = MpcV2Controller(MpcV2Params())
 

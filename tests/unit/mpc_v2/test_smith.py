@@ -197,13 +197,12 @@ def test_an_input_that_changes_between_plans_starts_at_its_cycle() -> None:
     assert controller._commands_between(1_000.0, 1_120.0) == [(60.0, 0.4), (60.0, 0.2)]
 
 
-@pytest.mark.parametrize("record", ["set_command_u", "set_applied_u"])
-def test_an_input_on_the_cycle_of_its_command_replaces_it(record: str) -> None:
+def test_an_input_on_the_cycle_of_its_command_replaces_it() -> None:
     controller = _controller(300.0)
     _sent(controller, [(1_000.0, 0.4)])
     controller._last_t_s = 1_000.0
 
-    getattr(controller, record)(0.35)
+    controller.set_command_u(0.35)
 
     assert list(controller._u_times) == [1_000.0]
     assert list(controller._u_history) == [0.35]
@@ -214,6 +213,20 @@ def test_an_unchanged_input_between_plans_adds_no_entry() -> None:
     _sent(controller, [(1_000.0, 0.4)])
     controller._last_t_s = 1_060.0
 
-    controller.set_applied_u(0.4)
+    controller.set_command_u(0.4)
 
+    assert list(controller._u_times) == [1_000.0]
+
+
+@pytest.mark.parametrize("last_t_s", [1_000.0, 1_060.0])
+def test_a_position_report_leaves_the_sent_commands(last_t_s: float) -> None:
+    """A report that lags the valve does not overwrite a command in flight."""
+    controller = _controller(300.0)
+    _sent(controller, [(1_000.0, 0.5)])
+    controller._last_t_s = last_t_s
+
+    controller.set_applied_u(0.0)
+
+    assert controller._last_u == 0.0
+    assert list(controller._u_history) == [0.5]
     assert list(controller._u_times) == [1_000.0]
