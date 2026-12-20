@@ -267,8 +267,8 @@ that inverts the plant's steady state and feeds back proportionally on the true 
 (`SteadyStateOracleAdapter`, which normalises no score) is
 beaten in the training matrix by `mpc_v2`, `tpi`,
 `pid`, `mpc`, `heating_power`, `bangbang`, linear P, `default`,
-`aggressive` and `no_calibration` (7540 runs) 3789 times on discomfort,
-by up to 1.1 K on average over the scored phase, 565 times on
+`aggressive` and `no_calibration` (7540 runs) 3791 times on discomfort,
+by up to 1.1 K on average over the scored phase, 566 times on
 overshoot, by up to 2.8 K, and 111 times on settling.
 
 ### Rooms with several TRVs
@@ -568,7 +568,7 @@ says "oracle", it means that reference:
 
   | threshold | `mpc_v2` | `pid` | `tpi` | `no_calibration` | `default` | `mpc` | `heating_power` | `bangbang` |
   |---|---|---|---|---|---|---|---|---|
-  | 0.25 K | 0.804 | 0.802 | 0.673 | 0.606 | 0.670 | 0.666 | 0.649 | 0.527 |
+  | 0.25 K | 0.805 | 0.802 | 0.673 | 0.606 | 0.670 | 0.666 | 0.649 | 0.527 |
   | 1 K | 0.878 | 0.874 | 0.806 | 0.646 | 0.753 | 0.763 | 0.797 | 0.656 |
 
   Moving discomfort's threshold alone, with settling's held at 0.5 K,
@@ -617,12 +617,12 @@ says "oracle", it means that reference:
 
   | start cost | `mpc_v2` | `pid` | `mpc_v2+indirect_trv` | `tpi` | `heating_power` | `mpc` | `default` | `bangbang` |
   |---|---|---|---|---|---|---|---|---|
-  | 1 % | 0.849 | 0.845 | 0.771 | 0.745 | 0.722 | 0.720 | 0.700 | 0.590 |
-  | 2 % | 0.846 | 0.842 | 0.773 | 0.744 | 0.723 | 0.723 | 0.699 | 0.597 |
-  | 5 % | 0.839 | 0.835 | 0.773 | 0.740 | 0.724 | 0.726 | 0.698 | 0.610 |
+  | 1 % | 0.849 | 0.845 | 0.776 | 0.745 | 0.722 | 0.720 | 0.700 | 0.590 |
+  | 2 % | 0.846 | 0.842 | 0.777 | 0.744 | 0.723 | 0.723 | 0.699 | 0.597 |
+  | 5 % | 0.837 | 0.835 | 0.778 | 0.740 | 0.724 | 0.726 | 0.698 | 0.610 |
 
   Of the 136 pairs of the 17 candidates two
-  swap between 1 and 2 % and five between 2 and 5 %, each pair within
+  swap between 1 and 2 % and four between 2 and 5 %, each pair within
   0.016 of each other at either price; `mpc_v2` stays ahead of `pid` at
   all three prices.
 
@@ -685,7 +685,7 @@ says "oracle", it means that reference:
 
   (Training rooms, balanced; the other modes do not change. The
   `mpc_v2+indirect_trv` column ran an earlier weighting of valve moves;
-  at 5 % the shipped one scores 0.773.) `default`
+  at 5 % the shipped one scores 0.777.) `default`
   moves by 0.031 between 2 and 5 %: at 2 % it ranks behind
   `mpc+indirect_trv` and `aggressive`, at 5 % ahead of both, and its
   motor starts fall from 94 to 26 a day. `no_calibration`
@@ -756,7 +756,7 @@ says "oracle", it means that reference:
   |---|---|---|---|---|---|---|---|---|
   | 0.25 K | 0.839 | 0.830 | 0.729 | 0.616 | 0.699 | 0.722 | 0.713 | 0.561 |
   | 0.5 K | 0.846 | 0.842 | 0.744 | 0.616 | 0.699 | 0.723 | 0.723 | 0.597 |
-  | 1 K | 0.850 | 0.849 | 0.752 | 0.616 | 0.700 | 0.724 | 0.728 | 0.628 |
+  | 1 K | 0.849 | 0.849 | 0.752 | 0.616 | 0.700 | 0.724 | 0.728 | 0.628 |
 
   `default` and `no_calibration`, which leave the room cold, stay behind
   TPI at every threshold; at 0.25 K `heating_power` ranks above MPC v1,
@@ -1009,7 +1009,7 @@ by 0.005 to 0.901). Over the first hour of holding 21 °C against
 valve, the PID keeps the room within 0.05 K in every training room but
 the one with the least headroom (`ideal_139_kitchen1315`, 0.27 K), TPI
 within 0.03–0.50 K, `heating_power` within 0.07–0.56 K and MPC v2
-within 0.02–1.10 K. MPC v2 moves its valve at least 1.3 times as fast
+within 0.02–1.15 K. MPC v2 moves its valve at least 1.3 times as fast
 in its first six hours as on its second day in the same room, which the
 day of holding keeps out of the score. The
 reference's run without foresight keeps the held room within 0.05 K for
