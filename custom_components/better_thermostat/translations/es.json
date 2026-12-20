@@ -1,0 +1,883 @@
+{
+  "title": "Better Thermostat",
+  "config": {
+    "step": {
+      "menu": {
+        "title": "Configurar Better Thermostat",
+        "description": "El modo **Fácil** te pide los dispositivos y la habitación, y elige los demás ajustes por ti. El modo **Avanzado** te pide todos los ajustes. Puedes cambiar cualquier ajuste más adelante en «Configurar».",
+        "menu_options": {
+          "quick": "Fácil (recomendado)",
+          "full": "Avanzado"
+        }
+      },
+      "quick": {
+        "title": "Configuración fácil",
+        "description": "Selecciona los dispositivos de esta habitación y describe la habitación. Better Thermostat elige la calibración según las funciones de cada termostato. Puedes cambiar cualquier ajuste más adelante en «Configurar».\n\n**Información detallada:** {docs_url}",
+        "data": {
+          "name": "Nombre",
+          "thermostat": "El termostato real",
+          "cooler": "El dispositivo de refrigeración (opcional)",
+          "temperature_sensor": "Sensor de temperatura de la habitación",
+          "room_type": "Tipo de habitación",
+          "room_size": "Tamaño de la habitación"
+        },
+        "data_description": {
+          "name": "El nombre de este termostato y de su dispositivo en Home Assistant.",
+          "thermostat": "Los termostatos de radiador (TRV) de esta habitación. Better Thermostat los controla todos a la vez.",
+          "cooler": "Opcional. Un aire acondicionado u otra entidad de climatización que refrigera esta habitación junto con los termostatos.",
+          "temperature_sensor": "El sensor de temperatura de la habitación con el que regula Better Thermostat. Colócalo lejos del radiador.",
+          "room_type": "Para qué se utiliza la habitación.\n***Salón u oficina***: una habitación en la que pasas el día.\n***Dormitorio o habitación infantil***: una habitación en la que duermes.\n***Baño***: una habitación que debe calentarse rápido después de ventilarla.\n***Cocina***: una habitación que también se calienta al cocinar.\n***Pasillo u otra***: cualquier otra habitación.",
+          "room_size": "La superficie aproximada. Determina el modelo de habitación con el que comienza la calibración MPC v2.\n***Pequeña (menos de 12 m²)***: una habitación que se calienta rápido.\n***Mediana (12–25 m²)***: una habitación de tamaño medio.\n***Grande (más de 25 m²)***: una habitación que se calienta despacio.\n***No lo sé***: Better Thermostat utiliza el modelo de una habitación mediana y se adapta a la habitación durante el funcionamiento. Elige esta opción si tienes dudas."
+        },
+        "sections": {
+          "sensors": {
+            "name": "Sensores opcionales",
+            "description": "Los sensores de ventana, puerta, humedad y temperatura exterior permiten afinar los ajustes. Puedes dejar todos los campos vacíos.",
+            "data": {
+              "humidity_sensor": "Sensor de humedad",
+              "window_sensors": "Sensor de ventana",
+              "door_sensors": "Sensor de puerta",
+              "outdoor_sensor": "Sensor de temperatura exterior",
+              "weather": "Entidad meteorológica para obtener la temperatura exterior"
+            },
+            "data_description": {
+              "humidity_sensor": "Opcional. Su lectura se muestra en el termostato y la usan los desencadenantes de dispositivo de humedad.",
+              "window_sensors": "Opcional. Un sensor o grupo que indica que hay una ventana abierta; mientras lo indique, la calefacción se pausa.",
+              "door_sensors": "Opcional. Funciona como el sensor de ventana, con sus propios retardos.",
+              "outdoor_sensor": "Opcional. Proporciona la temperatura exterior para el umbral exterior y tiene prioridad sobre la entidad meteorológica.",
+              "weather": "Opcional. Proporciona la temperatura exterior cuando no hay ningún sensor exterior seleccionado."
+            }
+          }
+        }
+      },
+      "quick_confirm": {
+        "title": "Confirmar la configuración fácil",
+        "description": "Vas a añadir `{name}` a Home Assistant.\n\nBetter Thermostat ha elegido estos ajustes.\n\nTermostatos (tipo de calibración · modo de calibración · Tamaño de habitación de MPC v2):\n{trvs}\n\nHabitación:\n- Tolerancia: {tolerance}\n- Ventana: el termostato se apaga tras {window_open_delay} y vuelve a encenderse tras {window_close_delay} (minutos:segundos)\n- Puerta: el termostato se apaga tras {door_open_delay} y vuelve a encenderse tras {door_close_delay} (minutos:segundos)\n- Umbral de verano: {summer_cutoff}\n\nPuedes cambiar cualquier valor más adelante en «Configurar»."
+      },
+      "quick_confirm_no_off_mode": {
+        "title": "Confirmar la configuración fácil",
+        "description": "Vas a añadir `{name}` a Home Assistant.\n\nBetter Thermostat ha elegido estos ajustes.\n\nTermostatos (tipo de calibración · modo de calibración · Tamaño de habitación de MPC v2):\n{trvs}\n\nHabitación:\n- Tolerancia: {tolerance}\n- Ventana: el termostato se apaga tras {window_open_delay} y vuelve a encenderse tras {window_close_delay} (minutos:segundos)\n- Puerta: el termostato se apaga tras {door_open_delay} y vuelve a encenderse tras {door_close_delay} (minutos:segundos)\n- Umbral de verano: {summer_cutoff}\n\nEstos termostatos no tienen modo de apagado: {trv_without_off_mode}. Better Thermostat utiliza la temperatura mínima en lugar de apagarlos.\n\nPuedes cambiar cualquier valor más adelante en «Configurar»."
+      },
+      "user": {
+        "description": "Configura tu Better Thermostat para integrarlo con Home Assistant\n\n**Información detallada:** {docs_url}",
+        "data": {
+          "name": "Nombre",
+          "thermostat": "El termostato real",
+          "cooler": "El dispositivo de refrigeración (opcional)",
+          "temperature_sensor": "Sensor de temperatura de la habitación",
+          "humidity_sensor": "Sensor de humedad",
+          "window_sensors": "Sensor de ventana",
+          "door_sensors": "Sensor de puerta",
+          "off_temperature": "Temperatura exterior a la que debe apagarse el termostato",
+          "tolerance": "Tolerancia, para evitar que el termostato se encienda y se apague con demasiada frecuencia",
+          "window_off_delay": "Retardo antes de que el termostato se apague al abrir la ventana",
+          "window_off_delay_after": "Retardo antes de que el termostato se encienda al cerrar la ventana",
+          "door_off_delay": "Retardo antes de que el termostato se apague al abrir la puerta",
+          "door_off_delay_after": "Retardo antes de que el termostato se encienda al cerrar la puerta",
+          "outdoor_sensor": "Sensor de temperatura exterior",
+          "weather": "Entidad meteorológica para obtener la temperatura exterior",
+          "availability_guard": "Protección de disponibilidad",
+          "availability_guard_grace_seconds": "Periodo de gracia tras activarse la protección de disponibilidad",
+          "target_temp_min": "Temperatura objetivo mínima",
+          "target_temp_max": "Temperatura objetivo máxima",
+          "target_temp_step": "Paso de la temperatura objetivo",
+          "presets": "Preajustes habilitados",
+          "distribute_valve_by_trv_temperature": "Repartir la apertura de la válvula según la temperatura propia de cada TRV"
+        },
+        "data_description": {
+          "name": "El nombre de este termostato y de su dispositivo en Home Assistant.",
+          "thermostat": "Los termostatos de radiador (TRV) de esta habitación. Better Thermostat los controla todos a la vez.",
+          "cooler": "Opcional. Un aire acondicionado u otra entidad de climatización que refrigera esta habitación junto con los termostatos.",
+          "temperature_sensor": "El sensor de temperatura de la habitación con el que regula Better Thermostat. Colócalo lejos del radiador.",
+          "humidity_sensor": "Opcional. Su lectura se muestra en el termostato y la usan los desencadenantes de dispositivo de humedad.",
+          "window_sensors": "Opcional. Un sensor o grupo que indica que hay una ventana abierta; mientras lo indique, la calefacción se pausa.",
+          "door_sensors": "Opcional. Funciona como el sensor de ventana, con sus propios retardos.",
+          "off_temperature": "La calefacción se apaga cuando la temperatura exterior alcanza este valor y vuelve a encenderse cuando baja 1 °C (1,8 °F) por debajo. La temperatura exterior actual se promedia durante aproximadamente un día.",
+          "tolerance": "Cuánto puede enfriarse la habitación por debajo del objetivo antes de que vuelva a calentar: con un objetivo de 20 y una tolerancia de 0,3, vuelve a calentar a 19,7.",
+          "window_off_delay": "Cuánto tiempo debe permanecer abierta una ventana antes de que se pause la calefacción.",
+          "window_off_delay_after": "Cuánto tiempo deben permanecer cerradas todas las ventanas antes de que se reanude la calefacción.",
+          "door_off_delay": "Cuánto tiempo debe permanecer abierta una puerta antes de que se pause la calefacción.",
+          "door_off_delay_after": "Cuánto tiempo deben permanecer cerradas todas las puertas antes de que se reanude la calefacción.",
+          "outdoor_sensor": "Opcional. Proporciona la temperatura exterior para el umbral exterior y tiene prioridad sobre la entidad meteorológica.",
+          "weather": "Opcional. Proporciona la temperatura exterior cuando no hay ningún sensor exterior seleccionado.",
+          "availability_guard": "Opcional. Un sensor binario, interruptor o input boolean que está activado mientras los termostatos tienen alimentación. Mientras está desactivado, un termostato no disponible no genera ningún aviso ni ninguna reparación.",
+          "availability_guard_grace_seconds": "Cuánto tiempo puede seguir no disponible un termostato tras activarse la protección de disponibilidad antes de que se notifique.",
+          "target_temp_min": "El objetivo más bajo que puedes establecer. Automático usa el rango que indican tus dispositivos.",
+          "target_temp_max": "El objetivo más alto que puedes establecer. Automático usa el rango que indican tus dispositivos.",
+          "target_temp_step": "Cuánto cambia el objetivo en cada paso. Automático usa el paso más grueso que indican tus termostatos.",
+          "presets": "Selecciona los preajustes que quieres que estén disponibles para este termostato.",
+          "distribute_valve_by_trv_temperature": "Solo para dos o más TRV con el modo de calibración MPC o MPC v2. Desactivado: todos los TRV reciben la misma apertura de válvula. Activado: un TRV que mide menos temperatura que el TRV más cálido de la habitación se abre más, un 8 % por °C (4,4 % por °F) de diferencia. Se comparan las lecturas propias de los TRV, por lo que un Sonoff TRVZB o TRV-ZBT necesita tener seleccionado su propio sensor y 'Mantener la selección de sensor del TRV' activado. Un TRV calibrado mediante su desfase recibe la apertura de válvula de la habitación."
+        }
+      },
+      "advanced": {
+        "description": "Configuración avanzada {trv}\n\n**Información detallada:** {docs_url}",
+        "data": {
+          "protect_overheating": "¿Protección contra sobrecalentamiento?",
+          "heat_auto_swapped": "Si 'auto' significa 'heat' en tu TRV y quieres intercambiarlo",
+          "child_lock": "Ignorar todas las entradas en el TRV, como un bloqueo infantil",
+          "homematicip": "Si usas HomematicIP, deberías activar esta opción para ralentizar las solicitudes y evitar superar el ciclo de trabajo (duty cycle)",
+          "valve_maintenance": "Si tu termostato no tiene modo de mantenimiento propio, puedes usar este",
+          "calibration": "Tipo de calibración",
+          "calibration_mode": "Modo de calibración",
+          "no_off_system_mode": "Usar la temperatura mínima en lugar de 'off'",
+          "mpc_v2_plant_preset": "Tamaño de habitación de MPC v2",
+          "keep_sensor_selection": "Mantener la selección de sensor del TRV"
+        },
+        "data_description": {
+          "protect_overheating": "Algunos TRV no cierran la válvula por completo al alcanzar la temperatura, o el radiador conserva mucho calor residual. Esto puede provocar un sobrecalentamiento. Esta opción puede evitarlo.",
+          "heat_auto_swapped": "Para un TRV cuyo modo de calefacción se llama 'auto': Better Thermostat envía entonces 'auto' para calentar.",
+          "child_lock": "Bloquea los botones del TRV si tiene bloqueo infantil, de modo que se ignoran los cambios hechos en el propio TRV.",
+          "homematicip": "Envía comandos con menos frecuencia para que los dispositivos HomematicIP no superen su ciclo de trabajo (duty cycle).",
+          "valve_maintenance": "Abre y cierra la válvula de vez en cuando para que no se atasque. Para TRV sin rutina de mantenimiento propia.",
+          "calibration": "Cómo se aplica la calibración en el TRV\n***Basado en la temperatura objetivo***: aplica la calibración a la temperatura objetivo.\n***Basado en el desfase***: aplica la calibración al desfase de temperatura. Solo se ofrece cuando el TRV tiene un desfase de temperatura editable.\n***Control directo de la válvula***: establece directamente la apertura de la válvula. Solo se ofrece cuando el TRV tiene una posición de válvula editable o Better Thermostat dispone de control de válvula para su modelo. Los modos de calibración que no generan una apertura de válvula envían en su lugar una temperatura objetivo.",
+          "calibration_mode": "Cómo se calcula la calibración\n***(IA) Basado en tiempo (predeterminado)***: aprende con el tiempo la potencia de calefacción de tu habitación y deduce de ella la calibración.\n***Solo desfase del sensor externo***: corrige el sensor interno del TRV con tu sensor de temperatura externo. No funciona ningún controlador adicional por encima.\n***MPC predictivo (beta)***: predice la temperatura de la habitación y calcula a partir de ella una apertura de válvula. Aprende el comportamiento térmico de tu habitación.\n***(IA) MPC v2 (QP + Kalman, experimental)***: estima el estado de la habitación con un filtro de Kalman y calcula una apertura de válvula con un controlador predictivo basado en modelo. El ajuste Tamaño de habitación de MPC v2 elige el modelo de la habitación: el de una habitación mediana (Automático) o el de un tamaño de habitación elegido (pequeña, mediana, grande).\n***Agresivo***: añade un impulso a la calibración mientras la habitación se calienta y omite el retardo de tolerancia, para que el TRV empiece a calentar antes. Útil si tu habitación se calienta despacio.\n***Controlador TPI***: calcula los ciclos de trabajo de la calefacción a partir de la diferencia de temperatura.\n***Controlador PID***: calcula una apertura de válvula a partir del error de temperatura con un término proporcional, integral y derivativo.\n***Sin calibración***: envía la temperatura objetivo al TRV sin cambios y no aplica ninguna corrección.",
+          "no_off_system_mode": "Con esta opción, Better Thermostat envía al TRV su temperatura mínima en lugar de 'off'. Un TRV ajustado a su temperatura mínima cuenta como apagado: cuando todos los TRV de la habitación están apagados, la habitación se apaga, y al subir un mando vuelve a encenderse. También cuenta un giro mientras hay una ventana o puerta abierta; en ese caso, la calefacción espera hasta que todas las ventanas y puertas estén cerradas. Un TRV que no ofrece el modo 'off' recibe su temperatura mínima aunque esta opción esté desactivada. Actívala para un TRV cuyo modo 'off' no funciona, o para un TRV sin modo 'off' cuyo mando deba encender y apagar Better Thermostat.",
+          "mpc_v2_plant_preset": "Solo lo usa el modo de calibración MPC v2.\n***Automático***: usa el modelo de una habitación mediana y se adapta a las ganancias y pérdidas de calor que el modelo no contempla, como las causadas por el sol o una puerta abierta. No aprende el modelo de la habitación a partir de sus datos.\n***Habitación pequeña, mediana o grande***: usa un modelo fijo para ese tamaño de habitación y no lo aprende de los datos de la habitación.",
+          "keep_sensor_selection": "Para TRV que pueden regular con una temperatura externa (Sonoff TRVZB y TRV-ZBT, Aqara SRTS-A01). Desactivado: Better Thermostat cambia el TRV a la temperatura externa que escribe, también tras un reinicio o un nuevo emparejamiento. Activado: el sensor que seleccionaste en el TRV sigue seleccionado y la temperatura de la habitación se sigue escribiendo en la entrada externa. En ese caso, un TRV que vuelva a su propio sensor no se cambia de nuevo."
+        }
+      },
+      "confirm": {
+        "title": "Confirmar la adición de un Better Thermostat",
+        "description": "Vas a añadir `{name}` a Home Assistant.\nCon {trv} como termostato real"
+      }
+    },
+    "error": {
+      "failed": "Algo ha salido mal.",
+      "no_name": "Introduce un nombre.",
+      "no_heater": "Selecciona al menos un termostato real.",
+      "no_off_mode": "Tu dispositivo es especial y no tiene modo de apagado :(\nBetter Thermostat usará en su lugar la temperatura objetivo mínima.",
+      "no_outside_temp": "No tienes sensor de temperatura exterior. Better Thermostat usará en su lugar la entidad meteorológica.",
+      "target_temp_min_above_max": "La temperatura objetivo mínima no puede superar la temperatura objetivo máxima.",
+      "trv_not_found": "Home Assistant no conoce {trv}. Selecciona un termostato que exista.",
+      "trv_is_better_thermostat": "{trv} es un Better Thermostat. Selecciona en su lugar un termostato real.",
+      "trv_no_target_temperature": "{trv} no acepta una temperatura objetivo. Selecciona un termostato que sí la acepte.",
+      "cooler_is_better_thermostat": "{cooler} es un Better Thermostat. Selecciona en su lugar un dispositivo de refrigeración real.",
+      "cooler_no_target_temperature": "{cooler} no acepta una temperatura objetivo. Selecciona un dispositivo de refrigeración que sí la acepte.",
+      "valve_only_calibration_mode": "El control directo de la válvula en este dispositivo requiere un controlador que genere una posición de válvula. Elige (IA) Basado en tiempo, MPC, MPC v2, PID o TPI.",
+      "bound_sensor_calibration_mode": "Este termostato regula con un sensor de temperatura vinculado a él (Matter Binding) y controla la habitación por sí mismo. Elige Sin calibración: cualquier otro modo añade un segundo bucle de control además del propio del termostato."
+    },
+    "abort": {
+      "single_instance_allowed": "Solo se permite un Better Thermostat por cada termostato real.",
+      "no_devices_found": "No se ha encontrado ninguna entidad de termostato; asegúrate de tener una entidad de climatización en tu Home Assistant",
+      "already_configured": "Ya hay un Better Thermostat con este nombre que controla estos termostatos.",
+      "trv_in_use": "{trv} ya está controlado por el Better Thermostat {entry}. Un termostato solo puede pertenecer a un Better Thermostat; quítalo primero de allí."
+    }
+  },
+  "options": {
+    "step": {
+      "user": {
+        "description": "Actualiza los ajustes de tu Better Thermostat\n\n**Información detallada:** {docs_url}",
+        "data": {
+          "name": "Nombre",
+          "thermostat": "El termostato real",
+          "temperature_sensor": "Sensor de temperatura de la habitación",
+          "humidity_sensor": "Sensor de humedad",
+          "window_sensors": "Sensor de ventana",
+          "door_sensors": "Sensor de puerta",
+          "off_temperature": "Temperatura exterior a la que debe apagarse el termostato",
+          "tolerance": "Tolerancia, para evitar que el termostato se encienda y se apague con demasiada frecuencia",
+          "window_off_delay": "Retardo antes de que el termostato se apague al abrir la ventana",
+          "window_off_delay_after": "Retardo antes de que el termostato se encienda al cerrar la ventana",
+          "door_off_delay": "Retardo antes de que el termostato se apague al abrir la puerta",
+          "door_off_delay_after": "Retardo antes de que el termostato se encienda al cerrar la puerta",
+          "outdoor_sensor": "Sensor de temperatura exterior",
+          "weather": "Entidad meteorológica para obtener la temperatura exterior",
+          "availability_guard": "Protección de disponibilidad",
+          "availability_guard_grace_seconds": "Periodo de gracia tras activarse la protección de disponibilidad",
+          "target_temp_min": "Temperatura objetivo mínima",
+          "target_temp_max": "Temperatura objetivo máxima",
+          "target_temp_step": "Paso de la temperatura objetivo",
+          "presets": "Preajustes habilitados",
+          "cooler": "El dispositivo de refrigeración (opcional)",
+          "distribute_valve_by_trv_temperature": "Repartir la apertura de la válvula según la temperatura propia de cada TRV"
+        },
+        "data_description": {
+          "name": "El nombre de este termostato y de su dispositivo en Home Assistant.",
+          "thermostat": "Los termostatos de radiador (TRV) de esta habitación. Better Thermostat los controla todos a la vez.",
+          "temperature_sensor": "El sensor de temperatura de la habitación con el que regula Better Thermostat. Colócalo lejos del radiador.",
+          "humidity_sensor": "Opcional. Su lectura se muestra en el termostato y la usan los desencadenantes de dispositivo de humedad.",
+          "window_sensors": "Opcional. Un sensor o grupo que indica que hay una ventana abierta; mientras lo indique, la calefacción se pausa.",
+          "door_sensors": "Opcional. Funciona como el sensor de ventana, con sus propios retardos.",
+          "off_temperature": "La calefacción se apaga cuando la temperatura exterior alcanza este valor y vuelve a encenderse cuando baja 1 °C (1,8 °F) por debajo. La temperatura exterior actual se promedia durante aproximadamente un día.",
+          "tolerance": "Cuánto puede enfriarse la habitación por debajo del objetivo antes de que vuelva a calentar: con un objetivo de 20 y una tolerancia de 0,3, vuelve a calentar a 19,7.",
+          "window_off_delay": "Cuánto tiempo debe permanecer abierta una ventana antes de que se pause la calefacción.",
+          "window_off_delay_after": "Cuánto tiempo deben permanecer cerradas todas las ventanas antes de que se reanude la calefacción.",
+          "door_off_delay": "Cuánto tiempo debe permanecer abierta una puerta antes de que se pause la calefacción.",
+          "door_off_delay_after": "Cuánto tiempo deben permanecer cerradas todas las puertas antes de que se reanude la calefacción.",
+          "outdoor_sensor": "Opcional. Proporciona la temperatura exterior para el umbral exterior y tiene prioridad sobre la entidad meteorológica.",
+          "weather": "Opcional. Proporciona la temperatura exterior cuando no hay ningún sensor exterior seleccionado.",
+          "availability_guard": "Opcional. Un sensor binario, interruptor o input boolean que está activado mientras los termostatos tienen alimentación. Mientras está desactivado, un termostato no disponible no genera ningún aviso ni ninguna reparación.",
+          "availability_guard_grace_seconds": "Cuánto tiempo puede seguir no disponible un termostato tras activarse la protección de disponibilidad antes de que se notifique.",
+          "target_temp_min": "El objetivo más bajo que puedes establecer. Automático usa el rango que indican tus dispositivos.",
+          "target_temp_max": "El objetivo más alto que puedes establecer. Automático usa el rango que indican tus dispositivos.",
+          "target_temp_step": "Cuánto cambia el objetivo en cada paso. Automático usa el paso más grueso que indican tus termostatos.",
+          "presets": "Selecciona los preajustes que quieres que estén disponibles para este termostato.",
+          "cooler": "Opcional. Un aire acondicionado u otra entidad de climatización que refrigera esta habitación junto con los termostatos.",
+          "distribute_valve_by_trv_temperature": "Solo para dos o más TRV con el modo de calibración MPC o MPC v2. Desactivado: todos los TRV reciben la misma apertura de válvula. Activado: un TRV que mide menos temperatura que el TRV más cálido de la habitación se abre más, un 8 % por °C (4,4 % por °F) de diferencia. Se comparan las lecturas propias de los TRV, por lo que un Sonoff TRVZB o TRV-ZBT necesita tener seleccionado su propio sensor y 'Mantener la selección de sensor del TRV' activado. Un TRV calibrado mediante su desfase recibe la apertura de válvula de la habitación."
+        }
+      },
+      "advanced": {
+        "description": "Configuración avanzada {trv}\n\n**Información detallada:** {docs_url}",
+        "data": {
+          "protect_overheating": "¿Protección contra sobrecalentamiento?",
+          "heat_auto_swapped": "Si 'auto' significa 'heat' en tu TRV y quieres intercambiarlo",
+          "child_lock": "Ignorar todas las entradas en el TRV, como un bloqueo infantil",
+          "homematicip": "Si usas HomematicIP, deberías activar esta opción para ralentizar las solicitudes y evitar superar el ciclo de trabajo (duty cycle)",
+          "valve_maintenance": "Si tu termostato no tiene modo de mantenimiento propio, puedes usar este",
+          "calibration": "Tipo de calibración",
+          "calibration_mode": "Modo de calibración",
+          "no_off_system_mode": "Usar la temperatura mínima en lugar de 'off'",
+          "mpc_v2_plant_preset": "Tamaño de habitación de MPC v2",
+          "keep_sensor_selection": "Mantener la selección de sensor del TRV"
+        },
+        "data_description": {
+          "protect_overheating": "Algunos TRV no cierran la válvula por completo al alcanzar la temperatura, o el radiador conserva mucho calor residual. Esto puede provocar un sobrecalentamiento. Esta opción puede evitarlo.",
+          "heat_auto_swapped": "Para un TRV cuyo modo de calefacción se llama 'auto': Better Thermostat envía entonces 'auto' para calentar.",
+          "child_lock": "Bloquea los botones del TRV si tiene bloqueo infantil, de modo que se ignoran los cambios hechos en el propio TRV.",
+          "homematicip": "Envía comandos con menos frecuencia para que los dispositivos HomematicIP no superen su ciclo de trabajo (duty cycle).",
+          "valve_maintenance": "Abre y cierra la válvula de vez en cuando para que no se atasque. Para TRV sin rutina de mantenimiento propia.",
+          "calibration": "Cómo se aplica la calibración en el TRV\n***Basado en la temperatura objetivo***: aplica la calibración a la temperatura objetivo.\n***Basado en el desfase***: aplica la calibración al desfase de temperatura. Solo se ofrece cuando el TRV tiene un desfase de temperatura editable.\n***Control directo de la válvula***: establece directamente la apertura de la válvula. Solo se ofrece cuando el TRV tiene una posición de válvula editable o Better Thermostat dispone de control de válvula para su modelo. Los modos de calibración que no generan una apertura de válvula envían en su lugar una temperatura objetivo.",
+          "calibration_mode": "Cómo se calcula la calibración\n***(IA) Basado en tiempo (predeterminado)***: aprende con el tiempo la potencia de calefacción de tu habitación y deduce de ella la calibración.\n***Solo desfase del sensor externo***: corrige el sensor interno del TRV con tu sensor de temperatura externo. No funciona ningún controlador adicional por encima.\n***MPC predictivo (beta)***: predice la temperatura de la habitación y calcula a partir de ella una apertura de válvula. Aprende el comportamiento térmico de tu habitación.\n***(IA) MPC v2 (QP + Kalman, experimental)***: estima el estado de la habitación con un filtro de Kalman y calcula una apertura de válvula con un controlador predictivo basado en modelo. El ajuste Tamaño de habitación de MPC v2 elige el modelo de la habitación: el de una habitación mediana (Automático) o el de un tamaño de habitación elegido (pequeña, mediana, grande).\n***Agresivo***: añade un impulso a la calibración mientras la habitación se calienta y omite el retardo de tolerancia, para que el TRV empiece a calentar antes. Útil si tu habitación se calienta despacio.\n***Controlador TPI***: calcula los ciclos de trabajo de la calefacción a partir de la diferencia de temperatura.\n***Controlador PID***: calcula una apertura de válvula a partir del error de temperatura con un término proporcional, integral y derivativo.\n***Sin calibración***: envía la temperatura objetivo al TRV sin cambios y no aplica ninguna corrección.",
+          "no_off_system_mode": "Con esta opción, Better Thermostat envía al TRV su temperatura mínima en lugar de 'off'. Un TRV ajustado a su temperatura mínima cuenta como apagado: cuando todos los TRV de la habitación están apagados, la habitación se apaga, y al subir un mando vuelve a encenderse. También cuenta un giro mientras hay una ventana o puerta abierta; en ese caso, la calefacción espera hasta que todas las ventanas y puertas estén cerradas. Un TRV que no ofrece el modo 'off' recibe su temperatura mínima aunque esta opción esté desactivada. Actívala para un TRV cuyo modo 'off' no funciona, o para un TRV sin modo 'off' cuyo mando deba encender y apagar Better Thermostat.",
+          "mpc_v2_plant_preset": "Solo lo usa el modo de calibración MPC v2.\n***Automático***: usa el modelo de una habitación mediana y se adapta a las ganancias y pérdidas de calor que el modelo no contempla, como las causadas por el sol o una puerta abierta. No aprende el modelo de la habitación a partir de sus datos.\n***Habitación pequeña, mediana o grande***: usa un modelo fijo para ese tamaño de habitación y no lo aprende de los datos de la habitación.",
+          "keep_sensor_selection": "Para TRV que pueden regular con una temperatura externa (Sonoff TRVZB y TRV-ZBT, Aqara SRTS-A01). Desactivado: Better Thermostat cambia el TRV a la temperatura externa que escribe, también tras un reinicio o un nuevo emparejamiento. Activado: el sensor que seleccionaste en el TRV sigue seleccionado y la temperatura de la habitación se sigue escribiendo en la entrada externa. En ese caso, un TRV que vuelva a su propio sensor no se cambia de nuevo."
+        }
+      }
+    },
+    "error": {
+      "no_heater": "Selecciona al menos un termostato real.",
+      "target_temp_min_above_max": "La temperatura objetivo mínima no puede superar la temperatura objetivo máxima.",
+      "no_sensor": "Selecciona un sensor de temperatura de la habitación.",
+      "trv_in_use": "{trv} ya está controlado por el Better Thermostat {entry}. Un termostato solo puede pertenecer a un Better Thermostat.",
+      "trv_not_found": "Home Assistant no conoce {trv}. Selecciona un termostato que exista.",
+      "trv_is_better_thermostat": "{trv} es un Better Thermostat. Selecciona en su lugar un termostato real.",
+      "trv_no_target_temperature": "{trv} no acepta una temperatura objetivo. Selecciona un termostato que sí la acepte.",
+      "cooler_is_better_thermostat": "{cooler} es un Better Thermostat. Selecciona en su lugar un dispositivo de refrigeración real.",
+      "cooler_no_target_temperature": "{cooler} no acepta una temperatura objetivo. Selecciona un dispositivo de refrigeración que sí la acepte.",
+      "valve_only_calibration_mode": "El control directo de la válvula en este dispositivo requiere un controlador que genere una posición de válvula. Elige (IA) Basado en tiempo, MPC, MPC v2, PID o TPI.",
+      "bound_sensor_calibration_mode": "Este termostato regula con un sensor de temperatura vinculado a él (Matter Binding) y controla la habitación por sí mismo. Elige Sin calibración: cualquier otro modo añade un segundo bucle de control además del propio del termostato."
+    }
+  },
+  "issues": {
+    "invalid_valve_calibration": {
+      "title": "BT: {name} - controlador de válvula incompatible",
+      "description": "El modo de calibración guardado ({mode}) no puede controlar la válvula de {entity}. Better Thermostat solicita cerrar la válvula y bloquea la calefacción de este dispositivo hasta que se corrija la configuración. Para cerrarla, el dispositivo debe estar accesible.\n\nAbre Ajustes → Dispositivos y servicios → Better Thermostat → Configurar y elige (IA) Basado en tiempo, MPC, MPC v2, PID o TPI para el control directo de la válvula. El algoritmo guardado no se cambia automáticamente."
+    },
+    "missing_entity": {
+      "title": "BT: {name} - falta una entidad relacionada",
+      "description": "El motivo es que la entidad ({entity}) no está disponible en tu Home Assistant.\n\nSi se cambió el nombre de la entidad o se sustituyó el dispositivo, su ID de entidad cambió y Better Thermostat sigue buscando {entity}. Abre los ajustes de este Better Thermostat (Ajustes → Dispositivos y servicios → Better Thermostat → Configurar) y selecciona la nueva entidad.\n\nPuedes solucionarlo comprobando si la batería del dispositivo está cargada o volviendo a conectarlo a HA. Este problema se resuelve por sí solo cuando la entidad vuelve a estar disponible o cuando se quita de los ajustes de este Better Thermostat."
+    },
+    "degraded_mode": {
+      "title": "BT: {name} - error de sensor: {sensors}, funcionando en modo degradado",
+      "description": "Better Thermostat está funcionando en modo degradado porque algunos sensores no están disponibles: {sensors}\n\nEl termostato sigue regulando y reduce sus funciones de forma progresiva:\n- Si el sensor de temperatura de la habitación no está disponible, se usa en su lugar la media de las temperaturas internas de los TRV.\n- Si no se puede usar ni el sensor de la habitación ni ninguna temperatura de los TRV, el termostato deja de ajustar y mantiene el último estado ordenado; la protección antiheladas sigue activa. En cambio, los dispositivos que usan la válvula como único actuador reciben una apertura de emergencia fija del 25 %, porque su propio termostato no puede tomar el control. Esto mantiene una calefacción limitada, pero no puede garantizar la protección antiheladas. El dispositivo debe estar accesible para que el comando se ejecute correctamente. El preajuste Impulso no anula esta apertura; OFF, las ventanas o puertas abiertas y un modo de calibración no válido siguen cerrando la válvula.\n- Si un sensor de contacto (ventana o puerta) no está disponible, se supone que el contacto está cerrado y la calefacción continúa; la pérdida de un sensor no debe detener la calefacción.\n- Si los sensores exteriores o meteorológicos no están disponibles, la calefacción sigue habilitada.\n\nComprueba si los dispositivos afectados tienen problemas de batería o de conectividad. Este problema se resuelve por sí solo cuando todos los sensores vuelven a estar disponibles."
+    },
+    "invalid_window_state": {
+      "title": "BT: {name} - estado no válido del sensor de ventana",
+      "description": "El sensor de ventana del Better Thermostat {name} ha indicado un estado no reconocido: {state}.\n\nLos estados esperados son: 'on', 'off', 'true', 'false', 'open', 'closed'.\n\nRevisa la configuración del sensor de ventana."
+    },
+    "invalid_door_state": {
+      "title": "BT: {name} - estado no válido del sensor de puerta",
+      "description": "El sensor de puerta del Better Thermostat {name} ha indicado un estado no reconocido: {state}.\n\nLos estados esperados son: 'on', 'off', 'true', 'false', 'open', 'closed'.\n\nRevisa la configuración del sensor de puerta."
+    },
+    "invalid_external_temperature": {
+      "title": "BT: {name} - temperatura externa no válida",
+      "description": "El sensor de temperatura externo del Better Thermostat {name} ha indicado un valor inverosímil: {value}.\n\nLa lectura estaba fuera del rango plausible y se ha ignorado. Revisa la configuración del sensor de temperatura."
+    },
+    "shared_trv": {
+      "title": "BT: {trv} está controlado por más de un Better Thermostat",
+      "description": "El termostato {trv} pertenece a estos Better Thermostat: {entries}. Le escriben temperaturas objetivo y modos contradictorios. Quítalo de todos menos de uno en sus ajustes; después, este problema se resolverá por sí solo."
+    },
+    "unsupported_home_assistant": {
+      "title": "BT: Home Assistant {running} es demasiado antiguo para Better Thermostat",
+      "description": "Esta versión de Better Thermostat requiere Home Assistant {required} o posterior, pero se está ejecutando Home Assistant {running}. No se configurará ningún Better Thermostat hasta que se actualice Home Assistant. Actualiza Home Assistant o, mientras tanto, vuelve a instalar la última versión de Better Thermostat compatible con tu Home Assistant."
+    },
+    "setpoint_not_applied": {
+      "title": "BT: {name} - {entity} no acepta la temperatura objetivo",
+      "description": "Better Thermostat sigue escribiendo la temperatura objetivo {wanted} en {entity}, pero el termostato sigue indicando {held}. La habitación no se calienta como pretende Better Thermostat.\n\nCausas habituales:\n- El termostato tiene un límite de consigna propio por debajo del máximo que publica, por ejemplo `max_heat_setpoint_limit` en Zigbee2MQTT.\n- El termostato está en un modo o preajuste en el que ignora las temperaturas objetivo, como un modo de programación.\n- El termostato ha perdido la conexión de radio o tiene la batería baja.\n\nBetter Thermostat sigue escribiendo la temperatura objetivo, como máximo una vez por hora. Este problema se resuelve por sí solo cuando el termostato indica la temperatura objetivo."
+    },
+    "calibration_offset_at_limit": {
+      "title": "BT: {name} - el desfase de calibración de {entity} se mantiene en su límite",
+      "description": "El desfase de calibración que Better Thermostat escribe en {entity} lleva {minutes} minutos en el límite del rango que acepta el termostato. La calibración basada en el desfase suma al desfase la diferencia entre la temperatura de la habitación y la lectura propia del termostato, por lo que un desfase que se mantiene en el límite ya no tiene margen de corrección.\n\nCausas habituales:\n- El termostato acepta el desfase pero no lo aplica, así que su lectura nunca cambia. Algunos termostatos Matter se comportan así.\n- El termostato solo aplica desfases dentro de un rango más estrecho que el que publica.\n- La lectura propia del termostato está más lejos de la temperatura de la habitación de lo que alcanza su rango de desfase, por ejemplo porque está justo encima del radiador.\n\nCambia este termostato al tipo de calibración **Basado en la temperatura objetivo** (Ajustes → Dispositivos y servicios → Better Thermostat → Configurar); no depende del desfase. Este problema se resuelve por sí solo cuando el desfase sale del límite o cuando el termostato deja de usar la calibración basada en el desfase."
+    }
+  },
+  "services": {
+    "run_valve_maintenance": {
+      "name": "Ejecutar ahora el mantenimiento de la válvula",
+      "description": "Ejecuta inmediatamente el ciclo de mantenimiento de la válvula para esta entidad de Better Thermostat."
+    },
+    "reset_heating_power": {
+      "name": "Restablecer la potencia de calefacción",
+      "description": "Restablece la potencia de calefacción a su valor predeterminado."
+    },
+    "reset_pid_learnings": {
+      "name": "Restablecer el aprendizaje PID",
+      "description": "Borra todo el estado PID aprendido de esta entidad.",
+      "fields": {
+        "apply_pid_defaults": {
+          "name": "Aplicar los valores PID predeterminados tras restablecer",
+          "description": "Si está activado, establece las ganancias PID (kp/ki/kd) de todos los TRV en los valores predeterminados después del restablecimiento. Puedes sobrescribirlos más abajo."
+        },
+        "defaults_kp": {
+          "name": "kp predeterminado",
+          "description": "Ganancia proporcional que se inicializa tras restablecer (si no se indica, se usa el valor PID predeterminado integrado)."
+        },
+        "defaults_ki": {
+          "name": "ki predeterminado",
+          "description": "Ganancia integral que se inicializa tras restablecer (si no se indica, se usa el valor PID predeterminado integrado)."
+        },
+        "defaults_kd": {
+          "name": "kd predeterminado",
+          "description": "Ganancia derivativa que se inicializa tras restablecer (si no se indica, se usa el valor PID predeterminado integrado)."
+        }
+      }
+    }
+  },
+  "selector": {
+    "presets": {
+      "options": {
+        "eco": "Eco",
+        "away": "Ausente",
+        "boost": "Impulso",
+        "comfort": "Confort",
+        "home": "En casa",
+        "sleep": "Durmiendo",
+        "activity": "Actividad"
+      }
+    },
+    "target_temp_min": {
+      "options": {
+        "auto": "Automático",
+        "min_max_0": "0 °C",
+        "min_max_1": "1 °C",
+        "min_max_2": "2 °C",
+        "min_max_3": "3 °C",
+        "min_max_4": "4 °C",
+        "min_max_5": "5 °C",
+        "min_max_6": "6 °C",
+        "min_max_7": "7 °C",
+        "min_max_8": "8 °C",
+        "min_max_9": "9 °C",
+        "min_max_10": "10 °C",
+        "min_max_11": "11 °C",
+        "min_max_12": "12 °C",
+        "min_max_13": "13 °C",
+        "min_max_14": "14 °C",
+        "min_max_15": "15 °C",
+        "min_max_16": "16 °C",
+        "min_max_17": "17 °C",
+        "min_max_18": "18 °C",
+        "min_max_19": "19 °C",
+        "min_max_20": "20 °C",
+        "min_max_21": "21 °C",
+        "min_max_22": "22 °C",
+        "min_max_23": "23 °C",
+        "min_max_24": "24 °C",
+        "min_max_25": "25 °C",
+        "min_max_26": "26 °C",
+        "min_max_27": "27 °C",
+        "min_max_28": "28 °C",
+        "min_max_29": "29 °C",
+        "min_max_30": "30 °C",
+        "min_max_31": "31 °C",
+        "min_max_32": "32 °C",
+        "min_max_33": "33 °C",
+        "min_max_34": "34 °C",
+        "min_max_35": "35 °C",
+        "min_max_36": "36 °C",
+        "min_max_37": "37 °C",
+        "min_max_38": "38 °C",
+        "min_max_39": "39 °C",
+        "min_max_40": "40 °C"
+      }
+    },
+    "target_temp_max": {
+      "options": {
+        "auto": "Automático",
+        "min_max_0": "0 °C",
+        "min_max_1": "1 °C",
+        "min_max_2": "2 °C",
+        "min_max_3": "3 °C",
+        "min_max_4": "4 °C",
+        "min_max_5": "5 °C",
+        "min_max_6": "6 °C",
+        "min_max_7": "7 °C",
+        "min_max_8": "8 °C",
+        "min_max_9": "9 °C",
+        "min_max_10": "10 °C",
+        "min_max_11": "11 °C",
+        "min_max_12": "12 °C",
+        "min_max_13": "13 °C",
+        "min_max_14": "14 °C",
+        "min_max_15": "15 °C",
+        "min_max_16": "16 °C",
+        "min_max_17": "17 °C",
+        "min_max_18": "18 °C",
+        "min_max_19": "19 °C",
+        "min_max_20": "20 °C",
+        "min_max_21": "21 °C",
+        "min_max_22": "22 °C",
+        "min_max_23": "23 °C",
+        "min_max_24": "24 °C",
+        "min_max_25": "25 °C",
+        "min_max_26": "26 °C",
+        "min_max_27": "27 °C",
+        "min_max_28": "28 °C",
+        "min_max_29": "29 °C",
+        "min_max_30": "30 °C",
+        "min_max_31": "31 °C",
+        "min_max_32": "32 °C",
+        "min_max_33": "33 °C",
+        "min_max_34": "34 °C",
+        "min_max_35": "35 °C",
+        "min_max_36": "36 °C",
+        "min_max_37": "37 °C",
+        "min_max_38": "38 °C",
+        "min_max_39": "39 °C",
+        "min_max_40": "40 °C"
+      }
+    },
+    "target_temp_step": {
+      "options": {
+        "auto_legacy": "Automático (heredado)",
+        "auto": "Automático",
+        "step_0_1": "0,1 °C",
+        "step_0_2": "0,2 °C",
+        "step_0_25": "0,25 °C",
+        "step_0_5": "0,5 °C",
+        "step_1_0": "1 °C"
+      }
+    },
+    "calibration_mode": {
+      "options": {
+        "heating_power_calibration": "(IA) Basado en tiempo (predeterminado)",
+        "default": "Solo desfase del sensor externo",
+        "mpc_calibration": "MPC predictivo (beta)",
+        "mpc_v2_calibration": "(IA) MPC v2 (QP + Kalman, experimental)",
+        "fix_calibration": "Agresivo",
+        "tpi_calibration": "Controlador TPI",
+        "pid_calibration": "Controlador PID",
+        "no_calibration": "Sin calibración"
+      }
+    },
+    "calibration_output": {
+      "options": {
+        "direct_valve_based": "Control directo de la válvula",
+        "target_temp_based": "Basado en la temperatura objetivo",
+        "local_calibration_based": "Basado en el desfase"
+      }
+    },
+    "mpc_v2_plant_preset": {
+      "options": {
+        "auto": "Automático (modelo de habitación mediana, se adapta a las perturbaciones)",
+        "small_room": "Habitación pequeña (~10 m², respuesta rápida)",
+        "medium_room": "Habitación mediana (~20 m², estándar)",
+        "large_room": "Habitación grande (~40 m², envolvente lenta)"
+      }
+    },
+    "room_type": {
+      "options": {
+        "living": "Salón u oficina",
+        "bedroom": "Dormitorio o habitación infantil",
+        "bathroom": "Baño",
+        "kitchen": "Cocina",
+        "other": "Pasillo u otra"
+      }
+    },
+    "room_size": {
+      "options": {
+        "small": "Pequeña (menos de 12 m²)",
+        "medium": "Mediana (12–25 m²)",
+        "large": "Grande (más de 25 m²)",
+        "auto": "No lo sé"
+      }
+    }
+  },
+  "entity": {
+    "climate": {
+      "better_thermostat": {
+        "state_attributes": {
+          "heating_blocked_by": {
+            "name": "Calefacción bloqueada por",
+            "state": {
+              "devices_released": "Dispositivos liberados",
+              "startup": "Iniciando",
+              "valve_maintenance": "Mantenimiento de la válvula",
+              "hvac_off": "Termostato apagado",
+              "window": "Ventana abierta",
+              "door": "Puerta abierta",
+              "no_call_for_heat": "Sin demanda de calor"
+            }
+          },
+          "active_overrides": {
+            "name": "Anulaciones activas",
+            "state": {
+              "devices_released": "Dispositivos liberados",
+              "trvs_released": "TRV liberados",
+              "learning_paused": "Aprendizaje en pausa",
+              "window_detection_off": "Detección de ventanas desactivada"
+            }
+          }
+        }
+      }
+    },
+    "number": {
+      "pid_kp": {
+        "name": "{trv_name} PID Kp (proporcional)"
+      },
+      "pid_ki": {
+        "name": "{trv_name} PID Ki (integral)"
+      },
+      "pid_kd": {
+        "name": "{trv_name} PID Kd (derivativo)"
+      },
+      "pid_kp_no_trv": {
+        "name": "PID Kp (proporcional)"
+      },
+      "pid_ki_no_trv": {
+        "name": "PID Ki (integral)"
+      },
+      "pid_kd_no_trv": {
+        "name": "PID Kd (derivativo)"
+      },
+      "preset_eco": {
+        "name": "Eco"
+      },
+      "preset_eco_min": {
+        "name": "Eco mín."
+      },
+      "preset_eco_max": {
+        "name": "Eco máx."
+      },
+      "preset_away": {
+        "name": "Ausente"
+      },
+      "preset_away_min": {
+        "name": "Ausente mín."
+      },
+      "preset_away_max": {
+        "name": "Ausente máx."
+      },
+      "preset_boost": {
+        "name": "Impulso"
+      },
+      "preset_boost_min": {
+        "name": "Impulso mín."
+      },
+      "preset_boost_max": {
+        "name": "Impulso máx."
+      },
+      "preset_comfort": {
+        "name": "Confort"
+      },
+      "preset_comfort_min": {
+        "name": "Confort mín."
+      },
+      "preset_comfort_max": {
+        "name": "Confort máx."
+      },
+      "preset_home": {
+        "name": "En casa"
+      },
+      "preset_home_min": {
+        "name": "En casa mín."
+      },
+      "preset_home_max": {
+        "name": "En casa máx."
+      },
+      "preset_sleep": {
+        "name": "Durmiendo"
+      },
+      "preset_sleep_min": {
+        "name": "Durmiendo mín."
+      },
+      "preset_sleep_max": {
+        "name": "Durmiendo máx."
+      },
+      "preset_activity": {
+        "name": "Actividad"
+      },
+      "preset_activity_min": {
+        "name": "Actividad mín."
+      },
+      "preset_activity_max": {
+        "name": "Actividad máx."
+      },
+      "valve_max_opening": {
+        "name": "{trv_name} Apertura máxima de la válvula"
+      },
+      "valve_max_opening_no_trv": {
+        "name": "Apertura máxima de la válvula"
+      },
+      "off_temperature": {
+        "name": "Umbral de temperatura exterior"
+      },
+      "tolerance": {
+        "name": "Tolerancia"
+      },
+      "target_offset": {
+        "name": "Desfase de la temperatura objetivo"
+      }
+    },
+    "switch": {
+      "release_devices": {
+        "name": "Liberar dispositivos"
+      },
+      "release_trv": {
+        "name": "{trv_name} Liberar"
+      },
+      "release_trv_no_trv": {
+        "name": "Liberar TRV"
+      },
+      "child_lock": {
+        "name": "{trv_name} Bloqueo infantil"
+      },
+      "child_lock_no_trv": {
+        "name": "Bloqueo infantil"
+      },
+      "pause_learning": {
+        "name": "Pausar aprendizaje"
+      },
+      "window_detection": {
+        "name": "Detección de ventanas"
+      }
+    },
+    "sensor": {
+      "logbook": {
+        "state": {
+          "window_open": "se apagó porque se abrió una ventana",
+          "window_close": "reanudó la calefacción porque se cerró una ventana",
+          "summer_mode_on": "se apagó porque la temperatura exterior es demasiado alta",
+          "summer_mode_off": "reanudó la calefacción porque bajó la temperatura exterior",
+          "weather_forecast_missing": "reanudó la calefacción porque la previsión meteorológica no está disponible",
+          "degraded_mode_entered": "entró en modo degradado porque algunos sensores no están disponibles",
+          "degraded_mode_resolved": "salió del modo degradado porque todos los sensores están disponibles",
+          "door_open": "se apagó porque se abrió una puerta",
+          "door_close": "reanudó la calefacción porque se cerró una puerta",
+          "target_changed": "cambió la temperatura objetivo",
+          "cooling_target_changed": "cambió el objetivo de refrigeración",
+          "mode_changed": "cambió el modo de climatización",
+          "preset_changed": "cambió el preajuste"
+        }
+      },
+      "external_temp_ema": {
+        "name": "EMA de temperatura"
+      },
+      "external_temp_ema_1h": {
+        "name": "EMA de temperatura 1h"
+      },
+      "temp_slope": {
+        "name": "Pendiente de temperatura"
+      },
+      "heating_power": {
+        "name": "Potencia de calefacción"
+      },
+      "heat_loss": {
+        "name": "Pérdida de calor"
+      },
+      "virtual_temp": {
+        "name": "Temperatura virtual"
+      },
+      "mpc_gain": {
+        "name": "Ganancia MPC"
+      },
+      "mpc_loss": {
+        "name": "Pérdida MPC"
+      },
+      "mpc_ka": {
+        "name": "Aislamiento MPC (Ka)"
+      },
+      "mpc_v2_virtual_temp": {
+        "name": "Temperatura virtual MPC v2"
+      },
+      "mpc_v2_coupling": {
+        "name": "Acoplamiento MPC v2"
+      },
+      "mpc_v2_disturbance": {
+        "name": "Perturbación MPC v2"
+      },
+      "mpc_v2_room_time_constant": {
+        "name": "Constante de tiempo de la habitación MPC v2"
+      },
+      "pid_output": {
+        "name": "Salida PID"
+      },
+      "pid_error": {
+        "name": "Error PID"
+      },
+      "target_change": {
+        "name": "Último cambio de objetivo",
+        "state": {
+          "set_temperature": "Objetivo establecido",
+          "set_hvac_mode": "Modo establecido",
+          "preset": "Preajuste",
+          "preset_temperature": "Temperatura del preajuste",
+          "trv": "Válvula termostática",
+          "cooler": "Dispositivo de refrigeración",
+          "range": "Rango del dispositivo",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "Cambiado por",
+            "state": {
+              "user": "Usuario",
+              "automation": "Automatización",
+              "service": "Llamada a servicio",
+              "device": "Dispositivo",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "Momento del cambio"
+          },
+          "heat_target_before": {
+            "name": "Objetivo de calefacción anterior"
+          },
+          "heat_target_after": {
+            "name": "Objetivo de calefacción nuevo"
+          },
+          "cool_target_before": {
+            "name": "Objetivo de refrigeración anterior"
+          },
+          "cool_target_after": {
+            "name": "Objetivo de refrigeración nuevo"
+          },
+          "source_entity_id": {
+            "name": "Dispositivo de origen"
+          },
+          "user_id": {
+            "name": "ID de usuario"
+          },
+          "context_id": {
+            "name": "ID de contexto"
+          },
+          "temperature_unit": {
+            "name": "Unidad de temperatura"
+          }
+        }
+      },
+      "mode_change": {
+        "name": "Último cambio de modo",
+        "state": {
+          "set_temperature": "Objetivo establecido",
+          "set_hvac_mode": "Modo establecido",
+          "preset": "Preajuste",
+          "preset_temperature": "Temperatura del preajuste",
+          "trv": "Válvula termostática",
+          "cooler": "Dispositivo de refrigeración",
+          "range": "Rango del dispositivo",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "Cambiado por",
+            "state": {
+              "user": "Usuario",
+              "automation": "Automatización",
+              "service": "Llamada a servicio",
+              "device": "Dispositivo",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "Momento del cambio"
+          },
+          "hvac_mode_before": {
+            "name": "Modo anterior"
+          },
+          "hvac_mode_after": {
+            "name": "Modo nuevo"
+          },
+          "preset_before": {
+            "name": "Preajuste anterior"
+          },
+          "preset_after": {
+            "name": "Preajuste nuevo"
+          },
+          "source_entity_id": {
+            "name": "Dispositivo de origen"
+          },
+          "user_id": {
+            "name": "ID de usuario"
+          },
+          "context_id": {
+            "name": "ID de contexto"
+          }
+        }
+      },
+      "trv_status": {
+        "name": "Estado de las TRV",
+        "state": {
+          "offline": "Sin conexión",
+          "write_failing": "Fallos de escritura",
+          "setpoint_not_applied": "Consigna no aplicada",
+          "valve_refused": "Posición de válvula rechazada",
+          "offset_at_limit": "Desfase en el límite",
+          "initializing": "Inicializando",
+          "released": "Liberada",
+          "ok": "OK"
+        },
+        "state_attributes": {
+          "trvs": {
+            "name": "TRV"
+          }
+        }
+      }
+    }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "heating_active": "El termostato pasa a calentar",
+      "heating_stopped": "El termostato deja de calentar",
+      "humidity_high": "La humedad supera el umbral",
+      "window_opened": "Ventana abierta",
+      "window_closed": "Ventana cerrada",
+      "battery_low": "Batería baja",
+      "device_error": "Error de dispositivo detectado",
+      "target_temp_reached": "Temperatura objetivo alcanzada",
+      "hvac_mode_changed": "Modo HVAC cambiado",
+      "current_temperature_changed": "Temperatura actual cambiada",
+      "current_humidity_changed": "Humedad actual cambiada"
+    },
+    "condition_type": {
+      "is_hvac_mode": "El termostato está en un modo HVAC concreto",
+      "is_hvac_action": "El termostato está realizando una acción HVAC concreta"
+    },
+    "action_type": {
+      "set_hvac_mode": "Establecer modo HVAC",
+      "set_temperature": "Establecer temperatura objetivo"
+    }
+  },
+  "exceptions": {
+    "unsupported_hvac_mode": {
+      "message": "{device_name} no admite el modo HVAC {mode}. Modos admitidos: {modes}."
+    },
+    "non_numeric_temperature": {
+      "message": "{device_name} recibió {value} para {attribute}, que no es un número."
+    },
+    "valve_maintenance_running": {
+      "message": "El mantenimiento de la válvula ya se está ejecutando en {device_name}."
+    },
+    "valve_maintenance_not_enabled": {
+      "message": "{device_name} no tiene ninguna válvula con el mantenimiento de válvula activado."
+    },
+    "valve_maintenance_failed": {
+      "message": "Ha fallado el mantenimiento de la válvula en {device_name}. Consulta los detalles en el registro."
+    },
+    "pid_state_not_ready": {
+      "message": "{device_name} aún no ha cargado su estado aprendido. Inténtalo de nuevo cuando se haya iniciado."
+    },
+    "pid_reset_failed": {
+      "message": "Ha fallado el restablecimiento del aprendizaje PID de {device_name}. Consulta los detalles en el registro."
+    },
+    "invalid_settings": {
+      "message": "No se pueden leer los ajustes guardados de este Better Thermostat: {reason}. Cámbialos en sus opciones, o elimínalo y vuelve a añadirlo."
+    },
+    "devices_released": {
+      "message": "Los dispositivos de {device_name} están liberados. Desactiva Liberar dispositivos para que Better Thermostat vuelva a controlarlos."
+    },
+    "trv_released": {
+      "message": "Estos TRV de {device_name} están liberados: {entity}. Desactiva su interruptor de liberación para que Better Thermostat vuelva a controlarlos."
+    }
+  }
+}
