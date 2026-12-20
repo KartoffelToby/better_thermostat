@@ -33,7 +33,7 @@ The switch pauses every calibration mode the device uses. In detail:
 | Learns | While paused |
 | --- | --- |
 | Heating power and heat loss (shown by the *Heating Power* and *Heat Loss* sensors) | Held. A cycle in progress is dropped, and no new one starts until the pause ends. |
-| PID Controller | The gains and the integral are held, and auto-tuning starts over after the pause. The P and D terms keep acting on the room. |
+| PID Controller | The integral is held. The P and D terms keep acting on the room. |
 | MPC Predictive | Gain, loss, insulation and the minimum valve opening are held; no forced closure to measure the heat loss starts, and one in progress ends. |
 | MPC v2 | The disturbance estimate and the error integral are held. Its estimate of the room temperature keeps following the sensor. |
 | AI Time Based | Learns through the heating power above, which is held. |

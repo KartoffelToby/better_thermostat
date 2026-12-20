@@ -309,7 +309,7 @@
       "fields": {
         "apply_pid_defaults": {
           "name": "Sıfırlamadan sonra PID varsayılanlarını uygula",
-          "description": "Etkinleştirilirse, geçerli hedef aralıkları PID varsayılan kazançlarıyla (kp/ki/kd) doldurulur. Varsayılanları aşağıda geçersiz kılabilirsiniz."
+          "description": "Etkinleştirilirse, sıfırlamanın ardından her termostatın PID kazançları (kp/ki/kd) varsayılan değerlere ayarlanır. Varsayılanları aşağıda geçersiz kılabilirsiniz."
         },
         "defaults_kp": {
           "name": "Varsayılan kp",
@@ -622,12 +622,6 @@
       "release_trv_no_trv": {
         "name": "TRV serbest bırakma"
       },
-      "pid_auto_tune": {
-        "name": "{trv_name} PID otomatik ayarlama"
-      },
-      "pid_auto_tune_no_trv": {
-        "name": "PID otomatik ayarlama"
-      },
       "child_lock": {
         "name": "{trv_name} Çocuk kilidi"
       },
@@ -866,9 +860,6 @@
     },
     "pid_state_not_ready": {
       "message": "{device_name} öğrenilmiş durumunu henüz yüklemedi. Başladıktan sonra tekrar deneyin."
-    },
-    "pid_defaults_without_target": {
-      "message": "{device_name} için PID varsayılanlarının uygulanacağı bir hedef sıcaklık yok. Hiçbir şey sıfırlanmadı."
     },
     "pid_reset_failed": {
       "message": "{device_name} için PID öğrenmesinin sıfırlanması başarısız oldu. Ayrıntılar günlükte."

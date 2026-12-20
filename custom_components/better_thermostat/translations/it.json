@@ -309,7 +309,7 @@
       "fields": {
         "apply_pid_defaults": {
           "name": "Applica i valori PID predefiniti dopo il reset",
-          "description": "Se abilitato, preimposta gli intervalli di target correnti con i guadagni PID predefiniti (kp/ki/kd). Puoi sovrascrivere i valori predefiniti qui sotto."
+          "description": "Se abilitato, dopo il ripristino imposta i guadagni PID (kp/ki/kd) di ogni valvola termostatica sui valori predefiniti. Puoi sovrascrivere i valori predefiniti qui sotto."
         },
         "defaults_kp": {
           "name": "kp predefinito",
@@ -622,12 +622,6 @@
       "release_trv_no_trv": {
         "name": "Rilascio TRV"
       },
-      "pid_auto_tune": {
-        "name": "{trv_name} Autotuning PID"
-      },
-      "pid_auto_tune_no_trv": {
-        "name": "Autotuning PID"
-      },
       "child_lock": {
         "name": "{trv_name} Blocco bambini"
       },
@@ -866,9 +860,6 @@
     },
     "pid_state_not_ready": {
       "message": "{device_name} non ha ancora caricato lo stato appreso. Riprova quando si è avviato."
-    },
-    "pid_defaults_without_target": {
-      "message": "{device_name} non ha una temperatura target a cui applicare i valori PID predefiniti. Non è stato reimpostato nulla."
     },
     "pid_reset_failed": {
       "message": "Il ripristino dell'apprendimento PID di {device_name} non è riuscito. I dettagli sono nel log."

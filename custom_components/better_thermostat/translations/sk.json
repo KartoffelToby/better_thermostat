@@ -309,7 +309,7 @@
       "fields": {
         "apply_pid_defaults": {
           "name": "Po vynulovaní použiť predvolené hodnoty PID",
-          "description": "Ak je povolené, aktuálne cieľové pásma sa predvyplnia predvolenými zosilneniami PID (kp/ki/kd). Predvolené hodnoty môžete prepísať nižšie."
+          "description": "Ak je povolené, po resetovaní sa zosilnenia PID (kp/ki/kd) každej termostatickej hlavice nastavia na predvolené hodnoty. Predvolené hodnoty môžete prepísať nižšie."
         },
         "defaults_kp": {
           "name": "Predvolené kp",
@@ -622,12 +622,6 @@
       "release_trv_no_trv": {
         "name": "Uvoľnenie TRV"
       },
-      "pid_auto_tune": {
-        "name": "{trv_name} PID Auto Tune"
-      },
-      "pid_auto_tune_no_trv": {
-        "name": "PID Auto Tune"
-      },
       "child_lock": {
         "name": "{trv_name} Detská poistka"
       },
@@ -866,9 +860,6 @@
     },
     "pid_state_not_ready": {
       "message": "{device_name} ešte nenačítal naučený stav. Skúste to znova, keď sa spustí."
-    },
-    "pid_defaults_without_target": {
-      "message": "{device_name} nemá cieľovú teplotu, na ktorú by sa dali použiť predvolené hodnoty PID. Nič sa neresetovalo."
     },
     "pid_reset_failed": {
       "message": "Resetovanie učenia PID pre {device_name} zlyhalo. Podrobnosti sú v logu."

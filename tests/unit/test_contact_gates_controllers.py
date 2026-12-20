@@ -88,6 +88,13 @@ class _InMemoryStateManager:
         """Store the PID state for key."""
         self._pid[key] = state
 
+    def reset_pid_states(self, prefix: str) -> int:
+        """Drop the PID states whose key starts with prefix."""
+        keys = [key for key in self._pid if key.startswith(prefix)]
+        for key in keys:
+            del self._pid[key]
+        return len(keys)
+
 
 def _valve_trv(entity_id: str, mode: CalibrationMode) -> Trv:
     """Build a direct-valve TRV configured for one calibration mode."""

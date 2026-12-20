@@ -47,7 +47,8 @@ from .utils.calibration.pid import (
     PidGain,
     build_pid_key,
     build_pid_loop_key,
-    effective_pid_gain,
+    pid_bucket_prefix,
+    pid_gain_in_use,
     pid_loop_state,
     set_pid_gain,
 )
@@ -693,15 +694,12 @@ class BetterThermostatPIDNumber(
         state_mgr = self._bt_climate.state_mgr
         if not self._bt_climate.state_loaded:
             return _PID_GAIN_SETTINGS[self._parameter].default
-        states = state_mgr.state.pid
-        bucket_key = build_pid_key(self._bt_climate, self._trv_entity_id)
-        return effective_pid_gain(
+        return pid_gain_in_use(
             pid_loop_state(
-                states,
+                state_mgr.state.pid,
                 build_pid_loop_key(self._bt_climate, self._trv_entity_id),
-                bucket_key,
+                build_pid_key(self._bt_climate, self._trv_entity_id),
             ),
-            states.get(bucket_key),
             self._parameter,
         )
 
@@ -721,26 +719,25 @@ class BetterThermostatPIDNumber(
             )
             return
 
-        # The TRV's loop entry keeps the value for every target. The bucket
-        # of the current target takes it too, so auto-tuning adjusts from it
-        # here; the gains learned at other targets stay as they are.
+        # The TRV's loop entry keeps the value for every target.
         loop_key = build_pid_loop_key(self._bt_climate, self._trv_entity_id)
-        bucket_key = build_pid_key(self._bt_climate, self._trv_entity_id)
-        loop = pid_loop_state(state_mgr.state.pid, loop_key, bucket_key)
-        bucket = state_mgr.get_pid(bucket_key)
+        loop = pid_loop_state(
+            state_mgr.state.pid,
+            loop_key,
+            build_pid_key(self._bt_climate, self._trv_entity_id),
+        )
 
         _LOGGER.debug(
-            "Updating PID %s of %s at %s: %s -> %s",
+            "Updating PID %s of %s: %s -> %s",
             self._parameter,
             loop_key,
-            bucket_key,
-            effective_pid_gain(loop, bucket, self._parameter),
+            pid_gain_in_use(loop, self._parameter),
             value,
         )
         set_pid_gain(loop, self._parameter, value)
-        set_pid_gain(bucket, self._parameter, value)
+        loop.auto_tune = False
         state_mgr.set_pid(loop_key, loop)
-        state_mgr.set_pid(bucket_key, bucket)
+        state_mgr.reset_pid_states(pid_bucket_prefix(loop_key))
 
         self._bt_climate.schedule_save_state()
         self.async_write_ha_state()
