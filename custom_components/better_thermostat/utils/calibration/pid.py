@@ -62,6 +62,7 @@ class PIDDebugInfo(TypedDict, total=False):
     ki: float | None
     kd: float | None
     anti_windup_blocked: bool
+    held_by_delta: bool
     slope_in: float | None
     slope_ema: float | None
     meas_current_used: float | None
@@ -131,6 +132,13 @@ DEFAULT_PID_KI = 0.01
 # The default keeps D small on purpose; Kd stays settable for a room that
 # wants damping.
 DEFAULT_PID_KD = 2000.0
+# Smallest change of opening, in percentage points, that is sent to the TRV.
+# Every write is a radio message and, on a battery TRV, a motor start; in the
+# benchmark's measured rooms 3 points halve the writes against 1 point while
+# the comfort score stays within 0.002. Fully closed and the maximum opening
+# are not held by the delta; a new target and a change past
+# big_change_threshold_percent pass the hold time as well.
+DEFAULT_PID_MIN_WRITE_DELTA_PERCENT = 3.0
 
 type PidGain = Literal["kp", "ki", "kd"]
 # The range a gain may hold, set by hand through its number or loaded from the
@@ -204,9 +212,41 @@ class PIDParams:
     # Hold-time
     min_hold_time_s: float = 300.0
     big_change_threshold_percent: float = 33.0
+    # Send-on-delta: once the hold time has passed, a new opening is sent
+    # only when it differs from the one last sent by at least this many
+    # percentage points. The integral keeps integrating while a change is
+    # held, so a lasting error still reaches the delta.
+    min_write_delta_percent: float = DEFAULT_PID_MIN_WRITE_DELTA_PERCENT
 
 
 # --- Helper Functions -----------------------------------------------
+
+
+def _held_by_delta(
+    params: PIDParams,
+    state: PIDState,
+    percent: float,
+    max_opening: float,
+    *,
+    forced: bool,
+) -> bool:
+    """Return whether a new opening stays unsent because its change is small.
+
+    The opening last sent is kept when the new one differs from it by at
+    least one whole percent but less than ``min_write_delta_percent``. A
+    forced change, the first cycle, a move to fully closed or to the
+    maximum opening, and an opening last sent above the maximum opening are
+    sent.
+    """
+    if forced or state.last_output_change_ts == 0:
+        return False
+    if round(state.last_percent) > round(max_opening):
+        return False
+    candidate = round(max(0.0, min(100.0, percent)))
+    change = abs(candidate - round(state.last_percent))
+    if change < 1 or change >= params.min_write_delta_percent:
+        return False
+    return 0 < candidate < round(max_opening)
 
 
 def _r(value: float | None, decimals: int = 2) -> float | None:
@@ -506,15 +546,23 @@ def compute_pid(
     ):
         blocked_by_hold = True
 
+    # 5. Send-on-delta
+    held_by_delta = not blocked_by_hold and _held_by_delta(
+        params,
+        st,
+        percent_unlimited,
+        max_opening,
+        forced=target_changed or is_big_change,
+    )
+
     percent: float
-    if blocked_by_hold:
+    if blocked_by_hold or held_by_delta:
         percent = st.last_percent
     else:
-        # 5. No Slew Rate - apply calculated value directly
+        # No slew rate - apply calculated value directly
         percent = percent_unlimited
-
-        # Update timestamp if value changed significantly or it's the first run
-        if abs(percent - st.last_percent) >= 0.1 or st.last_output_change_ts == 0:
+        # The hold time counts from the last whole-percent change sent.
+        if round(percent) != round(st.last_percent) or st.last_output_change_ts == 0:
             st.last_output_change_ts = now
 
     # Clamp final result
@@ -556,6 +604,7 @@ def compute_pid(
             "kd": st.pid_kd,
             # Anti-windup indicator
             "anti_windup_blocked": aw_blocked,
+            "held_by_delta": held_by_delta,
             # Slope (input and EMA)
             "slope_in": _r(inp_temperature_slope_K_per_min, 3),
             "slope_ema": _r(st.ema_slope, 3),

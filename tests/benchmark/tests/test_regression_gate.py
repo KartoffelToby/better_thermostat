@@ -75,7 +75,7 @@ _ROOMS = ROOM_SETS["gate"]
 _FLOORS: dict[str, dict[str, float]] = {
     "mpc": {"overall": 0.72, "comfort": 0.86, "actuator": 0.33, "energy": 0.95},
     "mpc_v2": {"overall": 0.87, "comfort": 0.91, "actuator": 0.77, "energy": 0.95},
-    "pid": {"overall": 0.92, "comfort": 0.93, "actuator": 0.88, "energy": 0.94},
+    "pid": {"overall": 0.92, "comfort": 0.93, "actuator": 0.91, "energy": 0.94},
     "tpi": {"overall": 0.73, "comfort": 0.69, "actuator": 0.65, "energy": 0.94},
     "default": {"overall": 0.64, "comfort": 0.35, "actuator": 0.91, "energy": 0.98},
 }
