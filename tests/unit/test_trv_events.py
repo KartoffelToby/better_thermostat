@@ -388,6 +388,38 @@ class TestTriggerTrvChangeGuards:
         mock_bt.control_queue_task.put_nowait.assert_not_called()
 
     @pytest.mark.asyncio
+    async def test_a_superseded_setpoint_under_its_own_context_asks_for_the_command(
+        self, mock_bt
+    ):
+        """A setpoint a confirmation replaced, reported under BT's context, is written over.
+
+        The report is BT's own, so the room keeps its target, and the cycle
+        it asks for writes the command back over the value.
+        """
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        trv.commanded_setpoint = 20.0
+        trv.remember_setpoint_written(5.0)
+        trv.remember_setpoint_written(20.0)
+        trv.remember_setpoint_confirmed(
+            20.0, trv.last_setpoint_write_id, superseded_until=60.0
+        )
+        new_state = _make_state(attributes={"temperature": 5.0})
+        mock_bt.hass.states.get.return_value = new_state
+        event = _make_event(
+            mock_bt,
+            new_state=new_state,
+            old_state=_make_state(attributes={"temperature": 20.0}),
+        )
+        event.context = mock_bt.context
+        target = mock_bt.heat_target_temperature
+        with patch(
+            "custom_components.better_thermostat.events.trv.request_control_cycle"
+        ) as request:
+            await trigger_trv_change(mock_bt, event)
+        assert mock_bt.heat_target_temperature == target
+        request.assert_called_once_with(mock_bt)
+
+    @pytest.mark.asyncio
     async def test_skips_its_own_write_confirmed_after_its_cycle_ended(self, mock_bt):
         """A report under an earlier cycle's context that carries BT's write is not read.
 
@@ -492,6 +524,36 @@ class TestReportsWrittenSetpoint:
         trv = mock_bt.real_trvs[ENTITY_ID]
         state = _make_state(attributes={"temperature": 25.0})
         assert reports_written_setpoint(mock_bt, ENTITY_ID, trv, state) is True
+
+    @pytest.mark.parametrize(
+        ("own_step", "peer_step", "peer_write", "reported", "expected"),
+        [
+            pytest.param(1.0, 1.0, 25.0, 25.0, True, id="copy_on_a_shared_grid"),
+            pytest.param(
+                1.0, 0.5, 25.5, 25.0, False, id="whole_degree_next_to_a_half_degree"
+            ),
+            pytest.param(
+                0.5, 1.0, 25.0, 25.5, False, id="half_degree_next_to_a_whole_degree"
+            ),
+        ],
+    )
+    def test_another_trvs_write_counts_on_the_finer_grid(
+        self, mock_bt, own_step, peer_step, peer_write, reported, expected
+    ):
+        """A neighbour's write matches within the window of the finer step.
+
+        A system that keeps one setpoint per room holds one value both TRVs
+        can show. A whole-degree TRV reporting 25.0 next to a half-degree
+        neighbour written 25.5 holds a setpoint of its own.
+        """
+        _add_homematicip_peer(mock_bt)
+        peer = mock_bt.real_trvs[PEER_ID]
+        peer.target_temp_step = peer_step
+        peer.commanded_setpoint = peer_write
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        trv.target_temp_step = own_step
+        state = _make_state(attributes={"temperature": reported})
+        assert reports_written_setpoint(mock_bt, ENTITY_ID, trv, state) is expected
 
     def test_a_state_without_a_setpoint_answers_nothing(self, mock_bt):
         """A state that carries no setpoint is neither a write nor a turn."""
@@ -2236,6 +2298,34 @@ class TestTargetTempAdoption:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
+        ("peer_step", "peer_write", "expected_target"),
+        [
+            pytest.param(1.0, 25.0, 19.0, id="the_peers_write_on_a_shared_grid"),
+            pytest.param(0.5, 25.5, 25.0, id="a_half_degree_away_from_the_peers"),
+        ],
+    )
+    async def test_a_turn_next_to_a_neighbours_write_on_a_finer_grid(
+        self, mock_bt, peer_step, peer_write, expected_target
+    ):
+        """A whole-degree TRV turned next to a half-degree neighbour's write is turned.
+
+        BT writes this whole-degree TRV 22.0, which it confirms. The user turns
+        it to 25.0. With the neighbour on the same grid and written 25.0, the
+        report is that write copied over and the room target stays 19.0. With
+        the neighbour on a half-degree grid and written 25.5, no system that
+        keeps one setpoint for both holds 25.0 for it, so the turn is adopted.
+        """
+        peer = _room_with_a_copying_peer(mock_bt)
+        peer.target_temp_step = peer_step
+        peer.commanded_setpoint = peer_write
+        mock_bt.real_trvs[ENTITY_ID].target_temp_step = 1.0
+
+        await _report_setpoint(mock_bt, {"temperature": 22.0}, {"temperature": 25.0})
+
+        assert mock_bt.heat_target_temperature == expected_target
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
         "peer_state",
         [
             pytest.param("confirms", id="peer_confirms_the_new_setpoint"),
@@ -3287,6 +3377,55 @@ class TestTargetTempAdoption:
 
         assert mock_bt.cool_target_temperature == 25.0
         assert mock_bt.heat_target_temperature == 19.0
+
+    @pytest.mark.asyncio
+    async def test_a_cooling_turn_drops_the_superseded_setpoints(self, mock_bt):
+        """A turn adopted as the cooling target ends the echo of earlier setpoints.
+
+        A later turn back to a setpoint a confirmation replaced is then a
+        press, as it is after a heating turn.
+        """
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        trv.commanded_setpoint = 25.0
+        trv.remember_setpoint_written(26.0)
+        trv.remember_setpoint_written(25.0)
+        trv.remember_setpoint_confirmed(
+            25.0, trv.last_setpoint_write_id, superseded_until=60.0
+        )
+        assert trv.superseded_setpoint_values(0.0) == [26.0]
+        mock_bt.cooler_entity_id = "climate.cooler"
+        mock_bt._clamp_inbound_cool_target = lambda value: value
+        mock_bt.cool_min_temperature = 16.0
+        mock_bt.cool_max_temperature = 35.0
+        mock_bt.cool_target_temperature = 25.0
+        mock_bt.heat_target_temperature = 19.0
+        mock_bt.bt_hvac_mode = HVACMode.HEAT_COOL
+        trv.hvac_mode = HVACMode.COOL
+        old_state = _make_state(
+            state_str="cool",
+            attributes={"temperature": 25.0, "current_temperature": 24.0},
+        )
+        new_state = _make_state(
+            state_str="cool",
+            attributes={"temperature": 27.0, "current_temperature": 24.0},
+        )
+        mock_bt.hass.states.get.return_value = new_state
+        event = _make_event(mock_bt, new_state=new_state, old_state=old_state)
+
+        with (
+            patch(
+                "custom_components.better_thermostat.events.trv.convert_inbound_states",
+                return_value=HVACMode.COOL,
+            ),
+            patch(
+                "custom_components.better_thermostat.events.trv.cooling_owns_dual_role_report",
+                return_value=True,
+            ),
+        ):
+            await trigger_trv_change(mock_bt, event, mode_settled=True)
+
+        assert mock_bt.cool_target_temperature == 27.0
+        assert trv.superseded_setpoint_values(0.0) == []
 
     @pytest.mark.asyncio
     async def test_setpoint_blocked_when_off(self, mock_bt):

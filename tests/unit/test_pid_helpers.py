@@ -1,4 +1,4 @@
-"""Tests for the shared PID-key helpers and the loop and bucket entries."""
+"""Tests for the shared PID-key helpers and the loop entry."""
 
 from types import SimpleNamespace
 
@@ -6,17 +6,15 @@ import pytest
 
 from custom_components.better_thermostat.climate import BetterThermostat
 from custom_components.better_thermostat.utils.calibration.pid import (
-    DEFAULT_PID_AUTO_TUNE,
     DEFAULT_PID_KD,
     DEFAULT_PID_KI,
     DEFAULT_PID_KP,
     PIDParams,
     PIDState,
-    effective_pid_gain,
-    freeze_pid_gains,
-    pid_auto_tune,
+    pid_bucket_prefix,
     pid_cycle_params,
     pid_cycle_state,
+    pid_gain_in_use,
     pid_loop_state,
     resolve_unique_id,
     settle_pid_cycle,
@@ -61,7 +59,7 @@ class TestLoopState:
         """A store with bucket entries only continues from the latest one.
 
         Its integral and output carry over, so the first cycle does not
-        restart the integrator; its learned gains stay on the bucket.
+        restart the integrator; gains no one set by hand are dropped.
         """
         states = {
             f"{_LOOP}:t20.0": PIDState(pid_integral=10.0, pid_last_time=100.0),
@@ -76,30 +74,39 @@ class TestLoopState:
         assert loop.pid_integral == 40.0
         assert loop.last_percent == 55.0
         assert loop.pid_kp is None
-        assert loop.auto_tune is None
+        assert loop.auto_tune is False
         assert _LOOP not in states
 
-    def test_adopts_auto_tune_on_and_leaves_the_learned_gains(self):
-        """With auto-tuning on the learned gains stay on their buckets."""
+    @pytest.mark.parametrize("flag", [True, None])
+    def test_drops_the_gains_auto_tuning_learned(self, flag):
+        """A bucket with auto-tuning on, or no flag, carries learned gains.
+
+        They are dropped and the defaults apply; the integral carries over.
+        """
         states = {
             f"{_LOOP}:t21.0": PIDState(
-                auto_tune=True, pid_kp=80.0, pid_integral=12.0, pid_last_time=900.0
+                auto_tune=flag,
+                pid_kp=180.0,
+                pid_ki=0.001,
+                pid_kd=9000.0,
+                pid_integral=12.0,
+                pid_last_time=900.0,
             )
         }
 
         loop = pid_loop_state(states, _LOOP)
 
-        assert loop.auto_tune is True
-        assert loop.pid_kp is None
+        assert (loop.pid_kp, loop.pid_ki, loop.pid_kd) == (None, None, None)
+        assert loop.auto_tune is False
         assert loop.pid_integral == 12.0
+        assert pid_gain_in_use(loop, "kp") == DEFAULT_PID_KP
 
-    def test_adopts_auto_tune_off_and_its_gains(self):
-        """The switch flag on the buckets moves to the loop entry.
+    def test_carries_the_gains_set_by_hand_over(self):
+        """A bucket whose auto-tuning flag is off holds gains set by hand.
 
-        With auto-tuning off the gains of a bucket that holds the flag
-        become the gains set by hand, so every bucket runs with them. A
-        bucket created after the switch went off ran with the defaults and
-        is not where they come from; the integral still continues from it.
+        They become the gains of the loop entry. A bucket without the flag
+        ran with the defaults and is not where they come from; the integral
+        still continues from it.
         """
         states = {
             f"{_LOOP}:t21.0": PIDState(
@@ -116,11 +123,10 @@ class TestLoopState:
 
         loop = pid_loop_state(states, _LOOP)
 
-        assert loop.auto_tune is False
         assert (loop.pid_kp, loop.pid_ki, loop.pid_kd) == (150.0, 0.02, 900.0)
+        assert loop.auto_tune is False
         assert loop.pid_integral == 33.0
-        assert pid_auto_tune(loop, PIDState()) is False
-        assert effective_pid_gain(loop, states[f"{_LOOP}:t19.0"], "kp") == 150.0
+        assert pid_gain_in_use(loop, "kp") == 150.0
 
     def test_continues_from_the_current_target_over_a_later_stamp(self):
         """The bucket of the current target is where the controller ran last.
@@ -139,7 +145,7 @@ class TestLoopState:
         assert loop.pid_integral == 40.0
 
     def test_takes_the_hand_set_gains_from_the_current_target(self):
-        """With auto-tuning off the gains come from the current target too."""
+        """The gains set by hand come from the current target too."""
         states = {
             f"{_LOOP}:t19.0": PIDState(
                 auto_tune=False, pid_kp=90.0, pid_last_time=900_000.0
@@ -165,118 +171,77 @@ class TestLoopState:
         assert loop.pid_integral == 10.0
 
 
-class TestFreezeGains:
-    """Turning auto-tuning off keeps the gains in use at the current target."""
+class TestBucketPrefix:
+    """pid_bucket_prefix names a TRV's bucket entries and no other TRV's."""
 
-    def test_the_learned_gain_beats_an_older_hand_set_one(self):
-        """A hand-set start value does not return once auto-tuning stops."""
-        loop = PIDState(auto_tune=True, pid_kp=100.0)
-        bucket = PIDState(pid_kp=72.0)
-
-        freeze_pid_gains(loop, bucket)
-
-        assert loop.auto_tune is False
-        assert (loop.pid_kp, loop.pid_ki, loop.pid_kd) == (
-            72.0,
-            DEFAULT_PID_KI,
-            DEFAULT_PID_KD,
-        )
-        assert effective_pid_gain(loop, bucket, "kp") == 72.0
-        assert effective_pid_gain(loop, PIDState(pid_kp=45.0), "kp") == 72.0
-        assert effective_pid_gain(loop, None, "kp") == 72.0
-
-    def test_with_auto_tune_already_off_nothing_moves(self):
-        """A second turn-off keeps the gains set by hand."""
-        loop = PIDState(auto_tune=False, pid_kp=150.0)
-
-        freeze_pid_gains(loop, PIDState(pid_kp=72.0))
-
-        assert loop.pid_kp == 150.0
-        assert loop.pid_ki is None
+    def test_matches_the_buckets_of_the_trv_only(self):
+        """The loop key itself and a TRV whose id extends it do not match."""
+        prefix = pid_bucket_prefix(_LOOP)
+        assert f"{_LOOP}:t21.0".startswith(prefix)
+        assert not _LOOP.startswith(prefix)
+        assert not "uid:climate.trv2:t21.0".startswith(prefix)
 
 
-class TestEffectiveGains:
-    """The gain in use depends on auto-tuning and where a value is set."""
+class TestGainsInUse:
+    """The gain in use is the one set by hand, else the default."""
 
     def test_defaults_without_any_value(self):
         """Nothing stored: the defaults apply."""
-        assert effective_pid_gain(None, None, "kp") == DEFAULT_PID_KP
-        assert pid_auto_tune(None, None) is DEFAULT_PID_AUTO_TUNE
+        assert pid_gain_in_use(None, "kp") == DEFAULT_PID_KP
+        assert pid_gain_in_use(PIDState(), "ki") == DEFAULT_PID_KI
+        assert pid_gain_in_use(PIDState(), "kd") == DEFAULT_PID_KD
 
-    def test_auto_tune_off_puts_the_hand_set_gain_first(self):
-        """With auto-tuning off a hand-set gain beats a learned one."""
-        loop = PIDState(auto_tune=False, pid_kp=150.0)
-        assert effective_pid_gain(loop, PIDState(pid_kp=45.0), "kp") == 150.0
-        assert effective_pid_gain(loop, PIDState(), "ki") == 0.01
+    def test_a_gain_set_by_hand_applies(self):
+        """A gain set by hand, zero included, replaces the default."""
+        loop = PIDState(pid_kp=150.0, pid_kd=0.0)
+        assert pid_gain_in_use(loop, "kp") == 150.0
+        assert pid_gain_in_use(loop, "kd") == 0.0
+        assert pid_gain_in_use(loop, "ki") == DEFAULT_PID_KI
 
-    def test_auto_tune_on_puts_the_learned_gain_first(self):
-        """With auto-tuning on a learned gain wins; a hand-set gain seeds."""
-        loop = PIDState(auto_tune=True, pid_kp=150.0)
-        assert effective_pid_gain(loop, PIDState(pid_kp=45.0), "kp") == 45.0
-        assert effective_pid_gain(loop, PIDState(), "kp") == 150.0
-
-    def test_the_loop_flag_beats_the_bucket_flag(self):
-        """A bucket's own flag counts only while the loop entry has none."""
-        assert pid_auto_tune(PIDState(auto_tune=True), PIDState(auto_tune=False))
-        assert not pid_auto_tune(PIDState(), PIDState(auto_tune=False))
+    def test_the_cycle_runs_with_the_gains_in_use(self):
+        """pid_cycle_params carries the gains in use."""
+        params = pid_cycle_params(PIDState(pid_kp=150.0))
+        assert (params.kp, params.ki, params.kd) == (
+            150.0,
+            DEFAULT_PID_KI,
+            DEFAULT_PID_KD,
+        )
 
 
 class TestCycleSplit:
-    """A cycle runs on the loop entry and splits back into both entries."""
+    """A cycle runs on the loop entry and settles back into it."""
 
-    def test_tuned_gains_go_to_the_bucket_and_the_loop_keeps_its_own(self):
-        """Auto-tuned gains land on the bucket, the rest on the loop entry."""
-        loop = PIDState(pid_integral=20.0, pid_kp=150.0, auto_tune=True)
-        bucket = PIDState()
-        params = pid_cycle_params(loop, bucket)
-        cycle = pid_cycle_state(loop, params, 21.0)
-        cycle.pid_integral = 25.0
-        cycle.pid_kp = 135.0
+    def test_the_cycle_state_carries_the_gains_in_use(self):
+        """The cycle state holds the gains it runs with; the loop is untouched."""
+        loop = PIDState(pid_integral=20.0, pid_kp=150.0)
+        params = pid_cycle_params(loop)
 
-        new_loop = settle_pid_cycle(loop, bucket, cycle, params)
+        cycle = pid_cycle_state(loop, params)
 
-        assert bucket.pid_kp == 135.0
-        assert new_loop.pid_kp == 150.0
-        assert new_loop.pid_integral == 25.0
-        assert new_loop.auto_tune is True
-
-    def test_a_new_target_bucket_starts_without_the_old_errors(self):
-        """Errors measured against the previous target do not carry over.
-
-        Auto-tuning would read the drop from a large error at the old
-        target to a small one at the new target as an overshoot.
-        """
-        loop = PIDState(
-            last_target_temperature=22.0,
-            last_abs_error=1.0,
-            previous_abs_error=1.0,
-            last_delta_sign=1,
-            last_tune_ts=500.0,
-            pid_integral=30.0,
+        assert (cycle.pid_kp, cycle.pid_ki, cycle.pid_kd) == (
+            150.0,
+            DEFAULT_PID_KI,
+            DEFAULT_PID_KD,
         )
+        assert cycle.pid_integral == 20.0
+        assert loop.pid_ki is None
 
-        cycle = pid_cycle_state(loop, PIDParams(), 21.0)
+    def test_settling_keeps_the_gains_set_by_hand(self):
+        """The loop entry takes what the cycle moved and keeps its own gains.
 
-        assert cycle.last_abs_error is None
-        assert cycle.previous_abs_error is None
-        assert cycle.last_delta_sign is None
-        assert cycle.last_tune_ts == 500.0
-        assert cycle.pid_integral == 30.0
-        assert loop.last_abs_error == 1.0
+        A gain the cycle ran with at its default stays unset, so a later
+        change of the default reaches the TRV.
+        """
+        loop = PIDState(pid_integral=20.0, pid_kp=150.0, auto_tune=True)
+        cycle = pid_cycle_state(loop, PIDParams(kp=150.0))
+        cycle.pid_integral = 25.0
+        cycle.last_percent = 40.0
 
-    def test_a_target_in_the_same_bucket_keeps_the_errors(self):
-        """Within one bucket the errors stay for auto-tuning to compare."""
-        loop = PIDState(last_target_temperature=21.1, last_abs_error=0.4)
+        new_loop = settle_pid_cycle(loop, cycle)
 
-        assert pid_cycle_state(loop, PIDParams(), 20.9).last_abs_error == 0.4
-
-    def test_without_auto_tune_the_bucket_is_left_alone(self):
-        """Auto-tuning off: the learned gains on the bucket stay unchanged."""
-        loop = PIDState(auto_tune=False, pid_kp=150.0)
-        bucket = PIDState(pid_kp=45.0)
-        params = pid_cycle_params(loop, bucket)
-        assert params.kp == 150.0
-
-        settle_pid_cycle(loop, bucket, pid_cycle_state(loop, params, 21.0), params)
-
-        assert bucket.pid_kp == 45.0
+        assert new_loop.pid_kp == 150.0
+        assert new_loop.pid_ki is None
+        assert new_loop.pid_kd is None
+        assert new_loop.pid_integral == 25.0
+        assert new_loop.last_percent == 40.0
+        assert new_loop.auto_tune is False

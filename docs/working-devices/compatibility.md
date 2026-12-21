@@ -198,4 +198,4 @@ When using a `weather.*` entity for [Summer mode](/deep-explanations/summer-mode
 
 ### 8. Learning algorithms improve over days, not minutes
 
-`(AI) Time Based` and `(AI) MPC v2` (`Auto`) learn across complete heating and cooling cycles. `PID Auto Tune` adjusts the gains at most every 5 minutes, and only when one of its tuning conditions holds. `PID Controller` and `MPC Predictive` are in Beta (`MPC Predictive` causes higher valve wear and can over-react in multi-TRV rooms), and `(AI) MPC v2` is experimental for direct-valve TRVs ([Calibration types & algorithms](/calibration_algorithms/)).
+`(AI) Time Based` learns across complete heating and cooling cycles, and `(AI) MPC v2` settles its disturbance estimate within hours. `PID Controller` and `MPC Predictive` are in Beta (`MPC Predictive` causes higher valve wear and can over-react in multi-TRV rooms), and `(AI) MPC v2` is experimental for direct-valve TRVs ([Calibration types & algorithms](/calibration_algorithms/)).

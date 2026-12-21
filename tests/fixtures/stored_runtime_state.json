@@ -142,6 +142,11 @@
           0.4,
           0.6
         ],
+        "u_times": [
+          85500.0,
+          85800.0,
+          86100.0
+        ],
         "rg_v_C": 21.0
       }
     },
@@ -151,26 +156,6 @@
       "created_ts": 0.0,
       "outdoor_fallback_logged": false,
       "snapshot": {}
-    }
-  },
-  "mpc_v2_reid": {
-    "bt:full": {
-      "tau_room_min": 480.0,
-      "gain_heater": 0.055,
-      "fitted_ts": 1700000011.0,
-      "n_segments": 9,
-      "rmse_prior_K": 0.31,
-      "rmse_fit_K": 0.12,
-      "flow_temperature": 40.0
-    },
-    "bt:defaults": {
-      "tau_room_min": 0.0,
-      "gain_heater": 0.0,
-      "fitted_ts": 0.0,
-      "n_segments": 0,
-      "rmse_prior_K": 0.0,
-      "rmse_fit_K": 0.0,
-      "flow_temperature": 65.0
     }
   },
   "pid": {
@@ -183,8 +168,8 @@
       "pid_ki": 0.012,
       "pid_kd": 1800.0,
       "auto_tune": true,
-      "last_tune_ts": 1700000013.0,
-      "last_delta_sign": -1,
+      "last_tune_ts": 0.0,
+      "last_delta_sign": null,
       "last_error_sign": 1,
       "previous_abs_error": 0.8,
       "last_abs_error": 0.6,

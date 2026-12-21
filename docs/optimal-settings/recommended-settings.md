@@ -31,7 +31,7 @@ Home Assistant's config form starts three sliders at conservative neutral values
 
 - **`Calibration type`:** **`Direct Valve Based`**
 - **`Calibration mode`:** **`(AI) MPC v2 (QP + Kalman, experimental)`** *(or **`TPI Controller`**)*
-- **`MPC v2 room size`:** **`Auto`** *(learns the room model; `Small` / `Medium` / `Large` fix the model for that room size and do not learn it)*
+- **`MPC v2 room size`:** **`Auto`** *(the `Medium` room model; pick `Large` for underfloor heating)*
 - **`Tolerance`:** **`0.2–0.3 °C`**
 - **Tip:** If the radiator is oversized for a small room (like a guest WC or small study), set **`number.<trv>_valve_max_opening`** to **`60–75 %`** on the device page so it warms gently instead of blasting full flow.
 
@@ -39,7 +39,7 @@ Home Assistant's config form starts three sliders at conservative neutral values
 
 - **Setup:** Select **all** TRVs of that room inside **one** Better Thermostat entry (never create two Better Thermostats for one open room).
 - **`Calibration type`:** `Direct Valve Based` (if supported) or `Target Temperature Based` / `Offset Based`
-- **`Calibration mode`:** **`TPI Controller`** *(steadiest multi-radiator behavior; avoids two valves chasing each other)*
+- **`Calibration mode`:** as in Profile A or B for the TRVs' type. Every TRV of the group gets the same command, so a mode keeps about its single-radiator behavior.
 - **`Tolerance`:** **`0.3 °C`**
 - **Tip:** If one radiator sits right next to the dining table and gets uncomfortably hot faster than the second radiator across the room, cap that radiator's **`Valve Max Opening`** slider (e.g. `70 %`, `Direct Valve Based` only) ([Virtual hydraulic balancing](/deep-explanations/hydraulic-balance/)).
 
@@ -54,5 +54,5 @@ Home Assistant's config form starts three sliders at conservative neutral values
 ## Golden habits for clean control
 
 1. **Sensor placement beats every algorithm tweak:** Mount your room thermometer `1.2–1.5 m` high on an interior wall or shelf—away from direct sun, drafts, TVs, and radiators ([5-minute quickstart](/setup/getting-started/)).
-2. **Give changes 24–48 hours:** Room thermodynamics move slowly, and `(AI) Time Based` and `MPC v2` refine behavior across full heating and cooling cycles, while `PID Auto Tune` adjusts its gains at most every 5 minutes until the room settles. Although learned parameters remain stored when you switch modes, changing algorithms interrupts the active control loop while the newly selected controller still needs a 24–48 hour settling period.
+2. **Give changes 24–48 hours:** Room thermodynamics move slowly, and `(AI) Time Based` and `MPC v2` refine behavior across full heating and cooling cycles. Although learned parameters remain stored when you switch modes, changing algorithms interrupts the active control loop while the newly selected controller still needs a 24–48 hour settling period.
 3. **Protect learned values from unusual heat events:** If you light a wood stove/fireplace or your heat pump pauses radiator heating for hot tap water, flip on the **`Pause Learning`** switch automatically via our ready-made [Automation Blueprints](/setup/automation-blueprints/).

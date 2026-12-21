@@ -31,11 +31,7 @@ from .core.target_change import ChangeCause, ModeChange, TargetChange
 from .core.trv_status import TrvStatus
 from .entity import CYCLE_DONE_SIGNAL, remove_unclaimed_registry_entries
 from .number import BetterThermostatPIDNumber, BetterThermostatPresetNumber
-from .switch import (
-    BetterThermostatChildLockSwitch,
-    BetterThermostatPIDAutoTuneSwitch,
-    BetterThermostatReleaseTrvSwitch,
-)
+from .switch import BetterThermostatChildLockSwitch, BetterThermostatReleaseTrvSwitch
 from .tracked_entities import (
     PidNumberRef,
     PresetNumberRef,
@@ -466,8 +462,8 @@ async def _cleanup_unused_number_entities(
     # Cleanup unused PID number entities
     await _cleanup_pid_number_entities(hass, entity_registry, tracked, bt_climate)
 
-    # Cleanup unused switch entities (PID Auto-Tune switches)
-    await _cleanup_pid_switch_entities(hass, entity_registry, tracked, bt_climate)
+    # Cleanup the switch entities of removed TRVs
+    await _cleanup_trv_switch_entities(hass, entity_registry, tracked, bt_climate)
 
 
 async def _cleanup_preset_number_entities(
@@ -580,25 +576,21 @@ async def _cleanup_pid_number_entities(
         )
 
 
-async def _cleanup_pid_switch_entities(
+async def _cleanup_trv_switch_entities(
     hass: HomeAssistant,
     entity_registry: EntityRegistry,
     tracked: TrackedEntities,
     bt_climate: BetterThermostat,
 ) -> None:
-    """Remove the per-TRV switch entities of TRVs that changed or were removed."""
+    """Remove the per-TRV switch entities of TRVs that were removed."""
     tracked_switches = tracked.switches
-    current_pid_trvs = _get_pid_trvs(bt_climate)
 
     # Find switch entities to remove using stored metadata
     entities_to_remove = []
     for switch_unique_id, ref in tracked_switches.items():
         should_remove = False
 
-        if ref.kind is SwitchKind.PID_AUTO_TUNE:
-            if ref.trv not in current_pid_trvs:
-                should_remove = True
-        elif ref.kind in (SwitchKind.CHILD_LOCK, SwitchKind.RELEASE_TRV):
+        if ref.kind in (SwitchKind.CHILD_LOCK, SwitchKind.RELEASE_TRV):
             # Remove the switches of TRVs that no longer exist
             if not bt_climate.real_trvs or ref.trv not in bt_climate.real_trvs:
                 should_remove = True
@@ -632,13 +624,6 @@ async def _cleanup_pid_switch_entities(
                 )
 
     # Merge new entries without wiping failed removals
-    # Add PID Auto-Tune switches for current PID TRVs
-    for trv_entity_id in current_pid_trvs:
-        uid = BetterThermostatPIDAutoTuneSwitch.build_unique_id(
-            bt_climate.unique_id, trv_entity_id
-        )
-        tracked_switches[uid] = SwitchRef(trv_entity_id, SwitchKind.PID_AUTO_TUNE)
-
     # Add the Child Lock and Release switches (always present for all TRVs)
     if bt_climate.real_trvs:
         for trv_entity_id in bt_climate.real_trvs:

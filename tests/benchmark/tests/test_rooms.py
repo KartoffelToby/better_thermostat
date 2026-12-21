@@ -10,6 +10,7 @@ import pytest
 
 from tests.benchmark import runner
 from tests.benchmark.actuator import ActuatorProfile
+from tests.benchmark.edge_cases import EdgeCase
 from tests.benchmark.plant import PROFILE_MEASURED_P50, holding_state
 from tests.benchmark.rooms import (
     EXCLUDED,
@@ -228,6 +229,7 @@ def _cells(rooms: str, seeds: int) -> dict[str, set[runner._Cell]]:
             "learned_sensor": False,
             "rooms": rooms,
             "multi_trv": True,
+            "edge_case": EdgeCase(),
         },
     )()
     blocks = runner._blocks(args, list(ALL_SCENARIOS))

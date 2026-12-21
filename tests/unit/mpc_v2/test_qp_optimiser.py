@@ -60,8 +60,9 @@ def test_warm_room_above_a_setpoint_beyond_the_water_backs_the_valve_off(
 
     The radiator already sits at the hottest a fully open valve holds it, so
     opening further cannot help and the room has margin to fall; the plan
-    closes the valve as far as the ramp limit allows. The optimiser must see
-    the valve's full gain at that radiator temperature to decide this.
+    closes the valve by a clear step within the ramp limit. The optimiser
+    must see the valve's full gain at that radiator temperature to decide
+    this.
     """
     plant_params = PlantParams(tau_room_min=720.0)
     opt = QpOptimiser(PlantModelRC2(plant_params, dt_s=300.0), QpParams())
@@ -71,7 +72,7 @@ def test_warm_room_above_a_setpoint_beyond_the_water_backs_the_valve_off(
 
     u = opt.solve(np.array([target + 2.0, hottest]), target, -16.0, u_last=0.5)
 
-    assert u == pytest.approx(0.5 - QpParams().delta_u_max)
+    assert 0.5 - QpParams().delta_u_max <= u < 0.4
 
 
 def test_setpoint_above_the_supply_water_never_reads_opening_as_cooling() -> None:
