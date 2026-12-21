@@ -341,7 +341,7 @@ def test_single_trv_passes_the_group_valve_through() -> None:
 
 
 def test_hvac_off_returns_none() -> None:
-    """HVAC OFF must short-circuit before constructing a controller."""
+    """HVAC OFF commands nothing."""
     real_trvs = {
         "climate.x": _make_trv(
             "climate.x", current_temperature=19.0, supports_valve=True
@@ -354,6 +354,26 @@ def test_hvac_off_returns_none() -> None:
     assert out is None
     assert supports is False
     assert real_trvs["climate.x"].calibration_balance is None
+
+
+def test_hvac_off_pauses_the_controller_with_the_valve_closed() -> None:
+    """A room switched off pauses the controller as an open window does."""
+    real_trvs = {
+        "climate.x": _make_trv(
+            "climate.x", current_temperature=19.0, supports_valve=True
+        )
+    }
+    bt = _make_bt(real_trvs=real_trvs)
+    out, _ = _compute_mpc_v2_balance(bt, "climate.x")
+    assert out is not None and out.valve_percent > 0
+    bt.bt_hvac_mode = HVACMode.OFF
+
+    _compute_mpc_v2_balance(bt, "climate.x")
+
+    (live,) = bt.state_mgr._mpc_v2_live.values()
+    assert live.controller is not None
+    assert live.controller.paused
+    assert live.controller._u_history[-1] == 0.0
 
 
 def test_daqp_absence_uses_portable_solver(monkeypatch) -> None:

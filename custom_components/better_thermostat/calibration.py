@@ -572,10 +572,6 @@ def _compute_mpc_v2_balance(
 
     mpc_room_temperature = effective_room_temperature(self)
 
-    if self.bt_hvac_mode == HVACMode.OFF:
-        trv_state.calibration_balance = None
-        return None, False
-
     state_mgr = self.state_mgr
 
     is_multi_trv = len(self.real_trvs) > 1
@@ -637,7 +633,11 @@ def _compute_mpc_v2_balance(
                     room_temperature=mpc_room_temperature,
                     trv_temperature=trv_state.current_temperature,
                     window_open=self.contact_open,
-                    heating_allowed=self.call_for_heat,
+                    # A room switched off pauses the controller as a window
+                    # does: the TRVs are off and the valve is closed.
+                    heating_allowed=(
+                        self.call_for_heat and self.bt_hvac_mode != HVACMode.OFF
+                    ),
                     bt_name=self.device_name,
                     entity_id=entity_id,
                     outdoor_temperature=outdoor_temperature,

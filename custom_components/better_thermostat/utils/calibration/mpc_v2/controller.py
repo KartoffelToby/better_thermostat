@@ -487,17 +487,14 @@ class MpcV2Controller:
         The valve is closed while the controller is paused. The first skipped
         cycle at ``t_s`` records that closed valve as the command in force
         from then on, so the observer, which reads the input at the radiator
-        from the commands sent, sees the radiator cool down across the pause.
+        from the commands sent, sees the radiator cool down across the pause,
+        and the first plan after it starts from a closed valve.
         """
-        if (
-            t_s is not None
-            and not self._paused
-            and self._u_times
-            and t_s > self._u_times[-1]
-            and self._u_history[-1] != 0.0
-        ):
-            self._u_history.append(0.0)
-            self._u_times.append(t_s)
+        if t_s is not None and not self._paused:
+            self._last_u = 0.0
+            if self._u_times and t_s > self._u_times[-1] and self._u_history[-1] != 0.0:
+                self._u_history.append(0.0)
+                self._u_times.append(t_s)
         self._paused = True
 
     def _report_band_for(

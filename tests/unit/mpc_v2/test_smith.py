@@ -288,9 +288,19 @@ def test_the_radiator_cools_across_a_pause() -> None:
         applied = out.valve_percent
     assert out.diagnostics.T_rad_hat > 30.0
     for _ in range(24):
-        cycle(19.0, window_open=True, applied=0.0)
+        cycle(19.0, window_open=True, applied=None)
 
-    out = cycle(20.5, window_open=False, applied=0.0)
+    out = cycle(20.5, window_open=False, applied=None)
 
     assert out is not None
     assert out.diagnostics.T_rad_hat < 25.0
+
+
+def test_the_first_plan_after_a_pause_starts_from_a_closed_valve() -> None:
+    controller = _controller(300.0)
+    _sent(controller, [(0.0, 0.3)])
+    controller._last_u = 0.3
+
+    controller.mark_paused(600.0)
+
+    assert controller._last_u == 0.0
