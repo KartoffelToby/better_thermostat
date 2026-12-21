@@ -1588,7 +1588,14 @@ async def _quick_trv_facts(flow: ConfigFlow, trv: _TrvDraft) -> TrvFacts:
 
 
 def _offers_off_mode(hass: HomeAssistant, entity_id: str) -> bool:
-    """Tell whether a TRV offers the off mode; a TRV without a state does not."""
+    """Tell whether a TRV offers the off mode; a TRV without a state does not.
+
+    A RAMSES RF zone offers it whatever its state reports: the adapter
+    switches the zone off with its own command.
+    """
+    registry_entry = er.async_get(hass).async_get(entity_id)
+    if registry_entry is not None and registry_entry.platform == "ramses_cc":
+        return True
     state = hass.states.get(entity_id)
     hvac_modes = (state.attributes.get("hvac_modes") or []) if state else []
     return device_offers_mode(hvac_modes, HVACMode.OFF)
