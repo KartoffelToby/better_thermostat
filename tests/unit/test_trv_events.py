@@ -3263,13 +3263,23 @@ class TestTargetTempAdoption:
         assert mock_bt.bt_hvac_mode == HVACMode.OFF
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "min_temp",
+        [
+            pytest.param(5.0, id="device_minimum"),
+            # 41 °F read half a published step inward, on a Fahrenheit system.
+            pytest.param((41.5 - 32.0) * 5.0 / 9.0, id="fahrenheit_inward"),
+            # A lowest_setpoint quirk raises the floor above the device's own.
+            pytest.param(5.5, id="raised_floor"),
+        ],
+    )
     async def test_settled_no_off_minimum_report_is_adopted_after_shifted_echo(
-        self, mock_bt
+        self, mock_bt, min_temp
     ):
         """A settled unlocked no-off minimum can be a physical knob turn."""
         trv = mock_bt.real_trvs[ENTITY_ID]
         trv.advanced["no_off_system_mode"] = True
-        trv.min_temp = 5.0
+        trv.min_temp = min_temp
         trv.commanded_setpoint = 10.0
         mock_bt.bt_min_temp = 8.0
         mock_bt.target_offset = 2.0
