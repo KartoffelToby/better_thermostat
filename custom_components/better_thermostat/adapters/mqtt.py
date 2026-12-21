@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 from typing import Final
 
+from ..model_fixes.model_quirks import engage_valve_control
 from ..utils.clock import wait_for_change
 from ..utils.helpers import device_released
 from .base import AdapterCapabilities
@@ -18,9 +19,9 @@ from .generic import (
     get_calibration_offset_step,
     get_max_calibration_offset,
     get_min_calibration_offset,
-    set_calibration_offset,
+    set_calibration_offset as generic_set_calibration_offset,
     set_hvac_mode as generic_set_hvac_mode,
-    set_temperature,
+    set_temperature as generic_set_temperature,
 )
 from .types import AdapterHost
 from .valve_entity import (
@@ -149,12 +150,33 @@ async def init(self: AdapterHost, entity_id: str) -> None:
 MODE_REPORT_TIMEOUT_SECONDS: Final = 3.0
 
 
+async def set_temperature(
+    self: AdapterHost, entity_id: str, temperature: float
+) -> None:
+    """Set the device target, except on a device driven by its valve alone."""
+    if self.real_trvs[entity_id].uses_valve_only_control:
+        return
+    await generic_set_temperature(self, entity_id, temperature)
+
+
+async def set_calibration_offset(
+    self: AdapterHost, entity_id: str, calibration_offset: float
+) -> bool:
+    """Write an offset, except to a device driven by its valve alone."""
+    if self.real_trvs[entity_id].uses_valve_only_control:
+        return False
+    return await generic_set_calibration_offset(self, entity_id, calibration_offset)
+
+
 async def set_hvac_mode(self: AdapterHost, entity_id: str, hvac_mode: str) -> None:
     """Set new target hvac mode and wait for the head to report it.
 
     The next command goes out once the head reports the mode, or after
-    ``MODE_REPORT_TIMEOUT_SECONDS`` when it does not.
+    ``MODE_REPORT_TIMEOUT_SECONDS`` when it does not. A device driven by its
+    valve alone gets no mode.
     """
+    if self.real_trvs[entity_id].uses_valve_only_control:
+        return
     await generic_set_hvac_mode(self, entity_id, hvac_mode)
     reported = self.hass.states.get(entity_id)
     if reported is not None and reported.state == hvac_mode:
@@ -168,5 +190,10 @@ async def set_hvac_mode(self: AdapterHost, entity_id: str, hvac_mode: str) -> No
 
 
 async def set_valve(self: AdapterHost, entity_id: str, valve: float) -> None:
-    """Set new target valve."""
+    """Write a valve position, to a device that follows it.
+
+    A device driven by its valve alone is switched to valve control first.
+    """
+    if self.real_trvs[entity_id].uses_valve_only_control:
+        await engage_valve_control(self, entity_id)
     await write_valve_percent(self, entity_id, valve)

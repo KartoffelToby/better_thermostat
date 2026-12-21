@@ -37,6 +37,7 @@ from custom_components.better_thermostat.model_fixes.types import (
     UnknownStateQuirk,
     ValveChannelQuirk,
     ValveKeepaliveQuirk,
+    ValveOnlyQuirk,
     ValveQuirk,
     ValveReadingsQuirk,
 )
@@ -60,6 +61,7 @@ PROTOCOLS = (
     UnknownStateQuirk,
     ValveChannelQuirk,
     ValveKeepaliveQuirk,
+    ValveOnlyQuirk,
     ValveQuirk,
     ValveReadingsQuirk,
 )

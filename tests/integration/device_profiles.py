@@ -126,6 +126,10 @@ class DeviceProfile:
     and unique id Home Assistant's Shelly integration gives it, with no value
     until one is written.
 
+    ``manual_mode_switch`` puts the switch a Shelly BLU TRV has under
+    Zigbee2MQTT onto the device. It starts off, and a mode written to the
+    climate entity switches it off again.
+
     ``danfoss_ally_external_sensor`` puts the number a Danfoss Ally regulates
     on when it is given the room temperature onto the device, as ZHA registers
     it: an entity id after its translation key ``external_temperature_sensor``,
@@ -198,6 +202,7 @@ class DeviceProfile:
     valve_unique_id: str | None = None
     blu_trv_external_temperature: bool = False
     danfoss_ally_external_sensor: bool = False
+    manual_mode_switch: bool = False
     copies_setpoint_of: str | None = None
     rejects_hvac_mode_writes: bool = False
 
@@ -263,6 +268,11 @@ def blu_trv_external_temperature_id(profile: DeviceProfile) -> str:
 def danfoss_ally_external_sensor_id(profile: DeviceProfile) -> str:
     """Return the entity id of the Danfoss Ally external sensor input on this device."""
     return f"number.{profile.entity_id.split('.', 1)[1]}_external_temperature_sensor"
+
+
+def manual_mode_switch_id(profile: DeviceProfile) -> str:
+    """Return the entity id of the manual mode switch on this device."""
+    return f"switch.{profile.entity_id.split('.', 1)[1]}_manual_mode"
 
 
 def valve_number_id(profile: DeviceProfile) -> str:
@@ -605,6 +615,26 @@ SHELLY_BLU_VALVE_TRV = DeviceProfile(
     valve_unique_id="aabbccddeeff-blutrv:200-valve_position",
 )
 """A BLU TRV whose own thermostat is disabled, exposing its valve number."""
+
+SHELLY_BLU_Z2M_TRV = DeviceProfile(
+    name="shelly_blu_z2m_trv",
+    integration="mqtt",
+    calibration="direct_valve_based",
+    calibration_mode="heating_power_calibration",
+    has_device_registry_entry=True,
+    model="Thermostatic radiator valve",
+    model_id="SBTR-001AEU",
+    hvac_modes=(HVACMode.OFF, HVACMode.AUTO, HVACMode.HEAT),
+    min_temp=4.0,
+    target_temperature_step=0.1,
+    valve_channel=ValveChannel.NUMBER_ENTITY,
+    manual_mode_switch=True,
+)
+"""A BLU TRV paired directly to Zigbee2MQTT and driven through its valve.
+
+It follows its valve number only while its manual mode switch is on, and a
+mode written to it switches manual mode off.
+"""
 
 SHELLY_BLU_THERMOSTAT_TRV = DeviceProfile(
     name="shelly_blu_thermostat_trv",
@@ -951,6 +981,7 @@ SINGLE_ROLE_PROFILES = (
     VALVE_TRV,
     BOSCH_BTH_RA_VALVE_TRV,
     SHELLY_BLU_VALVE_TRV,
+    SHELLY_BLU_Z2M_TRV,
     SHELLY_BLU_THERMOSTAT_TRV,
     ZHA_DANFOSS_ALLY_TRV,
     RANGE_ONLY_HEAT_TRV,
@@ -965,6 +996,7 @@ GROUP_SCENARIOS = (GROUP_OF_THREE, MIXED_GRID_GROUP, VALVE_GROUP, SHARED_SETPOIN
 
 SHAPES_FROM_REPORTS: dict[str, DeviceProfile | RoleScenario | GroupScenario] = {
     "a BLU TRV controlled only through its valve number": SHELLY_BLU_VALVE_TRV,
+    "a BLU TRV that leaves manual mode on a mode command": SHELLY_BLU_Z2M_TRV,
     "a head that drops a valve demand it is not written again": (
         BOSCH_BTH_RA_VALVE_TRV
     ),

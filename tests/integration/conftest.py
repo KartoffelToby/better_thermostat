@@ -51,6 +51,7 @@ from homeassistant.components.number import (
     NumberMode,
 )
 from homeassistant.components.select import DOMAIN as SELECT_DOMAIN, SelectEntity
+from homeassistant.components.switch import DOMAIN as SWITCH_DOMAIN, SwitchEntity
 from homeassistant.config_entries import ConfigFlow
 from homeassistant.const import ATTR_TEMPERATURE, EVENT_CALL_SERVICE, UnitOfTemperature
 from homeassistant.core import Context, callback
@@ -80,6 +81,7 @@ from .device_profiles import (
     blu_trv_external_temperature_id,
     danfoss_ally_external_sensor_id,
     external_temperature_input_id,
+    manual_mode_switch_id,
     offset_number_id,
     published_precision,
     published_temperature,
@@ -286,6 +288,7 @@ class SimulatedClimate(ClimateEntity):
         self.valve_opening_degree: SimulatedValveDegree | None = None
         self.valve_closing_degree: SimulatedValveDegree | None = None
         self.sensor_selector: SimulatedSensorSelector | None = None
+        self.manual_mode_switch: SimulatedManualModeSwitch | None = None
         # The heads that take on this head's setpoint whenever it changes.
         self.setpoint_followers: list[SimulatedClimate] = []
         self.copied_setpoints: list[float | None] = []
@@ -416,6 +419,8 @@ class SimulatedClimate(ClimateEntity):
         self._attr_hvac_mode = hvac_mode
         if self.profile.mode_write_setpoint is not None:
             self._attr_native_target_temperature = self.profile.mode_write_setpoint
+        if self.manual_mode_switch is not None:
+            self.manual_mode_switch.report(is_on=False)
         self.async_write_ha_state()
 
 
@@ -592,6 +597,44 @@ class SimulatedValveDegree(_SimulatedNumber):
         self._attr_native_value = value
 
 
+class SimulatedManualModeSwitch(SwitchEntity):
+    """The switch that makes a Shelly BLU TRV follow its valve position.
+
+    Zigbee2MQTT discovers it without a translation key.
+    """
+
+    _attr_should_poll = False
+    _attr_name = "manual mode"
+
+    def __init__(self, profile: DeviceProfile):
+        """Attach the switch to the profile's device, switched off."""
+        self._attr_unique_id = f"{_object_id(profile.entity_id)}_manual_mode"
+        self._attr_device_info = DeviceInfo(
+            identifiers=_device_identifiers(profile),
+            model=profile.model,
+            model_id=profile.model_id,
+            sw_version=profile.sw_version,
+        )
+        self._attr_is_on = False
+        self.turn_on_calls = 0
+
+    def report(self, *, is_on: bool) -> None:
+        """Publish the state the device reports for the switch."""
+        self._attr_is_on = is_on
+        self.async_write_ha_state()
+
+    @override
+    async def async_turn_on(self, **kwargs) -> None:
+        """Apply and confirm switching manual mode on."""
+        self.turn_on_calls += 1
+        self.report(is_on=True)
+
+    @override
+    async def async_turn_off(self, **kwargs) -> None:
+        """Apply and confirm switching manual mode off."""
+        self.report(is_on=False)
+
+
 class SimulatedSensorSelector(SelectEntity):
     """The selector that decides which sensor a device regulates on.
 
@@ -701,6 +744,7 @@ async def build_devices(hass, *profiles: DeviceProfile) -> list[SimulatedClimate
         or p.external_temperature_input
         or p.blu_trv_external_temperature
         or p.danfoss_ally_external_sensor
+        or p.manual_mode_switch
         for p in profiles
     ):
         raise ValueError("a number channel needs has_device_registry_entry=True")
@@ -721,6 +765,7 @@ async def build_devices(hass, *profiles: DeviceProfile) -> list[SimulatedClimate
     entities: list[SimulatedClimate] = []
     numbers: list[_SimulatedNumber] = []
     selects: list[SimulatedSensorSelector] = []
+    switches: list[SimulatedManualModeSwitch] = []
     for profile in profiles:
         entity = SimulatedClimate(profile)
         # Pinned before adding: without it a device-backed entity is
@@ -765,6 +810,11 @@ async def build_devices(hass, *profiles: DeviceProfile) -> list[SimulatedClimate
             selector.entity_id = sensor_selector_id(profile)
             entity.sensor_selector = selector
             selects.append(selector)
+        if profile.manual_mode_switch:
+            manual_mode = SimulatedManualModeSwitch(profile)
+            manual_mode.entity_id = manual_mode_switch_id(profile)
+            entity.manual_mode_switch = manual_mode
+            switches.append(manual_mode)
         entities.append(entity)
 
     by_entity_id = {entity.entity_id: entity for entity in entities}
@@ -774,7 +824,7 @@ async def build_devices(hass, *profiles: DeviceProfile) -> list[SimulatedClimate
             by_entity_id[leader_id].setpoint_followers.append(entity)
 
     if with_device:
-        await _add_devices_from_config_entry(hass, entities, numbers, selects)
+        await _add_devices_from_config_entry(hass, entities, numbers, selects, switches)
     else:
         await _add_devices_from_yaml(hass, entities)
 
@@ -785,6 +835,8 @@ async def build_devices(hass, *profiles: DeviceProfile) -> list[SimulatedClimate
         assert hass.states.get(number.entity_id) is not None
     for select in selects:
         assert hass.states.get(select.entity_id) is not None
+    for switch in switches:
+        assert hass.states.get(switch.entity_id) is not None
     return entities
 
 
@@ -796,7 +848,9 @@ async def _add_devices_from_yaml(hass, entities) -> None:
     )
 
 
-async def _add_devices_from_config_entry(hass, entities, numbers, selects) -> None:
+async def _add_devices_from_config_entry(
+    hass, entities, numbers, selects, switches
+) -> None:
     """Add the entities through a config entry, so they get a device.
 
     Every line is load-bearing: without the mocked config flow platform the
@@ -807,6 +861,7 @@ async def _add_devices_from_config_entry(hass, entities, numbers, selects) -> No
         [CLIMATE_DOMAIN]
         + ([NUMBER_DOMAIN] if numbers else [])
         + ([SELECT_DOMAIN] if selects else [])
+        + ([SWITCH_DOMAIN] if switches else [])
     )
 
     async def async_setup_entry(hass, entry):
@@ -826,6 +881,10 @@ async def _add_devices_from_config_entry(hass, entities, numbers, selects) -> No
     if selects:
         setup_test_component_platform(
             hass, SELECT_DOMAIN, selects, from_config_entry=True
+        )
+    if switches:
+        setup_test_component_platform(
+            hass, SWITCH_DOMAIN, switches, from_config_entry=True
         )
     device_entry = MockConfigEntry(domain=DEVICE_INTEGRATION)
     device_entry.add_to_hass(hass)

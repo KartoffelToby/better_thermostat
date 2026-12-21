@@ -91,6 +91,7 @@ from custom_components.better_thermostat.model_fixes.model_quirks import (
     override_set_temperature,
     trv_report_is_unreadable,
     trv_state_unknown_as_available,
+    valve_control_released,
     valve_readings,
 )
 from custom_components.better_thermostat.model_fixes.types import (
@@ -1122,10 +1123,13 @@ def _valve_readback(self: BetterThermostat, trv: Trv, percent: int) -> ValveRead
     nothing. An entity without a usable range is not read. The write is
     held only when every entity it set reports its value: one entity that
     cannot be read leaves a write the others match unreadable, since the
-    device may never have taken that part of it.
+    device may never have taken that part of it. A device that has left
+    valve control follows no opening, whatever its valve entity reports.
     """
     if not trv.capabilities().supports_valve_write:
         return ValveReadback.UNREADABLE
+    if trv.uses_valve_only_control and valve_control_released(self, trv.entity_id):
+        return ValveReadback.DIVERGED
     verdict = ValveReadback.UNREADABLE
     every_entity_read = True
     for reading in _valve_readings(self, trv, percent):
