@@ -179,26 +179,10 @@ def test_no_unknown_keys(lang: str):
 
 @pytest.mark.parametrize("lang", LANGUAGES)
 def test_all_keys_translated(lang: str):
-    """Catalogs cover runtime keys except those awaiting translation."""
+    """Every catalog must cover every key of the English one."""
     english = _load(TRANSLATIONS / "en.json")
     translated = _load(TRANSLATIONS / f"{lang}.json")
-    # These errors and repair ship in English until translators add them.
-    # Other completeness checks still apply.
-    pending_translation = {
-        "config.error.valve_only_calibration_mode",
-        "options.error.valve_only_calibration_mode",
-        "issues.invalid_valve_calibration.title",
-        "issues.invalid_valve_calibration.description",
-        "config.error.ramses_requires_heating_zone",
-        "options.error.ramses_requires_heating_zone",
-        "exceptions.ramses_invalid_setpoint.message",
-        "exceptions.ramses_invalid_zone.message",
-        "exceptions.ramses_invalid_zone_bounds.message",
-        "exceptions.ramses_missing_zone_config.message",
-        "exceptions.ramses_service_unavailable.message",
-        "exceptions.ramses_unsupported_hvac_mode.message",
-    }
-    missing = sorted(english.keys() - translated.keys() - pending_translation)
+    missing = sorted(english.keys() - translated.keys())
     assert not missing, f"{lang}.json is missing keys: {missing}"
 
 

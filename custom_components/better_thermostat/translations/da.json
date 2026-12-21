@@ -129,7 +129,7 @@
           "child_lock": "Låser TRV'ens knapper, hvis den har en børnesikring; ændringer på selve TRV'en ignoreres.",
           "homematicip": "Sender kommandoer sjældnere, så HomematicIP-enheder holder sig inden for deres duty cycle.",
           "valve_maintenance": "Åbner og lukker ventilen en gang imellem, så den ikke sætter sig fast. Til TRV'er uden egen vedligeholdelse.",
-          "calibration": "Hvordan kalibreringen anvendes på TRV'en\n***Baseret på måltemperatur***: Anvend kalibreringen på måltemperaturen.\n***Baseret på forskydning***: Anvend kalibreringen på temperaturforskydningen. Tilbydes kun, når TRV'en har en skrivbar temperaturforskydning.\n***Direkte ventilstyring***: Indstil ventilåbningen direkte. Tilbydes kun, når TRV'en har en skrivbar ventilposition. Kalibreringstilstande, der ikke giver en ventilåbning, sender i stedet en måltemperatur.",
+          "calibration": "Hvordan kalibreringen anvendes på TRV'en\n***Baseret på måltemperatur***: Anvend kalibreringen på måltemperaturen.\n***Baseret på forskydning***: Anvend kalibreringen på temperaturforskydningen. Tilbydes kun, når TRV'en har en skrivbar temperaturforskydning.\n***Direkte ventilstyring***: Indstil ventilåbningen direkte. Tilbydes kun, når TRV'en har en skrivbar ventilposition, eller Better Thermostat har en ventilstyring til modellen. Kalibreringstilstande, der ikke giver en ventilåbning, sender i stedet en måltemperatur.",
           "calibration_mode": "Hvordan kalibreringen beregnes\n***AI tidsbaseret (standard)***: Lærer rummets varmeeffekt over tid og udleder kalibreringen af den.\n***Kun ekstern sensorforskydning***: Korrigerer TRV'ens interne sensor med din eksterne temperatursensor. Der kører ingen regulator ovenpå.\n***MPC forudsigende (beta)***: Forudsiger rumtemperaturen og beregner en ventilåbning ud fra den. Lærer rummets termiske adfærd.\n***(AI) MPC v2 (QP + Kalman, eksperimentel)***: Estimerer rummets tilstand med et Kalman-filter og beregner en ventilåbning med en modelprædiktiv regulator. Indstillingen MPC v2 rumstørrelse vælger rummodellen: et mellemstort rums (automatisk) eller en valgt rumstørrelses (lille, mellemstort, stort).\n***Aggressiv***: Hæver kalibreringen, mens rummet opvarmes, og springer toleranceforsinkelsen over, så TRV'en begynder at varme tidligere. Nyttigt, hvis dit rum varmes langsomt op.\n***TPI-regulator***: Beregner varmecyklussernes driftstid ud fra temperaturforskellen.\n***PID-regulator***: Beregner en ventilåbning ud fra temperaturafvigelsen med et proportional-, integral- og differentialled.\n***Ingen kalibrering***: Sender måltemperaturen uændret til TRV'en og foretager ingen korrektion.",
           "no_off_system_mode": "Med denne indstilling sender Better Thermostat TRV'en dens minimumstemperatur i stedet for 'slukket'. En TRV, der rapporterer sin minimumstemperatur, regnes som slukket: når alle rummets TRV'er er slukket, slukker rummet, og når en drejeknap skrues op, tænder det igen. Et drej, mens et vindue eller en dør er åben, tæller også; opvarmningen venter så, til alle vinduer og døre er lukket. En TRV uden 'slukket'-tilstand får sin minimumstemperatur også uden denne indstilling. Slå den til for en TRV, hvis 'slukket'-tilstand ikke virker, eller for en TRV uden 'slukket'-tilstand, hvis drejeknap skal tænde og slukke Better Thermostat.",
           "mpc_v2_plant_preset": "Bruges kun af kalibreringstilstanden MPC v2.\n***Automatisk***: Bruger rummodellen for et mellemstort rum og tilpasser sig varmetilskud og -tab, som modellen ikke dækker, f.eks. sol eller en åben dør. Den lærer ikke rummodellen ud fra rummets data.\n***Lille, mellemstort eller stort rum***: Starter fra en fast rummodel for den rumstørrelse.",
@@ -151,8 +151,10 @@
       "trv_not_found": "Home Assistant kender ikke {trv}. Vælg en termostat, der findes.",
       "trv_is_better_thermostat": "{trv} er en Better Thermostat. Vælg en rigtig termostat i stedet.",
       "trv_no_target_temperature": "{trv} accepterer ingen måltemperatur. Vælg en termostat, der gør.",
+      "ramses_requires_heating_zone": "RAMSES RF-entiteten {trv} er ikke en Evohome-varmezone. Evohome-systemcontrolleren og ventilationsentiteter kan ikke bruges som termostater. Vælg en climate-entitet for en enkelt varmezone.",
       "cooler_is_better_thermostat": "{cooler} er en Better Thermostat. Vælg en rigtig køleenhed i stedet.",
       "cooler_no_target_temperature": "{cooler} accepterer ingen måltemperatur. Vælg en køleenhed, der gør.",
+      "valve_only_calibration_mode": "Direkte ventilstyring på denne enhed kræver en regulator, der giver en ventilposition. Vælg AI tidsbaseret, MPC, MPC v2, PID eller TPI.",
       "bound_sensor_calibration_mode": "Denne termostat regulerer efter en temperatursensor, der er bundet til den (Matter Binding), og styrer selv rummet. Vælg Ingen kalibrering: enhver anden tilstand lægger en ekstra reguleringssløjfe oven på termostatens egen."
     },
     "abort": {
@@ -235,7 +237,7 @@
           "child_lock": "Låser TRV'ens knapper, hvis den har en børnesikring; ændringer på selve TRV'en ignoreres.",
           "homematicip": "Sender kommandoer sjældnere, så HomematicIP-enheder holder sig inden for deres duty cycle.",
           "valve_maintenance": "Åbner og lukker ventilen en gang imellem, så den ikke sætter sig fast. Til TRV'er uden egen vedligeholdelse.",
-          "calibration": "Hvordan kalibreringen anvendes på TRV'en\n***Baseret på måltemperatur***: Anvend kalibreringen på måltemperaturen.\n***Baseret på forskydning***: Anvend kalibreringen på temperaturforskydningen. Tilbydes kun, når TRV'en har en skrivbar temperaturforskydning.\n***Direkte ventilstyring***: Indstil ventilåbningen direkte. Tilbydes kun, når TRV'en har en skrivbar ventilposition. Kalibreringstilstande, der ikke giver en ventilåbning, sender i stedet en måltemperatur.",
+          "calibration": "Hvordan kalibreringen anvendes på TRV'en\n***Baseret på måltemperatur***: Anvend kalibreringen på måltemperaturen.\n***Baseret på forskydning***: Anvend kalibreringen på temperaturforskydningen. Tilbydes kun, når TRV'en har en skrivbar temperaturforskydning.\n***Direkte ventilstyring***: Indstil ventilåbningen direkte. Tilbydes kun, når TRV'en har en skrivbar ventilposition, eller Better Thermostat har en ventilstyring til modellen. Kalibreringstilstande, der ikke giver en ventilåbning, sender i stedet en måltemperatur.",
           "calibration_mode": "Hvordan kalibreringen beregnes\n***AI tidsbaseret (standard)***: Lærer rummets varmeeffekt over tid og udleder kalibreringen af den.\n***Kun ekstern sensorforskydning***: Korrigerer TRV'ens interne sensor med din eksterne temperatursensor. Der kører ingen regulator ovenpå.\n***MPC forudsigende (beta)***: Forudsiger rumtemperaturen og beregner en ventilåbning ud fra den. Lærer rummets termiske adfærd.\n***(AI) MPC v2 (QP + Kalman, eksperimentel)***: Estimerer rummets tilstand med et Kalman-filter og beregner en ventilåbning med en modelprædiktiv regulator. Indstillingen MPC v2 rumstørrelse vælger rummodellen: et mellemstort rums (automatisk) eller en valgt rumstørrelses (lille, mellemstort, stort).\n***Aggressiv***: Hæver kalibreringen, mens rummet opvarmes, og springer toleranceforsinkelsen over, så TRV'en begynder at varme tidligere. Nyttigt, hvis dit rum varmes langsomt op.\n***TPI-regulator***: Beregner varmecyklussernes driftstid ud fra temperaturforskellen.\n***PID-regulator***: Beregner en ventilåbning ud fra temperaturafvigelsen med et proportional-, integral- og differentialled.\n***Ingen kalibrering***: Sender måltemperaturen uændret til TRV'en og foretager ingen korrektion.",
           "no_off_system_mode": "Med denne indstilling sender Better Thermostat TRV'en dens minimumstemperatur i stedet for 'slukket'. En TRV, der rapporterer sin minimumstemperatur, regnes som slukket: når alle rummets TRV'er er slukket, slukker rummet, og når en drejeknap skrues op, tænder det igen. Et drej, mens et vindue eller en dør er åben, tæller også; opvarmningen venter så, til alle vinduer og døre er lukket. En TRV uden 'slukket'-tilstand får sin minimumstemperatur også uden denne indstilling. Slå den til for en TRV, hvis 'slukket'-tilstand ikke virker, eller for en TRV uden 'slukket'-tilstand, hvis drejeknap skal tænde og slukke Better Thermostat.",
           "mpc_v2_plant_preset": "Bruges kun af kalibreringstilstanden MPC v2.\n***Automatisk***: Bruger rummodellen for et mellemstort rum og tilpasser sig varmetilskud og -tab, som modellen ikke dækker, f.eks. sol eller en åben dør. Den lærer ikke rummodellen ud fra rummets data.\n***Lille, mellemstort eller stort rum***: Starter fra en fast rummodel for den rumstørrelse.",
@@ -251,19 +253,25 @@
       "trv_not_found": "Home Assistant kender ikke {trv}. Vælg en termostat, der findes.",
       "trv_is_better_thermostat": "{trv} er en Better Thermostat. Vælg en rigtig termostat i stedet.",
       "trv_no_target_temperature": "{trv} accepterer ingen måltemperatur. Vælg en termostat, der gør.",
+      "ramses_requires_heating_zone": "RAMSES RF-entiteten {trv} er ikke en Evohome-varmezone. Evohome-systemcontrolleren og ventilationsentiteter kan ikke bruges som termostater. Vælg en climate-entitet for en enkelt varmezone.",
       "cooler_is_better_thermostat": "{cooler} er en Better Thermostat. Vælg en rigtig køleenhed i stedet.",
       "cooler_no_target_temperature": "{cooler} accepterer ingen måltemperatur. Vælg en køleenhed, der gør.",
+      "valve_only_calibration_mode": "Direkte ventilstyring på denne enhed kræver en regulator, der giver en ventilposition. Vælg AI tidsbaseret, MPC, MPC v2, PID eller TPI.",
       "bound_sensor_calibration_mode": "Denne termostat regulerer efter en temperatursensor, der er bundet til den (Matter Binding), og styrer selv rummet. Vælg Ingen kalibrering: enhver anden tilstand lægger en ekstra reguleringssløjfe oven på termostatens egen."
     }
   },
   "issues": {
+    "invalid_valve_calibration": {
+      "title": "BT: {name} - inkompatibel ventilregulator",
+      "description": "Den gemte kalibreringstilstand ({mode}) kan ikke styre ventilen på {entity}. Better Thermostat anmoder om en lukket ventil og blokerer opvarmning for denne enhed, indtil konfigurationen er rettet. Ventilen kan kun lukkes, hvis enheden kan nås.\n\nÅbn Indstillinger → Enheder og tjenester → Better Thermostat → Konfigurer, og vælg AI tidsbaseret, MPC, MPC v2, PID eller TPI til Direkte ventilstyring. Den gemte algoritme ændres ikke automatisk."
+    },
     "missing_entity": {
       "title": "BT: {name} - relateret enhed mangler",
       "description": "Årsagen til dette er, at entiteten ({entity}) ikke er tilgængelig i din Home Assistant.\n\nHvis entiteten er blevet omdøbt eller enheden udskiftet, er dens entitets-ID ændret, og Better Thermostat leder stadig efter {entity}. Åbn indstillingerne for denne Better Thermostat (Indstillinger → Enheder og tjenester → Better Thermostat → Konfigurer) og vælg den nye entitet.\n\nDu kan rette op på dette ved at kontrollere, om enhedens batteri er fuld, eller tilslutte den til HA igen. Denne meddelelse forsvinder af sig selv, når entiteten er tilgængelig igen eller er fjernet fra indstillingerne for denne Better Thermostat."
     },
     "degraded_mode": {
       "title": "BT: {name} - sensorfejl: {sensors} kører i nedsat tilstand",
-      "description": "Better Thermostat kører i nedsat tilstand, fordi nogle sensorer ikke er tilgængelige: {sensors}\n\nTermostaten fortsætter med at regulere og nedtrappes gradvist:\n- Hvis rumtemperatursensoren ikke er tilgængelig, erstattes den af gennemsnittet af TRV'ernes interne temperaturer.\n- Hvis hverken rumsensoren eller nogen TRV-temperatur kan bruges, stopper termostaten med at justere og bevarer den sidst kommanderede tilstand; frostbeskyttelsen forbliver aktiv.\n- Hvis vinduessensoren ikke er tilgængelig, antages vinduet at være lukket, og opvarmningen fortsætter; en mistet sensor må ikke stoppe opvarmningen.\n- Hvis udendørs-/vejrsensorer ikke er tilgængelige, forbliver opvarmningen aktiveret.\n\nKontrollér, om de berørte enheder har batteri- eller forbindelsesproblemer. Denne meddelelse forsvinder af sig selv, når alle sensorer er tilgængelige igen."
+      "description": "Better Thermostat kører i nedsat tilstand, fordi nogle sensorer ikke er tilgængelige: {sensors}\n\nTermostaten fortsætter med at regulere og nedtrappes gradvist:\n- Hvis rumtemperatursensoren ikke er tilgængelig, erstattes den af gennemsnittet af TRV'ernes interne temperaturer.\n- Hvis hverken rumsensoren eller nogen TRV-temperatur kan bruges, stopper termostaten med at justere og bevarer den sidst kommanderede tilstand; frostbeskyttelsen forbliver aktiv. Enheder, der kun kan styres via ventilen, får i stedet en fast nødåbning på 25 %, fordi deres egen termostat ikke kan tage over. Det bevarer en begrænset opvarmning, men kan ikke garantere frostbeskyttelse. Enheden skal kunne nås, for at kommandoen lykkes. Boost tilsidesætter ikke denne åbning; slukket tilstand, åbne vinduer eller døre og en ugyldig kalibreringstilstand lukker stadig ventilen.\n- Hvis en kontaktsensor (vindue eller dør) ikke er tilgængelig, antages kontakten at være lukket, og opvarmningen fortsætter; en mistet sensor må ikke stoppe opvarmningen.\n- Hvis udendørs-/vejrsensorer ikke er tilgængelige, forbliver opvarmningen aktiveret.\n\nKontrollér, om de berørte enheder har batteri- eller forbindelsesproblemer. Denne meddelelse forsvinder af sig selv, når alle sensorer er tilgængelige igen."
     },
     "invalid_window_state": {
       "title": "BT: {name} - ugyldig vinduesensortilstand",
@@ -645,12 +653,12 @@
           "weather_forecast_missing": "genoptog opvarmning fordi vejrudsigten ikke er tilgængelig",
           "degraded_mode_entered": "gik i degraderet tilstand fordi nogle sensorer er utilgængelige",
           "degraded_mode_resolved": "forlod degraderet tilstand fordi alle sensorer er tilgængelige",
-          "door_open": "turned off because a door was opened",
-          "door_close": "resumed heating because a door was closed",
-          "target_changed": "changed the target temperature",
-          "cooling_target_changed": "changed the cooling target",
-          "mode_changed": "switched the mode",
-          "preset_changed": "changed the preset"
+          "door_open": "slukket fordi en dør blev åbnet",
+          "door_close": "genoptog opvarmning fordi en dør blev lukket",
+          "target_changed": "ændrede måltemperaturen",
+          "cooling_target_changed": "ændrede kølemålet",
+          "mode_changed": "skiftede tilstand",
+          "preset_changed": "ændrede forudindstillingen"
         }
       },
       "external_temp_ema": {
@@ -699,116 +707,116 @@
         "name": "PID-afvigelse"
       },
       "target_change": {
-        "name": "Last target change",
+        "name": "Seneste målændring",
         "state": {
-          "set_temperature": "Target set",
-          "set_hvac_mode": "Mode set",
-          "preset": "Preset",
-          "preset_temperature": "Preset temperature",
-          "trv": "Thermostat valve",
-          "cooler": "Cooler",
-          "range": "Device range",
+          "set_temperature": "Mål indstillet",
+          "set_hvac_mode": "Tilstand indstillet",
+          "preset": "Forudindstilling",
+          "preset_temperature": "Forudindstillet temperatur",
+          "trv": "Termostatventil",
+          "cooler": "Køleenhed",
+          "range": "Enhedens område",
           "other": "Better Thermostat"
         },
         "state_attributes": {
           "actor": {
-            "name": "Changed by",
+            "name": "Ændret af",
             "state": {
-              "user": "User",
-              "automation": "Automation",
-              "service": "Service call",
-              "device": "Device",
+              "user": "Bruger",
+              "automation": "Automatisering",
+              "service": "Tjenestekald",
+              "device": "Enhed",
               "better_thermostat": "Better Thermostat"
             }
           },
           "changed_at": {
-            "name": "Changed at"
+            "name": "Ændret"
           },
           "heat_target_before": {
-            "name": "Heating target before"
+            "name": "Varmemål før"
           },
           "heat_target_after": {
-            "name": "Heating target after"
+            "name": "Varmemål efter"
           },
           "cool_target_before": {
-            "name": "Cooling target before"
+            "name": "Kølemål før"
           },
           "cool_target_after": {
-            "name": "Cooling target after"
+            "name": "Kølemål efter"
           },
           "source_entity_id": {
-            "name": "Source device"
+            "name": "Kildeenhed"
           },
           "user_id": {
-            "name": "User ID"
+            "name": "Bruger-id"
           },
           "context_id": {
-            "name": "Context ID"
+            "name": "Kontekst-id"
           },
           "temperature_unit": {
-            "name": "Temperature unit"
+            "name": "Temperaturenhed"
           }
         }
       },
       "mode_change": {
-        "name": "Last mode change",
+        "name": "Seneste tilstandsændring",
         "state": {
-          "set_temperature": "Target set",
-          "set_hvac_mode": "Mode set",
-          "preset": "Preset",
-          "preset_temperature": "Preset temperature",
-          "trv": "Thermostat valve",
-          "cooler": "Cooler",
-          "range": "Device range",
+          "set_temperature": "Mål indstillet",
+          "set_hvac_mode": "Tilstand indstillet",
+          "preset": "Forudindstilling",
+          "preset_temperature": "Forudindstillet temperatur",
+          "trv": "Termostatventil",
+          "cooler": "Køleenhed",
+          "range": "Enhedens område",
           "other": "Better Thermostat"
         },
         "state_attributes": {
           "actor": {
-            "name": "Changed by",
+            "name": "Ændret af",
             "state": {
-              "user": "User",
-              "automation": "Automation",
-              "service": "Service call",
-              "device": "Device",
+              "user": "Bruger",
+              "automation": "Automatisering",
+              "service": "Tjenestekald",
+              "device": "Enhed",
               "better_thermostat": "Better Thermostat"
             }
           },
           "changed_at": {
-            "name": "Changed at"
+            "name": "Ændret"
           },
           "hvac_mode_before": {
-            "name": "Mode before"
+            "name": "Tilstand før"
           },
           "hvac_mode_after": {
-            "name": "Mode after"
+            "name": "Tilstand efter"
           },
           "preset_before": {
-            "name": "Preset before"
+            "name": "Forudindstilling før"
           },
           "preset_after": {
-            "name": "Preset after"
+            "name": "Forudindstilling efter"
           },
           "source_entity_id": {
-            "name": "Source device"
+            "name": "Kildeenhed"
           },
           "user_id": {
-            "name": "User ID"
+            "name": "Bruger-id"
           },
           "context_id": {
-            "name": "Context ID"
+            "name": "Kontekst-id"
           }
         }
       },
       "trv_status": {
-        "name": "TRV status",
+        "name": "TRV-status",
         "state": {
           "offline": "Offline",
-          "write_failing": "Writes failing",
-          "setpoint_not_applied": "Setpoint not applied",
-          "valve_refused": "Valve position refused",
-          "offset_at_limit": "Offset at limit",
-          "initializing": "Initializing",
-          "released": "Released",
+          "write_failing": "Skrivning mislykkes",
+          "setpoint_not_applied": "Måltemperatur ikke overtaget",
+          "valve_refused": "Ventilposition afvist",
+          "offset_at_limit": "Forskydning ved grænsen",
+          "initializing": "Initialiserer",
+          "released": "Frigivet",
           "ok": "OK"
         },
         "state_attributes": {
@@ -843,6 +851,24 @@
     }
   },
   "exceptions": {
+    "ramses_invalid_zone": {
+      "message": "{entity} er ikke en RAMSES RF-varmezone."
+    },
+    "ramses_missing_zone_config": {
+      "message": "RAMSES RF-zonen {entity} har ingen zonekonfiguration."
+    },
+    "ramses_invalid_zone_bounds": {
+      "message": "RAMSES RF-zonen {entity} har ugyldige temperaturgrænser."
+    },
+    "ramses_service_unavailable": {
+      "message": "RAMSES RF-handlingen set_zone_mode er ikke tilgængelig."
+    },
+    "ramses_unsupported_hvac_mode": {
+      "message": "RAMSES RF-zonen {entity} understøtter ikke HVAC-tilstanden {mode}."
+    },
+    "ramses_invalid_setpoint": {
+      "message": "RAMSES RF-zonen {entity} har den ugyldige måltemperatur {temperature}."
+    },
     "unsupported_hvac_mode": {
       "message": "{device_name} understøtter ikke HVAC-tilstanden {mode}. Understøttede tilstande: {modes}."
     },

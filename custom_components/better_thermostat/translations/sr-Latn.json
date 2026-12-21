@@ -151,6 +151,7 @@
       "trv_not_found": "Home Assistant ne prepoznaje {trv}. Izaberite postojeći termostat.",
       "trv_is_better_thermostat": "{trv} je Better Thermostat. Umesto njega izaberite stvarni termostat.",
       "trv_no_target_temperature": "{trv} ne prihvata ciljnu temperaturu. Izaberite termostat koji je podržava.",
+      "ramses_requires_heating_zone": "RAMSES RF entitet {trv} nije Evohome zona grejanja. Evohome sistemski kontroler i entiteti ventilacije ne mogu se koristiti kao termostati. Izaberite climate entitet pojedinačne zone grejanja.",
       "cooler_is_better_thermostat": "{cooler} je Better Thermostat. Umesto njega izaberite stvarni uređaj za hlađenje.",
       "cooler_no_target_temperature": "{cooler} ne prihvata ciljnu temperaturu. Izaberite uređaj za hlađenje koji je podržava.",
       "valve_only_calibration_mode": "Direktno upravljanje ventilom na ovom uređaju zahteva regulator koji izračunava položaj ventila. Izaberite AI vremenski zasnovano, MPC, MPC v2, PID ili TPI.",
@@ -252,6 +253,7 @@
       "trv_not_found": "Home Assistant ne prepoznaje {trv}. Izaberite postojeći termostat.",
       "trv_is_better_thermostat": "{trv} je Better Thermostat. Umesto njega izaberite stvarni termostat.",
       "trv_no_target_temperature": "{trv} ne prihvata ciljnu temperaturu. Izaberite termostat koji je podržava.",
+      "ramses_requires_heating_zone": "RAMSES RF entitet {trv} nije Evohome zona grejanja. Evohome sistemski kontroler i entiteti ventilacije ne mogu se koristiti kao termostati. Izaberite climate entitet pojedinačne zone grejanja.",
       "cooler_is_better_thermostat": "{cooler} je Better Thermostat. Umesto njega izaberite stvarni uređaj za hlađenje.",
       "cooler_no_target_temperature": "{cooler} ne prihvata ciljnu temperaturu. Izaberite uređaj za hlađenje koji je podržava.",
       "valve_only_calibration_mode": "Direktno upravljanje ventilom na ovom uređaju zahteva regulator koji izračunava položaj ventila. Izaberite AI vremenski zasnovano, MPC, MPC v2, PID ili TPI.",
@@ -849,6 +851,24 @@
     }
   },
   "exceptions": {
+    "ramses_invalid_zone": {
+      "message": "{entity} nije RAMSES RF zona grejanja."
+    },
+    "ramses_missing_zone_config": {
+      "message": "RAMSES RF zona {entity} nema konfiguraciju zone."
+    },
+    "ramses_invalid_zone_bounds": {
+      "message": "RAMSES RF zona {entity} ima nevažeće granice temperature."
+    },
+    "ramses_service_unavailable": {
+      "message": "RAMSES RF akcija set_zone_mode nije dostupna."
+    },
+    "ramses_unsupported_hvac_mode": {
+      "message": "RAMSES RF zona {entity} ne podržava HVAC režim {mode}."
+    },
+    "ramses_invalid_setpoint": {
+      "message": "RAMSES RF zona {entity} ima nevažeću ciljnu temperaturu {temperature}."
+    },
     "unsupported_hvac_mode": {
       "message": "{device_name} ne podržava HVAC režim {mode}. Podržani režimi: {modes}."
     },

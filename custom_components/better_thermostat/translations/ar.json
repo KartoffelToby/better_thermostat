@@ -151,6 +151,7 @@
       "trv_not_found": "لا يعرف Home Assistant الكيان {trv}. اختر منظم حرارة موجودًا.",
       "trv_is_better_thermostat": "{trv} هو Better Thermostat. اختر منظم حرارة فعليًا بدلًا منه.",
       "trv_no_target_temperature": "{trv} لا يقبل درجة حرارة مستهدفة. اختر منظم حرارة يقبلها.",
+      "ramses_requires_heating_zone": "كيان RAMSES RF ‏{trv} ليس منطقة تدفئة Evohome. لا يمكن استخدام وحدة تحكم نظام Evohome وكيانات التهوية كمنظمات حرارة. اختر كيان climate لمنطقة تدفئة منفردة.",
       "cooler_is_better_thermostat": "{cooler} هو Better Thermostat. اختر جهاز تبريد فعليًا بدلًا منه.",
       "cooler_no_target_temperature": "{cooler} لا يقبل درجة حرارة مستهدفة. اختر جهاز تبريد يقبلها.",
       "valve_only_calibration_mode": "يتطلب التحكم المباشر في الصمام على هذا الجهاز متحكمًا يُنتج موضعًا للصمام. اختر «(ذكاء اصطناعي) حسب الوقت» أو MPC أو MPC v2 أو PID أو TPI.",
@@ -252,6 +253,7 @@
       "trv_not_found": "لا يعرف Home Assistant الكيان {trv}. اختر منظم حرارة موجودًا.",
       "trv_is_better_thermostat": "{trv} هو Better Thermostat. اختر منظم حرارة فعليًا بدلًا منه.",
       "trv_no_target_temperature": "{trv} لا يقبل درجة حرارة مستهدفة. اختر منظم حرارة يقبلها.",
+      "ramses_requires_heating_zone": "كيان RAMSES RF ‏{trv} ليس منطقة تدفئة Evohome. لا يمكن استخدام وحدة تحكم نظام Evohome وكيانات التهوية كمنظمات حرارة. اختر كيان climate لمنطقة تدفئة منفردة.",
       "cooler_is_better_thermostat": "{cooler} هو Better Thermostat. اختر جهاز تبريد فعليًا بدلًا منه.",
       "cooler_no_target_temperature": "{cooler} لا يقبل درجة حرارة مستهدفة. اختر جهاز تبريد يقبلها.",
       "valve_only_calibration_mode": "يتطلب التحكم المباشر في الصمام على هذا الجهاز متحكمًا يُنتج موضعًا للصمام. اختر «(ذكاء اصطناعي) حسب الوقت» أو MPC أو MPC v2 أو PID أو TPI.",
@@ -849,6 +851,24 @@
     }
   },
   "exceptions": {
+    "ramses_invalid_zone": {
+      "message": "{entity} ليس منطقة تدفئة RAMSES RF."
+    },
+    "ramses_missing_zone_config": {
+      "message": "ليس لمنطقة RAMSES RF ‏{entity} أي إعدادات للمنطقة."
+    },
+    "ramses_invalid_zone_bounds": {
+      "message": "حدود درجة الحرارة لمنطقة RAMSES RF ‏{entity} غير صالحة."
+    },
+    "ramses_service_unavailable": {
+      "message": "الإجراء set_zone_mode الخاص بـ RAMSES RF غير متاح."
+    },
+    "ramses_unsupported_hvac_mode": {
+      "message": "منطقة RAMSES RF ‏{entity} لا تدعم وضع HVAC {mode}."
+    },
+    "ramses_invalid_setpoint": {
+      "message": "نقطة الضبط {temperature} لمنطقة RAMSES RF ‏{entity} غير صالحة."
+    },
     "unsupported_hvac_mode": {
       "message": "{device_name} لا يدعم وضع HVAC {mode}. الأوضاع المدعومة: {modes}."
     },

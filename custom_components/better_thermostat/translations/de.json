@@ -151,8 +151,10 @@
       "trv_not_found": "Home Assistant kennt {trv} nicht. Bitte wähle ein Thermostat, das es gibt.",
       "trv_is_better_thermostat": "{trv} ist ein Better Thermostat. Bitte wähle stattdessen ein reales Thermostat.",
       "trv_no_target_temperature": "{trv} nimmt keine Zieltemperatur an. Bitte wähle ein Thermostat, das eine annimmt.",
+      "ramses_requires_heating_zone": "Die RAMSES-RF-Entität {trv} ist keine Evohome-Heizzone. Der Evohome-Systemregler und Lüftungsentitäten lassen sich nicht als Thermostat verwenden. Bitte wähle die Climate-Entität einer einzelnen Heizzone.",
       "cooler_is_better_thermostat": "{cooler} ist ein Better Thermostat. Bitte wähle stattdessen ein reales Kühlgerät.",
       "cooler_no_target_temperature": "{cooler} nimmt keine Zieltemperatur an. Bitte wähle ein Kühlgerät, das eine annimmt.",
+      "valve_only_calibration_mode": "Die direkte Ventilsteuerung braucht bei diesem Gerät einen Regler, der eine Ventilposition liefert. Wähle KI zeitbasiert, MPC, MPC v2, PID oder TPI.",
       "bound_sensor_calibration_mode": "Dieses Thermostat regelt den Raum selbst, nach einem an es gebundenen Temperatursensor (Matter Binding). Wähle Keine Kalibrierung: Jeder andere Modus legt einen zweiten Regelkreis über den des Thermostats."
     },
     "abort": {
@@ -251,19 +253,25 @@
       "trv_not_found": "Home Assistant kennt {trv} nicht. Bitte wähle ein Thermostat, das es gibt.",
       "trv_is_better_thermostat": "{trv} ist ein Better Thermostat. Bitte wähle stattdessen ein reales Thermostat.",
       "trv_no_target_temperature": "{trv} nimmt keine Zieltemperatur an. Bitte wähle ein Thermostat, das eine annimmt.",
+      "ramses_requires_heating_zone": "Die RAMSES-RF-Entität {trv} ist keine Evohome-Heizzone. Der Evohome-Systemregler und Lüftungsentitäten lassen sich nicht als Thermostat verwenden. Bitte wähle die Climate-Entität einer einzelnen Heizzone.",
       "cooler_is_better_thermostat": "{cooler} ist ein Better Thermostat. Bitte wähle stattdessen ein reales Kühlgerät.",
       "cooler_no_target_temperature": "{cooler} nimmt keine Zieltemperatur an. Bitte wähle ein Kühlgerät, das eine annimmt.",
+      "valve_only_calibration_mode": "Die direkte Ventilsteuerung braucht bei diesem Gerät einen Regler, der eine Ventilposition liefert. Wähle KI zeitbasiert, MPC, MPC v2, PID oder TPI.",
       "bound_sensor_calibration_mode": "Dieses Thermostat regelt den Raum selbst, nach einem an es gebundenen Temperatursensor (Matter Binding). Wähle Keine Kalibrierung: Jeder andere Modus legt einen zweiten Regelkreis über den des Thermostats."
     }
   },
   "issues": {
+    "invalid_valve_calibration": {
+      "title": "BT: {name} - inkompatibler Ventilregler",
+      "description": "Der gespeicherte Kalibrierungsmodus ({mode}) kann das Ventil von {entity} nicht steuern. Better Thermostat fordert ein geschlossenes Ventil an und sperrt das Heizen für dieses Gerät, bis die Konfiguration korrigiert ist. Das Ventil schließt nur, wenn das Gerät erreichbar ist.\n\nÖffnen Sie Einstellungen → Geräte & Dienste → Better Thermostat → Konfigurieren und wählen Sie KI zeitbasiert, MPC, MPC v2, PID oder TPI für die Direkte Ventilsteuerung. Der gespeicherte Algorithmus wird nicht automatisch geändert."
+    },
     "missing_entity": {
       "title": "BT: {name} – zugehörige Entität fehlt",
       "description": "Der Grund dafür ist, dass die Entität ({entity}) in Ihrem Home Assistant nicht verfügbar ist.\n\nWurde die Entität umbenannt oder das Gerät ersetzt, hat sich ihre Entitäts-ID geändert und Better Thermostat sucht weiterhin nach {entity}. Öffnen Sie die Einstellungen dieses Better Thermostat (Einstellungen → Geräte & Dienste → Better Thermostat → Konfigurieren) und wählen Sie die neue Entität aus.\n\nSie können dies beheben, indem Sie prüfen, ob der Akku des Geräts voll ist, oder es erneut an HA anschließen. Diese Meldung verschwindet von selbst, sobald die Entität wieder verfügbar ist oder aus den Einstellungen dieses Better Thermostat entfernt wurde."
     },
     "degraded_mode": {
       "title": "BT: {name} - Sensorfehler: {sensors} läuft im eingeschränkten Modus",
-      "description": "Better Thermostat läuft im eingeschränkten Modus, da einige Sensoren nicht verfügbar sind: {sensors}\n\nDer Thermostat regelt weiter und stuft sich kontrolliert herab:\n- Ist der Raumtemperatursensor nicht verfügbar, ersetzt der Mittelwert der TRV-internen Temperaturen den Messwert.\n- Sind weder Raumsensor noch eine TRV-Temperatur nutzbar, stoppt der Thermostat die Anpassungen und behält den zuletzt gesendeten Zustand bei; der Frostschutz bleibt aktiv.\n- Ist der Fenstersensor nicht verfügbar, gilt das Fenster als geschlossen und die Heizung läuft weiter; ein ausgefallener Sensor darf das Heizen nicht stoppen.\n- Sind Außen-/Wettersensoren nicht verfügbar, bleibt das Heizen aktiviert.\n\nPrüfen Sie, ob die betroffenen Geräte Batterie- oder Verbindungsprobleme haben. Diese Meldung verschwindet von selbst, sobald alle Sensoren wieder verfügbar sind."
+      "description": "Better Thermostat läuft im eingeschränkten Modus, da einige Sensoren nicht verfügbar sind: {sensors}\n\nDer Thermostat regelt weiter und stuft sich kontrolliert herab:\n- Ist der Raumtemperatursensor nicht verfügbar, ersetzt der Mittelwert der TRV-internen Temperaturen den Messwert.\n- Sind weder Raumsensor noch eine TRV-Temperatur nutzbar, stoppt der Thermostat die Anpassungen und behält den zuletzt gesendeten Zustand bei; der Frostschutz bleibt aktiv. Geräte, die sich nur über das Ventil steuern lassen, erhalten stattdessen eine feste Notöffnung von 25 %, weil ihr eigenes Thermostat nicht übernehmen kann. So bleibt eine begrenzte Heizleistung erhalten, Frostschutz ist damit aber nicht garantiert. Damit der Befehl ankommt, muss das Gerät erreichbar sein. Boost setzt diese Öffnung nicht außer Kraft; Ausschalten, offene Fenster oder Türen und ein ungültiger Kalibrierungsmodus schließen das Ventil weiterhin.\n- Ist ein Kontaktsensor (Fenster oder Tür) nicht verfügbar, gilt der Kontakt als geschlossen und die Heizung läuft weiter; ein ausgefallener Sensor darf das Heizen nicht stoppen.\n- Sind Außen-/Wettersensoren nicht verfügbar, bleibt das Heizen aktiviert.\n\nPrüfen Sie, ob die betroffenen Geräte Batterie- oder Verbindungsprobleme haben. Diese Meldung verschwindet von selbst, sobald alle Sensoren wieder verfügbar sind."
     },
     "invalid_window_state": {
       "title": "BT: {name} - ungültiger Fenstersensor-Status",
@@ -843,6 +851,24 @@
     }
   },
   "exceptions": {
+    "ramses_invalid_zone": {
+      "message": "{entity} ist keine RAMSES-RF-Heizzone."
+    },
+    "ramses_missing_zone_config": {
+      "message": "Die RAMSES-RF-Zone {entity} hat keine Zonenkonfiguration."
+    },
+    "ramses_invalid_zone_bounds": {
+      "message": "Die RAMSES-RF-Zone {entity} hat ungültige Temperaturgrenzen."
+    },
+    "ramses_service_unavailable": {
+      "message": "Die RAMSES-RF-Aktion set_zone_mode ist nicht verfügbar."
+    },
+    "ramses_unsupported_hvac_mode": {
+      "message": "Die RAMSES-RF-Zone {entity} unterstützt den HVAC-Modus {mode} nicht."
+    },
+    "ramses_invalid_setpoint": {
+      "message": "Die RAMSES-RF-Zone {entity} hat den ungültigen Sollwert {temperature}."
+    },
     "unsupported_hvac_mode": {
       "message": "{device_name} unterstützt den HVAC-Modus {mode} nicht. Unterstützte Modi: {modes}."
     },
