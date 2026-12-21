@@ -40,12 +40,14 @@ from custom_components.better_thermostat.core.snapshot import (
 )
 from custom_components.better_thermostat.model_fixes import default as default_quirk
 from custom_components.better_thermostat.trv import Trv
+from custom_components.better_thermostat.utils.command_context import CommandContexts
 from custom_components.better_thermostat.utils.const import (
     GENERIC_MODEL,
     CalibrationMode,
 )
 from custom_components.better_thermostat.utils.controlling import TaskManager
 from custom_components.better_thermostat.utils.preset_manager import PresetManager
+from custom_components.better_thermostat.utils.target_changes import ChangeLog
 from custom_components.better_thermostat.utils.telemetry import CalibrationBalance
 from custom_components.better_thermostat.utils.thermal_learning import (
     HeatingCycle,
@@ -279,11 +281,13 @@ _CONSTRUCTOR_DEFAULTED = (
     "heating_blocked_by",
     "announced_contact_open",
     "last_user_change_monotonic",
+    "off_from_reported_minimum",
     "learning_paused",
     "learning_held",
     "learning_pause_changes",
     "_cooler_last_sent",
     "_saved_state",
+    "context",
 )
 _CONSTRUCTOR_LITERALS = _constructor_literals()
 STAND_IN_DEFAULTS: dict[str, Callable[[], object]] = {
@@ -297,6 +301,11 @@ STAND_IN_DEFAULTS: dict[str, Callable[[], object]] = {
     # thermostat configured without a temperature step and without an
     # availability guard, before Home Assistant assigned it a unique id.
     "flight_recorder": FlightRecorder,
+    "control_hold_changed": asyncio.Event,
+    # The constructor builds a system clock; the stand-in's stands still.
+    "clock": FakeClock,
+    "command_contexts": CommandContexts,
+    "target_changes": ChangeLog,
     "task_manager": TaskManager,
     "bt_target_temperature_step": lambda: None,
     "availability_guard_entity_id": lambda: None,
@@ -311,6 +320,12 @@ _PROPERTY_SOURCES = {
     "_config_entry_id": "_unique_id",
     "native_current_temperature": "room_temperature",
 }
+
+
+# What holds the control loop on the entity; setting one wakes the loop.
+_CONTROL_HOLDS = frozenset(
+    {"ignore_states", "kernel_state", "in_maintenance", "startup_running"}
+)
 
 
 class ThermostatStandIn(MagicMock):
@@ -346,6 +361,17 @@ class ThermostatStandIn(MagicMock):
                 "instead of letting MagicMock invent a truthy value"
             )
         return super().__getattr__(name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        """Set an attribute and wake a held control loop, as the entity does.
+
+        On the entity, ``ignore_states`` and ``kernel_state`` set the event in
+        their setters and the other holds derive from ``kernel_state``. A test
+        sets the derived holds directly, so they wake the loop as well.
+        """
+        super().__setattr__(name, value)
+        if name in _CONTROL_HOLDS:
+            self.control_hold_changed.set()
 
     def _get_child_mock(self, **kw):
         """Build children as plain mocks; only the thermostat itself is strict.
@@ -445,6 +471,8 @@ def make_state_attributes_bt(**overrides) -> MagicMock:
     bt = ThermostatStandIn()
     bt.device_name = "Test BT"
     bt.window_open = False
+    bt.heat_target_temperature = 21.0
+    bt.target_offset = 0.0
     bt.heating_power_normalized = None
     bt.call_for_heat = True
     bt._current_humidity = None
@@ -583,3 +611,12 @@ def make_entity_registry(*entries: er.RegistryEntry) -> MagicMock:
     registry.entities = items
     registry.async_get.side_effect = items.get
     return registry
+
+
+async def wall_clock_wait(_hass: object, seconds: float) -> None:
+    """Stand in for ``wait_for_ha_timer`` against a mocked ``hass``.
+
+    A mocked ``hass`` runs no timer, so the wait would never end. This one
+    waits the seconds on the event loop instead, which a test keeps short.
+    """
+    await asyncio.sleep(seconds)

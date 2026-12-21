@@ -18,13 +18,13 @@ from .types import AdapterHost, AdapterProbeHost
 __all__ = (
     "CAPABILITIES",
     "get_calibration_offset",
+    "get_calibration_offset_step",
     "get_info",
     "get_max_calibration_offset",
     "get_min_calibration_offset",
-    "get_calibration_offset_step",
     "init",
-    "set_hvac_mode",
     "set_calibration_offset",
+    "set_hvac_mode",
     "set_temperature",
     "set_valve",
 )
@@ -67,7 +67,7 @@ async def init(self: AdapterHost, entity_id: str) -> None:
     This adapter does not require any special initialization, so the
     function returns None.
     """
-    return None
+    return
 
 
 async def get_calibration_offset(self: AdapterHost, entity_id: str) -> float:
@@ -150,4 +150,4 @@ async def set_calibration_offset(
 
 async def set_valve(self: AdapterHost, entity_id: str, valve: float) -> None:
     """Set new target valve."""
-    return None
+    return

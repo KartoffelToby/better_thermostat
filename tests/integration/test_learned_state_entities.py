@@ -1,6 +1,6 @@
-"""The PID numbers and the auto-tune switch show the learned state as it is now.
+"""The PID numbers show the learned state as it is now.
 
-No entity of the integration is polled. The PID gains and the auto-tune flag
+No entity of the integration is polled. The PID gains
 live in the state store and in no attribute of the thermostat, so a cycle
 that changes only them changes no state the entities could follow; the
 thermostat announces its learned state after every cycle and every reset
@@ -19,7 +19,7 @@ from custom_components.better_thermostat.entity import (
 )
 from custom_components.better_thermostat.utils.calibration.pid import (
     DEFAULT_PID_KP,
-    build_pid_key,
+    build_pid_loop_key,
 )
 from custom_components.better_thermostat.utils.const import (
     SERVICE_RESET_PID_LEARNINGS,
@@ -65,7 +65,7 @@ def _state_manager(bt: BetterThermostat) -> StateManager:
 
 
 def _stored_pid(bt):
-    return _state_manager(bt).get_pid(build_pid_key(bt, PID_TRV.entity_id))
+    return _state_manager(bt).get_pid(build_pid_loop_key(bt, PID_TRV.entity_id))
 
 
 async def test_every_control_cycle_announces_the_learned_state(hass):
@@ -88,27 +88,13 @@ async def test_a_gain_changed_in_the_store_shows_once_announced(hass):
     kp = _entity_id(hass, bt, "number", "pid_kp")
     pid_state = _stored_pid(bt)
     pid_state.pid_kp = 123.4
-    _state_manager(bt).set_pid(build_pid_key(bt, PID_TRV.entity_id), pid_state)
+    _state_manager(bt).set_pid(build_pid_loop_key(bt, PID_TRV.entity_id), pid_state)
     assert float(hass.states.get(kp).state) != 123.4
 
     announce_learned_state(hass, bt.unique_id)
     await hass.async_block_till_done()
 
     assert float(hass.states.get(kp).state) == 123.4
-
-
-async def test_an_auto_tune_flag_changed_in_the_store_shows_once_announced(hass):
-    bt = await _started(hass)
-    switch = _entity_id(hass, bt, "switch", "pid_auto_tune")
-    before = hass.states.get(switch).state
-    pid_state = _stored_pid(bt)
-    pid_state.auto_tune = before != "on"
-    _state_manager(bt).set_pid(build_pid_key(bt, PID_TRV.entity_id), pid_state)
-
-    announce_learned_state(hass, bt.unique_id)
-    await hass.async_block_till_done()
-
-    assert hass.states.get(switch).state != before
 
 
 async def test_a_reset_shows_the_default_gain_at_once(hass):

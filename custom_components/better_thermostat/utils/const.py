@@ -14,15 +14,22 @@ from homeassistant.helpers.config_validation import make_entity_service_schema
 from homeassistant.util.signal_type import SignalTypeFormat
 import probatio as vol
 
-# The preset enum lives with the calibration code, which imports nothing from
-# Home Assistant, and is re-exported here next to the configuration key that
-# stores it.
+from .calibration.modes import CalibrationMode, CalibrationOutput  # noqa: F401
 from .calibration.plant_preset import MpcV2PlantPreset  # noqa: F401
 
 _LOGGER = logging.getLogger(__name__)
 
 
 DOMAIN: Final = "better_thermostat"
+# Fired on the bus whenever the thermostat records a change of its target.
+# The name and the data are a public contract: automations trigger on them.
+EVENT_TARGET_CHANGED: Final = "better_thermostat_target_changed"
+# Fired whenever the thermostat records a change of its HVAC mode or preset.
+EVENT_MODE_CHANGED: Final = "better_thermostat_mode_changed"
+
+# The oldest Home Assistant release the integration runs on. ``hacs.json``,
+# the README and the docs state the same release.
+MIN_HOME_ASSISTANT_VERSION: Final = "2026.11.0"
 
 DEFAULT_NAME: Final = "Better Thermostat"
 
@@ -40,6 +47,11 @@ NORMALIZED_ID_NAMES: Final = f"{DOMAIN}_normalized_id_names"
 # when a calibration algorithm of that entry changed, so the sensor platform
 # adds and removes the entities the algorithms bring.
 SIGNAL_CONFIG_CHANGED: Final = SignalTypeFormat[()]("bt_config_changed_{}")
+
+# Dispatcher signal, formatted with a thermostat's unique id, sent whenever
+# the thermostat records a change of its target; its published state need
+# not change with it.
+SIGNAL_TARGET_CHANGED: Final = SignalTypeFormat[()]("bt_target_changed_{}")
 
 
 class _Manifest(TypedDict):
@@ -132,6 +144,9 @@ ATTR_STATE_HEATING_STATS: Final = "heating_stats"
 ATTR_STATE_ERRORS: Final = "errors"
 ATTR_STATE_BATTERIES: Final = "batteries"
 ATTR_STATE_OFF_TEMPERATURE: Final = "off_temperature"
+ATTR_STATE_OFF_FROM_REPORTED_MINIMUM: Final = "off_from_reported_minimum"
+ATTR_STATE_TARGET_OFFSET: Final = "target_offset"
+ATTR_STATE_REGULATION_TARGET: Final = "regulation_target_temp"
 ATTR_STATE_LEARNING_PAUSED: Final = "learning_paused"
 ATTR_STATE_NEXT_VALVE_MAINTENANCE: Final = "next_valve_maintenance"
 ATTR_STATE_HEATING_BLOCKED_BY: Final = "heating_blocked_by"
@@ -147,7 +162,6 @@ ATTR_MPC_V2_COUPLING: Final = "mpc_v2_radiator_room_coupling"
 ATTR_MPC_V2_DISTURBANCE: Final = "mpc_v2_disturbance_kelvin_per_min"
 ATTR_MPC_V2_TAU_ROOM: Final = "mpc_v2_tau_room_minutes"
 ATTR_MPC_V2_GROUP_VALVE: Final = "mpc_v2_group_valve_percent"
-ATTR_MPC_V2_REID_TAU_ROOM: Final = "mpc_v2_reid_tau_room_minutes"
 
 # DEPRECATED, remove in 3.0: state attributes under the names 1.9 published,
 # keyed by the current name. The entity publishes each value under
@@ -201,27 +215,6 @@ class Override(StrEnum):
     TRVS_RELEASED = "trvs_released"
     LEARNING_PAUSED = "learning_paused"
     WINDOW_DETECTION_OFF = "window_detection_off"
-
-
-class CalibrationOutput(StrEnum):
-    """What BT writes to a TRV to calibrate it: setpoint, offset or valve."""
-
-    TARGET_TEMP_BASED = "target_temp_based"
-    LOCAL_BASED = "local_calibration_based"
-    DIRECT_VALVE_BASED = "direct_valve_based"
-
-
-class CalibrationMode(StrEnum):
-    """The algorithm that computes the calibration."""
-
-    DEFAULT = "default"
-    AGGRESSIVE_CALIBRATION = "fix_calibration"
-    HEATING_POWER_CALIBRATION = "heating_power_calibration"
-    NO_CALIBRATION = "no_calibration"
-    MPC_CALIBRATION = "mpc_calibration"
-    MPC_V2_CALIBRATION = "mpc_v2_calibration"
-    TPI_CALIBRATION = "tpi_calibration"
-    PID_CALIBRATION = "pid_calibration"
 
 
 # The calibration mode a TRV runs in when its config carries none. Read by

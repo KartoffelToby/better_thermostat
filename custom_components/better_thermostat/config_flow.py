@@ -6,8 +6,10 @@ from collections import OrderedDict
 from collections.abc import Collection, Iterable, Mapping
 import copy
 from dataclasses import dataclass, replace
+from enum import StrEnum
+from functools import partial
 import logging
-from typing import Final, Literal, NotRequired, TypedDict, override
+from typing import Final, Literal, NotRequired, TypedDict, cast, override
 
 from homeassistant import config_entries
 from homeassistant.components.climate.const import (
@@ -20,15 +22,25 @@ from homeassistant.components.climate.const import (
     PRESET_SLEEP,
     HVACMode,
 )
-from homeassistant.const import CONF_NAME, STATE_UNAVAILABLE, UnitOfTemperature
+from homeassistant.const import (
+    CONF_NAME,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+    UnitOfTemperature,
+)
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.data_entry_flow import section
 from homeassistant.helpers import (
     config_validation as cv,
     entity_registry as er,
     selector,
+    translation,
 )
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from homeassistant.util.unit_conversion import TemperatureConverter
+from homeassistant.util.unit_conversion import (
+    TemperatureConverter,
+    TemperatureDeltaConverter,
+)
 import probatio as vol
 
 from . import (
@@ -37,14 +49,17 @@ from . import (
     other_entries_controlling,
     trv_entity_ids,
 )
-from .adapters.base import DeviceChannels
+from .adapters.base import DeviceChannels, holds_reserved_value
 from .adapters.delegate import load_adapter
 from .adapters.types import TrvAdapter
 from .model_fixes.model_quirks import (
+    get_model_quirks_name,
     load_model_quirks,
     quirk_ignores_calibration_offset,
     quirk_writes_valve,
-    requires_valve_only,
+)
+from .model_fixes.ZWA021 import (
+    EXTERNAL_TEMPERATURE_OFFSET as ZWA021_EXTERNAL_TEMPERATURE_OFFSET,
 )
 from .utils.advanced_flags import as_bool as _as_bool
 from .utils.const import (
@@ -89,6 +104,7 @@ from .utils.const import (
     CalibrationOutput,
     MpcV2PlantPreset,
 )
+from .utils.entity_prefill import suggested_entity
 from .utils.entry_schema import StoredChoice, TrvAdvanced, target_temperature_bound
 from .utils.helpers import (
     configured_calibration_mode,
@@ -96,6 +112,7 @@ from .utils.helpers import (
     device_offers_mode,
     entry_name,
     entry_settings,
+    find_local_calibration_entity,
     get_device_model,
     get_trv_intigration,
     is_bt_climate_entity,
@@ -104,7 +121,18 @@ from .utils.helpers import (
     supports_temperature_range,
 )
 from .utils.preset_manager import DEFAULT_ENABLED_PRESETS
+from .utils.quick_setup_rules import (
+    QuickRoom,
+    QuickRoomSettings,
+    QuickTrvSettings,
+    RoomSize,
+    RoomType,
+    detected_calibration_output,
+    room_settings,
+    trv_settings,
+)
 from .utils.stored_values import is_json_object
+from .utils.trv_facts import TrvFacts
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -217,6 +245,34 @@ MPC_V2_PLANT_PRESET_SELECTOR = selector.SelectSelector(
         options=list(_MPC_V2_PLANT_PRESET_CHOICES),
         mode=selector.SelectSelectorMode.DROPDOWN,
         translation_key="mpc_v2_plant_preset",
+    )
+)
+
+
+class SetupMode(StrEnum):
+    """How the config flow builds a new entry, named after the step it runs."""
+
+    QUICK = "quick"
+    FULL = "full"
+
+
+QUICK_ROOM_TYPE_FIELD: Final = "room_type"
+QUICK_ROOM_SIZE_FIELD: Final = "room_size"
+QUICK_SENSORS_SECTION: Final = "sensors"
+
+ROOM_TYPE_SELECTOR = selector.SelectSelector(
+    selector.SelectSelectorConfig(
+        options=[room_type.value for room_type in RoomType],
+        mode=selector.SelectSelectorMode.DROPDOWN,
+        translation_key="room_type",
+    )
+)
+
+ROOM_SIZE_SELECTOR = selector.SelectSelector(
+    selector.SelectSelectorConfig(
+        options=[room_size.value for room_size in RoomSize],
+        mode=selector.SelectSelectorMode.DROPDOWN,
+        translation_key="room_size",
     )
 )
 
@@ -361,8 +417,30 @@ class _AdvancedContext:
     default_calibration: CalibrationOutput
     homematic: bool
     has_auto: bool
+    default_calibration_mode: CalibrationMode = DEFAULT_CALIBRATION_MODE
     valve_only: bool = False
     bound_sensor: bool = False
+
+
+async def _offset_selects_external_temperature(
+    flow: ConfigFlow | OptionsFlowHandler, trv: _TrvDraft
+) -> bool:
+    """Tell whether a Z-Wave Spirit/ZWA021 offset holds its external-sensor value."""
+    if trv.integration != "zwave_js":
+        return False
+    stored_model = trv.stored.get("model")
+    model = await get_device_model(
+        flow,
+        trv.entity_id,
+        configured_model=stored_model if isinstance(stored_model, str) else None,
+    )
+    if get_model_quirks_name(model) != "ZWA021":
+        return False
+    offset_entity = await find_local_calibration_entity(flow, trv.entity_id)
+    state = flow.hass.states.get(offset_entity) if offset_entity else None
+    return state is not None and holds_reserved_value(
+        state, ZWA021_EXTERNAL_TEMPERATURE_OFFSET
+    )
 
 
 def _bound_sensor_errors(
@@ -491,6 +569,22 @@ def _stored_advanced(draft: _AdvancedDraft) -> TrvAdvanced:
     return stored
 
 
+def _advanced_draft(settings: QuickTrvSettings) -> _AdvancedDraft:
+    """Return the quick setup's settings of one TRV as the advanced step's draft."""
+    return {
+        CONF_CALIBRATION: settings.calibration_output.value,
+        CONF_CALIBRATION_MODE: settings.calibration_mode.value,
+        CONF_MPC_V2_PLANT_PRESET: settings.mpc_v2_plant_preset.value,
+        CONF_PROTECT_OVERHEATING: settings.protect_overheating,
+        CONF_NO_OFF_SYSTEM_MODE: settings.no_off_system_mode,
+        CONF_HEAT_AUTO_SWAPPED: settings.heat_auto_swapped,
+        CONF_VALVE_MAINTENANCE: settings.valve_maintenance,
+        CONF_CHILD_LOCK: settings.child_lock,
+        CONF_HOMEMATICIP: settings.homematicip,
+        CONF_KEEP_SENSOR_SELECTION: settings.keep_sensor_selection,
+    }
+
+
 def _stored_settings(
     settings: Mapping[str, object], thermostats: Iterable[_TrvDraft]
 ) -> dict[str, object]:
@@ -500,17 +594,32 @@ def _stored_settings(
     return stored
 
 
-def _off_temperature_default(system_unit: str) -> int:
-    """Return the suggested outdoor threshold in the system unit, in whole degrees."""
+def _whole_degrees_in(system_unit: str, celsius: int) -> int:
+    """Return an absolute temperature in the system unit, in whole degrees."""
     if system_unit == UnitOfTemperature.FAHRENHEIT:
         return round(
             TemperatureConverter.convert(
-                _OFF_TEMPERATURE_DEFAULT_CELSIUS,
-                UnitOfTemperature.CELSIUS,
-                UnitOfTemperature.FAHRENHEIT,
+                celsius, UnitOfTemperature.CELSIUS, UnitOfTemperature.FAHRENHEIT
             )
         )
-    return _OFF_TEMPERATURE_DEFAULT_CELSIUS
+    return celsius
+
+
+def _interval_in(system_unit: str, celsius: float) -> float:
+    """Return a temperature interval in the system unit, in two decimals."""
+    if system_unit == UnitOfTemperature.FAHRENHEIT:
+        return round(
+            TemperatureDeltaConverter.convert(
+                celsius, UnitOfTemperature.CELSIUS, UnitOfTemperature.FAHRENHEIT
+            ),
+            2,
+        )
+    return celsius
+
+
+def _off_temperature_default(system_unit: str) -> int:
+    """Return the suggested outdoor threshold in the system unit, in whole degrees."""
+    return _whole_degrees_in(system_unit, _OFF_TEMPERATURE_DEFAULT_CELSIUS)
 
 
 async def _quirk_valve_support(
@@ -587,7 +696,7 @@ async def _quirk_ignores_offset(
     except RuntimeError, ValueError, TypeError, AttributeError, ImportError:
         _LOGGER.debug("model quirk probe failed", exc_info=True)
         return False
-    return quirk_ignores_calibration_offset(quirks)
+    return quirk_ignores_calibration_offset(quirks, flow, entity_id)
 
 
 async def _load_adapter_info(
@@ -636,14 +745,6 @@ async def _load_adapter_info(
     return adapter, channels
 
 
-def _default_calibration_for(channels: DeviceChannels) -> CalibrationOutput:
-    if channels.offset_write:
-        return CalibrationOutput.LOCAL_BASED
-    if channels.valve_write:
-        return CalibrationOutput.DIRECT_VALVE_BASED
-    return CalibrationOutput.TARGET_TEMP_BASED
-
-
 def _trv_supports_auto(
     flow: config_entries.ConfigFlow | config_entries.OptionsFlow, entity_id: str | None
 ) -> bool:
@@ -680,11 +781,13 @@ def _build_advanced_fields(
     *,
     sources: Iterable[Mapping[str, object] | None],
     default_calibration: CalibrationOutput,
+    default_calibration_mode: CalibrationMode = DEFAULT_CALIBRATION_MODE,
     homematic: bool,
     has_auto: bool,
     channels: DeviceChannels | None = None,
     system_unit: str,
     bound_sensor: bool = False,
+    ramses: bool = False,
 ) -> OrderedDict[vol.Marker, object]:
     views = [_without_balance_mode(source) for source in sources if source is not None]
 
@@ -737,7 +840,7 @@ def _build_advanced_fields(
         CalibrationMode.NO_CALIBRATION.value
         if bound_sensor
         else get_choice(
-            CONF_CALIBRATION_MODE, _CALIBRATION_MODE_CHOICES, DEFAULT_CALIBRATION_MODE
+            CONF_CALIBRATION_MODE, _CALIBRATION_MODE_CHOICES, default_calibration_mode
         )
     )
     ordered[vol.Required(CONF_CALIBRATION_MODE, default=calibration_mode_default)] = (
@@ -760,11 +863,13 @@ def _build_advanced_fields(
             CONF_PROTECT_OVERHEATING, default=get_bool(CONF_PROTECT_OVERHEATING, True)
         )
     ] = bool
-    ordered[
-        vol.Optional(
-            CONF_NO_OFF_SYSTEM_MODE, default=get_bool(CONF_NO_OFF_SYSTEM_MODE, False)
-        )
-    ] = bool
+    if not ramses:
+        ordered[
+            vol.Optional(
+                CONF_NO_OFF_SYSTEM_MODE,
+                default=get_bool(CONF_NO_OFF_SYSTEM_MODE, False),
+            )
+        ] = bool
     ordered[
         vol.Optional(
             CONF_HEAT_AUTO_SWAPPED, default=get_bool(CONF_HEAT_AUTO_SWAPPED, False)
@@ -795,7 +900,9 @@ def _normalize_advanced_submission(
     data: Mapping[str, object],
     *,
     default_calibration: CalibrationOutput,
+    default_calibration_mode: CalibrationMode = DEFAULT_CALIBRATION_MODE,
     homematic: bool,
+    ramses: bool = False,
     has_auto: bool,
 ) -> _AdvancedDraft:
     normalized: _AdvancedDraft = {
@@ -803,11 +910,13 @@ def _normalize_advanced_submission(
             data.get(CONF_CALIBRATION, default_calibration), default_calibration
         ),
         CONF_CALIBRATION_MODE: _submitted_choice(
-            data.get(CONF_CALIBRATION_MODE, DEFAULT_CALIBRATION_MODE),
-            DEFAULT_CALIBRATION_MODE,
+            data.get(CONF_CALIBRATION_MODE, default_calibration_mode),
+            default_calibration_mode,
         ),
         CONF_PROTECT_OVERHEATING: _as_bool(data.get(CONF_PROTECT_OVERHEATING), False),
-        CONF_NO_OFF_SYSTEM_MODE: _as_bool(data.get(CONF_NO_OFF_SYSTEM_MODE), False),
+        CONF_NO_OFF_SYSTEM_MODE: (
+            False if ramses else _as_bool(data.get(CONF_NO_OFF_SYSTEM_MODE), False)
+        ),
         CONF_HEAT_AUTO_SWAPPED: _as_bool(data.get(CONF_HEAT_AUTO_SWAPPED), False),
         CONF_VALVE_MAINTENANCE: _as_bool(data.get(CONF_VALVE_MAINTENANCE), False),
         CONF_CHILD_LOCK: _as_bool(data.get(CONF_CHILD_LOCK), False),
@@ -848,6 +957,29 @@ def _seconds_to_duration_dict(value: object) -> dict[str, int]:
     hours, remainder = divmod(total, 3600)
     minutes, seconds = divmod(remainder, 60)
     return {"hours": hours, "minutes": minutes, "seconds": seconds}
+
+
+_ROOM_SENSOR_DOMAINS: Final = ["sensor", "number", "input_number"]
+_OUTDOOR_SENSOR_DOMAINS: Final = ["sensor", "input_number", "number"]
+_CONTACT_SENSOR_DOMAINS: Final = ["group", "sensor", "input_boolean", "binary_sensor"]
+_NEW_ENTRY_PRESETS: Final = (PRESET_ECO,)
+_NO_VALUE: Final = "–"
+
+
+def _entity_selector(
+    *,
+    domain: str | list[str],
+    device_class: str | None = None,
+    multiple: bool = False,
+    exclude_entities: list[str] | None = None,
+) -> selector.EntitySelector:
+    """Return an entity selector for ``domain``, narrowed as the arguments ask."""
+    selector_config = selector.EntitySelectorConfig(domain=domain, multiple=multiple)
+    if device_class is not None:
+        selector_config["device_class"] = device_class
+    if exclude_entities:
+        selector_config["exclude_entities"] = exclude_entities
+    return selector.EntitySelector(selector_config)
 
 
 def _build_user_fields(
@@ -912,13 +1044,6 @@ def _build_user_fields(
         exclude_entities: list[str] | None = None,
     ) -> None:
         """Add an entity selector field with domain and device class filtering."""
-        selector_config = selector.EntitySelectorConfig(
-            domain=domain, multiple=multiple
-        )
-        if device_class is not None:
-            selector_config["device_class"] = device_class
-        if exclude_entities:
-            selector_config["exclude_entities"] = exclude_entities
         default = resolve(key)
         if key == CONF_THERMOSTAT and isinstance(default, list):
             # The stored entry holds a bundle per thermostat, while a form
@@ -934,7 +1059,12 @@ def _build_user_fields(
             default = None
         add_field(
             key,
-            selector.EntitySelector(selector_config),
+            _entity_selector(
+                domain=domain,
+                device_class=device_class,
+                multiple=multiple,
+                exclude_entities=exclude_entities,
+            ),
             required=required,
             default=default,
         )
@@ -958,27 +1088,18 @@ def _build_user_fields(
 
     add_entity_selector(
         CONF_TEMPERATURE_SENSOR,
-        domain=["sensor", "number", "input_number"],
+        domain=_ROOM_SENSOR_DOMAINS,
         device_class="temperature",
         required=is_create,
     )
     add_entity_selector(
-        CONF_HUMIDITY_SENSOR,
-        domain=["sensor", "number", "input_number"],
-        device_class="humidity",
+        CONF_HUMIDITY_SENSOR, domain=_ROOM_SENSOR_DOMAINS, device_class="humidity"
     )
     add_entity_selector(
-        CONF_OUTDOOR_SENSOR,
-        domain=["sensor", "input_number", "number"],
-        device_class="temperature",
+        CONF_OUTDOOR_SENSOR, domain=_OUTDOOR_SENSOR_DOMAINS, device_class="temperature"
     )
-    add_entity_selector(
-        CONF_WINDOW_SENSORS,
-        domain=["group", "sensor", "input_boolean", "binary_sensor"],
-    )
-    add_entity_selector(
-        CONF_DOOR_SENSORS, domain=["group", "sensor", "input_boolean", "binary_sensor"]
-    )
+    add_entity_selector(CONF_WINDOW_SENSORS, domain=_CONTACT_SENSOR_DOMAINS)
+    add_entity_selector(CONF_DOOR_SENSORS, domain=_CONTACT_SENSOR_DOMAINS)
     add_entity_selector(CONF_WEATHER, domain="weather")
 
     for key in (
@@ -1025,7 +1146,8 @@ def _build_user_fields(
         CONF_PRESETS,
         PRESET_SELECTOR,
         default=resolve(
-            CONF_PRESETS, [PRESET_ECO] if is_create else list(DEFAULT_ENABLED_PRESETS)
+            CONF_PRESETS,
+            list(_NEW_ENTRY_PRESETS) if is_create else list(DEFAULT_ENABLED_PRESETS),
         ),
     )
 
@@ -1067,6 +1189,181 @@ def _build_user_fields(
     )
 
     return fields
+
+
+def _quick_schema(excluded_climates: list[str]) -> vol.Schema:
+    """Return the quick step's form: the devices, the room sensor and the room."""
+    return vol.Schema(
+        {
+            vol.Optional(CONF_NAME, default=""): str,
+            vol.Required(CONF_THERMOSTAT): _entity_selector(
+                domain="climate", multiple=True, exclude_entities=excluded_climates
+            ),
+            vol.Optional(CONF_COOLER): _entity_selector(
+                domain="climate", exclude_entities=excluded_climates
+            ),
+            vol.Required(CONF_TEMPERATURE_SENSOR): _entity_selector(
+                domain=_ROOM_SENSOR_DOMAINS, device_class="temperature"
+            ),
+            vol.Optional(QUICK_SENSORS_SECTION, default=dict): section(
+                vol.Schema(
+                    {
+                        vol.Optional(CONF_HUMIDITY_SENSOR): _entity_selector(
+                            domain=_ROOM_SENSOR_DOMAINS, device_class="humidity"
+                        ),
+                        vol.Optional(CONF_WINDOW_SENSORS): _entity_selector(
+                            domain=_CONTACT_SENSOR_DOMAINS
+                        ),
+                        vol.Optional(CONF_DOOR_SENSORS): _entity_selector(
+                            domain=_CONTACT_SENSOR_DOMAINS
+                        ),
+                        vol.Optional(CONF_OUTDOOR_SENSOR): _entity_selector(
+                            domain=_OUTDOOR_SENSOR_DOMAINS, device_class="temperature"
+                        ),
+                        vol.Optional(CONF_WEATHER): _entity_selector(domain="weather"),
+                    }
+                ),
+                {"collapsed": True},
+            ),
+            vol.Required(QUICK_ROOM_TYPE_FIELD): ROOM_TYPE_SELECTOR,
+            vol.Required(
+                QUICK_ROOM_SIZE_FIELD, default=RoomSize.AUTO.value
+            ): ROOM_SIZE_SELECTOR,
+        }
+    )
+
+
+def _flat_quick_submission(user_input: Mapping[str, object]) -> dict[str, object]:
+    """Return a quick submission with the sensor section's fields on the top level."""
+    section_input = cast(
+        "Mapping[str, object]", user_input.get(QUICK_SENSORS_SECTION, {})
+    )
+    flat = {
+        key: value for key, value in user_input.items() if key != QUICK_SENSORS_SECTION
+    }
+    flat.update(section_input)
+    return flat
+
+
+def _quick_room(flat_input: Mapping[str, object]) -> QuickRoom:
+    """Return the room a flat quick step submission describes."""
+    has_outdoor_source = any(
+        _entity_or_none(flat_input.get(key))
+        for key in (CONF_OUTDOOR_SENSOR, CONF_WEATHER)
+    )
+    return QuickRoom(
+        room_type=RoomType(flat_input[QUICK_ROOM_TYPE_FIELD]),
+        room_size=RoomSize(flat_input[QUICK_ROOM_SIZE_FIELD]),
+        has_outdoor_source=has_outdoor_source,
+    )
+
+
+def _trvs_without_off_mode(chosen: Iterable[tuple[str, QuickTrvSettings]]) -> list[str]:
+    """Return the entity ids of the TRVs the quick step gave the minimum-temperature switch."""
+    return [entity_id for entity_id, settings in chosen if settings.no_off_system_mode]
+
+
+def _minutes_seconds(seconds: int) -> str:
+    """Return a delay as ``minutes:seconds``."""
+    minutes, rest = divmod(seconds, 60)
+    return f"{minutes}:{rest:02d}"
+
+
+def _temperature_text(value: float, system_unit: str) -> str:
+    """Return a temperature or interval with the system unit's symbol."""
+    return f"{value:g} {system_unit}"
+
+
+def _selector_label(labels: Mapping[str, str], selector_name: str, value: str) -> str:
+    """Return the catalog label of a selector option; the value itself if it has none."""
+    return labels.get(
+        f"component.{DOMAIN}.selector.{selector_name}.options.{value}", value
+    )
+
+
+def _quick_trv_line(
+    entity_id: str, settings: QuickTrvSettings, labels: Mapping[str, str]
+) -> str:
+    """Return the confirm step's line for one TRV and the settings chosen for it.
+
+    The plant preset only matters to the MPC v2 mode, so any other mode shows
+    no preset.
+    """
+    mode = settings.calibration_mode
+    preset = (
+        _selector_label(
+            labels, CONF_MPC_V2_PLANT_PRESET, settings.mpc_v2_plant_preset.value
+        )
+        if mode is CalibrationMode.MPC_V2_CALIBRATION
+        else _NO_VALUE
+    )
+    return " · ".join(
+        (
+            f"- `{entity_id}`: "
+            + _selector_label(
+                labels, "calibration_output", settings.calibration_output.value
+            ),
+            _selector_label(labels, CONF_CALIBRATION_MODE, mode.value),
+            preset,
+        )
+    )
+
+
+def _quick_summary(
+    draft: _UserDraft,
+    chosen: Iterable[tuple[str, QuickTrvSettings]],
+    labels: Mapping[str, str],
+    system_unit: str,
+) -> dict[str, str]:
+    """Return the confirm step's summary of the settings the quick entry stores.
+
+    The summer cutoff only matters with an outdoor source, so without one the
+    summary shows no cutoff.
+    """
+    has_outdoor_source = (
+        draft[CONF_OUTDOOR_SENSOR] is not None or draft[CONF_WEATHER] is not None
+    )
+    return {
+        "name": draft[CONF_NAME],
+        "trvs": "\n".join(
+            _quick_trv_line(entity_id, settings, labels)
+            for entity_id, settings in chosen
+        ),
+        "tolerance": _temperature_text(draft[CONF_TOLERANCE], system_unit),
+        "window_open_delay": _minutes_seconds(draft[CONF_WINDOW_OFF_DELAY]),
+        "window_close_delay": _minutes_seconds(draft[CONF_WINDOW_OFF_DELAY_AFTER]),
+        "door_open_delay": _minutes_seconds(draft[CONF_DOOR_OFF_DELAY]),
+        "door_close_delay": _minutes_seconds(draft[CONF_DOOR_OFF_DELAY_AFTER]),
+        "summer_cutoff": _temperature_text(draft[CONF_OFF_TEMPERATURE], system_unit)
+        if has_outdoor_source
+        else _NO_VALUE,
+    }
+
+
+def _room_settings_submission(
+    settings: QuickRoomSettings, system_unit: str
+) -> dict[str, object]:
+    """Return the user step's fields for the room-level settings of the quick step."""
+    submission: dict[str, object] = {
+        CONF_TOLERANCE: _interval_in(system_unit, settings.tolerance),
+        CONF_WINDOW_OFF_DELAY: _seconds_to_duration_dict(
+            settings.window_open_delay_seconds
+        ),
+        CONF_WINDOW_OFF_DELAY_AFTER: _seconds_to_duration_dict(
+            settings.window_close_delay_seconds
+        ),
+        CONF_DOOR_OFF_DELAY: _seconds_to_duration_dict(
+            settings.door_open_delay_seconds
+        ),
+        CONF_DOOR_OFF_DELAY_AFTER: _seconds_to_duration_dict(
+            settings.door_close_delay_seconds
+        ),
+    }
+    if settings.off_temperature is not None:
+        submission[CONF_OFF_TEMPERATURE] = _whole_degrees_in(
+            system_unit, settings.off_temperature
+        )
+    return submission
 
 
 def _submitted_thermostats(value: object) -> list[str]:
@@ -1239,39 +1536,116 @@ def _normalize_user_submission(
     return normalized
 
 
-async def _prepare_advanced_context(
-    flow: ConfigFlow | OptionsFlowHandler, trv: _TrvDraft
-) -> _AdvancedContext:
+async def _detected_channels_and_facts(
+    flow: ConfigFlow | OptionsFlowHandler, trv: _TrvDraft, *, new_entry: bool = False
+) -> tuple[DeviceChannels, TrvFacts]:
+    """Return the channels of a TRV and the facts detected on it.
+
+    The external offset of a Spirit/ZWA021 counts for a new entry only, as
+    the advanced step reads it.
+    """
     stored_model = trv.stored.get("model")
-    _adapter, channels = await _load_adapter_info(
+    adapter, channels = await _load_adapter_info(
         flow,
         trv.integration,
         trv.entity_id,
         existing_adapter=trv.adapter,
         configured_model=stored_model if isinstance(stored_model, str) else None,
     )
-    bound_sensor = regulates_on_bound_sensor(flow.hass, trv.entity_id) is True
+    facts = TrvFacts(
+        offset_write=channels.offset_write,
+        valve_write=channels.valve_write,
+        valve_only=(
+            adapter is not None
+            and adapter.CAPABILITIES.valve_only
+            and channels.valve_write
+        ),
+        bound_sensor=regulates_on_bound_sensor(flow.hass, trv.entity_id) is True,
+        external_offset=(
+            new_entry and await _offset_selects_external_temperature(flow, trv)
+        ),
+        homematic=bool(trv.integration and "homematic" in trv.integration.lower()),
+        offers_off_mode=_offers_off_mode(flow.hass, trv.entity_id),
+        heats_only_in_auto=_heats_only_in_auto(flow.hass, trv.entity_id),
+    )
+    return channels, facts
+
+
+async def _quick_trv_facts(flow: ConfigFlow, trv: _TrvDraft) -> TrvFacts:
+    """Return the facts the quick setup derives a new TRV's settings from.
+
+    A TRV without a state has reported no modes. It counts as offering the
+    off mode and gets no minimum-temperature switch, since a running
+    thermostat sends the minimum temperature to a TRV without that mode
+    anyway. Whether AUTO is its only heating mode is read from the modes
+    the entity registry keeps for it: nothing makes up for a missing swap
+    later.
+    """
+    _channels, facts = await _detected_channels_and_facts(flow, trv, new_entry=True)
+    if flow.hass.states.get(trv.entity_id) is None:
+        return replace(facts, offers_off_mode=True)
+    return facts
+
+
+def _offers_off_mode(hass: HomeAssistant, entity_id: str) -> bool:
+    """Tell whether a TRV offers the off mode; a TRV without a state does not.
+
+    A RAMSES RF zone offers it whatever its state reports: the adapter
+    switches the zone off with its own command.
+    """
+    registry_entry = er.async_get(hass).async_get(entity_id)
+    if registry_entry is not None and registry_entry.platform == "ramses_cc":
+        return True
+    state = hass.states.get(entity_id)
+    hvac_modes = (state.attributes.get("hvac_modes") or []) if state else []
+    return device_offers_mode(hvac_modes, HVACMode.OFF)
+
+
+def _known_hvac_modes(hass: HomeAssistant, entity_id: str) -> list[str]:
+    """Return the modes a TRV offers, as reported or as the entity registry keeps them.
+
+    A registered TRV that carries no state has reported no mode list, and
+    Home Assistant keeps the list its entity last published in the registry.
+    A TRV with neither has no known mode.
+    """
+    state = hass.states.get(entity_id)
+    if state is not None:
+        published: object = state.attributes.get("hvac_modes")
+    else:
+        registry_entry = er.async_get(hass).async_get(entity_id)
+        capabilities = None if registry_entry is None else registry_entry.capabilities
+        published = None if capabilities is None else capabilities.get("hvac_modes")
+    if not isinstance(published, (list, tuple)):
+        return []
+    return [str(mode) for mode in published]
+
+
+def _heats_only_in_auto(hass: HomeAssistant, entity_id: str) -> bool:
+    """Tell whether AUTO is a TRV's only heating mode; a TRV with no known mode has none."""
+    hvac_modes = _known_hvac_modes(hass, entity_id)
+    return device_offers_mode(hvac_modes, HVACMode.AUTO) and not any(
+        device_offers_mode(hvac_modes, mode)
+        for mode in (HVACMode.HEAT, HVACMode.HEAT_COOL)
+    )
+
+
+async def _prepare_advanced_context(
+    flow: ConfigFlow | OptionsFlowHandler, trv: _TrvDraft, *, new_entry: bool = False
+) -> _AdvancedContext:
+    channels, facts = await _detected_channels_and_facts(flow, trv, new_entry=new_entry)
     return _AdvancedContext(
         entity_id=trv.entity_id,
         channels=channels,
-        # A TRV that regulates on a bound sensor gets the target temperature
-        # and keeps its offset, which the setpoint output says best.
-        default_calibration=(
-            CalibrationOutput.TARGET_TEMP_BASED
-            if bound_sensor
-            else _default_calibration_for(channels)
+        default_calibration=detected_calibration_output(facts),
+        default_calibration_mode=(
+            CalibrationMode.NO_CALIBRATION
+            if facts.external_offset
+            else DEFAULT_CALIBRATION_MODE
         ),
-        homematic=bool(trv.integration and "homematic" in trv.integration.lower()),
+        homematic=facts.homematic,
         has_auto=_trv_supports_auto(flow, trv.entity_id),
-        valve_only=(
-            _adapter is not None
-            and channels.valve_write
-            and (
-                _adapter.CAPABILITIES.valve_only
-                or await _model_requires_valve_only(flow, trv.entity_id, _adapter)
-            )
-        ),
-        bound_sensor=bound_sensor,
+        valve_only=facts.valve_only,
+        bound_sensor=facts.bound_sensor,
     )
 
 
@@ -1341,6 +1715,14 @@ def _in_use_placeholders(
     return None
 
 
+def _entity_known(hass: HomeAssistant, entity_id: str) -> bool:
+    """Tell whether Home Assistant has a state or an entity registry entry for it."""
+    return (
+        hass.states.get(entity_id) is not None
+        or er.async_get(hass).async_get(entity_id) is not None
+    )
+
+
 def _unknown_placeholders(
     hass: HomeAssistant,
     trv_entity_ids_to_check: Iterable[str],
@@ -1354,14 +1736,11 @@ def _unknown_placeholders(
     away, so its other settings can still be saved. ``None`` means every
     thermostat is known.
     """
-    registry = er.async_get(hass)
     kept_ids = set(kept)
     for trv_entity_id in trv_entity_ids_to_check:
         if trv_entity_id in kept_ids:
             continue
-        if hass.states.get(trv_entity_id) is None and (
-            registry.async_get(trv_entity_id) is None
-        ):
+        if not _entity_known(hass, trv_entity_id):
             return {"trv": trv_entity_id}
     return None
 
@@ -1386,6 +1765,27 @@ def _better_thermostat_climates(hass: HomeAssistant) -> list[str]:
         for entry in er.async_get(hass).entities.values()
         if is_bt_climate_entity(entry)
     )
+
+
+def _entity_prefill(hass: HomeAssistant) -> dict[str, str]:
+    """Return the outdoor sensor and weather entity a new entry suggests.
+
+    Each one is chosen on its own from the existing entries. Without a
+    candidate, the weather entity is the only one Home Assistant has.
+    """
+    entries = hass.config_entries.async_entries(DOMAIN)
+    prefill: dict[str, str] = {}
+    for key in (CONF_OUTDOOR_SENSOR, CONF_WEATHER):
+        stored = [
+            (entry_settings(entry).get(key), entry.created_at) for entry in entries
+        ]
+        if suggestion := suggested_entity(stored, partial(_entity_known, hass)):
+            prefill[key] = suggestion
+    if CONF_WEATHER not in prefill:
+        weather_entities = hass.states.async_entity_ids("weather")
+        if len(weather_entities) == 1:
+            prefill[CONF_WEATHER] = weather_entities[0]
+    return prefill
 
 
 def _unusable_climate_error(
@@ -1414,6 +1814,17 @@ def _unusable_climate_error(
         if registry_entry is not None and is_bt_climate_entity(registry_entry):
             return bt_error, {placeholder: entity_id}
         state = hass.states.get(entity_id)
+        # RAMSES RF controller and ventilation entities are not heating zones.
+        # Do not infer an entity type from missing attributes at startup.
+        if (
+            field == CONF_THERMOSTAT
+            and registry_entry is not None
+            and registry_entry.platform == "ramses_cc"
+            and state is not None
+            and state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN)
+            and state.attributes.get("zone_index") is None
+        ):
+            return "ramses_requires_heating_zone", {placeholder: entity_id}
         if (
             entity_id in kept_ids
             or state is None
@@ -1453,6 +1864,45 @@ def _report_unusable_climates(
             placeholders.update(unusable[1])
 
 
+def _user_submission_errors(
+    hass: HomeAssistant,
+    draft: _UserDraft,
+    errors: dict[str, str],
+    placeholders: dict[str, str],
+) -> None:
+    """Add the errors a new entry's name, thermostats and cooler give.
+
+    A missing name, no thermostat, a thermostat Home Assistant does not
+    know, and a thermostat or cooler Better Thermostat cannot drive each
+    add their error, and the placeholders the error text names.
+    """
+    if not draft[CONF_NAME]:
+        errors["base"] = "no_name"
+    heaters = draft[CONF_THERMOSTAT]
+    if not heaters:
+        errors[CONF_THERMOSTAT] = "no_heater"
+    unknown = _unknown_placeholders(hass, heaters) if heaters else None
+    if unknown:
+        errors[CONF_THERMOSTAT] = "trv_not_found"
+        placeholders.update(unknown)
+    _report_unusable_climates(
+        hass, errors, placeholders, heaters=heaters, cooler=draft[CONF_COOLER]
+    )
+
+
+async def _new_trv_bundle(
+    flow: ConfigFlow, heaters: Iterable[str]
+) -> tuple[list[_TrvDraft], str]:
+    """Return the drafts of a new entry's thermostats and the model it stores."""
+    bundle: list[_TrvDraft] = []
+    models: list[str] = []
+    for entity_id in heaters:
+        draft, model = await _new_trv_draft(flow, entity_id)
+        bundle.append(draft)
+        models.append(model)
+    return bundle, "/".join(models)
+
+
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Config flow for Better Thermostat."""
 
@@ -1489,35 +1939,42 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     ) -> config_entries.ConfigFlowResult:
         """Handle user-confirmation of discovered node."""
         errors: dict[str, str] = {}
+        if user_input is not None:
+            return await self._create_entry()
+        if confirm_type is not None:
+            errors["base"] = confirm_type
+        # The user step sets the settings before any step that leads here.
+        assert self._user_draft is not None
+        return self.async_show_form(
+            step_id="confirm",
+            errors=errors,
+            description_placeholders={
+                "name": self._user_draft[CONF_NAME],
+                "trv": ",".join(trv.entity_id for trv in self.trv_bundle),
+            },
+        )
+
+    async def _create_entry(self) -> config_entries.ConfigFlowResult:
+        """Create the entry from the settings and the bundle the steps collected."""
         # The user step sets the settings before any step that leads here.
         assert self.data is not None and self._user_draft is not None
         name = self._user_draft[CONF_NAME]
         entity_ids = [trv.entity_id for trv in self.trv_bundle]
-        if user_input is not None:
-            options = _stored_settings(self.data, self.trv_bundle)
-            _LOGGER.debug("Confirm: %s", options[CONF_THERMOSTAT])
-            unique_trv_string = "_".join(entity_ids)
-            await self.async_set_unique_id(f"{name}_{unique_trv_string}")
-            _LOGGER.debug(
-                "Creating entry with heater bundle: %s", options[CONF_THERMOSTAT]
+        options = _stored_settings(self.data, self.trv_bundle)
+        _LOGGER.debug("Confirm: %s", options[CONF_THERMOSTAT])
+        unique_trv_string = "_".join(entity_ids)
+        await self.async_set_unique_id(f"{name}_{unique_trv_string}")
+        _LOGGER.debug("Creating entry with heater bundle: %s", options[CONF_THERMOSTAT])
+        self._abort_if_unique_id_configured()
+        # Another flow can have created an entry for one of these
+        # thermostats while this one waited on its forms, so the
+        # check runs again with nothing awaited before the entry.
+        in_use = _in_use_placeholders(self.hass, entity_ids, None)
+        if in_use:
+            return self.async_abort(
+                reason="trv_in_use", description_placeholders=in_use
             )
-            self._abort_if_unique_id_configured()
-            # Another flow can have created an entry for one of these
-            # thermostats while this one waited on its forms, so the
-            # check runs again with nothing awaited before the entry.
-            in_use = _in_use_placeholders(self.hass, entity_ids, None)
-            if in_use:
-                return self.async_abort(
-                    reason="trv_in_use", description_placeholders=in_use
-                )
-            return self.async_create_entry(title=name, data={}, options=options)
-        if confirm_type is not None:
-            errors["base"] = confirm_type
-        return self.async_show_form(
-            step_id="confirm",
-            errors=errors,
-            description_placeholders={"name": name, "trv": ",".join(entity_ids)},
-        )
+        return self.async_create_entry(title=name, data={}, options=options)
 
     async def async_step_advanced(
         self, user_input: dict[str, object] | None = None, trv: _TrvDraft | None = None
@@ -1529,7 +1986,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         assert trv is not None
 
         self._active_trv = trv
-        ctx = await _prepare_advanced_context(self, trv)
+        ctx = await _prepare_advanced_context(self, trv, new_entry=True)
         existing_adv = trv.stored_advanced()
         _LOGGER.debug(
             "ConfigFlow advanced step called (index=%s, trv=%s) with user_input=%s",
@@ -1543,7 +2000,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             advanced_data = _normalize_advanced_submission(
                 user_input,
                 default_calibration=ctx.default_calibration,
+                default_calibration_mode=ctx.default_calibration_mode,
                 homematic=ctx.homematic,
+                ramses=trv.integration == "ramses_cc",
                 has_auto=ctx.has_auto,
             )
             errors = _bound_sensor_errors(ctx, advanced_data) | _valve_only_errors(
@@ -1567,23 +2026,19 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     )
                     return await self.async_step_advanced(None, self.trv_bundle[self.i])
 
-                _has_off_mode = True
-                for configured in self.trv_bundle:
-                    state_obj = self.hass.states.get(configured.entity_id)
-                    hvac_modes: list[str] = []
-                    if state_obj:
-                        hvac_modes = state_obj.attributes.get("hvac_modes", []) or []
-                    if not device_offers_mode(hvac_modes, HVACMode.OFF):
-                        _has_off_mode = False
-
-                if not _has_off_mode:
+                if not all(
+                    _offers_off_mode(self.hass, configured.entity_id)
+                    for configured in self.trv_bundle
+                ):
                     return await self.async_step_confirm(None, "no_off_mode")
                 return await self.async_step_confirm()
 
         fields = _build_advanced_fields(
             sources=(user_input, existing_adv),
             default_calibration=ctx.default_calibration,
+            default_calibration_mode=ctx.default_calibration_mode,
             homematic=ctx.homematic,
+            ramses=trv.integration == "ramses_cc",
             has_auto=ctx.has_auto,
             channels=ctx.channels,
             system_unit=self.hass.config.units.temperature_unit,
@@ -1606,68 +2061,169 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             },
         )
 
+    def _in_use_abort(
+        self, heaters: Iterable[str]
+    ) -> config_entries.ConfigFlowResult | None:
+        """Return the abort for a thermostat another entry controls, if any."""
+        in_use = _in_use_placeholders(self.hass, heaters, None)
+        if in_use:
+            return self.async_abort(
+                reason="trv_in_use", description_placeholders=in_use
+            )
+        return None
+
+    async def _accept_user_submission(
+        self,
+        submission: Mapping[str, object],
+        *,
+        base: Mapping[str, object],
+        errors: dict[str, str],
+        placeholders: dict[str, str],
+    ) -> tuple[_UserDraft, config_entries.ConfigFlowResult | None]:
+        """Store a new entry's room settings and build the drafts of its TRVs.
+
+        Return the room settings the entry stores, and the abort when a TRV
+        is controlled by another entry. An invalid submission fills ``errors``
+        and builds no draft.
+        """
+        normalized = _normalize_user_submission(
+            submission,
+            mode="create",
+            base=base,
+            errors=errors,
+            system_unit=self.hass.config.units.temperature_unit,
+        )
+        settings = _merged_settings(base, normalized)
+        self.data = settings
+        self._user_draft = normalized
+        _LOGGER.debug("ConfigFlow user step normalized data: %s", settings)
+        heaters = normalized[CONF_THERMOSTAT]
+        _user_submission_errors(self.hass, normalized, errors, placeholders)
+        if errors:
+            return normalized, None
+        if abort := self._in_use_abort(heaters):
+            return normalized, abort
+        self.trv_bundle, settings[CONF_MODEL] = await _new_trv_bundle(self, heaters)
+        _LOGGER.debug("ConfigFlow user step built trv bundle: %s", self.trv_bundle)
+        return normalized, None
+
     @override
     async def async_step_user(
         self, user_input: dict[str, object] | None = None
     ) -> config_entries.ConfigFlowResult:
-        """Handle the initial step."""
+        """Show the setup mode menu, or handle a submission of the user form."""
+        if user_input is None:
+            return await self.async_step_menu()
+        return await self.async_step_full(user_input)
+
+    async def async_step_menu(
+        self, user_input: dict[str, object] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Offer the setup modes, the quick one first."""
+        return self.async_show_menu(
+            step_id="menu", menu_options=[mode.value for mode in SetupMode]
+        )
+
+    async def async_step_quick(
+        self, user_input: dict[str, object] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Ask for the devices and the room, and derive every TRV's settings."""
+        errors: dict[str, str] = {}
+        placeholders: dict[str, str] = {}
+        if user_input is not None:
+            flat_input = _flat_quick_submission(user_input)
+            room = _quick_room(flat_input)
+            draft, abort = await self._accept_user_submission(
+                flat_input
+                | {CONF_PRESETS: list(_NEW_ENTRY_PRESETS)}
+                | _room_settings_submission(
+                    room_settings(room), self.hass.config.units.temperature_unit
+                ),
+                base={},
+                errors=errors,
+                placeholders=placeholders,
+            )
+            if abort:
+                return abort
+            if not errors:
+                chosen: list[tuple[str, QuickTrvSettings]] = []
+                for trv in self.trv_bundle:
+                    facts = await _quick_trv_facts(self, trv)
+                    settings = trv_settings(room, facts)
+                    trv.advanced = _advanced_draft(settings)
+                    trv.adapter = None
+                    chosen.append((trv.entity_id, settings))
+                return await self._show_quick_summary(draft, chosen)
+
+        return self.async_show_form(
+            step_id=SetupMode.QUICK.value,
+            data_schema=self.add_suggested_values_to_schema(
+                _quick_schema(_better_thermostat_climates(self.hass)),
+                {QUICK_SENSORS_SECTION: _entity_prefill(self.hass)}
+                if user_input is None
+                else user_input,
+            ),
+            errors=errors,
+            last_step=False,
+            description_placeholders={
+                "docs_url": CONFIG_WALKTHROUGH_URL,
+                **placeholders,
+            },
+        )
+
+    async def async_step_quick_confirm(
+        self, user_input: dict[str, object] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Create the entry the quick step's summary showed."""
+        return await self._create_entry()
+
+    async def async_step_quick_confirm_no_off_mode(
+        self, user_input: dict[str, object] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Create the entry the quick step's summary showed."""
+        return await self._create_entry()
+
+    async def _show_quick_summary(
+        self, draft: _UserDraft, chosen: list[tuple[str, QuickTrvSettings]]
+    ) -> config_entries.ConfigFlowResult:
+        """Show what the quick step chose, and name the TRVs without an off mode."""
+        labels = await translation.async_get_translations(
+            self.hass, self.hass.config.language, "selector", [DOMAIN]
+        )
+        placeholders = _quick_summary(
+            draft, chosen, labels, self.hass.config.units.temperature_unit
+        )
+        step_id = "quick_confirm"
+        if without_off_mode := _trvs_without_off_mode(chosen):
+            step_id = "quick_confirm_no_off_mode"
+            placeholders["trv_without_off_mode"] = ", ".join(
+                f"`{entity_id}`" for entity_id in without_off_mode
+            )
+        return self.async_show_form(
+            step_id=step_id, description_placeholders=placeholders
+        )
+
+    async def async_step_full(
+        self, user_input: dict[str, object] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Show the user form, or handle its submission."""
         errors: dict[str, str] = {}
         placeholders: dict[str, str] = {}
         current = self.data or {}
 
         if user_input is not None:
             _LOGGER.debug("ConfigFlow user step received input: %s", user_input)
-            normalized = _normalize_user_submission(
-                user_input,
-                mode="create",
-                base=current,
-                errors=errors,
-                system_unit=self.hass.config.units.temperature_unit,
+            _draft, abort = await self._accept_user_submission(
+                user_input, base=current, errors=errors, placeholders=placeholders
             )
-            settings = _merged_settings(current, normalized)
-            self.data = settings
-            self._user_draft = normalized
-            _LOGGER.debug("ConfigFlow user step normalized data: %s", settings)
-            if not normalized[CONF_NAME]:
-                errors["base"] = "no_name"
-
-            heaters = normalized[CONF_THERMOSTAT]
-            if not heaters:
-                errors[CONF_THERMOSTAT] = "no_heater"
-
-            unknown = _unknown_placeholders(self.hass, heaters) if heaters else None
-            if unknown:
-                errors[CONF_THERMOSTAT] = "trv_not_found"
-                placeholders = unknown
-            _report_unusable_climates(
-                self.hass,
-                errors,
-                placeholders,
-                heaters=heaters,
-                cooler=normalized[CONF_COOLER],
-            )
-
+            if abort:
+                return abort
             if not errors:
-                in_use = _in_use_placeholders(self.hass, heaters, None)
-                if in_use:
-                    return self.async_abort(
-                        reason="trv_in_use", description_placeholders=in_use
-                    )
-                self.trv_bundle = []
-                models: list[str] = []
-                for entity_id in heaters:
-                    draft, model = await _new_trv_draft(self, entity_id)
-                    self.trv_bundle.append(draft)
-                    models.append(model)
-                _LOGGER.debug(
-                    "ConfigFlow user step built trv bundle: %s", self.trv_bundle
-                )
-                settings[CONF_MODEL] = "/".join(models)
                 return await self.async_step_advanced(None, self.trv_bundle[0])
 
         fields = _build_user_fields(
             mode="create",
-            current=self.data or {},
+            current=_entity_prefill(self.hass) if self.data is None else self.data,
             user_input=user_input,
             system_unit=self.hass.config.units.temperature_unit,
             excluded_climates=_better_thermostat_climates(self.hass),
@@ -1734,7 +2290,9 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             advanced_data = _normalize_advanced_submission(
                 user_input,
                 default_calibration=ctx.default_calibration,
+                default_calibration_mode=ctx.default_calibration_mode,
                 homematic=ctx.homematic,
+                ramses=trv.integration == "ramses_cc",
                 has_auto=ctx.has_auto,
             )
             errors = _bound_sensor_errors(ctx, advanced_data) | _valve_only_errors(
@@ -1815,7 +2373,9 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         fields = _build_advanced_fields(
             sources=(user_input, existing_adv),
             default_calibration=ctx.default_calibration,
+            default_calibration_mode=ctx.default_calibration_mode,
             homematic=ctx.homematic,
+            ramses=trv.integration == "ramses_cc",
             has_auto=ctx.has_auto,
             channels=ctx.channels,
             system_unit=self.hass.config.units.temperature_unit,
@@ -2025,19 +2585,3 @@ def _stored_thermostats(value: object) -> dict[str, Mapping[str, object]]:
         and isinstance(entity_id := trv.get("trv"), str)
         and entity_id
     }
-
-async def _model_requires_valve_only(
-        flow: ConfigFlow | OptionsFlowHandler,
-        entity_id: str | None,
-        adapter: TrvAdapter,
-) -> bool:
-    """Check the valve-only policy for a device with a writable valve."""
-    if not entity_id:
-        return False
-    try:
-        model = await get_device_model(flow, entity_id)
-        quirks = await load_model_quirks(flow, model, entity_id)
-    except (RuntimeError, ValueError, TypeError, AttributeError, ImportError):
-        _LOGGER.debug("Valve-only quirk lookup failed for %s", entity_id, exc_info=True)
-        return False
-    return requires_valve_only(quirks, adapter)

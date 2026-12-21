@@ -31,6 +31,7 @@ from .conftest import (
     setup_entry,
     wait_for_startup,
 )
+from .setup_mode import open_full_user_form
 
 
 async def _started_entry(hass, fake_trv):
@@ -152,9 +153,7 @@ async def test_the_flow_refuses_a_thermostat_home_assistant_does_not_know(hass):
     """
     set_room_sensor(hass, 19.0)
 
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": "user"}
-    )
+    result = await open_full_user_form(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
         {

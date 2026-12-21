@@ -11,19 +11,18 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Literal
 
 from homeassistant.components.climate.const import HVACAction, HVACMode
-from homeassistant.core import State
+from homeassistant.core import Context, State
 
 from custom_components.better_thermostat.core.calibrator import CalibratorHealth
 from custom_components.better_thermostat.core.offset_limit import OffsetAtLimit
 from custom_components.better_thermostat.model_fixes.model_quirks import (
-    quirk_ignores_calibration_offset,
     quirk_writes_valve,
-    requires_valve_only,
 )
 from custom_components.better_thermostat.model_fixes.types import (
     ModelQuirks,
@@ -36,6 +35,7 @@ from custom_components.better_thermostat.utils.const import (
 )
 from custom_components.better_thermostat.utils.entry_schema import TrvAdvanced
 from custom_components.better_thermostat.utils.helpers import (
+    SETPOINT_MATCH_TOLERANCE,
     configured_calibration_output,
     device_offers_mode,
 )
@@ -54,7 +54,7 @@ if TYPE_CHECKING:
 
 
 # A TRV write channel with its own write budget.
-type WriteChannel = Literal["setpoint", "offset", "valve"]
+type WriteChannel = Literal["setpoint", "offset", "valve", "mode"]
 
 # How many unconfirmed writes one TRV keeps as values a report may echo. The
 # confirmed setpoint is held separately and is not counted against this bound,
@@ -89,10 +89,14 @@ class UnreadReport:
         The state the report replaced, ``None`` when the device had none
     hvac_mode_before : str | None
         The mode the device is judged to have held before the report
+    held_state : bool
+        Whether every report held since is a state read in place of a report
+        that crossed a release or a take-back, whose setpoint is no turn
     """
 
     state_before: State | None
     hvac_mode_before: str | None
+    held_state: bool = False
 
 
 @dataclass(frozen=True)
@@ -105,10 +109,30 @@ class BudgetRetry:
         Monotonic time the cycle is due at
     task : asyncio.Task[None]
         The task sleeping until then
+    origin : Context | None
+        The cause of the latest cycle whose write waits for it and that
+        answered one; the follow-up cycle answers that cause.
     """
 
     due_at: float
     task: asyncio.Task[None] = field(repr=False, compare=False)
+    origin: Context | None = field(default=None, repr=False, compare=False)
+
+
+@dataclass(frozen=True)
+class HeldCeiling:
+    """The highest setpoint a device holds below the maximum it publishes.
+
+    Attributes
+    ----------
+    published : float
+        The maximum in °C the device published when it held less
+    held : float
+        The setpoint in °C the device held instead of that maximum
+    """
+
+    published: float
+    held: float
 
 
 @dataclass
@@ -122,6 +146,27 @@ class PendingSetpoint:
 
     value: float
     write_id: int
+
+
+@dataclass(frozen=True)
+class SupersededSetpoint:
+    """A setpoint the device held before it confirmed a later write.
+
+    A device can report a setpoint it held before a write for a while after
+    it confirmed that write, from a packet that was delayed on its way or a
+    report it sent before taking the write.
+
+    Attributes
+    ----------
+    value : float
+        The setpoint in °C the device held
+    until : float
+        Monotonic deadline up to which a report of that value is the device
+        repeating what it held rather than a press at the device
+    """
+
+    value: float
+    until: float
 
 
 @dataclass(frozen=True)
@@ -152,6 +197,12 @@ class Trv:
     adapter: TrvAdapter
     # The model-quirk module ``load_model_quirks`` imported for the model.
     model_quirks: ModelQuirks
+    # Whether the model's quirk says this TRV ignores its calibration offset,
+    # answered where the quirks are loaded: the answer may read the entity
+    # registry, which this record has no access to.
+    calibration_offset_ignored: bool = False
+    # Integration that owns the physical thermostat entity.
+    integration: str = "unknown"
     # What BT writes to calibrate the TRV; None when the configuration
     # selects no calibration type.
     calibration: CalibrationOutput | None = None
@@ -166,6 +217,12 @@ class Trv:
     # that publishes none.
     max_temp: float = 30.0
     min_temp: float | None = None
+    # The setpoint the device held when Better Thermostat wrote its published
+    # maximum, where the device holds one step less. Writes go out at that
+    # value for as long as the device publishes the same maximum. ``None``
+    # while no such shortfall has been seen or the device held a higher
+    # setpoint since.
+    held_ceiling: HeldCeiling | None = None
     # The bounds the device last published while it heated, in °C and as
     # published, before any model quirk raises the minimum. The room's heating
     # range reads them for a device that is off or in another mode, where an
@@ -192,6 +249,17 @@ class Trv:
     # bounds how long it is kept out before it is driven on defaults the way
     # startup drives a TRV whose step failed.
     failed_initialization_attempts: int = 0
+    # When the TRV, and the offset entity whose reset could not be sent with
+    # the TRV's remote-sensing sensor, last updated their states as of the
+    # attempt that left the TRV awaiting: (entity id, last updated) per
+    # entity, None for an entity without a state. Empty unless the last
+    # attempt was held back that way, and emptied when the TRV is taken
+    # back. The TRV is not tried again while all of them are unchanged.
+    initialization_held_back_on: tuple[tuple[str, datetime | None], ...] = ()
+    # Stops the listener that looks for the TRV again once that offset
+    # entity is available or that sensor changes; None while no such
+    # listener runs.
+    stop_offset_return_watch: Callable[[], None] | None = None
 
     # -- Write tracking ----------------------------------------------------
     ignore_trv_states: bool = False
@@ -215,6 +283,11 @@ class Trv:
     # device may report it again at any time, so it stays a value BT itself
     # wrote even once later writes are in flight.
     confirmed_setpoint: float | None = None
+    # The command in °C that confirmation answered. A device may confirm a
+    # write in another form, such as one step lower, so the confirmation of
+    # the current command is told apart from one of a command since replaced
+    # by this value, not by ``confirmed_setpoint`` itself.
+    confirmed_command: float | None = None
     # The control-path writes since that confirmation, oldest write first. A
     # device that did not take the latest write still reports an earlier one,
     # so every one of them remains a value BT itself wrote.
@@ -224,11 +297,38 @@ class Trv:
     # confirms is read as an echo as well; that is the price of telling a
     # held write from a press.
     pending_setpoints: list[PendingSetpoint] = field(default_factory=list)
+    # The setpoints a confirmation of a write replaced, each with the deadline
+    # up to which a report of it is the device repeating what it held before
+    # the write. ``trigger_trv_change`` reads such a report as BT's own write
+    # coming back; after the deadline the same value is a press again.
+    superseded_setpoints: list[SupersededSetpoint] = field(default_factory=list)
+    # A setpoint in °C the device holds that no press at it put there: one BT
+    # wrote to another TRV of the room that a system keeping one setpoint per
+    # room copied onto this device, or the one the device held when it was
+    # taken back from the user. The device holds it until it reports another
+    # setpoint, so each report of it until then is no press, after the other
+    # TRV's records have moved on from it and before the room's next control
+    # cycle has written over it.
+    copied_setpoint: float | None = None
+    # How often the TRV was released to the user or taken back, by itself or
+    # with the room's devices. A report is read against the count it arrived
+    # under: one that crossed a release or a take-back on its way to the
+    # handler was sent by a device someone else held.
+    handovers: int = 0
+    # How often the record of the room temperature sent to the device was
+    # dropped. A quirk compares it across its write: a write that outlasted a
+    # drop records nothing, so the next room temperature still goes out.
+    external_temperature_writes_forgotten: int = 0
     # The id the last setpoint write went out under. Each write's watchdog
     # holds the id of its own write, so the confirmation retires that command
     # and the ones before it, never a write made while the wait ran, and a
     # watchdog whose id is no longer the last one has been superseded.
     last_setpoint_write_id: int = 0
+    # Highest monotonic sequence id issued across watched control writes and
+    # unwatched echo records, so an echo added while a control watchdog waits
+    # outlives that watchdog's confirmation without advancing
+    # ``last_setpoint_write_id`` or making the watchdog look superseded.
+    last_setpoint_echo_id: int = 0
     # The highest write id a confirmation has already covered. Handing a
     # shared device over releases the heating channel's pending confirmation
     # without stopping its watchdog, so two can run at once and answer out of
@@ -243,6 +343,18 @@ class Trv:
     # errors and carries a repair issue.
     setpoint_unapplied_reported: bool = False
     last_hvac_mode: str | None = None
+    # The mode the last mode write sent, until the device is seen holding
+    # it. Writing that mode again waits for the mode channel's write budget;
+    # a different mode, or one the device took and left again, goes out at
+    # once.
+    last_hvac_mode_sent: str | None = None
+    # The mode the last mode write carried and how many writes in a row
+    # carried it, whether the device was seen holding it in between or not.
+    # A device that keeps leaving the mode it is sent is written it again at
+    # a pace that slows with each further write of the run. The run ends
+    # when the device is seen holding another mode the room asks for.
+    mode_write_run_mode: str | None = None
+    mode_write_run: int = 0
     # A mode command still on the wire that the room took back before the
     # device confirmed it. The device already held the mode the room wanted
     # again, so no newer command went out to replace it, and a slow device
@@ -272,6 +384,10 @@ class Trv:
     # hides the turn from the state the end of the cycle reads, so the turn
     # is read first.
     held_turn: tuple[State, State] | None = None
+    # Whether the current control cycle sent a mode write that switches this
+    # TRV on from ``off``. While set, multi-step wake-up setpoint reports
+    # during the cycle are judged against off rather than taken as a press.
+    switched_on_during_cycle: bool = False
     # ``last_calibration`` is the command the adapter actually put on the
     # wire, after its own clamp to the device's declared offset range;
     # ``last_calibration_requested`` is the value asked for before that
@@ -300,6 +416,9 @@ class Trv:
     # cycle wrote; None before the first one did. A refused write leaves it
     # alone.
     last_valve_written_monotonic: float | None = None
+    # Valve writes the device refused in a row since a channel last took one.
+    # Each further attempt of such a run waits longer than the one before.
+    refused_valve_writes: int = 0
     # Whether a close was written since the device last reported its valve
     # position. A report of an open valve is answered with one close; the
     # next close waits for the next report.
@@ -349,6 +468,25 @@ class Trv:
     # quirk module it belongs to, is named in QuirkScratchpad.
     extra: QuirkScratchpad = field(default_factory=QuirkScratchpad)
 
+    # -- Command listeners ---------------------------------------------------
+    # Write watchdogs waiting on this TRV; each is told when a newer command
+    # replaces the one it watches.
+    command_listeners: set[Callable[[], None]] = field(
+        default_factory=set, repr=False, compare=False
+    )
+
+    def subscribe_command_moved(
+        self, listener: Callable[[], None]
+    ) -> Callable[[], None]:
+        """Call ``listener`` whenever a newer command goes out; return the unsubscribe."""
+        self.command_listeners.add(listener)
+        return lambda: self.command_listeners.discard(listener)
+
+    def announce_command_moved(self) -> None:
+        """Tell every waiting watchdog that a newer command went out."""
+        for listener in list(self.command_listeners):
+            listener()
+
     @property
     def budget_retry_pending(self) -> bool:
         """Whether a follow-up control cycle is scheduled for a deferred write."""
@@ -358,6 +496,46 @@ class Trv:
     def report_unread(self) -> bool:
         """Whether a report held off by a control cycle is still to be read."""
         return self.unread_report is not None
+
+    def forget_held_reports(self) -> None:
+        """Forget the reports a control cycle held off for its end to read.
+
+        They were sent while the device was the user's, and nothing it held
+        then becomes the room's once it is taken back.
+        """
+        self.unread_report = None
+        self.held_turn = None
+        self.temperature_moved_while_held = False
+        self.switched_on_during_cycle = False
+
+    def forget_external_temperature_writes(self) -> None:
+        """Forget what the quirks last sent the device as the room temperature.
+
+        Another controller may send the device a temperature of its own once
+        the device is the user's, so a value sent before says nothing about
+        what the device regulates on when it comes back. The next room
+        temperature goes out whether or not it moved, and a write still on
+        the wire leaves no record of itself.
+        """
+        self.external_temperature_writes_forgotten += 1
+        for key in (
+            "_zwa021_external_temperature_last_sent",
+            "_zwa021_external_temperature_sent_at",
+            "_danfoss_external_sensor_celsius",
+            "_danfoss_external_sensor_written_at",
+            "_shelly_blu_external_temperature_celsius",
+            "_shelly_blu_external_temperature_written_at",
+        ):
+            self.extra.pop(key, None)
+
+    def forget_valve_write(self) -> None:
+        """Forget the valve position last recorded as written.
+
+        A quirk calls this when a position it reported as taken did not
+        reach the device after all. With no position on record, the next
+        control cycle writes the valve whether or not its target moved.
+        """
+        self.last_valve_percent = None
 
     def consume_accept_next_internal_temperature(self) -> bool:
         """Return and clear the one-shot accept-next-internal-temperature flag.
@@ -371,6 +549,28 @@ class Trv:
         accepted = self.accept_next_internal_temperature
         self.accept_next_internal_temperature = False
         return accepted
+
+    def _next_setpoint_id(self) -> int:
+        """Issue the next strictly monotonic id across writes and echoes."""
+        next_id = (
+            max(
+                self.last_setpoint_write_id,
+                self.last_setpoint_echo_id,
+                self.confirmed_write_id,
+            )
+            + 1
+        )
+        self.last_setpoint_echo_id = next_id
+        return next_id
+
+    def _append_pending_setpoint(self, value: float, write_id: int) -> None:
+        """Append ``(value, write_id)`` to the bounded pending-echo list."""
+        self.pending_setpoints = [
+            pending for pending in self.pending_setpoints if pending.value != value
+        ]
+        self.pending_setpoints.append(PendingSetpoint(value, write_id))
+        if len(self.pending_setpoints) > ECHO_SETPOINTS_LIMIT:
+            del self.pending_setpoints[0]
 
     def remember_setpoint_written(self, value: float | None) -> int:
         """Add a written setpoint to the values a report may echo.
@@ -393,16 +593,27 @@ class Trv:
         """
         if value is None:
             return self.last_setpoint_write_id
-        self.last_setpoint_write_id += 1
-        self.pending_setpoints = [
-            pending for pending in self.pending_setpoints if pending.value != value
-        ]
-        self.pending_setpoints.append(
-            PendingSetpoint(value, self.last_setpoint_write_id)
-        )
-        if len(self.pending_setpoints) > ECHO_SETPOINTS_LIMIT:
-            del self.pending_setpoints[0]
-        return self.last_setpoint_write_id
+        write_id = self._next_setpoint_id()
+        self.last_setpoint_write_id = write_id
+        self._append_pending_setpoint(value, write_id)
+        self.announce_command_moved()
+        return write_id
+
+    def remember_setpoint_echo(self, value: float) -> None:
+        """Record a setpoint left on the device as an echo candidate.
+
+        Issues a sequence id strictly greater than any active watchdog's write
+        id without advancing ``last_setpoint_write_id``, so the active watchdog
+        is neither treated as superseded nor able to retire this echo when it
+        confirms; only a subsequent write confirmation retires it.
+
+        Parameters
+        ----------
+        value : float
+            the setpoint in °C that may still arrive in a delayed report
+        """
+        echo_id = self._next_setpoint_id()
+        self._append_pending_setpoint(value, echo_id)
 
     def echo_setpoint_values(self) -> list[float]:
         """List the setpoints still on the wire, oldest write first.
@@ -414,8 +625,81 @@ class Trv:
         """
         return [pending.value for pending in self.pending_setpoints]
 
+    def superseded_setpoint_values(self, now: float) -> list[float]:
+        """List the setpoints a confirmation replaced that may still be reported.
+
+        Parameters
+        ----------
+        now : float
+            the current monotonic time in seconds
+
+        Returns
+        -------
+        list[float]
+            the values in °C whose deadline lies after ``now``
+        """
+        return [
+            superseded.value
+            for superseded in self.superseded_setpoints
+            if superseded.until > now
+        ]
+
+    def holds_superseded_setpoint(
+        self, value: float, window: float, now: float
+    ) -> bool:
+        """Return whether ``value`` is a superseded setpoint held in place of the command.
+
+        Parameters
+        ----------
+        value : float
+            the setpoint in °C the device reports
+        window : float
+            the largest difference in °C that still counts as the same setpoint
+        now : float
+            the current monotonic time in seconds
+
+        Returns
+        -------
+        bool
+            True when ``value`` matches a setpoint a confirmation replaced
+            that may still be reported, and lies a window or more away from
+            the command
+        """
+        if (
+            self.commanded_setpoint is None
+            or abs(value - self.commanded_setpoint) < window
+        ):
+            return False
+        return any(
+            abs(value - superseded) < window
+            for superseded in self.superseded_setpoint_values(now)
+        )
+
+    def _remember_superseded(
+        self, values: list[float | None], kept: float | None, until: float
+    ) -> None:
+        """Record ``values`` other than ``kept`` as superseded until ``until``."""
+        replaced = {
+            value
+            for value in values
+            if value is not None
+            and (kept is None or abs(value - kept) > SETPOINT_MATCH_TOLERANCE)
+        }
+        self.superseded_setpoints = [
+            superseded
+            for superseded in self.superseded_setpoints
+            if superseded.value not in replaced
+        ] + [SupersededSetpoint(value, until) for value in sorted(replaced)]
+        if len(self.superseded_setpoints) > ECHO_SETPOINTS_LIMIT:
+            del self.superseded_setpoints[:-ECHO_SETPOINTS_LIMIT]
+
     def remember_setpoint_confirmed(
-        self, value: float | None, through_write_id: int = 0
+        self,
+        value: float | None,
+        through_write_id: int = 0,
+        *,
+        answering: float | None = None,
+        superseded_until: float | None = None,
     ) -> None:
         """Record the confirmed command and retire the writes it covers.
 
@@ -436,11 +720,36 @@ class Trv:
             retire the writes up to and including this id; the default
             retires nothing, for callers that confirm without having waited.
             A confirmation older than one already recorded is dropped
+        answering : float | None
+            the command in °C the device answered; ``None`` takes the current
+            ``commanded_setpoint``, for callers that confirm what the device
+            holds against the command in place
+        superseded_until : float | None
+            monotonic deadline up to which the setpoint confirmed before and
+            the writes this confirmation retires stay values a report may
+            echo, for a confirmation of a write the device was seen to take;
+            ``None`` keeps none of them
         """
         if through_write_id < self.confirmed_write_id:
             return
+        if superseded_until is not None:
+            self._remember_superseded(
+                [
+                    self.confirmed_setpoint,
+                    *(
+                        pending.value
+                        for pending in self.pending_setpoints
+                        if pending.write_id <= through_write_id
+                    ),
+                ],
+                value,
+                superseded_until,
+            )
         self.confirmed_write_id = through_write_id
         self.confirmed_setpoint = value
+        self.confirmed_command = (
+            self.commanded_setpoint if answering is None else answering
+        )
         self.pending_setpoints = [
             pending
             for pending in self.pending_setpoints
@@ -452,15 +761,28 @@ class Trv:
 
         The turn takes the place of the command BT last saw confirmed, so a
         later turn back to that command reads as the user's again instead of
-        as BT's write coming back. The writes still on the wire are not
-        retired: the device has not answered them, and one may still land.
+        as BT's write coming back. A press reported after a confirmation also
+        shows the device past what it held before that confirmation, so the
+        superseded setpoints are dropped and a turn back to one of them is a
+        press as well. The writes still on the wire are not retired: the
+        device has not answered them, and one may still land.
 
         Parameters
         ----------
         value : float
             the setpoint in °C as the device reported it
         """
+        self.drop_superseded_setpoints()
         self.remember_setpoint_held(value)
+
+    def drop_superseded_setpoints(self) -> None:
+        """Forget the setpoints confirmations replaced.
+
+        A press shows the device past what it held before the last
+        confirmation, so a later report of one of those setpoints is a press
+        as well.
+        """
+        self.superseded_setpoints = []
 
     def remember_setpoint_held(self, value: float) -> None:
         """Record a setpoint the device holds as the one BT wants it to hold.
@@ -477,6 +799,69 @@ class Trv:
         self.commanded_setpoint = value
         self.remember_setpoint_confirmed(value, self.confirmed_write_id)
 
+    @property
+    def setpoint_ceiling(self) -> float:
+        """Return the highest setpoint in °C a write to the device carries.
+
+        That is the published maximum, or the setpoint the device held in its
+        place while it still publishes that maximum.
+        """
+        ceiling = self.held_ceiling
+        if ceiling is None or ceiling.published != self.max_temp:
+            return self.max_temp
+        return ceiling.held
+
+    def learn_setpoint_ceiling(
+        self, written: float | None, held: float, step: float
+    ) -> bool:
+        """Record a device holding one step less than its published maximum.
+
+        A device can publish a maximum it does not hold: it acknowledges a
+        write of that maximum, then reports and holds the setpoint one step
+        below it. That report is the write as the device took it, so it
+        becomes the setpoint Better Thermostat holds the device to and the
+        ceiling of every later write, which then goes out at the value the
+        device holds.
+
+        Parameters
+        ----------
+        written : float | None
+            the setpoint in °C Better Thermostat wrote, or ``None`` when it
+            has written none
+        held : float
+            the setpoint in °C the device reports holding
+        step : float
+            the device's setpoint step in °C
+
+        Returns
+        -------
+        bool
+            True when the write was the published maximum and the device
+            holds up to one step less, which is then recorded
+        """
+        if written is None or abs(written - self.max_temp) > SETPOINT_MATCH_TOLERANCE:
+            return False
+        shortfall = self.max_temp - held
+        if not SETPOINT_MATCH_TOLERANCE < shortfall <= step + SETPOINT_MATCH_TOLERANCE:
+            return False
+        self.held_ceiling = HeldCeiling(published=self.max_temp, held=held)
+        self.remember_setpoint_held(held)
+        return True
+
+    def lift_setpoint_ceiling(self, held: float) -> None:
+        """Drop the learned ceiling once the device holds a setpoint above it.
+
+        Parameters
+        ----------
+        held : float
+            the setpoint in °C the device reports holding
+        """
+        if (
+            self.held_ceiling is not None
+            and held > self.held_ceiling.held + SETPOINT_MATCH_TOLERANCE
+        ):
+            self.held_ceiling = None
+
     def capabilities(self) -> TrvCapabilities:
         """Effective capabilities: adapter declaration ∩ discovered surface."""
         quirk_valve = quirk_writes_valve(self.model_quirks)
@@ -488,7 +873,7 @@ class Trv:
         offset_write = (
             declared.offset_write
             and (offset_entity or not declared.offset_needs_entity)
-            and not quirk_ignores_calibration_offset(self.model_quirks)
+            and not self.calibration_offset_ignored
         )
         valve_write = declared.valve_write and (
             valve_entity or not declared.valve_needs_entity
@@ -503,6 +888,11 @@ class Trv:
             or not device_offers_mode(self.hvac_modes, HVACMode.OFF)
             or advanced_flag(self.advanced, CONF_NO_OFF_SYSTEM_MODE)
         )
+
+        # RAMSES RF always supports explicit OFF through its zone setpoint.
+        if self.integration == "ramses_cc":
+            no_off = False
+
         return TrvCapabilities(
             supports_offset_write=offset_write,
             supports_valve_write=valve_write or quirk_valve,
@@ -520,10 +910,7 @@ class Trv:
         declared = self.adapter.CAPABILITIES if self.adapter is not None else None
         return bool(
             declared is not None
-            and (
-                declared.valve_only
-                or requires_valve_only(self.model_quirks, self.adapter)
-            )
+            and declared.valve_only
             and self.valve_position_entity
             and self.valve_position_writable
             and configured_calibration_output(self.advanced)

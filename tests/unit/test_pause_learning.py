@@ -42,7 +42,6 @@ from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
 from custom_components.better_thermostat.utils.calibration.pid import (
     PIDParams,
     PIDState,
-    build_pid_key,
     build_pid_loop_key,
     compute_pid,
 )
@@ -223,7 +222,7 @@ def _run_pid(
     return outputs, now
 
 
-def _tuned_state() -> PIDState:
+def _running_state() -> PIDState:
     return PIDState(
         pid_integral=8.0,
         pid_kp=60.0,
@@ -235,14 +234,13 @@ def _tuned_state() -> PIDState:
     )
 
 
-def test_paused_pid_neither_tunes_nor_winds_up_on_a_room_that_gets_no_heat():
-    """A room left cold by a boiler heating hot water teaches the PID nothing.
+def test_paused_pid_does_not_wind_up_on_a_room_that_gets_no_heat():
+    """A room left cold by a boiler heating hot water winds up no integral.
 
-    Unpaused, the sluggishness rule raises Ki and Kp every five minutes and
-    the integral grows; paused, both stay, and the controller still commands
-    an opening from P and the held integral.
+    Unpaused, the integral grows every five minutes; paused, it stays, and
+    the controller still commands an opening from P and the held integral.
     """
-    paused_state = _tuned_state()
+    paused_state = _running_state()
     outputs, _ = _run_pid(paused_state, cycles=12, start=1300.0, paused=True)
 
     assert (paused_state.pid_kp, paused_state.pid_ki, paused_state.pid_kd) == (
@@ -253,15 +251,14 @@ def test_paused_pid_neither_tunes_nor_winds_up_on_a_room_that_gets_no_heat():
     assert paused_state.pid_integral == 8.0
     assert all(output == round(60.0 * 0.6 + 8.0) for output in outputs)
 
-    learning_state = _tuned_state()
+    learning_state = _running_state()
     _run_pid(learning_state, cycles=12, start=1300.0, paused=False)
-    assert learning_state.pid_ki is not None and learning_state.pid_ki > 0.01
     assert learning_state.pid_integral > 8.0
 
 
 def test_paused_pid_holds_the_integral_through_a_sign_change():
-    """The integrator relief near the target leaves a paused integral alone too."""
-    state = _tuned_state()
+    """A paused integral stays put when the room crosses the target."""
+    state = _running_state()
     state.last_error_sign = 1
     _run_pid(state, cycles=1, start=1300.0, room=_TARGET + 0.05, paused=True)
 
@@ -269,35 +266,17 @@ def test_paused_pid_holds_the_integral_through_a_sign_change():
 
 
 def test_pid_learning_resumes_without_catching_up_on_the_pause():
-    """After the pause the integral takes one cycle's step and tuning waits its interval.
+    """After the pause the integral takes one cycle's step, not the pause's.
 
-    The interval runs from the last held cycle, so a cycle sooner than that
-    after the pause does not tune; the first one a full interval later does.
+    The step runs from the last held cycle, so the time the pause lasted
+    does not reach the integral.
     """
-    state = _tuned_state()
+    state = _running_state()
     _, paused_until = _run_pid(state, cycles=12, start=1300.0, paused=True)
 
     _run_pid(state, cycles=1, start=paused_until + 60.0, paused=False)
     assert state.pid_integral == pytest.approx(8.0 + 0.01 * 0.6 * 60.0)
     assert (state.pid_kp, state.pid_ki) == (60.0, 0.01)
-
-    _run_pid(state, cycles=1, start=paused_until + 300.0, paused=False)
-    assert state.pid_integral == pytest.approx(8.0 + 0.01 * 0.6 * 300.0)
-    assert state.pid_ki == pytest.approx(0.012)
-
-
-def test_a_crossing_during_the_pause_is_no_overshoot_after_it():
-    """Auto-tune compares no side of the target seen before the pause with one after it."""
-    state = _tuned_state()
-    _run_pid(state, cycles=2, start=1300.0, room=20.0, paused=False)
-    assert state.last_delta_sign == 1
-    gains = (state.pid_kp, state.pid_ki, state.pid_kd)
-
-    _, paused_until = _run_pid(state, cycles=3, start=1900.0, room=21.5, paused=True)
-    _run_pid(state, cycles=2, start=paused_until + 300.0, room=21.5, paused=False)
-
-    assert (state.pid_kp, state.pid_ki, state.pid_kd) == gains
-    assert state.last_delta_sign == -1
 
 
 def _pid_bt(*, paused: bool) -> ThermostatStandIn:
@@ -308,6 +287,7 @@ def _pid_bt(*, paused: bool) -> ThermostatStandIn:
     bt.room_temperature_filtered = None
     bt.temperature_slope = 0.0
     bt.contact_open = False
+    bt.call_for_heat = True
     bt.bt_hvac_mode = HVACMode.HEAT
     bt.learning_held = paused
     bt.clock = FakeClock(monotonic_value=1300.0)
@@ -315,16 +295,15 @@ def _pid_bt(*, paused: bool) -> ThermostatStandIn:
     bt.real_trvs = {ENTITY_ID: trv_record(entity_id=ENTITY_ID, valve_max_opening=100.0)}
     bt.real_trvs[ENTITY_ID].advanced = {}
     bt.state_mgr = MagicMock()
-    bt.state_mgr.state.pid = {build_pid_loop_key(bt, ENTITY_ID): _tuned_state()}
+    bt.state_mgr.state.pid = {build_pid_loop_key(bt, ENTITY_ID): _running_state()}
     bt.state_mgr.set_pid.side_effect = bt.state_mgr.state.pid.__setitem__
     return bt
 
 
-def test_a_paused_pid_dispatch_writes_no_learned_gains_to_the_store():
-    """Across paused cycles the store's loop entry keeps its integral and no bucket learns.
+def test_a_paused_pid_dispatch_holds_the_stored_integral():
+    """Across paused cycles the store's loop entry keeps its integral and gains.
 
-    A bucket entry holds the gains learned at one target; a paused cycle must
-    not create one or write the gains it ran with into one.
+    No cycle creates an entry other than the loop entry.
     """
     bt = _pid_bt(paused=True)
     loop_key = build_pid_loop_key(bt, ENTITY_ID)
@@ -334,20 +313,21 @@ def test_a_paused_pid_dispatch_writes_no_learned_gains_to_the_store():
         bt.clock.advance(300.0)
 
     store = bt.state_mgr.state.pid
-    assert build_pid_key(bt, ENTITY_ID) not in store
+    assert set(store) == {loop_key}
     assert store[loop_key].pid_integral == 8.0
-    assert store[loop_key].last_tune_ts == 1300.0 + 11 * 300.0
+    assert (store[loop_key].pid_kp, store[loop_key].pid_ki) == (60.0, 0.01)
 
 
-def test_an_unpaused_pid_dispatch_stores_what_it_tuned():
-    """The counterpart: without the pause the same cycles tune the bucket."""
+def test_an_unpaused_pid_dispatch_stores_what_it_integrated():
+    """The counterpart: without the pause the same cycles grow the integral."""
     bt = _pid_bt(paused=False)
     for _ in range(12):
         _compute_pid_balance(bt, ENTITY_ID)
         bt.clock.advance(300.0)
 
-    bucket = bt.state_mgr.state.pid[build_pid_key(bt, ENTITY_ID)]
-    assert bucket.pid_ki is not None and bucket.pid_ki > 0.01
+    store = bt.state_mgr.state.pid
+    assert set(store) == {build_pid_loop_key(bt, ENTITY_ID)}
+    assert store[build_pid_loop_key(bt, ENTITY_ID)].pid_integral > 8.0
 
 
 # -- MPC ----------------------------------------------------------------------

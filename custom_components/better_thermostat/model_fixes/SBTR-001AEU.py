@@ -106,6 +106,7 @@ _HELD_VALUE_TOLERANCE_KELVIN: Final = 0.05
 # answer to it.
 _WRITE_ECHO_GRACE_SECONDS: Final = 60
 
+
 def _published_unit(state: State | None) -> str:
     """Return the temperature unit the number publishes, Celsius when it names none."""
     attributes: Mapping[str, object] = state.attributes if state is not None else {}
@@ -194,12 +195,6 @@ def _report_missing_number(
     )
 
 
-def requires_valve_only(adapter: object, /) -> bool:
-    """A Zigbee2MQTT heat command takes this TRV out of manual valve mode."""
-    from ..adapters import mqtt
-    return adapter == mqtt
-
-
 async def maybe_set_external_temperature(
     self: ModelFixHost, entity_id: str, temperature: float
 ) -> bool:
@@ -231,6 +226,7 @@ async def maybe_set_external_temperature(
     """
     try:
         trv = self.real_trvs[entity_id]
+        forgotten_before = trv.external_temperature_writes_forgotten
         if (
             configured_calibration_output(trv.advanced)
             is CalibrationOutput.DIRECT_VALVE_BASED
@@ -329,8 +325,9 @@ async def maybe_set_external_temperature(
             blocking=True,
             context=self.context,
         )
-        trv.extra["_shelly_blu_external_temperature_celsius"] = written_celsius
-        trv.extra["_shelly_blu_external_temperature_written_at"] = now
+        if trv.external_temperature_writes_forgotten == forgotten_before:
+            trv.extra["_shelly_blu_external_temperature_celsius"] = written_celsius
+            trv.extra["_shelly_blu_external_temperature_written_at"] = now
         _LOGGER.debug(
             "better_thermostat %s: set Shelly BLU TRV external_temperature=%s on %s (for %s)",
             self.device_name,
@@ -357,6 +354,7 @@ async def maybe_set_external_temperature(
             ex,
         )
         return False
+
 
 class _Surface:
     """Quirk surface of the module, bound below to each Protocol it implements."""

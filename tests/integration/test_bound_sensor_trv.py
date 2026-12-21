@@ -28,7 +28,6 @@ from custom_components.better_thermostat.utils.helpers import (
 
 from .conftest import (
     BT_ENTITY,
-    DOMAIN,
     SENSOR_ID,
     WRITE_BUDGET,
     form_default,
@@ -40,6 +39,7 @@ from .conftest import (
     wait_for_startup,
 )
 from .device_profiles import TRV_ID, DeviceProfile, OffsetChannel
+from .setup_mode import open_full_user_form
 
 REMOTE_SENSING_ID = "binary_sensor.fake_trv_remote_sensing"
 
@@ -196,7 +196,7 @@ async def _flow_at_the_advanced_step(hass, fake_trv, options: bool):
         result = await manager.async_init(entry.entry_id)
     else:
         manager = hass.config_entries.flow
-        result = await manager.async_init(DOMAIN, context={"source": "user"})
+        result = await open_full_user_form(hass)
     result = await manager.async_configure(
         result["flow_id"],
         {"name": "Bound room", "thermostat": [TRV_ID], "temperature_sensor": SENSOR_ID},
@@ -249,6 +249,10 @@ async def test_the_flow_accepts_only_no_calibration_for_a_bound_trv(
     assert result["step_id" if not options else "type"] == (
         "confirm" if not options else FlowResultType.CREATE_ENTRY
     )
+    # Saving the options reloads the entry in a task of its own; the reload
+    # has to finish before the test ends, or it adds the thermostat while
+    # Home Assistant stops and leaves its control queue running.
+    await hass.async_block_till_done()
 
 
 @pytest.mark.parametrize("fake_trv", [MATTER_OFFSET_TRV], indirect=True, ids=profile_id)

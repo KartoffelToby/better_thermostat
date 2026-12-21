@@ -31,19 +31,21 @@ from .valve_entity import (
 __all__ = (
     "CAPABILITIES",
     "get_calibration_offset",
+    "get_calibration_offset_step",
     "get_info",
     "get_max_calibration_offset",
     "get_min_calibration_offset",
-    "get_calibration_offset_step",
     "init",
-    "set_hvac_mode",
     "set_calibration_offset",
+    "set_hvac_mode",
     "set_temperature",
     "set_valve",
 )
 
 # ZHA: offset and valve position via discovered number entities.
-CAPABILITIES = AdapterCapabilities(offset_write=True, valve_write=True)
+CAPABILITIES = AdapterCapabilities(
+    offset_write=True, valve_write=True, restores_mode_after_offset=True
+)
 
 
 async def init(self: AdapterHost, entity_id: str) -> None:

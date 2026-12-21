@@ -17,7 +17,6 @@ from custom_components.better_thermostat.calibration import (
     _compute_mpc_v2_balance,
     _compute_pid_balance,
     _compute_tpi_balance,
-    _record_mpc_v2_reid_sample,
 )
 from custom_components.better_thermostat.core.clock import FakeClock
 from custom_components.better_thermostat.core.fsm.control_mode import (
@@ -37,7 +36,6 @@ from custom_components.better_thermostat.utils.calibration.tpi import (
     TpiState,
     build_tpi_key,
 )
-from custom_components.better_thermostat.utils.state_manager import MpcV2ReidRuntime
 from tests.factories import ThermostatStandIn, make_state, trv_record
 
 
@@ -49,8 +47,6 @@ class _StateStub:
         self.pid: dict[str, PIDState] = {}
         self.tpi: dict[str, TpiState] = {}
         self.mpc_v2_live: dict[str, MpcV2State] = {}
-        self.mpc_v2_reid_runtime: dict[str, MpcV2ReidRuntime] = {}
-        self.mpc_v2_reid: dict[str, object] = {}
 
     @property
     def state(self):
@@ -72,6 +68,13 @@ class _StateStub:
         """Store ``pid`` under ``key``."""
         self.pid[key] = pid
 
+    def reset_pid_states(self, prefix: str) -> int:
+        """Drop the PID states whose key starts with ``prefix``."""
+        keys = [key for key in self.pid if key.startswith(prefix)]
+        for key in keys:
+            del self.pid[key]
+        return len(keys)
+
     def get_tpi(self, key: str) -> TpiState:
         """Return the stored TPI state for ``key``, creating it on first access."""
         return self.tpi.setdefault(key, TpiState())
@@ -88,14 +91,6 @@ class _StateStub:
         """Store the live MPC v2 state under ``key``."""
         self.mpc_v2_live[key] = state
 
-    def get_mpc_v2_reid(self, key: str):
-        """Return the persisted re-identification result (none in these tests)."""
-        return None
-
-    def get_mpc_v2_reid_runtime(self, key: str) -> MpcV2ReidRuntime:
-        """Return the in-memory re-ID collection state for ``key``."""
-        return self.mpc_v2_reid_runtime.setdefault(key, MpcV2ReidRuntime())
-
 
 def _make_bt(state_mgr: _StateStub, trv_temperature: float | None) -> ThermostatStandIn:
     """Return a BetterThermostat mock in SENSOR_FALLBACK with a dead room sensor."""
@@ -111,6 +106,7 @@ def _make_bt(state_mgr: _StateStub, trv_temperature: float | None) -> Thermostat
     bt.window_open = False
     bt.door_open = False
     bt.contact_open = False
+    bt.call_for_heat = True
     bt.contact_sensed_open = False
     bt.bt_hvac_mode = "heat"
     bt.outdoor_sensor_entity_id = None
@@ -216,108 +212,3 @@ def test_mpc_v2_compute_treats_open_door_as_open_contact() -> None:
         _compute_mpc_v2_balance(bt, "climate.trv")
 
     assert captured["window_open"] is True
-
-
-def test_reid_sample_records_open_door_as_open_contact() -> None:
-    """A door-open sample is flagged so the fit excludes the segment.
-
-    Free-cooldown fitting relies on the ``window_open`` flag to cut
-    segments; a door open with the window shut must set it as well,
-    while ``T_room`` keeps coming from the real room sensor.
-    """
-    state_mgr = _StateStub()
-    bt = _make_bt(state_mgr, trv_temperature=21.0)
-    # Sampling is gated to the OPTIMAL rung; the door flag is orthogonal.
-    bt.kernel_state = make_state()
-    bt.room_temperature = 20.5
-    bt.window_open = False
-    bt.door_open = True
-    bt.contact_open = bool(bt.window_open) or bool(bt.door_open)
-    bt.contact_sensed_open = bt.contact_open
-
-    _record_mpc_v2_reid_sample(
-        bt,
-        "key",
-        applied_valve_percent=40.0,
-        trv_temperature=21.0,
-        outdoor_temperature=5.0,
-    )
-
-    samples = state_mgr.get_mpc_v2_reid_runtime("key").buffer.samples
-    assert len(samples) == 1
-    assert samples[0].window_open is True
-    assert samples[0].T_room == 20.5
-
-
-def test_reid_sample_flags_an_open_window_with_window_detection_off() -> None:
-    """The fit cuts the segment of an open window that switched no heating off.
-
-    With window detection off the room heats with the window open, and the
-    sample still has to say the window was open.
-    """
-    state_mgr = _StateStub()
-    bt = _make_bt(state_mgr, trv_temperature=21.0)
-    bt.kernel_state = make_state(window_detection=False)
-    bt.room_temperature = 20.5
-    bt.window_open = True
-    bt.contact_open = False
-    bt.contact_sensed_open = True
-
-    _record_mpc_v2_reid_sample(
-        bt,
-        "key",
-        applied_valve_percent=40.0,
-        trv_temperature=21.0,
-        outdoor_temperature=5.0,
-    )
-
-    (sample,) = state_mgr.get_mpc_v2_reid_runtime("key").buffer.samples
-    assert sample.window_open is True
-
-
-def test_reid_sample_without_a_confirmed_valve_reading_records_nothing() -> None:
-    """A cycle whose valve position was never confirmed leaves the buffer empty.
-
-    The re-identification fit reads ``u_frac`` as the valve input the room
-    actually saw. A group pass and an unconfirmed write both leave the
-    confirmed position at ``None``, and the proposal that was computed for
-    that cycle is not evidence the valve reached it.
-    """
-    state_mgr = _StateStub()
-    bt = _make_bt(state_mgr, trv_temperature=21.0)
-    bt.kernel_state = make_state()
-    bt.room_temperature = 20.5
-
-    _record_mpc_v2_reid_sample(
-        bt,
-        "key",
-        applied_valve_percent=None,
-        trv_temperature=21.0,
-        outdoor_temperature=5.0,
-    )
-
-    assert state_mgr.get_mpc_v2_reid_runtime("key").buffer.samples == []
-
-
-def test_a_pause_under_sensor_fallback_cuts_the_reid_buffer() -> None:
-    """A pause cuts the buffer while the room temperature comes from the TRVs.
-
-    Without the cut, a pause shorter than the segmenter's gap would leave the
-    samples before and after it in one segment.
-    """
-    state_mgr = _StateStub()
-    bt = _make_bt(state_mgr, trv_temperature=21.0)
-    bt.learning_held = True
-
-    _record_mpc_v2_reid_sample(
-        bt,
-        "key",
-        applied_valve_percent=40.0,
-        trv_temperature=21.0,
-        outdoor_temperature=5.0,
-    )
-
-    samples = state_mgr.get_mpc_v2_reid_runtime("key").buffer.samples
-    assert len(samples) == 1
-    assert samples[0].learning_paused is True
-    assert samples[0].T_room == 21.0

@@ -40,12 +40,11 @@ from custom_components.better_thermostat.sensor import (
     BetterThermostatTempSlopeSensor,
     BetterThermostatVirtualTempSensor,
     _cleanup_pid_number_entities,
-    _cleanup_pid_switch_entities,
     _cleanup_preset_number_entities,
+    _cleanup_trv_switch_entities,
 )
 from custom_components.better_thermostat.switch import (
     BetterThermostatChildLockSwitch,
-    BetterThermostatPIDAutoTuneSwitch,
     BetterThermostatReleaseTrvSwitch,
 )
 from custom_components.better_thermostat.tracked_entities import TrackedEntities
@@ -81,10 +80,6 @@ def _bt_climate() -> ThermostatStandIn:
         (
             lambda bt: BetterThermostatPIDNumber(bt, _TRV, "ki", False),
             "bt_1_climate.trv_living_pid_ki",
-        ),
-        (
-            lambda bt: BetterThermostatPIDAutoTuneSwitch(bt, _TRV, False),
-            "bt_1_climate.trv_living_pid_auto_tune",
         ),
         (
             lambda bt: BetterThermostatChildLockSwitch(bt, _TRV, False),
@@ -136,7 +131,7 @@ async def test_tracked_number_and_switch_keys_are_the_entities_unique_ids():
 
     await _cleanup_preset_number_entities(MagicMock(), registry, tracked, bt, {"eco"})
     await _cleanup_pid_number_entities(MagicMock(), registry, tracked, bt)
-    await _cleanup_pid_switch_entities(MagicMock(), registry, tracked, bt)
+    await _cleanup_trv_switch_entities(MagicMock(), registry, tracked, bt)
 
     assert set(tracked.preset_numbers) == {
         BetterThermostatPresetNumber(bt, "eco").unique_id
@@ -148,7 +143,6 @@ async def test_tracked_number_and_switch_keys_are_the_entities_unique_ids():
     assert set(tracked.switches) == {
         switch(bt, _TRV, False).unique_id
         for switch in (
-            BetterThermostatPIDAutoTuneSwitch,
             BetterThermostatChildLockSwitch,
             BetterThermostatReleaseTrvSwitch,
         )
@@ -209,11 +203,9 @@ async def test_switch_setup_tracks_each_trv_switch_under_its_unique_id():
         s.unique_id
         for s in switches
         if isinstance(
-            s,
-            BetterThermostatPIDAutoTuneSwitch
-            | BetterThermostatChildLockSwitch
-            | BetterThermostatReleaseTrvSwitch,
+            s, BetterThermostatChildLockSwitch | BetterThermostatReleaseTrvSwitch
         )
     }
-    assert len(trv_switch_ids) == 3
+    assert len(trv_switch_ids) == 2
+    assert not any(str(s.unique_id).endswith("_pid_auto_tune") for s in switches)
     assert set(entry.runtime_data.tracked_entities.switches) == trv_switch_ids

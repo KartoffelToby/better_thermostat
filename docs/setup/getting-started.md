@@ -31,7 +31,7 @@ Turn **off** any internal time schedules, internal open-window detection, or agg
 
 ## 2) Install the integration
 
-Better Thermostat 2.0 requires **Home Assistant `2026.9.0` or newer**. The easiest way to install Better Thermostat is through **HACS** (Home Assistant Community Store):
+Better Thermostat 2.0 requires **Home Assistant `2026.11.0` or newer**. The easiest way to install Better Thermostat is through **HACS** (Home Assistant Community Store):
 
 <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=KartoffelToby&amp;repository=better_thermostat&amp;category=integration"><img alt="Open HACS repository" src="https://my.home-assistant.io/badges/hacs_repository.svg" /></a>
 
@@ -45,7 +45,14 @@ Go to **Settings → Devices & Services → Integrations → Add Integration** a
 
 <a href="https://my.home-assistant.io/redirect/config_flow_start/?domain=better_thermostat" target="_blank"><img src="https://my.home-assistant.io/badges/config_flow_start.svg" alt="Start Better Thermostat configuration flow"/></a>
 
-Setup has **two screens** (see the full [Setup dialog walkthrough](/setup/configuration-walkthrough/) or try the [Interactive Configurator](/setup/configurator/)):
+The first dialog asks you to choose between **`Easy (recommended)`** and **`Advanced`**.
+
+- **`Easy`** asks one form: name, thermostats, room temperature sensor, optional cooler, optional sensors, `Room type` and `Room size`. Better Thermostat chooses calibration, tolerance, delays and summer cutoff from your answers and from what each thermostat can do. A confirm step shows the result. Pick `Easy` when unsure. The [Easy setup](/setup/configuration-walkthrough/#easy-setup) section lists every value `Easy` chooses.
+- **`Advanced`** asks for every setting on two screens, as described below.
+
+After an `Easy` setup, click **Configure** on the room to change any value. A new room starts with the outdoor sensor and weather entity your existing Better Thermostat rooms use, in both modes.
+
+The `Advanced` setup has **two screens** (see the full [Setup dialog walkthrough](/setup/configuration-walkthrough/) or try the [Interactive Configurator](/setup/configurator/)):
 
 ### Screen 1 — Room, sensors & comfort band
 

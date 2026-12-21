@@ -450,15 +450,18 @@ async def trigger_temperature_change(
     if _signed_delta != 0:
         # set direction from sign
         _acc_dir_now = 1 if _signed_delta > 0 else -1
-        if self.accum_dir in (0, _acc_dir_now):
-            self.accum_delta = round(self.accum_delta + _signed_delta, 2)
-            self.accum_dir = _acc_dir_now if self.accum_dir == 0 else self.accum_dir
-        else:
-            # direction flipped: reset accumulation to current delta
-            self.accum_delta = _signed_delta
-            self.accum_dir = _acc_dir_now
-        # Plateau tracking
+        # A repeat of the pending reading (a forced update or an attribute
+        # change on the sensor) is no further move: the drift stays as it
+        # is and the reading only keeps the plateau running.
         if self.pending_temperature != _incoming_temperature_q:
+            if self.accum_dir in (0, _acc_dir_now):
+                self.accum_delta = round(self.accum_delta + _signed_delta, 2)
+                self.accum_dir = _acc_dir_now if self.accum_dir == 0 else self.accum_dir
+            else:
+                # direction flipped: reset accumulation to current delta
+                self.accum_delta = _signed_delta
+                self.accum_dir = _acc_dir_now
+            # Plateau tracking
             self.pending_temperature = _incoming_temperature_q
             self.pending_since = dt_util.now()
             # Cancel existing timer if pending value changes

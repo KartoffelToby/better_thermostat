@@ -58,7 +58,9 @@ def _order_id(order: tuple[er.RegistryEntry, ...]) -> str:
     return ",".join(entry.entity_id for entry in order)
 
 
-def _host(registry: Any, advanced: TrvAdvanced | None = None) -> MagicMock:
+def _host(
+    registry: Any, advanced: TrvAdvanced | None = None, model: str = "OTHER-TRV"
+) -> MagicMock:
     """A Better Thermostat stand-in whose states follow the registry.
 
     Every enabled switch reports ``on``, every other enabled entity a
@@ -78,10 +80,12 @@ def _host(registry: Any, advanced: TrvAdvanced | None = None) -> MagicMock:
     host.unique_id = "bt_test"
     host.model = None
     host.context = None
+    host.window_sensor_entity_id = None
+    host.door_sensor_entity_id = None
     host.hass.states.get = _state
     host.hass.services.async_call = AsyncMock(return_value=None)
     host.real_trvs = {
-        TRV_ID: trv_record(entity_id=TRV_ID, model="TRVZB", advanced=advanced or {})
+        TRV_ID: trv_record(entity_id=TRV_ID, model=model, advanced=advanced or {})
     }
     return host
 
@@ -105,9 +109,9 @@ def _registry(order: tuple[er.RegistryEntry, ...]) -> Any:
     return make_entity_registry(trv, *order)
 
 
-async def _found_valve(order: tuple[er.RegistryEntry, ...]):
+async def _found_valve(order: tuple[er.RegistryEntry, ...], model: str = "OTHER-TRV"):
     registry = _registry(order)
-    host = _host(registry)
+    host = _host(registry, model=model)
     with _registry_in_place(registry):
         return await helpers.find_valve_entity(host, TRV_ID, trv=host.real_trvs[TRV_ID])
 
@@ -221,15 +225,23 @@ async def test_a_disabled_opening_degree_is_named_rather_than_replaced(order, ca
     assert OPENING.entity_id in warnings[0]
 
 
+@pytest.mark.parametrize(("model", "writable"), [("TRVZB", False), ("OTHER-TRV", True)])
 @pytest.mark.parametrize("order", _orders(OPENING, CLOSING_BY_KEY), ids=_order_id)
 @pytest.mark.asyncio
-async def test_the_opening_degree_is_the_valve_entity_beside_a_closing_degree(order):
-    """Both degrees enabled: the opening degree takes the valve position."""
-    found = await _found_valve(order)
+async def test_the_opening_degree_is_the_valve_entity_beside_a_closing_degree(
+    order, model, writable
+):
+    """Both degrees enabled: the opening degree takes the valve position.
+
+    On a Sonoff TRVZB it is read back only. Its quirk writes the opening and
+    the closing degree together; the adapter's channel would write the
+    opening alone and leave the closing degree at its old value.
+    """
+    found = await _found_valve(order, model=model)
 
     assert found is not None
     assert found["entity_id"] == OPENING.entity_id
-    assert found["writable"] is True
+    assert found["writable"] is writable
 
 
 CHILD_LOCK = _entry("switch.trv_child_lock")

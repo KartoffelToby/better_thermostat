@@ -29,7 +29,6 @@ from custom_components.better_thermostat.utils.controlling import (
 
 from .conftest import (
     BT_ENTITY,
-    DOMAIN,
     SENSOR_ID,
     WINDOW_ID,
     WRITE_BUDGET,
@@ -40,8 +39,10 @@ from .conftest import (
     setup_entry,
     wait_for,
     wait_for_startup,
+    writes_confirmed,
 )
 from .device_profiles import SHELLY_BLU_VALVE_TRV, TRV_ID, VALVE_TRV, OffsetChannel
+from .setup_mode import open_full_user_form
 
 
 @pytest.fixture(autouse=True)
@@ -216,14 +217,14 @@ async def test_blu_thermostat_control_keeps_commands_and_device_reports(hass, fa
         assert await wait_for(hass, lambda: fake_trv.hvac_mode == mode)
         assert fake_trv.set_hvac_mode_calls[-1] == mode
         await hass.async_block_till_done()
-        assert await wait_for(hass, lambda: not bt.ignore_states)
+        assert await writes_confirmed(hass, bt)
 
     fake_trv._attr_native_target_temperature = 25.0
     fake_trv.async_set_context(Context())
     fake_trv.async_write_ha_state()
     assert await wait_for(hass, lambda: bt.heat_target_temperature == 25.0)
     await hass.async_block_till_done()
-    assert await wait_for(hass, lambda: not bt.ignore_states)
+    assert await writes_confirmed(hass, bt)
     fake_trv._attr_hvac_mode = HVACMode.OFF
     fake_trv.async_set_context(Context())
     fake_trv.async_write_ha_state()
@@ -327,7 +328,7 @@ async def test_flow_requires_an_algorithm_with_valve_output(
         result = await manager.async_init(entry.entry_id)
     else:
         manager = hass.config_entries.flow
-        result = await manager.async_init(DOMAIN, context={"source": "user"})
+        result = await open_full_user_form(hass)
     # The harness registers devices under its simulated integration. Discovery
     # selects Shelly here; probing and writing still use the real adapter.
     with patch(
@@ -373,6 +374,11 @@ async def test_flow_requires_an_algorithm_with_valve_output(
     if options:
         assert result.get("errors", {}) == {}
         assert result["type"] is FlowResultType.CREATE_ENTRY
+        # Saving the options reloads the entry in a task of its own. A test
+        # that ends first leaves the reload to add the thermostat while Home
+        # Assistant stops, after the stop has cancelled the background tasks,
+        # and the new control queue outlives the test.
+        await hass.async_block_till_done()
     else:
         assert result["step_id"] == "confirm"
         # The BLU reports HEAT only, so setup retains the existing confirmation.

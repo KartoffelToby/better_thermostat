@@ -28,6 +28,16 @@ document in a pull request.
 - Test BT in a specific HA version -> Run "Install a specific version of Home Assistant" in Task Runner and the version you want to test in the terminal prompt.
 - Test BT with the latest HA version -> Run "upgrade Home Assistant to latest dev" in Task Runner
 
+## Home Assistant version
+
+The minimum Home Assistant release is the `homeassistant>=` floor in
+`pyproject.toml`. `MIN_HOME_ASSISTANT_VERSION` in
+`custom_components/better_thermostat/utils/const.py`, `hacs.json`, the
+requirement line in `README.md` and every "Home Assistant X or newer" in
+`docs/` name the same release, and
+`tests/gates/test_release_metadata.py` fails while one of them differs. Raising
+the floor means editing all of them in the same pull request.
+
 ## Python version
 
 The floor is Python 3.14.2, inherited from Home Assistant: `hacs.json` names the
@@ -139,11 +149,9 @@ Run the test suite with `uv run pytest tests/`.
 
 ### Which branch a pull request targets
 
-Open pull requests against `develop`, which is what ships as the next major
-version. A fix the maintenance line needs too gets a second pull request
-against `1.9`; [The maintenance line](#the-maintenance-line) explains why a
-change for both lines is written twice. Never target `master`: it carries
-releases and only receives pull requests from `develop` and `1.9`. GitHub
+Open pull requests against `develop`, which is what ships as the next
+release. `1.9` is no longer supported and takes no pull requests. Never target
+`master`: it carries releases and only receives pull requests from `develop`. GitHub
 offers `master` as the default base, so change it when you open the pull
 request.
 
@@ -545,7 +553,7 @@ request.
 
 The tests run against the Home Assistant that `uv.lock` pins, so they cannot
 see a coming release break the integration. A nightly workflow does: it boots
-`develop` and `1.9` twice each in the `stable`, `beta` and `dev` images of Home
+`develop` twice in each of the `stable`, `beta` and `dev` images of Home
 Assistant, and opens an issue when a boot fails. A boot fails when Home
 Assistant does not start, logs an error or a deprecation report for the
 integration, or comes up without the target the boot before set. It needs
@@ -626,64 +634,3 @@ manifest, the platform modules, the strings, the coverage floors and the
 documentation, are in `tests/gates/test_quality_scale_<tier>_sources.py`. A
 documentation test only checks that the section exists; whether it explains
 anything is for review.
-
-## The maintenance line
-
-`1.9` is the maintenance line and `develop` is what ships as the next major
-version. A change wanted on both is written twice, one commit per line, because
-the lines have diverged far enough that a cherry-pick no longer applies. A
-change written only on `1.9` is a gap, and history does not show it: the two
-commits of a pair are written separately, so they share no ancestry below the
-merge base, and `git cherry` matches by patch id, which ignores only whitespace
-and line numbers. Two diffs that differ in anything else get different patch
-ids, so `git cherry` finds no equivalent patch and reports such a pair as
-missing, the same as a gap.
-
-`scripts/forward_port_gaps.py` compares the text instead. For every commit
-`1.9` wrote since it branched off it takes up to twelve distinctive added
-lines and looks each one up in `develop`'s *tree*. Reading the tree rather than
-the history is what finds a pair: a line that arrived under any commit is in
-the tree. The lines come from production files only, since each line writes
-its own tests, and only from lines `1.9` still holds, since a state a later
-`1.9` commit replaced is judged by that commit. A name `develop` renamed onto
-`glossary.toml` is looked up under its new spelling too.
-
-Which commits count as written on `1.9` is read from the history, not from what
-`develop` contains. The range starts at the fork point the script records and
-leaves out `develop`'s own first-parent history. A merge of `1.9` into
-`develop`, even one made with `-s ours` that carries no line across, therefore
-leaves every `1.9` commit in the range, and the tree still decides whether its
-content arrived. The other direction does not work: `develop` merges pull
-requests with merge commits, so its first-parent history holds hardly any of
-its own commits. Never merge `develop`, or a `master` that contains it, into
-`1.9`, and that includes GitHub's *Update branch* on a pull request from
-`1.9`. The gate would read `develop`'s work as `1.9`'s and fail on it.
-
-```bash
-git fetch origin develop:refs/remotes/origin/develop 1.9:refs/remotes/origin/1.9
-uv run python scripts/forward_port_gaps.py list     # every commit, with its hit rate
-uv run python scripts/forward_port_gaps.py check    # what CI runs
-```
-
-Both lines default to their `origin/` refs, so a local `develop` that lags
-behind cannot report gaps that `origin/develop` has closed. To measure a local
-branch instead, pass it as `--development`.
-
-A commit under a 50% hit rate is a candidate to forward-port. Where it stays
-behind on purpose — the same defect fixed in a different place on each line, for
-instance — record it in `.forward-port-gaps.json` with the reason. The reason is
-written by hand: a generated one would say nothing, and the reason is the point.
-
-This is the release gate for the next major version. It runs on every pull
-request to `master` and on demand from the Actions tab. One head passes without
-being checked: a pull request from `1.9`, which is a maintenance release and
-ships the very commits the report would name. Ordinary pull requests target
-`develop` and never reach the gate. A merge pushed to `master` directly has no
-pull request, and nothing watches that path.
-
-The script names its own blind spots in its docstring. The one to know before
-reading the output: a commit carrying fewer than three markers gets no hit rate
-and counts as carried forward only when every one of its markers is on
-`develop`. A commit with no production marker at all (version bumps, prose-only
-and test-only commits) is listed apart rather than judged, and a real change
-small enough to leave no marker is listed with them.

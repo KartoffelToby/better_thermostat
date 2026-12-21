@@ -48,6 +48,7 @@ def _make_bt(state_mgr: _MpcStateStub) -> ThermostatStandIn:
     bt.distribute_valve_by_trv_temperature = False
     bt.window_open = False
     bt.contact_open = False
+    bt.call_for_heat = True
     bt.bt_hvac_mode = "heat"
     bt.outdoor_sensor_entity_id = None
     bt.weather_entity_id = None

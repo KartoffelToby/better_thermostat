@@ -33,15 +33,20 @@ from typing import (
 )
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from homeassistant.core import Context, HomeAssistant, State
 
     from custom_components.better_thermostat.core.decide import KernelState
+    from custom_components.better_thermostat.utils.const import CalibrationOutput
 
 
 class QuirkScratchpad(TypedDict, total=False):
     """Write state the quirk modules keep on a TRV record.
 
-    Each key belongs to the one quirk module that reads and writes it.
+    Each key belongs to the one quirk module that reads and writes it. The
+    record of what went out as the room temperature is forgotten when the TRV
+    is released, see ``Trv.forget_external_temperature_writes``.
     """
 
     _trvzb_valve_bump_seq: int
@@ -52,6 +57,12 @@ class QuirkScratchpad(TypedDict, total=False):
 
     _zwa021_valve_mode_engaged: bool
     """Whether the ZWA021 manufacturer-specific valve mode went through."""
+
+    _zwa021_external_temperature_last_sent: float
+    """Last room temperature reported to the ZWA021, in °C."""
+
+    _zwa021_external_temperature_sent_at: float
+    """Monotonic time of the last report, for the periodic refresh."""
 
     _danfoss_external_sensor_celsius: float
     """Room temperature the Danfoss Ally external room sensor input was last
@@ -71,6 +82,20 @@ class QuirkScratchpad(TypedDict, total=False):
     """Whether the missing Shelly BLU TRV external temperature number has
     been reported in the log."""
 
+    _liljebagge_heating: bool
+    """Whether the IKEA LILJEBAGGE was last given its heating setpoint."""
+
+    _liljebagge_switched_at: float
+    """Monotonic clock reading, in seconds, of the last switch between the
+    LILJEBAGGE's heating and closing setpoints."""
+
+    _liljebagge_handovers: int
+    """The TRV's handover count when the LILJEBAGGE's state was last chosen."""
+
+    _liljebagge_write_id: int
+    """The TRV's last setpoint write id when the LILJEBAGGE's state was last
+    chosen; a hold is in force only once a write went out after it."""
+
 
 class ModelFixTrv(Protocol):
     """Minimal per-TRV record the model fixes read."""
@@ -81,13 +106,73 @@ class ModelFixTrv(Protocol):
         ...
 
     @property
+    def integration(self) -> str:
+        """Integration that owns the physical TRV."""
+        ...
+
+    @property
+    def local_temperature_calibration_entity(self) -> str | None:
+        """Discovered entity that publishes this TRV's local offset."""
+        ...
+
+    @local_temperature_calibration_entity.setter
+    def local_temperature_calibration_entity(self, value: str | None) -> None:
+        """Cache the discovered local offset entity."""
+        ...
+
+    @property
     def model(self) -> str:
         """Device model string."""
         ...
 
     @property
+    def current_temperature(self) -> float | None:
+        """Temperature the TRV reports, in °C; None while it reports none."""
+        ...
+
+    @property
+    def min_temp(self) -> float | None:
+        """Lowest setpoint the TRV publishes, in °C; None while unknown."""
+        ...
+
+    @property
+    def max_temp(self) -> float:
+        """Highest setpoint the TRV publishes, in °C."""
+        ...
+
+    @property
+    def commanded_setpoint(self) -> float | None:
+        """Setpoint last sent to the TRV, in °C; None while none was sent."""
+        ...
+
+    @property
+    def last_setpoint_write_id(self) -> int:
+        """Id of the last setpoint write that went out to the TRV."""
+        ...
+
+    @property
+    def handovers(self) -> int:
+        """How often the TRV was released to the user or taken back."""
+        ...
+
+    @property
+    def calibration(self) -> CalibrationOutput | None:
+        """What Better Thermostat writes to calibrate the TRV, if anything."""
+        ...
+
+    @property
+    def calibration_offset_ignored(self) -> bool:
+        """Whether the model's quirk says the TRV ignores its offset."""
+        ...
+
+    @property
     def extra(self) -> QuirkScratchpad:
         """Scratch space a quirk keeps its own write state in."""
+        ...
+
+    @property
+    def external_temperature_writes_forgotten(self) -> int:
+        """How often the record of the room temperature sent was dropped."""
         ...
 
     @property
@@ -97,7 +182,15 @@ class ModelFixTrv(Protocol):
 
     @property
     def last_valve_percent(self) -> float | None:
-        """Valve opening last commanded, or None before the first write."""
+        """Valve opening last commanded, or None while none is on record.
+
+        Nothing is on record before the first write, nor after a quirk
+        forgot a write the device did not take.
+        """
+        ...
+
+    def forget_valve_write(self) -> None:
+        """Forget the valve opening last commanded, so the next cycle writes it."""
         ...
 
 
@@ -113,6 +206,7 @@ class QuirkTaskOwner(Protocol):
         removed.
         """
         ...
+
 
 class ModelFixHost(Protocol):
     """Minimal BetterThermostat surface the model-fix quirks read."""
@@ -186,6 +280,16 @@ class ModelFixHost(Protocol):
         ...
 
     @property
+    def window_sensor_entity_id(self) -> str | None:
+        """Entity id of the window sensor, if one is configured."""
+        ...
+
+    @property
+    def door_sensor_entity_id(self) -> str | None:
+        """Entity id of the door sensor, if one is configured."""
+        ...
+
+    @property
     def real_trvs(self) -> Mapping[str, ModelFixTrv]:
         """Per-TRV records, keyed by climate entity id."""
         ...
@@ -216,6 +320,19 @@ class OffsetConventionHost(Protocol):
     @property
     def real_trvs(self) -> Mapping[str, ModelFixTrv]:
         """Per-TRV records, keyed by climate entity id."""
+        ...
+
+
+class RegistryHost(Protocol):
+    """Surface a quirk reads Home Assistant's registries through.
+
+    The config flow asks some quirks before any thermostat exists, so this
+    asks for no more than a flow provides.
+    """
+
+    @property
+    def hass(self) -> HomeAssistant:
+        """Home Assistant core the caller is attached to."""
         ...
 
 
@@ -268,12 +385,50 @@ class ModelQuirks(Protocol):
         ...
 
 
+class OffsetResetNotSentError(Exception):
+    """The reset of a TRV's calibration offset to 0 could not be sent.
+
+    Home Assistant drops an unavailable entity from a service call and
+    returns as if the call went out, so a reset aimed at an unavailable
+    offset entity changes nothing on the device. An initial tweak raises
+    this instead; the TRV is then initialised again once it reports.
+
+    Parameters
+    ----------
+    entity_id : str
+        The offset entity the reset was meant for.
+    observed_at : datetime | None
+        When the unavailable state the reset was dropped for was last
+        updated; None when it is not known.
+    remote_sensing_read : tuple[str, datetime | None] | None
+        The TRV's remote-sensing sensor and when the state the tweak read
+        before the reset was last updated, None for a sensor without a
+        state. None when the tweak read no such sensor.
+    """
+
+    def __init__(
+        self,
+        entity_id: str,
+        observed_at: datetime | None = None,
+        remote_sensing_read: tuple[str, datetime | None] | None = None,
+    ) -> None:
+        super().__init__(entity_id)
+        self.entity_id = entity_id
+        self.observed_at = observed_at
+        self.remote_sensing_read = remote_sensing_read
+
+
 @runtime_checkable
 class InitialTweakQuirk(Protocol):
     """A quirk that prepares its device once the TRV is set up."""
 
     async def initial_tweak(self, host: ModelFixHost, entity_id: str, /) -> None:
-        """Bring the device's own settings in line with Better Thermostat."""
+        """Bring the device's own settings in line with Better Thermostat.
+
+        Raises :class:`OffsetResetNotSentError` when the offset to reset is
+        unavailable on a TRV that is calibrated through its offset or
+        ignores it.
+        """
         ...
 
 
@@ -339,10 +494,15 @@ class OffsetRangeQuirk(Protocol):
 
 @runtime_checkable
 class IgnoredOffsetQuirk(Protocol):
-    """A quirk that knows its device ignores its calibration offset."""
+    """A quirk that knows when its device ignores its calibration offset.
 
-    CALIBRATION_OFFSET_IGNORED: Final[bool]
-    """Whether the device leaves every offset written to it unapplied."""
+    The answer may depend on how the device is paired: the same model can
+    apply its offset through one integration and ignore it through another.
+    """
+
+    def calibration_offset_ignored(self, host: RegistryHost, entity_id: str, /) -> bool:
+        """Whether the device leaves every offset written to it unapplied."""
+        ...
 
 
 @runtime_checkable
@@ -425,12 +585,6 @@ class ValveKeepaliveQuirk(Protocol):
     VALVE_KEEPALIVE_INTERVAL_SECONDS: Final[float]
     """Seconds after a valve write at which the same opening is written again."""
 
-
-@runtime_checkable
-class ValveOnlyQuirk(Protocol):
-    """A model can require valve-only control on a particular adapter."""
-
-    def requires_valve_only(self, adapter: object, /) -> bool: ...
 
 __all__ = [
     "DEFAULT_VALVE_MAINTENANCE_INTERVAL_HOURS",

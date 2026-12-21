@@ -2,6 +2,62 @@
   "title": "Better Thermostat",
   "config": {
     "step": {
+      "menu": {
+        "title": "Skonfiguruj Better Thermostat",
+        "description": "**Prosta** pyta o urządzenia i pomieszczenie, a pozostałe ustawienia wybiera za Ciebie. **Zaawansowana** pyta o każde ustawienie. Każde ustawienie można później zmienić w „Konfiguruj”.",
+        "menu_options": {
+          "quick": "Prosta (zalecana)",
+          "full": "Zaawansowana"
+        }
+      },
+      "quick": {
+        "title": "Prosta konfiguracja",
+        "description": "Wybierz urządzenia w tym pomieszczeniu i opisz pomieszczenie. Better Thermostat dobiera kalibrację do możliwości każdego termostatu. Każde ustawienie można później zmienić w „Konfiguruj”.\n\n**Szczegółowe informacje:** {docs_url}",
+        "data": {
+          "name": "Nazwa",
+          "thermostat": "Twój termostat",
+          "cooler": "Urządzenie chłodzące (opcjonalnie)",
+          "temperature_sensor": "Czujnik temperatury pomieszczenia",
+          "room_type": "Typ pomieszczenia",
+          "room_size": "Wielkość pomieszczenia"
+        },
+        "data_description": {
+          "name": "Nazwa tego termostatu i jego urządzenia w Home Assistant.",
+          "thermostat": "Głowice termostatyczne (TRV) w tym pomieszczeniu. Better Thermostat steruje nimi razem.",
+          "cooler": "Opcjonalne. Klimatyzator lub inna encja klimatu, która chłodzi to pomieszczenie razem z termostatami.",
+          "temperature_sensor": "Czujnik temperatury pomieszczenia, według którego reguluje Better Thermostat. Umieść go z dala od grzejnika.",
+          "room_type": "Do czego służy pomieszczenie.\n***Salon lub biuro***: Pomieszczenie, w którym spędzasz dzień.\n***Sypialnia lub pokój dziecięcy***: Pomieszczenie, w którym śpisz.\n***Łazienka***: Pomieszczenie, które po wietrzeniu musi szybko się nagrzać.\n***Kuchnia***: Pomieszczenie, które ogrzewa także gotowanie.\n***Korytarz lub inne***: Każde inne pomieszczenie.",
+          "room_size": "Przybliżona powierzchnia. Określa model pomieszczenia, od którego startuje kalibracja MPC v2.\n***Małe (poniżej 12 m²)***: Pomieszczenie, które szybko się nagrzewa.\n***Średnie (12–25 m²)***: Przeciętne pomieszczenie.\n***Duże (powyżej 25 m²)***: Pomieszczenie, które wolno się nagrzewa.\n***Nie wiem***: Better Thermostat używa modelu średniego pomieszczenia i dostosowuje się do pomieszczenia w trakcie pracy. Wybierz, jeśli nie masz pewności."
+        },
+        "sections": {
+          "sensors": {
+            "name": "Czujniki opcjonalne",
+            "description": "Czujniki okna, drzwi, wilgotności i zewnętrzny dopracowują ustawienia. Każde pole może pozostać puste.",
+            "data": {
+              "humidity_sensor": "Sensor wilgotności",
+              "window_sensors": "Sensor okna",
+              "door_sensors": "Sensor drzwi",
+              "outdoor_sensor": "Czujnik temperatury zewnętrznej",
+              "weather": "Twoja jednostka pogodowa, aby uzyskać temperaturę zewnętrzną"
+            },
+            "data_description": {
+              "humidity_sensor": "Opcjonalne. Odczyt jest pokazywany na termostacie i używany przez wyzwalacze wilgotności.",
+              "window_sensors": "Opcjonalne. Czujnik lub grupa zgłaszająca otwarte okno; dopóki to zgłasza, ogrzewanie jest wstrzymane.",
+              "door_sensors": "Opcjonalne. Działa jak czujnik okna, z własnymi opóźnieniami.",
+              "outdoor_sensor": "Opcjonalne. Dostarcza temperaturę zewnętrzną dla progu zewnętrznego i ma pierwszeństwo przed encją pogody.",
+              "weather": "Opcjonalne. Dostarcza temperaturę zewnętrzną, gdy nie wybrano czujnika zewnętrznego."
+            }
+          }
+        }
+      },
+      "quick_confirm": {
+        "title": "Potwierdź prostą konfigurację",
+        "description": "Zamierzasz dodać `{name}` do Home Assistant.\n\nBetter Thermostat wybrał te ustawienia.\n\nTermostaty (rodzaj kalibracji · tryb kalibracji · MPC v2 wielkość pomieszczenia):\n{trvs}\n\nPomieszczenie:\n- Tolerancja: {tolerance}\n- Okno: termostat wyłącza się po {window_open_delay} i włącza ponownie po {window_close_delay} (minuty:sekundy)\n- Drzwi: termostat wyłącza się po {door_open_delay} i włącza ponownie po {door_close_delay} (minuty:sekundy)\n- Wyłączenie letnie: {summer_cutoff}\n\nKażdą wartość można później zmienić w „Konfiguruj”."
+      },
+      "quick_confirm_no_off_mode": {
+        "title": "Potwierdź prostą konfigurację",
+        "description": "Zamierzasz dodać `{name}` do Home Assistant.\n\nBetter Thermostat wybrał te ustawienia.\n\nTermostaty (rodzaj kalibracji · tryb kalibracji · MPC v2 wielkość pomieszczenia):\n{trvs}\n\nPomieszczenie:\n- Tolerancja: {tolerance}\n- Okno: termostat wyłącza się po {window_open_delay} i włącza ponownie po {window_close_delay} (minuty:sekundy)\n- Drzwi: termostat wyłącza się po {door_open_delay} i włącza ponownie po {door_close_delay} (minuty:sekundy)\n- Wyłączenie letnie: {summer_cutoff}\n\nTe termostaty nie mają trybu wyłączenia: {trv_without_off_mode}. Better Thermostat używa dla nich temperatury minimalnej zamiast wyłączenia.\n\nKażdą wartość można później zmienić w „Konfiguruj”."
+      },
       "user": {
         "description": "Skonfiguruj swój Better Thermostat do integracji z Home Assistant\n\n**Szczegółowe informacje:** {docs_url}",
         "data": {
@@ -74,9 +130,9 @@
           "homematicip": "Wysyła polecenia rzadziej, aby urządzenia HomematicIP mieściły się w swoim duty cycle.",
           "valve_maintenance": "Od czasu do czasu otwiera i zamyka zawór, aby się nie zablokował. Dla TRV bez własnej funkcji konserwacji.",
           "calibration": "Jak kalibracja jest stosowana w TRV\n***Na podstawie temperatury docelowej***: Zastosuj kalibrację do temperatury docelowej.\n***Na podstawie przesunięcia***: Zastosuj kalibrację do przesunięcia temperatury. Dostępne tylko, gdy TRV ma zapisywalne przesunięcie temperatury.\n***Bezpośrednie sterowanie zaworem***: Ustaw otwarcie zaworu bezpośrednio. Dostępne tylko, gdy TRV ma zapisywalną pozycję zaworu. Tryby kalibracji, które nie wyznaczają otwarcia zaworu, wysyłają zamiast tego temperaturę docelową.",
-          "calibration_mode": "Jak obliczana jest kalibracja\n***AI na podstawie czasu (domyślne)***: Z czasem uczy się mocy grzewczej pomieszczenia i wyznacza z niej kalibrację.\n***Tylko przesunięcie czujnika zewnętrznego***: Koryguje wewnętrzny czujnik TRV za pomocą zewnętrznego czujnika temperatury. Żaden regulator nie działa dodatkowo.\n***Predykcyjne MPC (beta)***: Przewiduje temperaturę pomieszczenia i oblicza z niej otwarcie zaworu. Uczy się zachowania cieplnego pomieszczenia.\n***(AI) MPC v2 (QP + Kalman, eksperymentalne)***: Szacuje stan pomieszczenia filtrem Kalmana i oblicza otwarcie zaworu regulatorem predykcyjnym z modelem. Ustawienie MPC v2 wielkość pomieszczenia wybiera model pomieszczenia: wyuczony w pomieszczeniu (Automatycznie) lub stały dla danej wielkości (małe, średnie, duże).\n***Agresywne***: Podbija kalibrację, gdy pomieszczenie się nagrzewa, i pomija opóźnienie tolerancji, aby TRV zaczął grzać wcześniej. Przydatne, gdy pomieszczenie nagrzewa się powoli.\n***Regulator TPI***: Oblicza czas załączenia cykli grzewczych na podstawie różnicy temperatur.\n***Regulator PID***: Oblicza otwarcie zaworu z uchybu temperatury za pomocą członu proporcjonalnego, całkującego i różniczkującego.\n***Bez kalibracji***: Wysyła temperaturę docelową do TRV bez zmian i nie stosuje żadnej korekty.",
+          "calibration_mode": "Jak obliczana jest kalibracja\n***AI na podstawie czasu (domyślne)***: Z czasem uczy się mocy grzewczej pomieszczenia i wyznacza z niej kalibrację.\n***Tylko przesunięcie czujnika zewnętrznego***: Koryguje wewnętrzny czujnik TRV za pomocą zewnętrznego czujnika temperatury. Żaden regulator nie działa dodatkowo.\n***Predykcyjne MPC (beta)***: Przewiduje temperaturę pomieszczenia i oblicza z niej otwarcie zaworu. Uczy się zachowania cieplnego pomieszczenia.\n***(AI) MPC v2 (QP + Kalman, eksperymentalne)***: Szacuje stan pomieszczenia filtrem Kalmana i oblicza otwarcie zaworu regulatorem predykcyjnym z modelem. Ustawienie MPC v2 wielkość pomieszczenia wybiera model pomieszczenia: model średniego pomieszczenia (Automatycznie) lub model wybranej wielkości (małe, średnie, duże).\n***Agresywne***: Podbija kalibrację, gdy pomieszczenie się nagrzewa, i pomija opóźnienie tolerancji, aby TRV zaczął grzać wcześniej. Przydatne, gdy pomieszczenie nagrzewa się powoli.\n***Regulator TPI***: Oblicza czas załączenia cykli grzewczych na podstawie różnicy temperatur.\n***Regulator PID***: Oblicza otwarcie zaworu z uchybu temperatury za pomocą członu proporcjonalnego, całkującego i różniczkującego.\n***Bez kalibracji***: Wysyła temperaturę docelową do TRV bez zmian i nie stosuje żadnej korekty.",
           "no_off_system_mode": "Przy tej opcji Better Thermostat wysyła do TRV jego temperaturę minimalną zamiast 'wyłączony'. TRV, który zgłasza swoją temperaturę minimalną, uznaje się za wyłączony: gdy wszystkie TRV w pomieszczeniu są wyłączone, pomieszczenie się wyłącza, a podkręcenie pokrętła włącza je ponownie. Liczy się też obrót przy otwartym oknie lub drzwiach; ogrzewanie czeka wtedy, aż wszystkie okna i drzwi zostaną zamknięte. TRV bez trybu wyłączenia otrzymuje swoją temperaturę minimalną także bez tej opcji. Włącz ją dla TRV, którego tryb wyłączenia nie działa, albo dla TRV bez trybu wyłączenia, którego pokrętło ma włączać i wyłączać Better Thermostat.",
-          "mpc_v2_plant_preset": "Używane tylko przez tryb kalibracji MPC v2.\n***Automatycznie***: Wyznacza model pomieszczenia z tego, czego Better Thermostat nauczył się o pomieszczeniu, np. jego szybkości strat ciepła.\n***Małe, średnie lub duże pomieszczenie***: Zaczyna od stałego modelu dla tej wielkości pomieszczenia.",
+          "mpc_v2_plant_preset": "Używane tylko przez tryb kalibracji MPC v2.\n***Automatycznie***: Używa modelu średniego pomieszczenia i dostosowuje się do zysków i strat ciepła, których model nie obejmuje, np. słońca lub otwartych drzwi. Nie uczy się modelu pomieszczenia z jego danych.\n***Małe, średnie lub duże pomieszczenie***: Zaczyna od stałego modelu dla tej wielkości pomieszczenia.",
           "keep_sensor_selection": "Dla TRV, które mogą regulować według temperatury zewnętrznej (Sonoff TRVZB i TRV-ZBT, Aqara SRTS-A01). Wyłączone: Better Thermostat przełącza TRV na zapisywaną przez siebie temperaturę zewnętrzną, także po resecie lub ponownym parowaniu. Włączone: czujnik wybrany na TRV pozostaje wybrany, a temperatura pomieszczenia nadal jest zapisywana do wejścia zewnętrznego. TRV, który wróci do własnego czujnika, nie zostanie wtedy przełączony z powrotem."
         }
       },
@@ -180,9 +236,9 @@
           "homematicip": "Wysyła polecenia rzadziej, aby urządzenia HomematicIP mieściły się w swoim duty cycle.",
           "valve_maintenance": "Od czasu do czasu otwiera i zamyka zawór, aby się nie zablokował. Dla TRV bez własnej funkcji konserwacji.",
           "calibration": "Jak kalibracja jest stosowana w TRV\n***Na podstawie temperatury docelowej***: Zastosuj kalibrację do temperatury docelowej.\n***Na podstawie przesunięcia***: Zastosuj kalibrację do przesunięcia temperatury. Dostępne tylko, gdy TRV ma zapisywalne przesunięcie temperatury.\n***Bezpośrednie sterowanie zaworem***: Ustaw otwarcie zaworu bezpośrednio. Dostępne tylko, gdy TRV ma zapisywalną pozycję zaworu. Tryby kalibracji, które nie wyznaczają otwarcia zaworu, wysyłają zamiast tego temperaturę docelową.",
-          "calibration_mode": "Jak obliczana jest kalibracja\n***AI na podstawie czasu (domyślne)***: Z czasem uczy się mocy grzewczej pomieszczenia i wyznacza z niej kalibrację.\n***Tylko przesunięcie czujnika zewnętrznego***: Koryguje wewnętrzny czujnik TRV za pomocą zewnętrznego czujnika temperatury. Żaden regulator nie działa dodatkowo.\n***Predykcyjne MPC (beta)***: Przewiduje temperaturę pomieszczenia i oblicza z niej otwarcie zaworu. Uczy się zachowania cieplnego pomieszczenia.\n***(AI) MPC v2 (QP + Kalman, eksperymentalne)***: Szacuje stan pomieszczenia filtrem Kalmana i oblicza otwarcie zaworu regulatorem predykcyjnym z modelem. Ustawienie MPC v2 wielkość pomieszczenia wybiera model pomieszczenia: wyuczony w pomieszczeniu (Automatycznie) lub stały dla danej wielkości (małe, średnie, duże).\n***Agresywne***: Podbija kalibrację, gdy pomieszczenie się nagrzewa, i pomija opóźnienie tolerancji, aby TRV zaczął grzać wcześniej. Przydatne, gdy pomieszczenie nagrzewa się powoli.\n***Regulator TPI***: Oblicza czas załączenia cykli grzewczych na podstawie różnicy temperatur.\n***Regulator PID***: Oblicza otwarcie zaworu z uchybu temperatury za pomocą członu proporcjonalnego, całkującego i różniczkującego.\n***Bez kalibracji***: Wysyła temperaturę docelową do TRV bez zmian i nie stosuje żadnej korekty.",
+          "calibration_mode": "Jak obliczana jest kalibracja\n***AI na podstawie czasu (domyślne)***: Z czasem uczy się mocy grzewczej pomieszczenia i wyznacza z niej kalibrację.\n***Tylko przesunięcie czujnika zewnętrznego***: Koryguje wewnętrzny czujnik TRV za pomocą zewnętrznego czujnika temperatury. Żaden regulator nie działa dodatkowo.\n***Predykcyjne MPC (beta)***: Przewiduje temperaturę pomieszczenia i oblicza z niej otwarcie zaworu. Uczy się zachowania cieplnego pomieszczenia.\n***(AI) MPC v2 (QP + Kalman, eksperymentalne)***: Szacuje stan pomieszczenia filtrem Kalmana i oblicza otwarcie zaworu regulatorem predykcyjnym z modelem. Ustawienie MPC v2 wielkość pomieszczenia wybiera model pomieszczenia: model średniego pomieszczenia (Automatycznie) lub model wybranej wielkości (małe, średnie, duże).\n***Agresywne***: Podbija kalibrację, gdy pomieszczenie się nagrzewa, i pomija opóźnienie tolerancji, aby TRV zaczął grzać wcześniej. Przydatne, gdy pomieszczenie nagrzewa się powoli.\n***Regulator TPI***: Oblicza czas załączenia cykli grzewczych na podstawie różnicy temperatur.\n***Regulator PID***: Oblicza otwarcie zaworu z uchybu temperatury za pomocą członu proporcjonalnego, całkującego i różniczkującego.\n***Bez kalibracji***: Wysyła temperaturę docelową do TRV bez zmian i nie stosuje żadnej korekty.",
           "no_off_system_mode": "Przy tej opcji Better Thermostat wysyła do TRV jego temperaturę minimalną zamiast 'wyłączony'. TRV, który zgłasza swoją temperaturę minimalną, uznaje się za wyłączony: gdy wszystkie TRV w pomieszczeniu są wyłączone, pomieszczenie się wyłącza, a podkręcenie pokrętła włącza je ponownie. Liczy się też obrót przy otwartym oknie lub drzwiach; ogrzewanie czeka wtedy, aż wszystkie okna i drzwi zostaną zamknięte. TRV bez trybu wyłączenia otrzymuje swoją temperaturę minimalną także bez tej opcji. Włącz ją dla TRV, którego tryb wyłączenia nie działa, albo dla TRV bez trybu wyłączenia, którego pokrętło ma włączać i wyłączać Better Thermostat.",
-          "mpc_v2_plant_preset": "Używane tylko przez tryb kalibracji MPC v2.\n***Automatycznie***: Wyznacza model pomieszczenia z tego, czego Better Thermostat nauczył się o pomieszczeniu, np. jego szybkości strat ciepła.\n***Małe, średnie lub duże pomieszczenie***: Zaczyna od stałego modelu dla tej wielkości pomieszczenia.",
+          "mpc_v2_plant_preset": "Używane tylko przez tryb kalibracji MPC v2.\n***Automatycznie***: Używa modelu średniego pomieszczenia i dostosowuje się do zysków i strat ciepła, których model nie obejmuje, np. słońca lub otwartych drzwi. Nie uczy się modelu pomieszczenia z jego danych.\n***Małe, średnie lub duże pomieszczenie***: Zaczyna od stałego modelu dla tej wielkości pomieszczenia.",
           "keep_sensor_selection": "Dla TRV, które mogą regulować według temperatury zewnętrznej (Sonoff TRVZB i TRV-ZBT, Aqara SRTS-A01). Wyłączone: Better Thermostat przełącza TRV na zapisywaną przez siebie temperaturę zewnętrzną, także po resecie lub ponownym parowaniu. Włączone: czujnik wybrany na TRV pozostaje wybrany, a temperatura pomieszczenia nadal jest zapisywana do wejścia zewnętrznego. TRV, który wróci do własnego czujnika, nie zostanie wtedy przełączony z powrotem."
         }
       }
@@ -225,6 +281,10 @@
       "title": "BT: {trv} jest sterowany przez więcej niż jeden Better Thermostat",
       "description": "Termostat {trv} należy do tych Better Thermostat: {entries}. Zapisują do niego sprzeczne temperatury docelowe i tryby. Usuń go w ustawieniach ze wszystkich oprócz jednego; potem ten problem zniknie sam."
     },
+    "unsupported_home_assistant": {
+      "title": "BT: Home Assistant {running} jest za stary dla Better Thermostat",
+      "description": "Ta wersja Better Thermostat wymaga Home Assistant {required} lub nowszego, a działa Home Assistant {running}. Dopóki Home Assistant nie zostanie zaktualizowany, żaden Better Thermostat nie zostanie skonfigurowany. Zaktualizuj Home Assistant albo do tego czasu zainstaluj ponownie ostatnią wersję Better Thermostat obsługującą Twój Home Assistant."
+    },
     "setpoint_not_applied": {
       "title": "BT: {name} - {entity} nie przyjmuje temperatury docelowej",
       "description": "Better Thermostat wielokrotnie zapisuje temperaturę docelową {wanted} do {entity}, ale termostat nadal zgłasza {held}. Pomieszczenie nie jest ogrzewane tak, jak zamierza Better Thermostat.\n\nCzęste przyczyny:\n- Termostat ma własny limit nastawy niższy niż publikowane maksimum, na przykład `max_heat_setpoint_limit` w Zigbee2MQTT.\n- Termostat jest w trybie lub presecie, w którym ignoruje temperatury docelowe, na przykład w trybie harmonogramu.\n- Termostat utracił połączenie radiowe lub ma słabą baterię.\n\nBetter Thermostat nadal zapisuje temperaturę docelową, najwyżej raz na godzinę. Ten problem znika sam, gdy termostat zgłosi temperaturę docelową."
@@ -249,7 +309,7 @@
       "fields": {
         "apply_pid_defaults": {
           "name": "Zastosuj domyślne wartości PID po resecie",
-          "description": "Jeśli włączone, bieżące przedziały docelowe zostaną wstępnie wypełnione domyślnymi wzmocnieniami PID (kp/ki/kd). Wartości domyślne można nadpisać poniżej."
+          "description": "Jeśli włączone, po resecie wzmocnienia PID (kp/ki/kd) każdej głowicy termostatycznej zostaną ustawione na wartości domyślne. Wartości domyślne można nadpisać poniżej."
         },
         "defaults_kp": {
           "name": "Domyślne kp",
@@ -402,10 +462,27 @@
     },
     "mpc_v2_plant_preset": {
       "options": {
-        "auto": "Automatycznie (użyj wyuczonej szybkości strat ciepła)",
+        "auto": "Automatycznie (model średniego pomieszczenia, dostosowuje się do zakłóceń)",
         "small_room": "Małe pomieszczenie (~10 m², szybka reakcja)",
         "medium_room": "Średnie pomieszczenie (~20 m², standard)",
         "large_room": "Duże pomieszczenie (~40 m², wolna przegroda)"
+      }
+    },
+    "room_type": {
+      "options": {
+        "living": "Salon lub biuro",
+        "bedroom": "Sypialnia lub pokój dziecięcy",
+        "bathroom": "Łazienka",
+        "kitchen": "Kuchnia",
+        "other": "Korytarz lub inne"
+      }
+    },
+    "room_size": {
+      "options": {
+        "small": "Małe (poniżej 12 m²)",
+        "medium": "Średnie (12–25 m²)",
+        "large": "Duże (powyżej 25 m²)",
+        "auto": "Nie wiem"
       }
     }
   },
@@ -530,6 +607,9 @@
       },
       "tolerance": {
         "name": "Tolerancja"
+      },
+      "target_offset": {
+        "name": "Przesunięcie temperatury docelowej"
       }
     },
     "switch": {
@@ -541,12 +621,6 @@
       },
       "release_trv_no_trv": {
         "name": "Zwolnienie TRV"
-      },
-      "pid_auto_tune": {
-        "name": "{trv_name} Automatyczne strojenie PID"
-      },
-      "pid_auto_tune_no_trv": {
-        "name": "Automatyczne strojenie PID"
       },
       "child_lock": {
         "name": "{trv_name} Blokada rodzicielska"
@@ -572,7 +646,11 @@
           "degraded_mode_entered": "wszedł w tryb awaryjny, ponieważ niektóre czujniki są niedostępne",
           "degraded_mode_resolved": "opuścił tryb awaryjny, ponieważ wszystkie czujniki są dostępne",
           "door_open": "turned off because a door was opened",
-          "door_close": "resumed heating because a door was closed"
+          "door_close": "resumed heating because a door was closed",
+          "target_changed": "changed the target temperature",
+          "cooling_target_changed": "changed the cooling target",
+          "mode_changed": "switched the mode",
+          "preset_changed": "changed the preset"
         }
       },
       "external_temp_ema": {
@@ -619,6 +697,125 @@
       },
       "pid_error": {
         "name": "Uchyb PID"
+      },
+      "target_change": {
+        "name": "Last target change",
+        "state": {
+          "set_temperature": "Target set",
+          "set_hvac_mode": "Mode set",
+          "preset": "Preset",
+          "preset_temperature": "Preset temperature",
+          "trv": "Thermostat valve",
+          "cooler": "Cooler",
+          "range": "Device range",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "Changed by",
+            "state": {
+              "user": "User",
+              "automation": "Automation",
+              "service": "Service call",
+              "device": "Device",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "Changed at"
+          },
+          "heat_target_before": {
+            "name": "Heating target before"
+          },
+          "heat_target_after": {
+            "name": "Heating target after"
+          },
+          "cool_target_before": {
+            "name": "Cooling target before"
+          },
+          "cool_target_after": {
+            "name": "Cooling target after"
+          },
+          "source_entity_id": {
+            "name": "Source device"
+          },
+          "user_id": {
+            "name": "User ID"
+          },
+          "context_id": {
+            "name": "Context ID"
+          },
+          "temperature_unit": {
+            "name": "Temperature unit"
+          }
+        }
+      },
+      "mode_change": {
+        "name": "Last mode change",
+        "state": {
+          "set_temperature": "Target set",
+          "set_hvac_mode": "Mode set",
+          "preset": "Preset",
+          "preset_temperature": "Preset temperature",
+          "trv": "Thermostat valve",
+          "cooler": "Cooler",
+          "range": "Device range",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "Changed by",
+            "state": {
+              "user": "User",
+              "automation": "Automation",
+              "service": "Service call",
+              "device": "Device",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "Changed at"
+          },
+          "hvac_mode_before": {
+            "name": "Mode before"
+          },
+          "hvac_mode_after": {
+            "name": "Mode after"
+          },
+          "preset_before": {
+            "name": "Preset before"
+          },
+          "preset_after": {
+            "name": "Preset after"
+          },
+          "source_entity_id": {
+            "name": "Source device"
+          },
+          "user_id": {
+            "name": "User ID"
+          },
+          "context_id": {
+            "name": "Context ID"
+          }
+        }
+      },
+      "trv_status": {
+        "name": "TRV status",
+        "state": {
+          "offline": "Offline",
+          "write_failing": "Writes failing",
+          "setpoint_not_applied": "Setpoint not applied",
+          "valve_refused": "Valve position refused",
+          "offset_at_limit": "Offset at limit",
+          "initializing": "Initializing",
+          "released": "Released",
+          "ok": "OK"
+        },
+        "state_attributes": {
+          "trvs": {
+            "name": "TRVs"
+          }
+        }
       }
     }
   },
@@ -663,9 +860,6 @@
     },
     "pid_state_not_ready": {
       "message": "{device_name} nie wczytał jeszcze wyuczonego stanu. Spróbuj ponownie po jego uruchomieniu."
-    },
-    "pid_defaults_without_target": {
-      "message": "{device_name} nie ma temperatury docelowej, do której można zastosować domyślne wartości PID. Nic nie zostało zresetowane."
     },
     "pid_reset_failed": {
       "message": "Resetowanie nauki PID dla {device_name} nie powiodło się. Szczegóły są w logu."

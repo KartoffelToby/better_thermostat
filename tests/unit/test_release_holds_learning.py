@@ -19,7 +19,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from custom_components.better_thermostat.calibration import (
-    _build_mpc_v2_reid_key,
     _compute_mpc_balance,
     _compute_mpc_v2_balance,
     _compute_pid_balance,
@@ -30,10 +29,7 @@ from custom_components.better_thermostat.utils.calibration.mpc import build_mpc_
 from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
     compute as mpc_v2_compute,
 )
-from custom_components.better_thermostat.utils.calibration.pid import (
-    build_pid_key,
-    build_pid_loop_key,
-)
+from custom_components.better_thermostat.utils.calibration.pid import build_pid_loop_key
 from custom_components.better_thermostat.utils.const import CalibrationMode
 from custom_components.better_thermostat.utils.controlling import control_queue
 from tests.factories import RELEASE_SCOPES, trv_record
@@ -75,12 +71,23 @@ def _make_releasable(bt: Any) -> Any:
 
 
 async def _set_released(bt: Any, released: bool, scope: str = "room") -> None:
-    """Release or take back the room's devices, or its one TRV on its own."""
-    with patch(f"{_CLIMATE}.check_critical_entities", AsyncMock()):
-        if scope == "room":
-            await BetterThermostat.async_set_devices_released(bt, released)
-        else:
-            await BetterThermostat.async_set_trv_released(bt, ENTITY_ID, released)
+    """Release or take back the room's devices, or its one TRV on its own.
+
+    The take-back reads each TRV's state, which a room without Home
+    Assistant has none of.
+    """
+    hass = bt.hass
+    if hass is None:
+        bt.hass = MagicMock()
+        bt.hass.states.get.return_value = None
+    try:
+        with patch(f"{_CLIMATE}.check_critical_entities", AsyncMock()):
+            if scope == "room":
+                await BetterThermostat.async_set_devices_released(bt, released)
+            else:
+                await BetterThermostat.async_set_trv_released(bt, ENTITY_ID, released)
+    finally:
+        bt.hass = hass
 
 
 def _set_paused(bt: Any, paused: bool) -> None:
@@ -255,18 +262,17 @@ async def _release_for_a_while(
     "released", ["room", "trv", None], ids=["released", "trv_released", "controlled"]
 )
 @pytest.mark.asyncio
-async def test_the_take_back_cycle_neither_integrates_nor_tunes_the_pid(released):
+async def test_the_take_back_cycle_does_not_integrate_the_pid(released):
     """The PID cycle after a take-back adds nothing for the time released.
 
     The counterpart runs the same cycle after the same time under control,
-    where it integrates the error and stores what it tuned.
+    where it integrates the error.
     """
     bt = _make_releasable(_pid_bt(paused=False))
     loop_key = build_pid_loop_key(bt, ENTITY_ID)
     store = bt.state_mgr.state.pid
     _compute_pid_balance(bt, ENTITY_ID)
     integral = store[loop_key].pid_integral
-    bucket = store.get(build_pid_key(bt, ENTITY_ID))
 
     if released:
         await _release_for_a_while(bt, bt.clock.advance, released)
@@ -275,10 +281,7 @@ async def test_the_take_back_cycle_neither_integrates_nor_tunes_the_pid(released
     percent, _ = _compute_pid_balance(bt, ENTITY_ID)
 
     assert percent is not None and percent > 0
-    learned = (store[loop_key].pid_integral, store.get(build_pid_key(bt, ENTITY_ID)))
-    assert (learned == (integral, bucket)) is (released is not None)
-    if released:
-        assert store[loop_key].last_tune_ts == bt.clock.monotonic()
+    assert (store[loop_key].pid_integral == integral) is (released is not None)
 
 
 @pytest.mark.parametrize(
@@ -322,12 +325,10 @@ async def test_the_take_back_cycle_adapts_no_mpc_estimate(released):
     "released", ["room", "trv", None], ids=["released", "trv_released", "controlled"]
 )
 @pytest.mark.asyncio
-async def test_the_take_back_cycle_holds_mpc_v2_and_cuts_the_reid_buffer(released):
+async def test_the_take_back_cycle_holds_mpc_v2(released):
     """MPC v2 moves neither its disturbance nor its integral on the take-back cycle.
 
-    The re-identification buffer gets the paused sample that cuts its
-    segments there, so no fitted transient spans the release. Under control
-    the same cycle steps both estimates and records no such sample.
+    Under control the same cycle steps both estimates.
     """
     trvs = {ENTITY_ID: _valve_trv(ENTITY_ID, CalibrationMode.MPC_V2_CALIBRATION)}
     bt = _make_releasable(_bt(trvs, window_open=False, door_open=False))
@@ -353,6 +354,3 @@ async def test_the_take_back_cycle_holds_mpc_v2_and_cuts_the_reid_buffer(release
 
     assert output is not None
     assert (_held(state) == before) is (released is not None)
-    samples = bt.state_mgr.get_mpc_v2_reid_runtime(_build_mpc_v2_reid_key(bt)).buffer
-    cut = bool(samples.samples) and samples.samples[-1].learning_paused
-    assert cut is (released is not None)

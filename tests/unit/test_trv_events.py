@@ -10,16 +10,20 @@ from collections.abc import Callable, Coroutine
 from dataclasses import replace
 from datetime import datetime, timedelta
 import logging
-from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
+from types import SimpleNamespace
+from unittest.mock import ANY, AsyncMock, MagicMock, PropertyMock, patch
 
 from homeassistant.components.climate.const import HVACAction, HVACMode
-from homeassistant.const import UnitOfTemperature
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfTemperature
 from homeassistant.core import State
 from homeassistant.util import dt as dt_util
 from homeassistant.util.async_ import create_eager_task
 import pytest
 
 from custom_components.better_thermostat.adapters import shelly
+from custom_components.better_thermostat.adapters.delegate import (
+    setpoint_on_device_grid,
+)
 from custom_components.better_thermostat.calibration import effective_room_temperature
 from custom_components.better_thermostat.climate import (
     BetterThermostat,
@@ -38,13 +42,19 @@ from custom_components.better_thermostat.events.trv import (
     reports_written_setpoint,
     trigger_trv_change,
 )
-from custom_components.better_thermostat.trv import Trv, WithdrawnHvacMode
+from custom_components.better_thermostat.trv import Trv, UnreadReport, WithdrawnHvacMode
+from custom_components.better_thermostat.utils import controlling
 from custom_components.better_thermostat.utils.const import (
     CONF_HOMEMATICIP,
     CalibrationMode,
     CalibrationOutput,
 )
-from custom_components.better_thermostat.utils.controlling import TaskManager
+from custom_components.better_thermostat.utils.controlling import (
+    WRITE_CONFIRM_TIMEOUT_S,
+    TaskManager,
+    check_target_temperature,
+    read_reports_held_during_cycle,
+)
 from custom_components.better_thermostat.utils.entry_schema import TrvAdvanced
 from custom_components.better_thermostat.utils.helpers import (
     CoolerSendCache,
@@ -200,20 +210,59 @@ async def test_valve_only_temperature_report_preserves_room_settings(
     mock_bt.devices_released = devices_released
     state = _make_state("off", {"current_temperature": 20.5, "temperature": 15.0})
     mock_bt.hass.states.get.return_value = state
+    event = _make_event(mock_bt, new_state=state)
     with patch(
         "custom_components.better_thermostat.events.trv.request_control_cycle"
     ) as schedule:
-        await trigger_trv_change(
-            mock_bt, _make_event(mock_bt, new_state=state), request_cycle=request_cycle
-        )
+        await trigger_trv_change(mock_bt, event, request_cycle=request_cycle)
     assert trv.current_temperature == 20.5
     assert trv.hvac_mode == HVACMode.OFF
     assert mock_bt.heat_target_temperature == 19.0
     assert mock_bt.bt_hvac_mode == HVACMode.HEAT
     if request_cycle and not devices_released:
-        schedule.assert_called_once_with(mock_bt)
+        schedule.assert_called_once_with(mock_bt, origin=event.context)
     else:
         schedule.assert_not_called()
+
+
+def _room_with_a_copying_peer(bt):
+    """Give the room a peer BT writes 25.0 and this TRV a confirmed 22.0.
+
+    Returns the peer's record, for the caller to move its write on.
+    """
+    _add_homematicip_peer(bt)
+    peer = bt.real_trvs[PEER_ID]
+    peer.commanded_setpoint = 25.0
+    trv = bt.real_trvs[ENTITY_ID]
+    trv.commanded_setpoint = 22.0
+    trv.last_hvac_mode = "heat"
+    trv.remember_setpoint_confirmed(22.0, trv.remember_setpoint_written(22.0))
+    bt.hass.states.get.side_effect = None
+    return peer
+
+
+async def _report_setpoint(
+    bt,
+    old: dict[str, float | None],
+    new: dict[str, float | None],
+    *,
+    under_bt_context: bool = False,
+) -> None:
+    """Hand the TRV handler one report of this TRV, in heat on both sides."""
+    new_state = _make_state(attributes=new)
+    bt.hass.states.get.return_value = new_state
+    event = _make_event(bt, new_state=new_state, old_state=_make_state(attributes=old))
+    if under_bt_context:
+        event.context = bt.context
+    with patch(
+        "custom_components.better_thermostat.events.trv.convert_inbound_states",
+        return_value=HVACMode.HEAT,
+    ) as convert:
+        await trigger_trv_change(bt, event)
+    if under_bt_context:
+        convert.assert_not_called()
+    else:
+        convert.assert_called_once_with(bt, ENTITY_ID, new_state)
 
 
 def _add_homematicip_peer(bt):
@@ -339,6 +388,79 @@ class TestTriggerTrvChangeGuards:
         mock_bt.control_queue_task.put_nowait.assert_not_called()
 
     @pytest.mark.asyncio
+    async def test_a_superseded_setpoint_under_its_own_context_asks_for_the_command(
+        self, mock_bt
+    ):
+        """A setpoint a confirmation replaced, reported under BT's context, is written over.
+
+        The report is BT's own, so the room keeps its target, and the cycle
+        it asks for writes the command back over the value.
+        """
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        trv.commanded_setpoint = 20.0
+        trv.remember_setpoint_written(5.0)
+        trv.remember_setpoint_written(20.0)
+        trv.remember_setpoint_confirmed(
+            20.0, trv.last_setpoint_write_id, superseded_until=60.0
+        )
+        new_state = _make_state(attributes={"temperature": 5.0})
+        mock_bt.hass.states.get.return_value = new_state
+        event = _make_event(
+            mock_bt,
+            new_state=new_state,
+            old_state=_make_state(attributes={"temperature": 20.0}),
+        )
+        event.context = mock_bt.context
+        target = mock_bt.heat_target_temperature
+        with patch(
+            "custom_components.better_thermostat.events.trv.request_control_cycle"
+        ) as request:
+            await trigger_trv_change(mock_bt, event)
+        assert mock_bt.heat_target_temperature == target
+        request.assert_called_once_with(mock_bt)
+
+    @pytest.mark.asyncio
+    async def test_skips_its_own_write_confirmed_after_its_cycle_ended(self, mock_bt):
+        """A report under an earlier cycle's context that carries BT's write is not read.
+
+        A device confirms a write a few seconds after the cycle that sent it
+        has ended, under that cycle's context, by which time BT's context has
+        moved on.
+        """
+        earlier_cycle = mock_bt.command_contexts.open()
+        mock_bt.context = mock_bt.command_contexts.open_unrelated()
+        new_state = _make_state(attributes={"temperature": 19.0})
+        mock_bt.hass.states.get.return_value = new_state
+        event = _make_event(
+            mock_bt,
+            new_state=new_state,
+            old_state=_make_state(attributes={"temperature": 18.0}),
+        )
+        event.context = earlier_cycle
+        await trigger_trv_change(mock_bt, event)
+        mock_bt.async_write_ha_state.assert_not_called()
+        mock_bt.control_queue_task.put_nowait.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_a_turn_names_the_report_as_the_cycles_cause(self, mock_bt):
+        """The cycle a turn at the TRV asks for answers the TRV's report."""
+        new_state = _make_state(attributes={"temperature": 23.0})
+        mock_bt.hass.states.get.return_value = new_state
+        event = _make_event(mock_bt, new_state=new_state)
+        with (
+            patch(
+                "custom_components.better_thermostat.events.trv.convert_inbound_states",
+                return_value=HVACMode.HEAT,
+            ),
+            patch(
+                "custom_components.better_thermostat.events.trv.request_control_cycle"
+            ) as request,
+        ):
+            await trigger_trv_change(mock_bt, event)
+        assert mock_bt.heat_target_temperature == 23.0
+        request.assert_called_once_with(mock_bt, origin=event.context)
+
+    @pytest.mark.asyncio
     async def test_reads_a_turn_under_its_own_context(self, mock_bt):
         """A setpoint BT did not write is a turn, whatever context it carries.
 
@@ -392,6 +514,44 @@ class TestReportsWrittenSetpoint:
     def test_compares_against_the_writes(self, mock_bt, reported, expected):
         """A setpoint within a step of a write is that write."""
         trv = mock_bt.real_trvs[ENTITY_ID]
+        state = _make_state(attributes={"temperature": reported})
+        assert reports_written_setpoint(mock_bt, ENTITY_ID, trv, state) is expected
+
+    def test_a_write_to_another_trv_of_the_room_counts(self, mock_bt):
+        """A setpoint BT wrote to the room's other TRV is one of BT's writes."""
+        _add_homematicip_peer(mock_bt)
+        mock_bt.real_trvs[PEER_ID].commanded_setpoint = 25.0
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        state = _make_state(attributes={"temperature": 25.0})
+        assert reports_written_setpoint(mock_bt, ENTITY_ID, trv, state) is True
+
+    @pytest.mark.parametrize(
+        ("own_step", "peer_step", "peer_write", "reported", "expected"),
+        [
+            pytest.param(1.0, 1.0, 25.0, 25.0, True, id="copy_on_a_shared_grid"),
+            pytest.param(
+                1.0, 0.5, 25.5, 25.0, False, id="whole_degree_next_to_a_half_degree"
+            ),
+            pytest.param(
+                0.5, 1.0, 25.0, 25.5, False, id="half_degree_next_to_a_whole_degree"
+            ),
+        ],
+    )
+    def test_another_trvs_write_counts_on_the_finer_grid(
+        self, mock_bt, own_step, peer_step, peer_write, reported, expected
+    ):
+        """A neighbour's write matches within the window of the finer step.
+
+        A system that keeps one setpoint per room holds one value both TRVs
+        can show. A whole-degree TRV reporting 25.0 next to a half-degree
+        neighbour written 25.5 holds a setpoint of its own.
+        """
+        _add_homematicip_peer(mock_bt)
+        peer = mock_bt.real_trvs[PEER_ID]
+        peer.target_temp_step = peer_step
+        peer.commanded_setpoint = peer_write
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        trv.target_temp_step = own_step
         state = _make_state(attributes={"temperature": reported})
         assert reports_written_setpoint(mock_bt, ENTITY_ID, trv, state) is expected
 
@@ -1193,7 +1353,35 @@ class TestHvacActionAndValvePosition:
 
         assert mock_bt.real_trvs[ENTITY_ID].valve_position == 42.0
         # A fresh report is open to a close again.
-        assert mock_bt.real_trvs[ENTITY_ID].valve_report_answered is False
+        assert not mock_bt.real_trvs[ENTITY_ID].valve_report_answered
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("reported", "still_sent"),
+        [
+            pytest.param(HVACMode.HEAT, None, id="holds_the_mode_sent"),
+            pytest.param(HVACMode.OFF, HVACMode.HEAT, id="holds_another_mode"),
+        ],
+    )
+    async def test_a_report_of_the_mode_sent_ends_its_repeat(
+        self, mock_bt, reported, still_sent
+    ):
+        """A device seen holding the mode last sent has taken that write."""
+        trv_state = _make_state(reported)
+        # The registry has moved on to a later report than the event's.
+        mock_bt.hass.states.get.return_value = _make_state(
+            HVACMode.OFF if reported == HVACMode.HEAT else HVACMode.HEAT
+        )
+        event = _make_event(mock_bt, new_state=trv_state, old_state=trv_state)
+        mock_bt.real_trvs[ENTITY_ID].last_hvac_mode_sent = HVACMode.HEAT
+
+        with patch(
+            "custom_components.better_thermostat.events.trv.convert_inbound_states",
+            return_value=reported,
+        ):
+            await trigger_trv_change(mock_bt, event)
+
+        assert mock_bt.real_trvs[ENTITY_ID].last_hvac_mode_sent == still_sent
 
     @pytest.mark.asyncio
     async def test_hvac_action_updated_from_attribute(self, mock_bt):
@@ -2065,6 +2253,645 @@ class TestTargetTempAdoption:
         assert mock_bt.heat_target_temperature == 22.0
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("reported", "peer_released", "expected_target"),
+        [
+            pytest.param(25.0, False, 19.0, id="the_peers_write_is_no_press"),
+            pytest.param(25.0, True, 25.0, id="a_released_peer_wrote_nothing"),
+            pytest.param(23.0, False, 23.0, id="a_value_nobody_wrote_is_a_press"),
+        ],
+    )
+    async def test_a_setpoint_written_to_another_trv_of_the_room(
+        self, mock_bt, reported, peer_released, expected_target
+    ):
+        """A TRV reporting what BT wrote to its neighbour has not been turned.
+
+        Tado copies the setpoint of one TRV in a Tado room onto the others.
+        BT writes 25.0 to the peer and 22.0 to this TRV, which confirms
+        22.0 and then reports the peer's 25.0. The room target stays 19.0.
+        """
+        _add_homematicip_peer(mock_bt)
+        mock_bt.real_trvs[PEER_ID].commanded_setpoint = 25.0
+        if peer_released:
+            mock_bt.released_trvs = {PEER_ID}
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        trv.commanded_setpoint = 22.0
+        trv.remember_setpoint_confirmed(22.0, trv.remember_setpoint_written(22.0))
+        old_state = _make_state(
+            attributes={"temperature": 22.0, "current_temperature": 18.0}
+        )
+        new_state = _make_state(
+            attributes={"temperature": reported, "current_temperature": 18.0}
+        )
+        mock_bt.hass.states.get.side_effect = None
+        mock_bt.hass.states.get.return_value = new_state
+
+        event = _make_event(mock_bt, new_state=new_state, old_state=old_state)
+
+        with patch(
+            "custom_components.better_thermostat.events.trv.convert_inbound_states",
+            return_value=HVACMode.HEAT,
+        ):
+            await trigger_trv_change(mock_bt, event)
+
+        assert mock_bt.heat_target_temperature == expected_target
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("peer_step", "peer_write", "expected_target"),
+        [
+            pytest.param(1.0, 25.0, 19.0, id="the_peers_write_on_a_shared_grid"),
+            pytest.param(0.5, 25.5, 25.0, id="a_half_degree_away_from_the_peers"),
+        ],
+    )
+    async def test_a_turn_next_to_a_neighbours_write_on_a_finer_grid(
+        self, mock_bt, peer_step, peer_write, expected_target
+    ):
+        """A whole-degree TRV turned next to a half-degree neighbour's write is turned.
+
+        BT writes this whole-degree TRV 22.0, which it confirms. The user turns
+        it to 25.0. With the neighbour on the same grid and written 25.0, the
+        report is that write copied over and the room target stays 19.0. With
+        the neighbour on a half-degree grid and written 25.5, no system that
+        keeps one setpoint for both holds 25.0 for it, so the turn is adopted.
+        """
+        peer = _room_with_a_copying_peer(mock_bt)
+        peer.target_temp_step = peer_step
+        peer.commanded_setpoint = peer_write
+        mock_bt.real_trvs[ENTITY_ID].target_temp_step = 1.0
+
+        await _report_setpoint(mock_bt, {"temperature": 22.0}, {"temperature": 25.0})
+
+        assert mock_bt.heat_target_temperature == expected_target
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "peer_state",
+        [
+            pytest.param("confirms", id="peer_confirms_the_new_setpoint"),
+            pytest.param("pending", id="peer_has_not_confirmed_it_yet"),
+            pytest.param("unavailable", id="peer_dropped_out_before_the_write"),
+            pytest.param("unknown", id="peer_reads_unknown_before_the_write"),
+        ],
+    )
+    async def test_a_turn_back_to_the_previous_room_setpoint_is_a_press(
+        self, mock_bt, peer_state
+    ):
+        """A turn back to the setpoint a neighbour still holds is adopted.
+
+        Both TRVs hold 21.0 and a turn at this TRV moves the room to 22.0.
+        The peer either confirms 22.0, still has the write on the wire, or
+        dropped out before BT could write it and holds its 21.0 command. A
+        turn back to 21.0 at this TRV moves the room target back each time.
+        """
+        _add_homematicip_peer(mock_bt)
+        mock_bt.heat_target_temperature = 21.0
+        peer = mock_bt.real_trvs[PEER_ID]
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        for each in (trv, peer):
+            each.commanded_setpoint = 21.0
+            each.remember_setpoint_confirmed(21.0, each.remember_setpoint_written(21.0))
+        mock_bt.hass.states.get.side_effect = None
+        await _report_setpoint(mock_bt, {"temperature": 21.0}, {"temperature": 22.0})
+        assert mock_bt.heat_target_temperature == 22.0
+
+        trv.commanded_setpoint = 22.0
+        trv.remember_setpoint_confirmed(22.0, trv.remember_setpoint_written(22.0))
+        if peer_state not in ("unavailable", "unknown"):
+            peer.commanded_setpoint = 22.0
+            write_id = peer.remember_setpoint_written(22.0)
+            if peer_state == "confirms":
+                peer.remember_setpoint_confirmed(22.0, write_id)
+        reported = _make_state(attributes={"temperature": 21.0})
+        mock_bt.hass.states.get.side_effect = lambda entity_id: (
+            _make_state(peer_state, attributes={"temperature": 21.0})
+            if entity_id == PEER_ID and peer_state in ("unavailable", "unknown")
+            else reported
+        )
+        event = _make_event(
+            mock_bt,
+            new_state=reported,
+            old_state=_make_state(attributes={"temperature": 22.0}),
+        )
+        with patch(
+            "custom_components.better_thermostat.events.trv.convert_inbound_states",
+            return_value=HVACMode.HEAT,
+        ):
+            await trigger_trv_change(mock_bt, event)
+
+        assert mock_bt.heat_target_temperature == 21.0
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("operates_while_unknown", "expected_target"),
+        [
+            pytest.param(True, 19.0, id="model_operates_while_unknown"),
+            pytest.param(False, 25.0, id="model_is_gone_while_unknown"),
+        ],
+    )
+    async def test_a_peer_reading_unknown_counts_by_its_model(
+        self, mock_bt, operates_while_unknown, expected_target
+    ):
+        """A peer reading ``unknown`` keeps its writes when its model operates so.
+
+        BT writes the peer 25.0 and the peer's state reads ``unknown``. This
+        TRV reports 25.0. A model that operates while ``unknown`` took the
+        write, so the report is its copy and the room target stays 19.0. On
+        any other model the peer is gone, and 25.0 is a turn.
+        """
+        peer = _room_with_a_copying_peer(mock_bt)
+        peer.model_quirks = SimpleNamespace(
+            trv_state_unknown_as_available=lambda _host, _entity_id: (
+                operates_while_unknown
+            )
+        )
+        reported = _make_state(attributes={"temperature": 25.0})
+        mock_bt.hass.states.get.side_effect = lambda entity_id: (
+            _make_state(STATE_UNKNOWN, attributes={"temperature": 25.0})
+            if entity_id == PEER_ID
+            else reported
+        )
+        event = _make_event(
+            mock_bt,
+            new_state=reported,
+            old_state=_make_state(attributes={"temperature": 22.0}),
+        )
+        with patch(
+            "custom_components.better_thermostat.events.trv.convert_inbound_states",
+            return_value=HVACMode.HEAT,
+        ):
+            await trigger_trv_change(mock_bt, event)
+
+        assert mock_bt.heat_target_temperature == expected_target
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("peer_moved_on", "expected_target"),
+        [
+            pytest.param(False, 19.0, id="held_form_of_the_current_write"),
+            pytest.param(True, 28.0, id="held_form_of_a_replaced_write"),
+        ],
+    )
+    async def test_a_peers_write_held_in_another_form_is_no_press(
+        self, mock_bt, peer_moved_on, expected_target
+    ):
+        """A copy of the form the peer holds BT's write in is BT's write.
+
+        BT writes the peer 29.0, which the peer holds as 28.0, and this TRV
+        then reports 28.0. While 29.0 is the peer's command, 28.0 is that
+        write as the peer took it, and the room target stays 19.0. Once BT
+        has commanded the peer 30.0, 28.0 answers a replaced command and is
+        a turn.
+        """
+        _add_homematicip_peer(mock_bt)
+        peer = mock_bt.real_trvs[PEER_ID]
+        peer.commanded_setpoint = 29.0
+        peer.remember_setpoint_written(29.0)
+        peer.remember_setpoint_confirmed(28.0, peer.confirmed_write_id)
+        if peer_moved_on:
+            peer.commanded_setpoint = 30.0
+            peer.remember_setpoint_written(30.0)
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        trv.commanded_setpoint = 22.0
+        trv.remember_setpoint_confirmed(22.0, trv.remember_setpoint_written(22.0))
+        mock_bt.hass.states.get.side_effect = None
+
+        await _report_setpoint(mock_bt, {"temperature": 22.0}, {"temperature": 28.0})
+
+        assert mock_bt.heat_target_temperature == expected_target
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "copy_under_bt_context",
+        [
+            pytest.param(False, id="copy_under_its_own_context"),
+            pytest.param(True, id="copy_under_bt_context"),
+        ],
+    )
+    async def test_a_copy_the_trv_still_holds_is_no_press_once_the_peer_moved_on(
+        self, mock_bt, copy_under_bt_context
+    ):
+        """A TRV holding the peer's earlier write reports it again, unturned.
+
+        This TRV reports the peer's 25.0, under its own context or inside the
+        seconds Home Assistant still stamps BT's, and BT then writes the peer
+        26.0, which the peer confirms. This TRV reports 25.0 again beside a
+        new temperature reading, and the room target stays 19.0. A turn to
+        23.0 afterwards replaces the copy and is adopted.
+        """
+        peer = _room_with_a_copying_peer(mock_bt)
+
+        await _report_setpoint(
+            mock_bt,
+            {"temperature": 22.0, "current_temperature": 18.0},
+            {"temperature": 25.0, "current_temperature": 18.0},
+            under_bt_context=copy_under_bt_context,
+        )
+        assert mock_bt.heat_target_temperature == 19.0
+
+        peer.commanded_setpoint = 26.0
+        peer.remember_setpoint_confirmed(26.0, peer.remember_setpoint_written(26.0))
+        await _report_setpoint(
+            mock_bt,
+            {"temperature": 25.0, "current_temperature": 18.0},
+            {"temperature": 25.0, "current_temperature": 18.5},
+        )
+        assert mock_bt.heat_target_temperature == 19.0
+
+        await _report_setpoint(
+            mock_bt,
+            {"temperature": 25.0, "current_temperature": 18.5},
+            {"temperature": 23.0, "current_temperature": 18.5},
+        )
+        assert mock_bt.heat_target_temperature == 23.0
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("held_setpoint", "expected_target"),
+        [
+            pytest.param(22.0, 25.0, id="held_report_of_another_value_ends_the_copy"),
+            pytest.param(25.0, 19.0, id="held_report_of_the_copy_keeps_it"),
+        ],
+    )
+    async def test_a_report_held_off_by_a_cycle_counts_for_the_copy(
+        self, mock_bt, held_setpoint, expected_target
+    ):
+        """A report a control cycle holds off updates the copy all the same.
+
+        This TRV reports the peer's 25.0, then a report a cycle holds off,
+        and the peer moves on to 26.0. After a held 22.0 the device no longer
+        holds the copy, so 25.0 is a turn back to it. After a held 25.0 it
+        still does, so 25.0 is no press.
+        """
+        peer = _room_with_a_copying_peer(mock_bt)
+
+        await _report_setpoint(
+            mock_bt,
+            {"temperature": 22.0, "current_temperature": 18.0},
+            {"temperature": 25.0, "current_temperature": 18.0},
+        )
+        held_state = _make_state(
+            attributes={"temperature": held_setpoint, "current_temperature": 18.0}
+        )
+        mock_bt.hass.states.get.return_value = held_state
+        mock_bt.ignore_states = True
+        await trigger_trv_change(
+            mock_bt,
+            _make_event(
+                mock_bt,
+                new_state=held_state,
+                old_state=_make_state(
+                    attributes={"temperature": 25.0, "current_temperature": 18.0}
+                ),
+            ),
+        )
+        mock_bt.ignore_states = False
+        peer.commanded_setpoint = 26.0
+        peer.remember_setpoint_confirmed(26.0, peer.remember_setpoint_written(26.0))
+
+        await _report_setpoint(
+            mock_bt,
+            {"temperature": held_setpoint, "current_temperature": 18.0},
+            {"temperature": 25.0, "current_temperature": 18.5},
+        )
+
+        assert mock_bt.heat_target_temperature == expected_target
+
+    @pytest.mark.asyncio
+    async def test_a_held_report_the_device_cannot_be_read_from_leaves_the_copy(
+        self, mock_bt
+    ):
+        """An unavailable report's stale setpoint says nothing about the copy.
+
+        This TRV reports the peer's 25.0. A cycle holds off an unavailable
+        report that still names 22.0 while the registry already shows the TRV
+        back. Once the peer has moved on to 26.0, 25.0 is no press.
+        """
+        peer = _room_with_a_copying_peer(mock_bt)
+
+        await _report_setpoint(
+            mock_bt,
+            {"temperature": 22.0, "current_temperature": 18.0},
+            {"temperature": 25.0, "current_temperature": 18.0},
+        )
+        mock_bt.hass.states.get.return_value = _make_state(
+            attributes={"temperature": 25.0, "current_temperature": 18.0}
+        )
+        mock_bt.ignore_states = True
+        await trigger_trv_change(
+            mock_bt,
+            _make_event(
+                mock_bt,
+                new_state=_make_state(
+                    "unavailable",
+                    attributes={"temperature": 22.0, "current_temperature": 18.0},
+                ),
+                old_state=_make_state(
+                    attributes={"temperature": 25.0, "current_temperature": 18.0}
+                ),
+            ),
+        )
+        mock_bt.ignore_states = False
+        peer.commanded_setpoint = 26.0
+        peer.remember_setpoint_confirmed(26.0, peer.remember_setpoint_written(26.0))
+
+        await _report_setpoint(
+            mock_bt,
+            {"temperature": 25.0, "current_temperature": 18.0},
+            {"temperature": 25.0, "current_temperature": 18.5},
+        )
+
+        assert mock_bt.heat_target_temperature == 19.0
+
+    @pytest.mark.asyncio
+    async def test_an_unavailable_event_read_after_recovery_leaves_the_copy(
+        self, mock_bt
+    ):
+        """An unavailable event's stale setpoint does not end the copy.
+
+        This TRV reports the peer's 25.0, and BT moves the peer on to 26.0. An
+        unavailable event that still names 22.0 arrives after the registry
+        shows the TRV back at 25.0. The TRV repeating 25.0 afterwards is no
+        press.
+        """
+        peer = _room_with_a_copying_peer(mock_bt)
+        await _report_setpoint(
+            mock_bt,
+            {"temperature": 22.0, "current_temperature": 18.0},
+            {"temperature": 25.0, "current_temperature": 18.0},
+        )
+        peer.commanded_setpoint = 26.0
+        peer.remember_setpoint_confirmed(26.0, peer.remember_setpoint_written(26.0))
+
+        mock_bt.hass.states.get.return_value = _make_state(
+            attributes={"temperature": 25.0, "current_temperature": 18.0}
+        )
+        stale = _make_state(
+            STATE_UNAVAILABLE,
+            attributes={"temperature": 22.0, "current_temperature": 18.0},
+        )
+        with patch(
+            "custom_components.better_thermostat.events.trv.convert_inbound_states",
+            return_value=HVACMode.HEAT,
+        ):
+            await trigger_trv_change(
+                mock_bt,
+                _make_event(
+                    mock_bt,
+                    new_state=stale,
+                    old_state=_make_state(
+                        attributes={"temperature": 25.0, "current_temperature": 18.0}
+                    ),
+                ),
+            )
+
+        await _report_setpoint(
+            mock_bt,
+            {"temperature": 25.0, "current_temperature": 18.0},
+            {"temperature": 25.0, "current_temperature": 18.5},
+        )
+        assert mock_bt.heat_target_temperature == 19.0
+        assert mock_bt.real_trvs[ENTITY_ID].copied_setpoint == 25.0
+
+    @pytest.mark.asyncio
+    async def test_a_held_copy_is_not_read_as_a_turn_at_the_end_of_the_cycle(
+        self, mock_bt
+    ):
+        """A copy held off by a cycle stays a copy when the cycle reads it.
+
+        A cycle holds off this TRV reporting the peer's 25.0 and then the
+        device switching off at 22.0, which hides the report at the end of
+        the cycle. The peer has moved on to 26.0 by then, and the room target
+        stays 19.0.
+        """
+        peer = _room_with_a_copying_peer(mock_bt)
+        reports = [
+            (
+                _make_state(attributes={"temperature": 22.0}),
+                _make_state(attributes={"temperature": 25.0}),
+            ),
+            (
+                _make_state(attributes={"temperature": 25.0}),
+                _make_state(HVACMode.OFF, attributes={"temperature": 22.0}),
+            ),
+        ]
+        mock_bt.ignore_states = True
+        for old_state, new_state in reports:
+            mock_bt.hass.states.get.return_value = new_state
+            await trigger_trv_change(
+                mock_bt, _make_event(mock_bt, new_state=new_state, old_state=old_state)
+            )
+        mock_bt.ignore_states = False
+        peer.commanded_setpoint = 26.0
+        peer.remember_setpoint_confirmed(26.0, peer.remember_setpoint_written(26.0))
+
+        await read_reports_held_during_cycle(mock_bt)
+
+        assert mock_bt.heat_target_temperature == 19.0
+
+    @pytest.mark.asyncio
+    async def test_a_turn_read_late_leaves_the_copy_the_device_holds_since(
+        self, mock_bt
+    ):
+        """A turn the end of a cycle reads late does not end a later copy.
+
+        A cycle holds off a turn to 23.0, the peer's 25.0 arriving on this
+        TRV, and the device dropping out and returning with 25.0. The peer
+        moves on to 26.0 before the cycle ends. The turn becomes the room
+        target, and the device repeating 25.0 afterwards is no press.
+        """
+        peer = _room_with_a_copying_peer(mock_bt)
+        gone = _make_state(STATE_UNAVAILABLE, attributes={"temperature": None})
+        at_turn = _make_state(attributes={"temperature": 23.0})
+        at_copy = _make_state(attributes={"temperature": 25.0})
+        mock_bt.hass.states.get.return_value = at_copy
+        mock_bt.ignore_states = True
+        for old_state, new_state in (
+            (_make_state(attributes={"temperature": 22.0}), at_turn),
+            (at_turn, at_copy),
+            (at_copy, gone),
+            (gone, at_copy),
+        ):
+            await trigger_trv_change(
+                mock_bt, _make_event(mock_bt, new_state=new_state, old_state=old_state)
+            )
+        mock_bt.ignore_states = False
+        peer.commanded_setpoint = 26.0
+        peer.remember_setpoint_confirmed(26.0, peer.remember_setpoint_written(26.0))
+
+        await read_reports_held_during_cycle(mock_bt)
+        assert mock_bt.heat_target_temperature == 23.0
+
+        await _report_setpoint(
+            mock_bt,
+            {"temperature": 25.0, "current_temperature": 18.0},
+            {"temperature": 25.0, "current_temperature": 18.5},
+        )
+        assert mock_bt.heat_target_temperature == 23.0
+
+    @pytest.mark.asyncio
+    async def test_a_turn_read_late_is_no_copy_of_a_write_that_followed_it(
+        self, mock_bt
+    ):
+        """A turn stays a turn when BT writes the neighbour the same value later.
+
+        A cycle holds off a turn to 25.0 while the peer holds 24.0. BT then
+        writes the peer 25.0, this TRV repeats 25.0 and switches off, which
+        hides the turn at the end of the cycle. The turn becomes the room
+        target.
+        """
+        peer = _room_with_a_copying_peer(mock_bt)
+        peer.commanded_setpoint = 24.0
+        at_turn = _make_state(attributes={"temperature": 25.0})
+        repeated = _make_state(
+            attributes={"temperature": 25.0, "current_temperature": 18.5}
+        )
+        switched_off = _make_state(HVACMode.OFF, attributes={"temperature": 25.0})
+        mock_bt.ignore_states = True
+
+        async def _hold(old_state, new_state):
+            mock_bt.hass.states.get.return_value = new_state
+            await trigger_trv_change(
+                mock_bt, _make_event(mock_bt, new_state=new_state, old_state=old_state)
+            )
+
+        await _hold(_make_state(attributes={"temperature": 22.0}), at_turn)
+        peer.commanded_setpoint = 25.0
+        await _hold(at_turn, repeated)
+        await _hold(repeated, switched_off)
+        mock_bt.ignore_states = False
+
+        await read_reports_held_during_cycle(mock_bt)
+
+        assert mock_bt.heat_target_temperature == 25.0
+
+    @pytest.mark.asyncio
+    async def test_a_visible_held_turn_is_no_copy_of_a_write_that_followed_it(
+        self, mock_bt
+    ):
+        """A held turn the device still shows stays a turn.
+
+        A cycle holds off a turn to 25.0 while the peer holds 24.0. BT then
+        writes the peer 25.0 before the cycle ends. The device still shows
+        25.0 when the cycle reads it, and the turn becomes the room target.
+        """
+        peer = _room_with_a_copying_peer(mock_bt)
+        peer.commanded_setpoint = 24.0
+        at_turn = _make_state(attributes={"temperature": 25.0})
+        mock_bt.hass.states.get.return_value = at_turn
+        mock_bt.ignore_states = True
+        await trigger_trv_change(
+            mock_bt,
+            _make_event(
+                mock_bt,
+                new_state=at_turn,
+                old_state=_make_state(attributes={"temperature": 22.0}),
+            ),
+        )
+        mock_bt.ignore_states = False
+        peer.commanded_setpoint = 25.0
+
+        await read_reports_held_during_cycle(mock_bt)
+
+        assert mock_bt.heat_target_temperature == 25.0
+
+    @pytest.mark.asyncio
+    async def test_a_report_without_a_setpoint_leaves_the_copy(self, mock_bt):
+        """A report under BT's context that carries no setpoint ends no copy.
+
+        This TRV reports the peer's 25.0, then a state without a setpoint
+        inside the seconds Home Assistant still stamps BT's context. Once the
+        peer has moved on to 26.0, the TRV reporting 25.0 again is no press.
+        """
+        peer = _room_with_a_copying_peer(mock_bt)
+
+        await _report_setpoint(
+            mock_bt,
+            {"temperature": 22.0, "current_temperature": 18.0},
+            {"temperature": 25.0, "current_temperature": 18.0},
+        )
+        await _report_setpoint(
+            mock_bt,
+            {"temperature": 25.0, "current_temperature": 18.0},
+            {"temperature": None, "current_temperature": 18.0},
+            under_bt_context=True,
+        )
+        peer.commanded_setpoint = 26.0
+        peer.remember_setpoint_confirmed(26.0, peer.remember_setpoint_written(26.0))
+        await _report_setpoint(
+            mock_bt,
+            {"temperature": 25.0, "current_temperature": 18.0},
+            {"temperature": 25.0, "current_temperature": 18.5},
+        )
+        assert mock_bt.heat_target_temperature == 19.0
+
+    @pytest.mark.asyncio
+    async def test_a_turn_back_to_a_copy_the_trv_gave_up_is_a_press(self, mock_bt):
+        """A copy ends once the TRV reports BT's own write, under any context.
+
+        This TRV reports the peer's 25.0, BT writes the peer 26.0, and this
+        TRV then reports its own 22.0 inside the seconds Home Assistant still
+        stamps BT's context. A turn back to 25.0 is the user's and is adopted.
+        """
+        peer = _room_with_a_copying_peer(mock_bt)
+
+        await _report_setpoint(
+            mock_bt,
+            {"temperature": 22.0, "current_temperature": 18.0},
+            {"temperature": 25.0, "current_temperature": 18.0},
+        )
+        peer.commanded_setpoint = 26.0
+        peer.remember_setpoint_confirmed(26.0, peer.remember_setpoint_written(26.0))
+        await _report_setpoint(
+            mock_bt,
+            {"temperature": 25.0, "current_temperature": 18.0},
+            {"temperature": 22.0, "current_temperature": 18.0},
+            under_bt_context=True,
+        )
+        assert mock_bt.heat_target_temperature == 19.0
+
+        await _report_setpoint(
+            mock_bt,
+            {"temperature": 22.0, "current_temperature": 18.0},
+            {"temperature": 25.0, "current_temperature": 18.0},
+        )
+        assert mock_bt.heat_target_temperature == 25.0
+
+    @pytest.mark.asyncio
+    async def test_a_turn_beyond_the_range_onto_the_peers_write_is_a_press(
+        self, mock_bt
+    ):
+        """A turn the clamp brings onto the peer's write is still a turn.
+
+        BT holds the peer at its 25.0 maximum. A turn to 27.0 on this TRV
+        clamps to 25.0 as well, and the room adopts 25.0.
+        """
+        _add_homematicip_peer(mock_bt)
+        mock_bt.bt_max_temp = 25.0
+        mock_bt.real_trvs[PEER_ID].commanded_setpoint = 25.0
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        trv.commanded_setpoint = 22.0
+        trv.remember_setpoint_confirmed(22.0, trv.remember_setpoint_written(22.0))
+        old_state = _make_state(
+            attributes={"temperature": 22.0, "current_temperature": 18.0}
+        )
+        new_state = _make_state(
+            attributes={"temperature": 27.0, "current_temperature": 18.0}
+        )
+        mock_bt.hass.states.get.side_effect = None
+        mock_bt.hass.states.get.return_value = new_state
+
+        event = _make_event(mock_bt, new_state=new_state, old_state=old_state)
+
+        with patch(
+            "custom_components.better_thermostat.events.trv.convert_inbound_states",
+            return_value=HVACMode.HEAT,
+        ):
+            await trigger_trv_change(mock_bt, event)
+
+        assert mock_bt.heat_target_temperature == 25.0
+
+    @pytest.mark.asyncio
     async def test_same_setpoint_not_adopted(self, mock_bt):
         """Setpoint == heat_target_temperature should not trigger adoption."""
         old_state = _make_state(
@@ -2274,8 +3101,10 @@ class TestTargetTempAdoption:
         assert mock_bt.heat_target_temperature == 5.0
 
     @pytest.mark.asyncio
-    async def test_setpoint_clamped_to_maximum(self, mock_bt):
-        """Setpoint above max should be clamped."""
+    async def test_setpoint_clamped_to_maximum_without_cooler(self, mock_bt, caplog):
+        """A heating-range clamp without a cooler must not log a cooling target."""
+        mock_bt.cool_target_temperature = None
+        caplog.set_level(logging.INFO)
         old_state = _make_state(
             attributes={"temperature": 19.0, "current_temperature": 18.0}
         )
@@ -2298,6 +3127,7 @@ class TestTargetTempAdoption:
             await trigger_trv_change(mock_bt, event)
 
         assert mock_bt.heat_target_temperature == 30.0
+        assert "does not clear the cooling target" not in caplog.text
 
     @pytest.mark.asyncio
     async def test_clamped_setpoint_that_is_adopted_is_reported(self, mock_bt, caplog):
@@ -2433,6 +3263,171 @@ class TestTargetTempAdoption:
         assert mock_bt.bt_hvac_mode == HVACMode.OFF
 
     @pytest.mark.asyncio
+    async def test_settled_no_off_minimum_report_is_adopted_after_shifted_echo(
+        self, mock_bt
+    ):
+        """A settled unlocked no-off minimum can be a physical knob turn."""
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        trv.advanced["no_off_system_mode"] = True
+        trv.min_temp = 5.0
+        trv.commanded_setpoint = 10.0
+        mock_bt.bt_min_temp = 8.0
+        mock_bt.target_offset = 2.0
+        mock_bt.bt_hvac_mode = HVACMode.HEAT
+        trv.hvac_mode = HVACMode.HEAT
+        mock_bt._bound_target_to_range = lambda value: (
+            BetterThermostat._bound_target_to_range(mock_bt, value)
+        )
+        old_state = _make_state(
+            attributes={"temperature": 20.0, "current_temperature": 18.0}
+        )
+        new_state = _make_state(
+            attributes={"temperature": 5.0, "current_temperature": 18.0}
+        )
+        mock_bt.hass.states.get.return_value = new_state
+        event = _make_event(mock_bt, new_state=new_state, old_state=old_state)
+
+        with patch(
+            "custom_components.better_thermostat.events.trv.convert_inbound_states",
+            return_value=HVACMode.HEAT,
+        ):
+            await trigger_trv_change(mock_bt, event, mode_settled=True)
+
+        assert mock_bt.heat_target_temperature == 8.0
+
+    @pytest.mark.asyncio
+    async def test_settled_no_off_minimum_report_below_the_room_minimum_is_an_echo(
+        self, mock_bt, caplog
+    ):
+        """Without an offset a no-off device's own minimum stays an echo of the write.
+
+        The device minimum sits below the room's, so the write went out at the
+        room minimum and the device reports its own minimum back.
+        """
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        trv.advanced["no_off_system_mode"] = True
+        trv.min_temp = 5.0
+        trv.commanded_setpoint = 20.0
+        mock_bt.bt_min_temp = 20.0
+        mock_bt.heat_target_temperature = 21.0
+        mock_bt.target_offset = 0.0
+        mock_bt.bt_hvac_mode = HVACMode.HEAT
+        trv.hvac_mode = HVACMode.HEAT
+        old_state = _make_state(
+            attributes={"temperature": 20.0, "current_temperature": 18.0}
+        )
+        new_state = _make_state(
+            attributes={"temperature": 5.0, "current_temperature": 18.0}
+        )
+        mock_bt.hass.states.get.return_value = new_state
+        event = _make_event(mock_bt, new_state=new_state, old_state=old_state)
+
+        with patch(
+            "custom_components.better_thermostat.events.trv.convert_inbound_states",
+            return_value=HVACMode.HEAT,
+        ):
+            await trigger_trv_change(mock_bt, event, mode_settled=True)
+
+        assert mock_bt.heat_target_temperature == 21.0
+        assert "setpoint outside of range" not in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_a_cooling_owned_minimum_report_stays_an_echo_with_an_offset(
+        self, mock_bt
+    ):
+        """The heating offset does not turn the cooler's bounded echo into a press.
+
+        The device minimum lies below the cooling range, so the cooling write
+        went out at the range minimum and the device reports its own minimum.
+        """
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        trv.advanced["no_off_system_mode"] = True
+        trv.min_temp = 5.0
+        trv.commanded_setpoint = 16.0
+        mock_bt.target_offset = 2.0
+        mock_bt.cooler_entity_id = "climate.cooler"
+        mock_bt.cool_min_temperature = 16.0
+        mock_bt.cool_max_temperature = 35.0
+        mock_bt.cool_target_temperature = 25.0
+        mock_bt.heat_target_temperature = 19.0
+        mock_bt.bt_hvac_mode = HVACMode.HEAT_COOL
+        trv.hvac_mode = HVACMode.COOL
+        old_state = _make_state(
+            state_str="cool",
+            attributes={"temperature": 16.0, "current_temperature": 18.0},
+        )
+        new_state = _make_state(
+            state_str="cool",
+            attributes={"temperature": 5.0, "current_temperature": 18.0},
+        )
+        mock_bt.hass.states.get.return_value = new_state
+        event = _make_event(mock_bt, new_state=new_state, old_state=old_state)
+
+        with (
+            patch(
+                "custom_components.better_thermostat.events.trv.convert_inbound_states",
+                return_value=HVACMode.COOL,
+            ),
+            patch(
+                "custom_components.better_thermostat.events.trv.cooling_owns_dual_role_report",
+                return_value=True,
+            ),
+        ):
+            await trigger_trv_change(mock_bt, event, mode_settled=True)
+
+        assert mock_bt.cool_target_temperature == 25.0
+        assert mock_bt.heat_target_temperature == 19.0
+
+    @pytest.mark.asyncio
+    async def test_a_cooling_turn_drops_the_superseded_setpoints(self, mock_bt):
+        """A turn adopted as the cooling target ends the echo of earlier setpoints.
+
+        A later turn back to a setpoint a confirmation replaced is then a
+        press, as it is after a heating turn.
+        """
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        trv.commanded_setpoint = 25.0
+        trv.remember_setpoint_written(26.0)
+        trv.remember_setpoint_written(25.0)
+        trv.remember_setpoint_confirmed(
+            25.0, trv.last_setpoint_write_id, superseded_until=60.0
+        )
+        assert trv.superseded_setpoint_values(0.0) == [26.0]
+        mock_bt.cooler_entity_id = "climate.cooler"
+        mock_bt._clamp_inbound_cool_target = lambda value: value
+        mock_bt.cool_min_temperature = 16.0
+        mock_bt.cool_max_temperature = 35.0
+        mock_bt.cool_target_temperature = 25.0
+        mock_bt.heat_target_temperature = 19.0
+        mock_bt.bt_hvac_mode = HVACMode.HEAT_COOL
+        trv.hvac_mode = HVACMode.COOL
+        old_state = _make_state(
+            state_str="cool",
+            attributes={"temperature": 25.0, "current_temperature": 24.0},
+        )
+        new_state = _make_state(
+            state_str="cool",
+            attributes={"temperature": 27.0, "current_temperature": 24.0},
+        )
+        mock_bt.hass.states.get.return_value = new_state
+        event = _make_event(mock_bt, new_state=new_state, old_state=old_state)
+
+        with (
+            patch(
+                "custom_components.better_thermostat.events.trv.convert_inbound_states",
+                return_value=HVACMode.COOL,
+            ),
+            patch(
+                "custom_components.better_thermostat.events.trv.cooling_owns_dual_role_report",
+                return_value=True,
+            ),
+        ):
+            await trigger_trv_change(mock_bt, event, mode_settled=True)
+
+        assert mock_bt.cool_target_temperature == 27.0
+        assert trv.superseded_setpoint_values(0.0) == []
+
+    @pytest.mark.asyncio
     async def test_setpoint_blocked_when_off(self, mock_bt):
         """No setpoint adoption when bt_hvac_mode is OFF."""
         mock_bt.bt_hvac_mode = HVACMode.OFF
@@ -2555,6 +3550,282 @@ class TestTargetTempAdoption:
         assert mock_bt.heat_target_temperature == 22.0
 
     @pytest.mark.asyncio
+    async def test_knob_target_is_converted_back_from_the_offset(self, mock_bt):
+        """A physical target of 22 becomes 21.5 when the offset is 0.5."""
+        mock_bt.target_offset = 0.5
+        mock_bt._bound_target_to_range = lambda value: value
+        old_state = _make_state(
+            attributes={"temperature": 19.0, "current_temperature": 18.0}
+        )
+        new_state = _make_state(
+            attributes={"temperature": 22.0, "current_temperature": 18.0}
+        )
+        mock_bt.hass.states.get.return_value = new_state
+        mock_bt.real_trvs[ENTITY_ID].commanded_setpoint = 19.0
+        event = _make_event(mock_bt, new_state=new_state, old_state=old_state)
+
+        with patch(
+            "custom_components.better_thermostat.events.trv.convert_inbound_states",
+            return_value=HVACMode.HEAT,
+        ):
+            await trigger_trv_change(mock_bt, event)
+
+        assert mock_bt.heat_target_temperature == 21.5
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("target_offset", "known", "reported", "expected"),
+        [
+            (2.0, 30.0, 31.0, 29.0),
+            (2.0, 31.0, 31.0, 19.0),
+            (2.0, 32.0, 33.0, 19.0),
+            (-2.0, 5.0, 4.0, 6.0),
+            (-2.0, 3.0, 2.0, 19.0),
+        ],
+    )
+    async def test_offset_echo_detection_uses_shifted_bounds(
+        self, mock_bt, target_offset, known, reported, expected
+    ):
+        """A turn above the room bound differs from a raw or bounded echo."""
+        mock_bt.target_offset = target_offset
+        mock_bt._bound_target_to_range = lambda value: (
+            BetterThermostat._bound_target_to_range(mock_bt, value)
+        )
+        mock_bt.real_trvs[ENTITY_ID].commanded_setpoint = known
+        old_state = _make_state(
+            attributes={"temperature": 19.0, "current_temperature": 18.0}
+        )
+        new_state = _make_state(
+            attributes={"temperature": reported, "current_temperature": 18.0}
+        )
+        mock_bt.hass.states.get.return_value = new_state
+        event = _make_event(mock_bt, new_state=new_state, old_state=old_state)
+
+        with patch(
+            "custom_components.better_thermostat.events.trv.convert_inbound_states",
+            return_value=HVACMode.HEAT,
+        ):
+            await trigger_trv_change(mock_bt, event)
+
+        assert mock_bt.heat_target_temperature == expected
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        (
+            "reported",
+            "target_offset",
+            "cool_target_temperature",
+            "expected",
+            "range_warning",
+        ),
+        [
+            (31.0, 2.0, None, 29.0, False),
+            (4.0, -2.0, None, 6.0, False),
+            (22.0, 0.5, None, 21.5, False),
+            (33.0, 2.0, None, 30.0, True),
+            (4.0, 2.0, None, 5.0, True),
+            (6.0, 2.0, None, 5.0, True),
+            (36.0, -2.0, None, 30.0, True),
+            (7.0, -2.0, None, 9.0, False),
+            (27.0, 2.0, 24.0, 23.5, False),
+            (24.0, -2.0, 24.0, 23.5, False),
+        ],
+    )
+    async def test_knob_offset_is_removed_before_bounds(
+        self,
+        mock_bt,
+        caplog,
+        reported,
+        target_offset,
+        cool_target_temperature,
+        expected,
+        range_warning,
+    ):
+        """An offset report is converted before range and cooling limits."""
+        mock_bt.target_offset = target_offset
+        mock_bt._bound_target_to_range = lambda value: (
+            BetterThermostat._bound_target_to_range(mock_bt, value)
+        )
+        if cool_target_temperature is not None:
+            mock_bt.cooler_entity_id = "climate.cooler"
+            mock_bt.cool_target_temperature = cool_target_temperature
+        old_state = _make_state(
+            attributes={"temperature": 19.0, "current_temperature": 18.0}
+        )
+        new_state = _make_state(
+            attributes={"temperature": reported, "current_temperature": 18.0}
+        )
+        mock_bt.hass.states.get.return_value = new_state
+        mock_bt.real_trvs[ENTITY_ID].commanded_setpoint = 19.0
+        event = _make_event(mock_bt, new_state=new_state, old_state=old_state)
+
+        with patch(
+            "custom_components.better_thermostat.events.trv.convert_inbound_states",
+            return_value=HVACMode.HEAT,
+        ):
+            await trigger_trv_change(mock_bt, event)
+
+        assert mock_bt.heat_target_temperature == expected
+        assert ("setpoint outside of range" in caplog.text) is range_warning
+        if cool_target_temperature is not None:
+            assert mock_bt.cool_target_temperature == cool_target_temperature
+
+    @pytest.mark.asyncio
+    async def test_knob_turn_up_under_the_cooling_cap_does_not_lower_the_target(
+        self, mock_bt
+    ):
+        """Turning the knob up leaves the heating target where it was or raises it.
+
+        With heat 21, cool 22 and an offset of +2 the TRV holds 21.5. A turn to
+        22 decodes to 20 by the offset alone, and the next cycle would write
+        21.5 back over the turn.
+        """
+        mock_bt.heat_target_temperature = 21.0
+        mock_bt.cooler_entity_id = "climate.cooler"
+        mock_bt.cool_target_temperature = 22.0
+        mock_bt.bt_target_temperature_step = 0.5
+        mock_bt.target_offset = 2.0
+        mock_bt._bound_target_to_range = lambda value: (
+            BetterThermostat._bound_target_to_range(mock_bt, value)
+        )
+        mock_bt.real_trvs[ENTITY_ID].commanded_setpoint = 21.5
+        old_state = _make_state(
+            attributes={"temperature": 21.5, "current_temperature": 18.0}
+        )
+        new_state = _make_state(
+            attributes={"temperature": 22.0, "current_temperature": 18.0}
+        )
+        mock_bt.hass.states.get.return_value = new_state
+        event = _make_event(mock_bt, new_state=new_state, old_state=old_state)
+
+        with patch(
+            "custom_components.better_thermostat.events.trv.convert_inbound_states",
+            return_value=HVACMode.HEAT,
+        ):
+            await trigger_trv_change(mock_bt, event)
+
+        assert mock_bt.heat_target_temperature >= 21.0
+        assert mock_bt.cool_target_temperature == 22.0
+
+    @pytest.mark.asyncio
+    async def test_calibrated_knob_turn_without_a_cooler_decodes_by_the_offset(
+        self, mock_bt
+    ):
+        """A turn up from a calibrated write is decoded by the offset alone.
+
+        With no cooler nothing caps the target, so a report above the written
+        setpoint is the heating target plus the offset, even when that lies
+        below the target selected before.
+        """
+        mock_bt.heat_target_temperature = 21.0
+        mock_bt.cooler_entity_id = None
+        mock_bt.cool_target_temperature = None
+        mock_bt.target_offset = 1.0
+        mock_bt._bound_target_to_range = lambda value: (
+            BetterThermostat._bound_target_to_range(mock_bt, value)
+        )
+        mock_bt.real_trvs[ENTITY_ID].commanded_setpoint = 18.0
+        old_state = _make_state(
+            attributes={"temperature": 18.0, "current_temperature": 18.0}
+        )
+        new_state = _make_state(
+            attributes={"temperature": 19.0, "current_temperature": 18.0}
+        )
+        mock_bt.hass.states.get.return_value = new_state
+        event = _make_event(mock_bt, new_state=new_state, old_state=old_state)
+
+        with patch(
+            "custom_components.better_thermostat.events.trv.convert_inbound_states",
+            return_value=HVACMode.HEAT,
+        ):
+            await trigger_trv_change(mock_bt, event)
+
+        assert mock_bt.heat_target_temperature == 18.0
+
+    @pytest.mark.asyncio
+    async def test_knob_turn_down_from_the_saturated_target_is_written_back(
+        self, mock_bt
+    ):
+        """A turn down from a target the offset pushed past the maximum is decoded
+        by the offset and written to the TRV as the turn.
+        """
+        mock_bt.heat_target_temperature = 30.0
+        mock_bt.target_offset = 2.0
+        mock_bt._bound_target_to_range = lambda value: (
+            BetterThermostat._bound_target_to_range(mock_bt, value)
+        )
+        mock_bt.real_trvs[ENTITY_ID].advanced.update(
+            {
+                "calibration": CalibrationOutput.TARGET_TEMP_BASED,
+                "calibration_mode": CalibrationMode.NO_CALIBRATION,
+            }
+        )
+        mock_bt.real_trvs[ENTITY_ID].commanded_setpoint = 30.0
+        old_state = _make_state(
+            attributes={"temperature": 30.0, "current_temperature": 18.0}
+        )
+        new_state = _make_state(
+            attributes={"temperature": 28.0, "current_temperature": 18.0}
+        )
+        mock_bt.hass.states.get.return_value = new_state
+        event = _make_event(mock_bt, new_state=new_state, old_state=old_state)
+
+        with patch(
+            "custom_components.better_thermostat.events.trv.convert_inbound_states",
+            return_value=HVACMode.HEAT,
+        ):
+            await trigger_trv_change(mock_bt, event)
+
+        assert mock_bt.heat_target_temperature == 26.0
+        payload = convert_outbound_states(mock_bt, ENTITY_ID, HVACMode.HEAT)
+        assert payload is not None
+        assert payload["temperature"] == 28.0
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("target", "target_offset", "commanded", "reported", "expected"),
+        [
+            # 29 + 3 is held at the room's maximum of 30, so a turn up by
+            # 0.5 K decodes as 27.5 by the full offset.
+            (29.0, 3.0, 30.0, 30.5, 29.5),
+            # 6 - 3 is held at the room's minimum of 5, so a turn down by
+            # 0.5 K decodes as 7.5 by the full offset.
+            (6.0, -3.0, 5.0, 4.5, 5.5),
+        ],
+    )
+    async def test_knob_turn_from_a_saturated_target_keeps_its_direction(
+        self, mock_bt, target, target_offset, commanded, reported, expected
+    ):
+        """A turn from a target the room's range held short of the offset moves
+        the target the way the knob turned.
+        """
+        mock_bt.heat_target_temperature = target
+        mock_bt.target_offset = target_offset
+        mock_bt._bound_target_to_range = lambda value: (
+            BetterThermostat._bound_target_to_range(mock_bt, value)
+        )
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        trv.min_temp = 4.0
+        trv.max_temp = 35.0
+        trv.commanded_setpoint = commanded
+        old_state = _make_state(
+            attributes={"temperature": commanded, "current_temperature": 18.0}
+        )
+        new_state = _make_state(
+            attributes={"temperature": reported, "current_temperature": 18.0}
+        )
+        mock_bt.hass.states.get.return_value = new_state
+        event = _make_event(mock_bt, new_state=new_state, old_state=old_state)
+
+        with patch(
+            "custom_components.better_thermostat.events.trv.convert_inbound_states",
+            return_value=HVACMode.HEAT,
+        ):
+            await trigger_trv_change(mock_bt, event)
+
+        assert mock_bt.heat_target_temperature == expected
+
+    @pytest.mark.asyncio
     async def test_cooler_sync_keeps_cooltemp_above_target(self, mock_bt):
         """A reported target that already clears the cool target is taken as is."""
         mock_bt.cooler_entity_id = "climate.cooler"
@@ -2622,6 +3893,42 @@ class TestTargetTempAdoption:
 
         assert mock_bt.heat_target_temperature == 21.5
         assert mock_bt.cool_target_temperature == 22.0  # untouched
+        assert mock_bt.heat_target_temperature < mock_bt.cool_target_temperature
+
+    @pytest.mark.asyncio
+    async def test_negative_offset_report_does_not_raise_cool_target(self, mock_bt):
+        """Negative offsets still keep the displayed heating target below cooling."""
+        mock_bt.cooler_entity_id = "climate.cooler"
+        mock_bt.hvac_mode = HVACMode.HEAT_COOL
+        mock_bt.cool_target_temperature = 24.0
+        mock_bt.target_offset = -2.0
+        mock_bt.bt_target_temperature_step = 0.5
+        mock_bt._bound_target_to_range = lambda value: (
+            BetterThermostat._bound_target_to_range(mock_bt, value)
+        )
+
+        old_state = _make_state(
+            attributes={"temperature": 19.0, "current_temperature": 18.0}
+        )
+        new_state = _make_state(
+            attributes={"temperature": 24.0, "current_temperature": 18.0}
+        )
+        trv_state = _make_state(
+            state_str="heat",
+            attributes={"current_temperature": 18.0, "temperature": 24.0},
+        )
+        mock_bt.hass.states.get.return_value = trv_state
+        mock_bt.real_trvs[ENTITY_ID].commanded_setpoint = 19.0
+        event = _make_event(mock_bt, new_state=new_state, old_state=old_state)
+
+        with patch(
+            "custom_components.better_thermostat.events.trv.convert_inbound_states",
+            return_value=HVACMode.HEAT,
+        ):
+            await trigger_trv_change(mock_bt, event)
+
+        assert mock_bt.cool_target_temperature == 24.0
+        assert mock_bt.heat_target_temperature == 23.5
         assert mock_bt.heat_target_temperature < mock_bt.cool_target_temperature
 
     @pytest.mark.asyncio
@@ -4623,10 +5930,12 @@ class TestInternalRereadAfterTheDebounce:
 
     @pytest.mark.asyncio
     async def test_a_reading_is_taken_once_the_interval_is_over(self, mock_bt):
-        """The reading still on the head when the interval ends is applied."""
-        trv = self._prepare(
-            mock_bt, state=_make_state(attributes={"current_temperature": 23.9})
-        )
+        """The reading still on the head when the interval ends is applied.
+
+        The cycle it asks for answers the report that carried the reading.
+        """
+        state = _make_state(attributes={"current_temperature": 23.9})
+        trv = self._prepare(mock_bt, state=state)
         clock = [self.T0 + timedelta(seconds=1)]
         timers: list[_ArmedTimer] = []
         coro = self._start(mock_bt, trv)
@@ -4640,7 +5949,7 @@ class TestInternalRereadAfterTheDebounce:
         assert timers[0][0] == pytest.approx(4.0)
         assert trv.current_temperature == pytest.approx(23.9)
         assert trv.internal_reread_pending is False
-        request.assert_called_once_with(mock_bt)
+        request.assert_called_once_with(mock_bt, origin=state.context)
 
     @pytest.mark.asyncio
     async def test_the_sensor_fallback_room_follows_the_reading(self, mock_bt):
@@ -4665,7 +5974,7 @@ class TestInternalRereadAfterTheDebounce:
             )
 
         assert effective_room_temperature(mock_bt) == pytest.approx(23.9)
-        request.assert_called_once_with(mock_bt)
+        request.assert_called_once_with(mock_bt, origin=ANY)
 
     @pytest.mark.asyncio
     async def test_an_unavailable_head_restores_no_reading(self, mock_bt):
@@ -4990,17 +6299,16 @@ class TestHeadsThatStayOffTheAir:
         unavailable = _make_state("unavailable", {"current_temperature": 18.0})
         mock_bt.hass.states.get.return_value = unavailable
 
+        event = _make_event(mock_bt, new_state=unavailable)
         with patch(
             "custom_components.better_thermostat.events.trv.request_control_cycle"
         ) as request:
-            await trigger_trv_change(
-                mock_bt, _make_event(mock_bt, new_state=unavailable)
-            )
+            await trigger_trv_change(mock_bt, event)
 
         trv = mock_bt.real_trvs[ENTITY_ID]
         assert trv.current_temperature is None
         assert trv.accept_next_internal_temperature is True
-        request.assert_called_once_with(mock_bt)
+        request.assert_called_once_with(mock_bt, origin=event.context)
         mock_bt.async_write_ha_state.assert_called_once()
 
     @pytest.mark.asyncio
@@ -5418,3 +6726,655 @@ class TestReportedRange:
         report = State(ENTITY_ID, HVACMode.HEAT, {"min_temp": 4.0})
 
         assert _heating_bounds(mock_bt, [report]) == ([4.0], [25.0])
+
+
+async def _hand_over(bt, scope: str, released: bool) -> None:
+    """Release ``ENTITY_ID`` the way ``scope`` names, or take it back."""
+    bt.learning_pause_changes = 0
+    bt._heating_tracker = MagicMock()
+    bt._loss_tracker = MagicMock()
+    bt._initialize_arrived_trvs = AsyncMock()
+    bt._external_temperature_keepalive = AsyncMock()
+    with (
+        patch(
+            "custom_components.better_thermostat.climate.check_critical_entities",
+            AsyncMock(),
+        ),
+        patch("custom_components.better_thermostat.climate.publish_kernel_verdict"),
+    ):
+        if scope == "room":
+            await BetterThermostat.async_set_devices_released(bt, released)
+        else:
+            await BetterThermostat.async_set_trv_released(bt, ENTITY_ID, released)
+
+
+class TestReportsCrossingAHandover:
+    """A report that crosses a release or a take-back is not the TRV's.
+
+    The user drives a released TRV from 19.0 to 25.0 and on to 23.0, which is
+    the state Home Assistant holds when the TRV is taken back. The report of
+    the first turn is still on its way to the handler then. Home Assistant
+    holds a state before it hands the report on, so the state it holds is the
+    newer one.
+    """
+
+    @staticmethod
+    def _live(bt, setpoint=23.0, **attributes):
+        state = _make_state(attributes={"temperature": setpoint, **attributes})
+        bt.hass.states.get.return_value = state
+        return state
+
+    @staticmethod
+    def _turn_to_25(bt, **attributes):
+        return _make_event(
+            bt,
+            new_state=_make_state(attributes={"temperature": 25.0, **attributes}),
+            old_state=_make_state(attributes={"temperature": 19.0}),
+        )
+
+    async def _released_with_a_report_on_its_way(self, bt, scope, **attributes):
+        """Release the TRV, then return the report on its way and its count."""
+        await _hand_over(bt, scope, True)
+        event = self._turn_to_25(bt, **attributes)
+        return event, bt.real_trvs[ENTITY_ID].handovers
+
+    @pytest.mark.parametrize("scope", RELEASE_SCOPES)
+    @pytest.mark.asyncio
+    async def test_a_turn_sent_while_released_is_not_the_rooms_target(
+        self, mock_bt, scope
+    ):
+        """The overtaken turn to 25.0 does not become the room's target."""
+        event, arrived = await self._released_with_a_report_on_its_way(mock_bt, scope)
+        self._live(mock_bt)
+        await _hand_over(mock_bt, scope, False)
+
+        await trigger_trv_change(mock_bt, event, handovers=arrived)
+
+        assert mock_bt.heat_target_temperature == 19.0
+
+    @pytest.mark.parametrize("scope", RELEASE_SCOPES)
+    @pytest.mark.asyncio
+    async def test_a_report_repeating_the_users_setpoint_is_no_turn(
+        self, mock_bt, scope
+    ):
+        """The setpoint the TRV holds at the take-back is not read as a press.
+
+        The report after the take-back carries only a new internal
+        temperature, and the TRV still holds the user's 25.0 until the
+        room's next cycle writes over it.
+        """
+        await _hand_over(mock_bt, scope, True)
+        self._live(mock_bt, 25.0)
+        await _hand_over(mock_bt, scope, False)
+
+        await _report_setpoint(
+            mock_bt,
+            {"temperature": 25.0, "current_temperature": 18.0},
+            {"temperature": 25.0, "current_temperature": 18.5},
+        )
+
+        assert mock_bt.heat_target_temperature == 19.0
+
+    @pytest.mark.parametrize("scope", RELEASE_SCOPES)
+    @pytest.mark.asyncio
+    async def test_a_turn_after_the_take_back_is_the_rooms_target(self, mock_bt, scope):
+        """The counterpart: a turn away from the held setpoint is a press."""
+        await _hand_over(mock_bt, scope, True)
+        self._live(mock_bt, 25.0)
+        await _hand_over(mock_bt, scope, False)
+
+        await _report_setpoint(
+            mock_bt,
+            {"temperature": 25.0, "current_temperature": 18.0},
+            {"temperature": 22.0, "current_temperature": 18.0},
+        )
+
+        assert mock_bt.heat_target_temperature == 22.0
+
+    @pytest.mark.parametrize("scope", RELEASE_SCOPES)
+    @pytest.mark.asyncio
+    async def test_the_overtaken_report_leaves_the_newer_range(self, mock_bt, scope):
+        """The range of the overtaken report does not replace the newer one."""
+        event, arrived = await self._released_with_a_report_on_its_way(
+            mock_bt, scope, max_temp=26.0
+        )
+        self._live(mock_bt, max_temp=28.0)
+        await _hand_over(mock_bt, scope, False)
+
+        await trigger_trv_change(mock_bt, event, handovers=arrived)
+
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        assert trv.max_temp == 28.0
+        assert trv.heating_range == (None, 28.0)
+
+    @pytest.mark.parametrize("scope", RELEASE_SCOPES)
+    @pytest.mark.asyncio
+    async def test_the_take_back_reads_the_range_and_mode_the_trv_holds(
+        self, mock_bt, scope
+    ):
+        """The take-back caches what the TRV holds, before any report arrives.
+
+        The room is off and so was the TRV before its release; the user
+        switched it on. Its next report then reads as no change and switches
+        the room on no more than its range moves the room's.
+        """
+        mock_bt.bt_hvac_mode = HVACMode.OFF
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        trv.hvac_mode = HVACMode.OFF
+        await _hand_over(mock_bt, scope, True)
+        self._live(mock_bt, max_temp=28.0)
+
+        await _hand_over(mock_bt, scope, False)
+
+        assert trv.hvac_mode == HVACMode.HEAT
+        assert trv.max_temp == 28.0
+        assert trv.heating_range == (None, 28.0)
+
+        await _report_setpoint(
+            mock_bt,
+            {"temperature": 23.0, "max_temp": 28.0},
+            {"temperature": 23.0, "max_temp": 28.0, "current_temperature": 18.5},
+        )
+
+        assert mock_bt.bt_hvac_mode == HVACMode.OFF
+
+    @pytest.mark.parametrize("scope", RELEASE_SCOPES)
+    @pytest.mark.asyncio
+    async def test_the_overtaken_report_leaves_a_mode_sent_since_unconfirmed(
+        self, mock_bt, scope
+    ):
+        """A mode written after the take-back still waits for its budget.
+
+        The user switched the TRV off and on again while it was released, and
+        the report of the switch off is on its way. The cycle after the
+        take-back sends off; the overtaken report does not count as the TRV
+        holding it.
+        """
+        await _hand_over(mock_bt, scope, True)
+        event = _make_event(
+            mock_bt, new_state=_make_state(HVACMode.OFF), old_state=_make_state()
+        )
+        arrived = mock_bt.real_trvs[ENTITY_ID].handovers
+        self._live(mock_bt)
+        await _hand_over(mock_bt, scope, False)
+        mock_bt.real_trvs[ENTITY_ID].last_hvac_mode_sent = HVACMode.OFF
+
+        await trigger_trv_change(mock_bt, event, handovers=arrived)
+
+        assert mock_bt.real_trvs[ENTITY_ID].last_hvac_mode_sent == HVACMode.OFF
+
+    @pytest.mark.parametrize("scope", RELEASE_SCOPES)
+    @pytest.mark.asyncio
+    async def test_the_overtaken_report_gives_way_to_what_the_trv_holds(
+        self, mock_bt, scope
+    ):
+        """Nothing the report would have told the room is lost.
+
+        The internal temperature the TRV reports by then is read from the
+        state Home Assistant holds.
+        """
+        event, arrived = await self._released_with_a_report_on_its_way(mock_bt, scope)
+        self._live(mock_bt, current_temperature=20.5)
+        await _hand_over(mock_bt, scope, False)
+
+        await trigger_trv_change(mock_bt, event, handovers=arrived)
+
+        assert mock_bt.real_trvs[ENTITY_ID].current_temperature == 20.5
+
+    @pytest.mark.parametrize("scope", RELEASE_SCOPES)
+    @pytest.mark.asyncio
+    async def test_a_report_held_by_a_cycle_is_held_as_the_trv_holds_it(
+        self, mock_bt, scope
+    ):
+        """A cycle running at the take-back holds no turn of the user's.
+
+        The end of the cycle reads the state the TRV holds, not the turn.
+        """
+        event, arrived = await self._released_with_a_report_on_its_way(mock_bt, scope)
+        self._live(mock_bt)
+        await _hand_over(mock_bt, scope, False)
+        mock_bt.ignore_states = True
+
+        await trigger_trv_change(mock_bt, event, handovers=arrived)
+        mock_bt.ignore_states = False
+
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        assert trv.held_turn is None
+        unread = trv.unread_report
+        assert unread is not None
+        assert unread.state_before is mock_bt.hass.states.get.return_value
+
+        await read_reports_held_during_cycle(mock_bt)
+
+        assert mock_bt.heat_target_temperature == 19.0
+
+    @pytest.mark.parametrize("scope", RELEASE_SCOPES)
+    @pytest.mark.asyncio
+    async def test_the_state_read_in_place_of_the_report_is_no_turn(
+        self, mock_bt, scope
+    ):
+        """The state held in place of an overtaken report sets no room target.
+
+        The TRV was gone at the take-back, so nothing it held was cached as
+        its copy, and it came back at 25.0 before the overtaken report was
+        read. The state it came back with is read without becoming the
+        room's target, as the report of its return is.
+        """
+        event, arrived = await self._released_with_a_report_on_its_way(mock_bt, scope)
+        mock_bt.hass.states.get.return_value = _make_state(STATE_UNAVAILABLE)
+        await _hand_over(mock_bt, scope, False)
+        self._live(mock_bt, 25.0)
+
+        await trigger_trv_change(mock_bt, event, handovers=arrived)
+
+        assert mock_bt.heat_target_temperature == 19.0
+
+    async def _held_in_place_of_a_report_a_cycle_holds(self, bt, scope):
+        """Read a crossed report while a cycle holds the handler off.
+
+        The TRV was gone at the take-back and came back at 25.0 before the
+        report was read, so the state held in its place shows 25.0.
+        """
+        event, arrived = await self._released_with_a_report_on_its_way(bt, scope)
+        bt.hass.states.get.return_value = _make_state(STATE_UNAVAILABLE)
+        await _hand_over(bt, scope, False)
+        self._live(bt, 25.0)
+        bt.ignore_states = True
+        await trigger_trv_change(bt, event, handovers=arrived)
+
+    @pytest.mark.parametrize("scope", RELEASE_SCOPES)
+    @pytest.mark.asyncio
+    async def test_the_state_a_cycle_held_in_place_of_the_report_is_no_turn(
+        self, mock_bt, scope
+    ):
+        """The end of the cycle reads the held state as no turn either."""
+        await self._held_in_place_of_a_report_a_cycle_holds(mock_bt, scope)
+        mock_bt.ignore_states = False
+
+        await read_reports_held_during_cycle(mock_bt)
+
+        assert mock_bt.heat_target_temperature == 19.0
+
+    @pytest.mark.parametrize("scope", RELEASE_SCOPES)
+    @pytest.mark.asyncio
+    async def test_a_turn_the_cycle_held_after_the_held_state_is_the_rooms_target(
+        self, mock_bt, scope
+    ):
+        """A turn the TRV reports after the held state is read as a press."""
+        await self._held_in_place_of_a_report_a_cycle_holds(mock_bt, scope)
+        turned = self._live(mock_bt, 22.0)
+        await trigger_trv_change(
+            mock_bt,
+            _make_event(
+                mock_bt,
+                new_state=turned,
+                old_state=_make_state(attributes={"temperature": 25.0}),
+            ),
+        )
+        mock_bt.ignore_states = False
+
+        await read_reports_held_during_cycle(mock_bt)
+
+        assert mock_bt.heat_target_temperature == 22.0
+
+    @pytest.mark.parametrize("scope", RELEASE_SCOPES)
+    @pytest.mark.asyncio
+    async def test_a_take_back_while_a_held_turn_is_read_crosses_the_next_report(
+        self, mock_bt, scope
+    ):
+        """Both reports a cycle held are read under the count of one state.
+
+        A turn the cycle held is read first when the state at the end of the
+        cycle hides it. A take-back while that turn is read makes the report
+        read after it one that crossed the take-back.
+        """
+        await _hand_over(mock_bt, scope, True)
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        trv.unread_report = UnreadReport(
+            state_before=_make_state(), hvac_mode_before=HVACMode.HEAT
+        )
+        trv.held_turn = (_make_state(), _make_state(attributes={"temperature": 25.0}))
+        mock_bt.hass.states.get.return_value = _make_state(HVACMode.OFF)
+        held_under = trv.handovers
+        counts: list[int | None] = []
+
+        async def read(_bt, _event, **kwargs):
+            counts.append(kwargs.get("handovers"))
+            if len(counts) == 1:
+                await _hand_over(mock_bt, scope, False)
+
+        with patch(
+            "custom_components.better_thermostat.utils.controlling.trigger_trv_change",
+            side_effect=read,
+        ):
+            await read_reports_held_during_cycle(mock_bt)
+
+        assert counts == [held_under, held_under]
+        assert trv.handovers != held_under
+
+    @pytest.mark.parametrize("removed", [False, True], ids=["held", "removed"])
+    @pytest.mark.parametrize("scope", RELEASE_SCOPES)
+    @pytest.mark.asyncio
+    async def test_a_take_back_while_the_report_is_read_ends_its_reading(
+        self, mock_bt, scope, removed
+    ):
+        """The take-back can come while the handler waits on the TRV's offset.
+
+        The report was sent while the TRV was released; the rest of it is
+        not read as the TRV's once it is taken back, and a TRV whose state
+        is gone by then has nothing to read in its place.
+        """
+        await _hand_over(mock_bt, scope, True)
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        trv.calibration_received = False
+        trv.calibration = CalibrationOutput.LOCAL_BASED
+        event = self._turn_to_25(mock_bt, current_temperature=20.0)
+        self._live(mock_bt, current_temperature=20.0)
+
+        async def taken_back_meanwhile(_bt, _entity_id):
+            await _hand_over(mock_bt, scope, False)
+            if removed:
+                mock_bt.hass.states.get.return_value = None
+            return 0.0
+
+        with patch(
+            "custom_components.better_thermostat.events.trv.get_calibration_offset",
+            autospec=True,
+            side_effect=taken_back_meanwhile,
+        ):
+            await trigger_trv_change(mock_bt, event)
+
+        assert mock_bt.heat_target_temperature == 19.0
+
+
+class TestHeldSetpointCeiling:
+    """A TRV that publishes a maximum one step above the highest setpoint it holds.
+
+    The device acknowledges a write of 30.5 and a few seconds later, once it
+    starts heating, reports and holds 30.0. That report is the write as the
+    device took it, not a turn at the knob, and later writes of the maximum go
+    out at 30.0.
+    """
+
+    MAXIMUM = 30.5
+    HELD = 30.0
+    ROOM_TARGET = 20.0
+
+    def _heading_for_the_maximum(self, mock_bt):
+        """Return the TRV with BT's write of the published maximum on the wire."""
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        trv.advanced["calibration"] = CalibrationOutput.TARGET_TEMP_BASED
+        trv.max_temp = self.MAXIMUM
+        trv.target_temp_step = 0.5
+        trv.hvac_action = HVACAction.IDLE
+        mock_bt.bt_max_temp = self.MAXIMUM
+        mock_bt.heat_target_temperature = self.ROOM_TARGET
+        trv.commanded_setpoint = self.MAXIMUM
+        trv.remember_setpoint_written(self.MAXIMUM)
+        return trv
+
+    @staticmethod
+    def _state(setpoint, hvac_action="heating", **attributes):
+        return _make_state(
+            attributes={
+                "temperature": setpoint,
+                "current_temperature": 18.2,
+                "hvac_action": hvac_action,
+                **attributes,
+            }
+        )
+
+    @staticmethod
+    async def _report(mock_bt, old_state, new_state):
+        mock_bt.hass.states.get.side_effect = None
+        mock_bt.hass.states.get.return_value = new_state
+        with patch(
+            "custom_components.better_thermostat.events.trv.convert_inbound_states",
+            return_value=HVACMode.HEAT,
+        ):
+            await trigger_trv_change(
+                mock_bt, _make_event(mock_bt, new_state=new_state, old_state=old_state)
+            )
+
+    @pytest.mark.asyncio
+    async def test_the_held_step_after_a_confirmed_maximum_is_no_press(self, mock_bt):
+        """The step the device drops to after confirming the maximum is BT's write.
+
+        The room keeps its target, and the next write of the maximum goes out
+        at the setpoint the device holds, which it then reports verbatim.
+        """
+        trv = self._heading_for_the_maximum(mock_bt)
+        trv.remember_setpoint_confirmed(self.MAXIMUM, trv.last_setpoint_write_id)
+
+        await self._report(
+            mock_bt, self._state(self.MAXIMUM, "idle"), self._state(self.HELD)
+        )
+
+        assert mock_bt.heat_target_temperature == self.ROOM_TARGET
+        assert trv.setpoint_ceiling == self.HELD
+        assert setpoint_on_device_grid(mock_bt, ENTITY_ID, self.MAXIMUM) == self.HELD
+
+        await self._report(mock_bt, self._state(self.HELD), self._state(self.HELD))
+
+        assert mock_bt.heat_target_temperature == self.ROOM_TARGET
+
+    @pytest.mark.parametrize(
+        "drop_after_confirmation_seconds",
+        [
+            pytest.param(1, id="inside_the_settle"),
+            pytest.param(8, id="after_the_settle"),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_a_drop_while_the_write_is_watched_keeps_the_room_target(
+        self, mock_bt, drop_after_confirmation_seconds
+    ):
+        """The drop to the held step leaves the room target alone either way.
+
+        Inside the settle the watchdog has not confirmed the maximum yet; after
+        it the maximum is confirmed. In both cases the watchdog ends without
+        waiting for its timeout, with the held step as the confirmed setpoint,
+        and a later report of that step is no press either.
+        """
+        trv = self._heading_for_the_maximum(mock_bt)
+        trv.target_temperature_received = False
+        write_id = trv.last_setpoint_write_id
+        acknowledged_at = 2.0
+        dropped_at = acknowledged_at + drop_after_confirmation_seconds
+        before = self._state(17.5, "idle")
+        acknowledged = self._state(self.MAXIMUM, "idle")
+        dropped = self._state(self.HELD)
+        clock = {"now": 0.0, "state": before}
+        mock_bt.hass.states.get.side_effect = lambda _entity_id: clock["state"]
+
+        async def _sleep(seconds):
+            clock["now"] += seconds
+            if clock["now"] >= acknowledged_at and clock["state"] is before:
+                clock["state"] = acknowledged
+            if clock["now"] >= dropped_at and clock["state"] is acknowledged:
+                clock["state"] = dropped
+                with patch(
+                    "custom_components.better_thermostat.events.trv.convert_inbound_states",
+                    return_value=HVACMode.HEAT,
+                ):
+                    await trigger_trv_change(
+                        mock_bt,
+                        _make_event(mock_bt, new_state=dropped, old_state=acknowledged),
+                    )
+
+        async def _watch():
+            await check_target_temperature(mock_bt, ENTITY_ID, write_id, self.MAXIMUM)
+            while clock["state"] is not dropped:
+                await _sleep(1)
+
+        with patch.object(controlling.asyncio, "sleep", _sleep):
+            await _watch()
+
+        assert clock["now"] < WRITE_CONFIRM_TIMEOUT_S
+        assert trv.target_temperature_received
+        assert trv.confirmed_setpoint == self.HELD
+        assert mock_bt.heat_target_temperature == self.ROOM_TARGET
+        assert setpoint_on_device_grid(mock_bt, ENTITY_ID, self.MAXIMUM) == self.HELD
+
+        await self._report(mock_bt, dropped, self._state(self.HELD))
+
+        assert mock_bt.heat_target_temperature == self.ROOM_TARGET
+
+    @pytest.mark.asyncio
+    async def test_a_watchdog_that_gives_up_on_the_maximum_learns_the_held_step(
+        self, mock_bt
+    ):
+        """The step a device holds in place of the maximum is learned when the wait ends.
+
+        No report reaches the handler while the write is watched, so the step
+        the device holds is only seen when the watchdog gives up. It becomes
+        the command, and the next write of the maximum goes out at it.
+        """
+        trv = self._heading_for_the_maximum(mock_bt)
+        trv.target_temperature_received = False
+        mock_bt.hass.states.get.return_value = self._state(self.HELD)
+
+        with patch.object(controlling.asyncio, "sleep", AsyncMock()):
+            await check_target_temperature(
+                mock_bt, ENTITY_ID, trv.last_setpoint_write_id, self.MAXIMUM
+            )
+
+        assert trv.confirmed_setpoint == self.HELD
+        assert trv.commanded_setpoint == self.HELD
+        assert setpoint_on_device_grid(mock_bt, ENTITY_ID, self.MAXIMUM) == self.HELD
+
+    @pytest.mark.parametrize(
+        ("written", "reported"),
+        [
+            pytest.param(21.0, 20.5, id="one_step_below_a_write_mid_range"),
+            pytest.param(30.5, 29.5, id="two_steps_below_the_maximum"),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_a_turn_away_from_the_maximums_step_is_the_users(
+        self, mock_bt, written, reported
+    ):
+        """Only the one step below a written maximum is the device's ceiling."""
+        trv = self._heading_for_the_maximum(mock_bt)
+        trv.commanded_setpoint = written
+        trv.remember_setpoint_written(written)
+        trv.remember_setpoint_confirmed(written, trv.last_setpoint_write_id)
+
+        await self._report(mock_bt, self._state(written), self._state(reported))
+
+        assert mock_bt.heat_target_temperature == reported
+        assert trv.setpoint_ceiling == self.MAXIMUM
+
+    @pytest.mark.asyncio
+    async def test_the_device_holding_the_maximum_lifts_the_ceiling(self, mock_bt):
+        """A device seen holding more than the learned step holds its maximum."""
+        trv = self._heading_for_the_maximum(mock_bt)
+        trv.remember_setpoint_confirmed(self.MAXIMUM, trv.last_setpoint_write_id)
+        await self._report(
+            mock_bt, self._state(self.MAXIMUM, "idle"), self._state(self.HELD)
+        )
+        assert trv.setpoint_ceiling == self.HELD
+
+        await self._report(mock_bt, self._state(self.HELD), self._state(self.MAXIMUM))
+
+        assert trv.setpoint_ceiling == self.MAXIMUM
+        assert setpoint_on_device_grid(mock_bt, ENTITY_ID, self.MAXIMUM) == self.MAXIMUM
+
+    @pytest.mark.parametrize(
+        ("published", "ceiling"),
+        [
+            pytest.param(31.0, 31.0, id="a_new_maximum_lifts_it"),
+            pytest.param(30.5, 30.0, id="the_same_maximum_keeps_it"),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_a_published_maximum_decides_whether_the_ceiling_stands(
+        self, mock_bt, published, ceiling
+    ):
+        """The learned step stands only while the device publishes its maximum."""
+        trv = self._heading_for_the_maximum(mock_bt)
+        trv.remember_setpoint_confirmed(self.MAXIMUM, trv.last_setpoint_write_id)
+        await self._report(
+            mock_bt, self._state(self.MAXIMUM, "idle"), self._state(self.HELD)
+        )
+
+        await self._report(
+            mock_bt,
+            self._state(self.HELD),
+            self._state(self.HELD, current_temperature=18.4, max_temp=published),
+        )
+
+        assert trv.setpoint_ceiling == ceiling
+        assert setpoint_on_device_grid(mock_bt, ENTITY_ID, published) == ceiling
+
+    @pytest.mark.asyncio
+    async def test_the_full_write_arriving_under_bts_context_lifts_the_ceiling(
+        self, mock_bt
+    ):
+        """A device that takes the maximum after all holds its maximum.
+
+        The device dropped to the step before it confirmed the maximum, so the
+        write of the maximum is still on the wire. Its report then carries
+        BT's own write under BT's context and is read as an echo, and it still
+        shows the device holding more than the step.
+        """
+        trv = self._heading_for_the_maximum(mock_bt)
+        await self._report(
+            mock_bt, self._state(self.MAXIMUM, "idle"), self._state(self.HELD)
+        )
+        assert trv.setpoint_ceiling == self.HELD
+
+        full = self._state(self.MAXIMUM)
+        mock_bt.hass.states.get.side_effect = None
+        mock_bt.hass.states.get.return_value = full
+        event = _make_event(mock_bt, new_state=full, old_state=self._state(self.HELD))
+        event.context = mock_bt.context
+        with patch(
+            "custom_components.better_thermostat.events.trv.convert_inbound_states",
+            return_value=HVACMode.HEAT,
+        ):
+            await trigger_trv_change(mock_bt, event)
+
+        assert mock_bt.heat_target_temperature == self.ROOM_TARGET
+        assert trv.setpoint_ceiling == self.MAXIMUM
+        assert setpoint_on_device_grid(mock_bt, ENTITY_ID, self.MAXIMUM) == self.MAXIMUM
+
+    @pytest.mark.asyncio
+    async def test_a_maximum_published_again_is_learned_anew(self, mock_bt):
+        """A maximum that moves away and back no longer carries the old step."""
+        trv = self._heading_for_the_maximum(mock_bt)
+        trv.remember_setpoint_confirmed(self.MAXIMUM, trv.last_setpoint_write_id)
+        await self._report(
+            mock_bt, self._state(self.MAXIMUM, "idle"), self._state(self.HELD)
+        )
+
+        for previous, published in ((self.MAXIMUM, 31.0), (31.0, self.MAXIMUM)):
+            await self._report(
+                mock_bt,
+                self._state(self.HELD, max_temp=previous),
+                self._state(self.HELD, current_temperature=18.4, max_temp=published),
+            )
+
+        assert trv.max_temp == self.MAXIMUM
+        assert trv.setpoint_ceiling == self.MAXIMUM
+
+    @pytest.mark.asyncio
+    async def test_a_new_minimum_keeps_the_learned_step(self, mock_bt):
+        """A range that moves only at the bottom leaves the maximum's step."""
+        trv = self._heading_for_the_maximum(mock_bt)
+        trv.remember_setpoint_confirmed(self.MAXIMUM, trv.last_setpoint_write_id)
+        await self._report(
+            mock_bt, self._state(self.MAXIMUM, "idle"), self._state(self.HELD)
+        )
+        trv.min_temp = 5.0
+
+        await self._report(
+            mock_bt,
+            self._state(self.HELD, min_temp=5.0, max_temp=self.MAXIMUM),
+            self._state(
+                self.HELD, current_temperature=18.4, min_temp=7.0, max_temp=self.MAXIMUM
+            ),
+        )
+
+        assert trv.min_temp == 7.0
+        assert trv.setpoint_ceiling == self.HELD

@@ -39,6 +39,9 @@ Screen 1 configures the room, its sensors, its comfort deadband (`Tolerance`), a
   - Better Thermostat coordinates heating and cooling from one card so the radiator and AC never run against each other.
   - Enabled presets switch from a single temperature slider to a **`Min` (heating)** and **`Max` (cooling)** pair ([Presets](/setup/presets/)).
   - Includes a built-in **4-minute (240 s) compressor anti-short-cycling guard** between cooling runs.
+- **A reversible AC as heater and cooler:** Select the same `climate` entity here and under the TRVs. Better Thermostat switches it to `cool` when the room is too warm, to `heat` when it is too cold, and `off` while the room sits between the heating and the cooling target.
+  - Heating starts once the room falls below the heating target by more than the `Tolerance`. The AC then stays in `heat` until the room is back at the heating target, and with a tolerance under `0.2 °C` until the room is `0.2 °C` minus the tolerance above it: with a `16 °C` heating target and no tolerance, the AC still heats at `16.1 °C` and switches off at `16.2 °C`.
+  - An AC that offers no `off` mode, or one with `Use the minimum temperature instead of 'off'` enabled, cannot be switched off between the targets. It stays in `heat` there.
 
 #### `Humidity sensor` *(Optional)*
 - **What it does:** Shows current ambient humidity on the Better Thermostat entity and powers the `humidity_high` and `current_humidity_changed` device triggers (used by the [High Humidity Alert blueprint](/setup/automation-blueprints/)). It does not alter target temperatures.
@@ -76,6 +79,7 @@ For the full explanation of 24-hour exponential smoothing and hysteresis, read *
 
 #### `Weather entity to get the outdoor temperature` *(Optional)*
 - **What it does:** Alternative outdoor source if you don't own a physical outdoor sensor (must provide a forecast). If **both** an outdoor sensor and a weather entity are configured, the **`Outdoor temperature sensor` automatically takes priority**.
+- **Fallback for learning and calibration:** heating-power learning and the `TPI` / `MPC` outdoor terms read the weather entity's current temperature whenever the outdoor sensor is missing or reports no number (`unavailable`, `unknown`). The sensor takes over again as soon as it reports a value.
 - **How it decides:** Heating stays allowed while *either* the weather entity's 24h-damped current temperature *or* its ~2-day forecast mean (averaging daily highs and lows) stays below your threshold.
 
 #### `The outdoor temperature when the thermostat should turn off` *(Default: `20 °C` — Recommended: `15–17 °C`)*
@@ -111,7 +115,7 @@ For the full explanation of 24-hour exponential smoothing and hysteresis, read *
   - **Sonoff `TRVZB` / `TRV-ZBT`:** When regulating on the external room temperature that Better Thermostat writes to them, all TRVs report the same room temperature and therefore receive the same base opening. To compare their own radiator readings instead, select the TRV's internal sensor on the device and turn on **`Keep the TRV's sensor selection`** in the second step.
   - **`Offset Based` TRVs:** Take no part in the split and receive the room's base opening, because the calibration offset written by Better Thermostat shifts their reported temperature reading along with the valve command.
   - **Unavailable or [released](/setup/releasing-devices/) TRVs:** Take no part either.
-  - *(In Better Thermostat's single-temperature room benchmark, the even split scored as well or better; use this option specifically for multi-radiator rooms with a distinct warm and cold side.)*
+  - *(In Better Thermostat's valve split sweep on simulated two-zone rooms, the split cost comfort where the two sides of the room differed by less than about 0.6 °C and helped from about 1 °C; use this option specifically for multi-radiator rooms with a distinct warm and cold side.)*
 
 ---
 
@@ -129,14 +133,14 @@ Chooses one of the **8 control algorithms**—see **[Calibration types & algorit
 - **`(AI) Time Based (Default)`** — Self-learning room heating-speed controller (recommended default).
 - **`TPI Controller`** — Zero-learning proportional controller; very gentle on batteries, minimal overshoot, great for bedrooms & multi-TRV rooms.
 - **`(AI) MPC v2 (QP + Kalman, experimental)`** — Predictive physics controller; writes the valve directly with `Direct Valve Based`, and otherwise steers through the target temperature or the offset depending on `Calibration type`.
-- **`PID Controller`** — Responsive P+I+D loop with Auto-Tune; great for sunny rooms/kitchens with `Direct Valve Based` and `0.1 °C` room sensors.
+- **`PID Controller`** — Responsive P+I+D loop with fixed, adjustable gains; great for sunny rooms/kitchens with `Direct Valve Based` and `0.1 °C` room sensors.
 - **`Aggressive`** — Adds an immediate `+2.5 °C` boost while heating for cold/drafty rooms (non-direct-valve).
 - **`External Sensor Offset Only`** — Pure 1:1 sensor correction with no tolerance band or extra controller math.
 - **`MPC Predictive (Beta)`** — Earlier 30-min predictive beta (higher valve wear; prefer `TPI` or `MPC v2`).
 - **`No Calibration`** — Sends target temperatures unchanged and writes no offset while keeping window pause, Summer Mode, presets, and grouping.
 
 #### `MPC v2 room size` *(Default: `Auto`)*
-- **What it does:** Only used when `Calibration mode` is `(AI) MPC v2 (QP + Kalman, experimental)`. `Auto` adapts from learned thermal behavior, while `Small`, `Medium`, and `Large` fix a starting thermal envelope profile with approximate **3-hour**, **8-hour**, and **12-hour** room time constants (`tau_room_min = 180`, `480`, and `720` minutes), respectively.
+- **What it does:** Only used when `Calibration mode` is `(AI) MPC v2 (QP + Kalman, experimental)`. `Small`, `Medium`, and `Large` use a fixed room model with approximate **3-hour**, **8-hour**, and **12-hour** room time constants (`tau_room_min = 180`, `480`, and `720` minutes), respectively. `Auto` runs the `Medium` model. None of them learns the room model from the room's data; the disturbance estimate and the controller's error integral adapt under each. See [Calibration algorithms](/calibration_algorithms/) for details.
 
 #### `Overheating protection?` *(Default: `On`)*
 - **What happens when enabled:** Only active in **`(AI) Time Based (Default)`** (non-direct-valve) and **`Aggressive`** modes. If residual radiator heat pushes the room above `target + tolerance` while Better Thermostat is already `idle`, it multiplies the excess temperature by **`8×`** in the closing direction to help leaky or sluggish TRV pins close. *(TPI, PID, and MPC handle overshoot natively and ignore this checkbox.)*
@@ -150,7 +154,7 @@ Chooses one of the **8 control algorithms**—see **[Calibration types & algorit
 - **What it does:** Some TRV integrations map `heat` to an uncontrolled full-open "boost" mode while `auto` represents normal temperature control. Enable this checkbox to swap the two so Better Thermostat sends `auto` during normal heating.
 
 #### `If your thermostat has no own maintenance mode, you can use this one` *(Default: `Off`)*
-- **What it does:** Periodically exercises the valve pin fully open and closed so mineral scale does not jam the pin during long summer shutdowns. The next scheduled run appears on the `climate` entity's `next_valve_maintenance` attribute, and you can also trigger a run manually via `better_thermostat.run_valve_maintenance`.
+- **What it does:** Periodically exercises the valve pin fully open and closed so mineral scale does not jam the pin during long summer shutdowns. The next scheduled run appears on the `climate` entity's `next_valve_maintenance` attribute, and you can also trigger a run manually via `better_thermostat.run_valve_maintenance`. A TRV on `Direct Valve Based` whose calibration mode computes no valve opening (`Aggressive`, `External Sensor Offset Only`, `No Calibration`) is exercised through its setpoint, as on `Target Temperature Based`, since nothing would open its valve again after the run.
 
 #### `Ignore all inputs on the TRV like a child lock` *(Default: `Off`)*
 - **What it does:** Reverts any manual knob turns (or direct HA service calls) made on the physical TRV so only changes on the Better Thermostat entity take effect. Also exposed live as a per-TRV **`Child Lock`** switch entity (which toggles the TRV's native hardware child-lock entity too when available!).

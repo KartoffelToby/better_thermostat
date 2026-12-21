@@ -6,6 +6,7 @@ for that and rejects a device that names itself, which a TRV entity sitting on
 the BT device would ask for.
 """
 
+import logging
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -26,6 +27,7 @@ def _bt(all_trvs):
     bt.model = "TRVZB"
     bt.all_trvs = all_trvs
     bt.hass = MagicMock()
+    bt._main_trv_device_id = BetterThermostat._main_trv_device_id.__get__(bt)
     return bt
 
 
@@ -94,8 +96,27 @@ def test_device_info_names_the_trv_device_by_its_registry_id():
 
     info = _read_device_info(_bt([{"trv": "climate.trv"}]), er_reg, dr_reg)
 
-    assert info["via_device_id"] == "trv_device_id"
-    assert "via_device" not in info
+    assert info.via_device_id == "trv_device_id"
+    assert "via_device" not in info.as_dict()
+
+
+def test_device_info_sets_the_link_without_dict_style_access(caplog):
+    """The link is written as an attribute of the DeviceInfo dataclass.
+
+    Home Assistant reports every dict-style read or write on a DeviceInfo as
+    deprecated, and that access stops working in Home Assistant 2027.12.
+    """
+    er_reg, dr_reg = _registries(_device("trv_device_id", {("mqtt", "0x1234")}))
+
+    with caplog.at_level(logging.WARNING):
+        info = _read_device_info(_bt([{"trv": "climate.trv"}]), er_reg, dr_reg)
+
+    assert info.via_device_id == "trv_device_id"
+    assert not [
+        record.getMessage()
+        for record in caplog.records
+        if "device infos are dataclasses" in record.getMessage()
+    ]
 
 
 def test_device_info_links_a_trv_device_that_carries_no_identifiers():
@@ -111,7 +132,7 @@ def test_device_info_links_a_trv_device_that_carries_no_identifiers():
 
     info = _read_device_info(_bt([{"trv": "climate.trv"}]), er_reg, dr_reg)
 
-    assert info["via_device_id"] == "trv_device_id"
+    assert info.via_device_id == "trv_device_id"
 
 
 def test_device_info_omits_the_link_for_a_trv_on_the_bt_device_itself():
@@ -121,8 +142,8 @@ def test_device_info_omits_the_link_for_a_trv_on_the_bt_device_itself():
 
     info = _read_device_info(_bt([{"trv": "climate.trv"}]), er_reg, dr_reg)
 
-    assert "via_device_id" not in info
-    assert info["identifiers"] == {(DOMAIN, BT_UID)}
+    assert "via_device_id" not in info.as_dict()
+    assert info.identifiers == {(DOMAIN, BT_UID)}
 
 
 def test_device_info_omits_the_link_without_a_trv_device_entry():
@@ -131,7 +152,7 @@ def test_device_info_omits_the_link_without_a_trv_device_entry():
 
     info = _read_device_info(_bt([{"trv": "climate.trv"}]), er_reg, dr_reg)
 
-    assert "via_device_id" not in info
+    assert "via_device_id" not in info.as_dict()
 
 
 @pytest.mark.parametrize("kind", ["include_child_devices", "include_composite_devices"])
@@ -145,4 +166,4 @@ def test_device_info_omits_the_link_for_a_device_that_is_not_a_real_one(kind):
 
     info = _read_device_info(_bt([{"trv": "climate.trv"}]), er_reg, dr_reg)
 
-    assert "via_device_id" not in info
+    assert "via_device_id" not in info.as_dict()

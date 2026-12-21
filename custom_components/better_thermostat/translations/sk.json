@@ -2,6 +2,62 @@
   "title": "Better Thermostat",
   "config": {
     "step": {
+      "menu": {
+        "title": "Nastaviť Better Thermostat",
+        "description": "**Jednoduché** sa pýta na zariadenia a miestnosť a ostatné nastavenia zvolí za vás. **Rozšírené** sa pýta na každé nastavenie. Každé nastavenie možno neskôr zmeniť v časti „Konfigurovať“.",
+        "menu_options": {
+          "quick": "Jednoduché (odporúčané)",
+          "full": "Rozšírené"
+        }
+      },
+      "quick": {
+        "title": "Jednoduché nastavenie",
+        "description": "Vyberte zariadenia tejto miestnosti a opíšte miestnosť. Better Thermostat zvolí kalibráciu podľa toho, čo každý termostat dokáže. Každé nastavenie možno neskôr zmeniť v časti „Konfigurovať“.\n\n**Podrobné informácie:** {docs_url}",
+        "data": {
+          "name": "Názov",
+          "thermostat": "Skutočný termostat",
+          "cooler": "Chladiace zariadenie (voliteľné)",
+          "temperature_sensor": "Snímač izbovej teploty",
+          "room_type": "Typ miestnosti",
+          "room_size": "Veľkosť miestnosti"
+        },
+        "data_description": {
+          "name": "Názov tohto termostatu a jeho zariadenia v Home Assistant.",
+          "thermostat": "Radiátorové termostaty (TRV) tejto miestnosti. Better Thermostat ich ovláda spoločne.",
+          "cooler": "Voliteľné. Klimatizácia alebo iná klimatizačná entita, ktorá chladí túto miestnosť spolu s termostatmi.",
+          "temperature_sensor": "Snímač teploty v miestnosti, podľa ktorého Better Thermostat reguluje. Umiestnite ho ďalej od radiátora.",
+          "room_type": "Na čo sa miestnosť používa.\n***Obývačka alebo kancelária***: Miestnosť, v ktorej trávite deň.\n***Spálňa alebo detská izba***: Miestnosť, v ktorej spíte.\n***Kúpeľňa***: Miestnosť, ktorá sa musí po vetraní rýchlo zohriať.\n***Kuchyňa***: Miestnosť, ktorú ohrieva aj varenie.\n***Chodba alebo iné***: Každá iná miestnosť.",
+          "room_size": "Približná podlahová plocha. Určuje model miestnosti, s ktorým začína kalibrácia MPC v2.\n***Malá (pod 12 m²)***: Miestnosť, ktorá sa rýchlo zohreje.\n***Stredná (12–25 m²)***: Priemerná miestnosť.\n***Veľká (nad 25 m²)***: Miestnosť, ktorá sa zohrieva pomaly.\n***Neviem***: Better Thermostat používa model strednej miestnosti a počas prevádzky sa prispôsobuje miestnosti. Zvoľte, ak si nie ste istí."
+        },
+        "sections": {
+          "sensors": {
+            "name": "Voliteľné senzory",
+            "description": "Senzory okna, dverí, vlhkosti a vonkajšej teploty spresňujú nastavenia. Každé pole môže zostať prázdne.",
+            "data": {
+              "humidity_sensor": "Snímač vlhkosti",
+              "window_sensors": "Snímač okna",
+              "door_sensors": "Snímač dverí",
+              "outdoor_sensor": "Snímač vonkajšej teploty",
+              "weather": "Váš meteorologický subjekt na zistenie vonkajšej teploty"
+            },
+            "data_description": {
+              "humidity_sensor": "Voliteľné. Hodnota sa zobrazuje na termostate a používajú ju spúšťače vlhkosti.",
+              "window_sensors": "Voliteľné. Snímač alebo skupina, ktorá hlási otvorené okno; kým to hlási, kúrenie je pozastavené.",
+              "door_sensors": "Voliteľné. Funguje ako snímač okna, s vlastnými oneskoreniami.",
+              "outdoor_sensor": "Voliteľné. Dodáva vonkajšiu teplotu pre vonkajší prah a má prednosť pred entitou počasia.",
+              "weather": "Voliteľné. Dodáva vonkajšiu teplotu, keď nie je zvolený vonkajší snímač."
+            }
+          }
+        }
+      },
+      "quick_confirm": {
+        "title": "Potvrdenie jednoduchého nastavenia",
+        "description": "Chystáte sa pridať `{name}` do Home Assistant.\n\nBetter Thermostat zvolil tieto nastavenia.\n\nTermostaty (typ kalibrácie · režim kalibrácie · MPC v2 veľkosť miestnosti):\n{trvs}\n\nMiestnosť:\n- Tolerancia: {tolerance}\n- Okno: termostat sa vypne po {window_open_delay} a znova zapne po {window_close_delay} (minúty:sekundy)\n- Dvere: termostat sa vypne po {door_open_delay} a znova zapne po {door_close_delay} (minúty:sekundy)\n- Letné vypnutie: {summer_cutoff}\n\nKaždú hodnotu možno neskôr zmeniť v časti „Konfigurovať“."
+      },
+      "quick_confirm_no_off_mode": {
+        "title": "Potvrdenie jednoduchého nastavenia",
+        "description": "Chystáte sa pridať `{name}` do Home Assistant.\n\nBetter Thermostat zvolil tieto nastavenia.\n\nTermostaty (typ kalibrácie · režim kalibrácie · MPC v2 veľkosť miestnosti):\n{trvs}\n\nMiestnosť:\n- Tolerancia: {tolerance}\n- Okno: termostat sa vypne po {window_open_delay} a znova zapne po {window_close_delay} (minúty:sekundy)\n- Dvere: termostat sa vypne po {door_open_delay} a znova zapne po {door_close_delay} (minúty:sekundy)\n- Letné vypnutie: {summer_cutoff}\n\nTieto termostaty nemajú režim vypnutia: {trv_without_off_mode}. Better Thermostat pre ne použije minimálnu teplotu namiesto vypnutia.\n\nKaždú hodnotu možno neskôr zmeniť v časti „Konfigurovať“."
+      },
       "user": {
         "description": "Nastavenie lepšieho termostatu na integráciu s aplikáciou Home Assistant\n\n**Podrobné informácie:** {docs_url}",
         "data": {
@@ -74,9 +130,9 @@
           "homematicip": "Posiela príkazy menej často, aby zariadenia HomematicIP zostali v rámci svojho duty cycle.",
           "valve_maintenance": "Občas otvorí a zatvorí ventil, aby sa nezasekol. Pre TRV bez vlastnej údržby.",
           "calibration": "Ako sa kalibrácia použije na TRV\n***Podľa cieľovej teploty***: Použite kalibráciu na cieľovú teplotu.\n***Podľa posunu***: Použite kalibráciu na posun teploty. Ponúka sa len vtedy, keď má TRV zapisovateľný posun teploty.\n***Priame ovládanie ventilu***: Nastavte otvorenie ventilu priamo. Ponúka sa len vtedy, keď má TRV zapisovateľnú polohu ventilu. Režimy kalibrácie, ktoré nevypočítajú otvorenie ventilu, namiesto toho posielajú cieľovú teplotu.",
-          "calibration_mode": "Ako sa kalibrácia vypočíta\n***AI podľa času (predvolené)***: Postupne sa učí vykurovací výkon miestnosti a odvodí z neho kalibráciu.\n***Iba posun externého snímača***: Opraví interný snímač TRV podľa vášho externého snímača teploty. Navyše nebeží žiadny regulátor.\n***Prediktívne MPC (beta)***: Predpovedá teplotu v miestnosti a vypočíta z nej otvorenie ventilu. Učí sa tepelné správanie miestnosti.\n***(AI) MPC v2 (QP + Kalman, experimentálne)***: Odhaduje stav miestnosti Kalmanovým filtrom a vypočíta otvorenie ventilu modelovým prediktívnym regulátorom. Nastavenie MPC v2 veľkosť miestnosti vyberá model miestnosti: naučený z miestnosti (Automaticky) alebo pevný pre veľkosť miestnosti (malá, stredná, veľká).\n***Agresívne***: Pridá ku kalibrácii navýšenie, kým sa miestnosť vykuruje, a preskočí oneskorenie tolerancie, aby TRV začal kúriť skôr. Užitočné, ak sa miestnosť ohrieva pomaly.\n***Regulátor TPI***: Vypočíta dobu zopnutia vykurovacích cyklov z rozdielu teplôt.\n***Regulátor PID***: Vypočíta otvorenie ventilu z odchýlky teploty pomocou proporcionálnej, integračnej a derivačnej zložky.\n***Bez kalibrácie***: Pošle cieľovú teplotu do TRV bez zmeny a nepoužije žiadnu korekciu.",
+          "calibration_mode": "Ako sa kalibrácia vypočíta\n***AI podľa času (predvolené)***: Postupne sa učí vykurovací výkon miestnosti a odvodí z neho kalibráciu.\n***Iba posun externého snímača***: Opraví interný snímač TRV podľa vášho externého snímača teploty. Navyše nebeží žiadny regulátor.\n***Prediktívne MPC (beta)***: Predpovedá teplotu v miestnosti a vypočíta z nej otvorenie ventilu. Učí sa tepelné správanie miestnosti.\n***(AI) MPC v2 (QP + Kalman, experimentálne)***: Odhaduje stav miestnosti Kalmanovým filtrom a vypočíta otvorenie ventilu modelovým prediktívnym regulátorom. Nastavenie MPC v2 veľkosť miestnosti vyberá model miestnosti: model strednej miestnosti (Automaticky) alebo model zvolenej veľkosti miestnosti (malá, stredná, veľká).\n***Agresívne***: Pridá ku kalibrácii navýšenie, kým sa miestnosť vykuruje, a preskočí oneskorenie tolerancie, aby TRV začal kúriť skôr. Užitočné, ak sa miestnosť ohrieva pomaly.\n***Regulátor TPI***: Vypočíta dobu zopnutia vykurovacích cyklov z rozdielu teplôt.\n***Regulátor PID***: Vypočíta otvorenie ventilu z odchýlky teploty pomocou proporcionálnej, integračnej a derivačnej zložky.\n***Bez kalibrácie***: Pošle cieľovú teplotu do TRV bez zmeny a nepoužije žiadnu korekciu.",
           "no_off_system_mode": "S touto možnosťou Better Thermostat posiela TRV jeho minimálnu teplotu namiesto 'vypnuté'. TRV, ktorý hlási svoju minimálnu teplotu, sa považuje za vypnutý: keď sú všetky TRV v miestnosti vypnuté, miestnosť sa vypne, a otočenie gombíka nahor ju znova zapne. Počíta sa aj otočenie pri otvorenom okne alebo dverách; kúrenie potom čaká, kým nie sú všetky okná a dvere zatvorené. TRV bez režimu vypnutia dostane svoju minimálnu teplotu aj bez tejto možnosti. Zapnite ju pre TRV, ktorého režim vypnutia nefunguje, alebo pre TRV bez režimu vypnutia, ktorého gombík má zapínať a vypínať Better Thermostat.",
-          "mpc_v2_plant_preset": "Používa sa iba v režime kalibrácie MPC v2.\n***Automaticky***: Odvodí model miestnosti z toho, čo sa Better Thermostat o miestnosti naučil, napríklad z miery jej tepelných strát.\n***Malá, stredná alebo veľká miestnosť***: Začína s pevným modelom miestnosti pre túto veľkosť.",
+          "mpc_v2_plant_preset": "Používa sa iba v režime kalibrácie MPC v2.\n***Automaticky***: Používa model strednej miestnosti a prispôsobuje sa tepelným ziskom a stratám, ktoré model nezahŕňa, napríklad slnku alebo otvoreným dverám. Model miestnosti sa z jej údajov neučí.\n***Malá, stredná alebo veľká miestnosť***: Začína s pevným modelom miestnosti pre túto veľkosť.",
           "keep_sensor_selection": "Pre TRV, ktoré môžu regulovať podľa externej teploty (Sonoff TRVZB a TRV-ZBT, Aqara SRTS-A01). Vypnuté: Better Thermostat prepne TRV na externú teplotu, ktorú zapisuje, aj po resetovaní alebo opätovnom spárovaní. Zapnuté: snímač zvolený na TRV zostane zvolený a teplota miestnosti sa naďalej zapisuje do externého vstupu. TRV, ktorý sa vráti k vlastnému snímaču, sa potom neprepne späť."
         }
       },
@@ -180,9 +236,9 @@
           "homematicip": "Posiela príkazy menej často, aby zariadenia HomematicIP zostali v rámci svojho duty cycle.",
           "valve_maintenance": "Občas otvorí a zatvorí ventil, aby sa nezasekol. Pre TRV bez vlastnej údržby.",
           "calibration": "Ako sa kalibrácia použije na TRV\n***Podľa cieľovej teploty***: Použite kalibráciu na cieľovú teplotu.\n***Podľa posunu***: Použite kalibráciu na posun teploty. Ponúka sa len vtedy, keď má TRV zapisovateľný posun teploty.\n***Priame ovládanie ventilu***: Nastavte otvorenie ventilu priamo. Ponúka sa len vtedy, keď má TRV zapisovateľnú polohu ventilu. Režimy kalibrácie, ktoré nevypočítajú otvorenie ventilu, namiesto toho posielajú cieľovú teplotu.",
-          "calibration_mode": "Ako sa kalibrácia vypočíta\n***AI podľa času (predvolené)***: Postupne sa učí vykurovací výkon miestnosti a odvodí z neho kalibráciu.\n***Iba posun externého snímača***: Opraví interný snímač TRV podľa vášho externého snímača teploty. Navyše nebeží žiadny regulátor.\n***Prediktívne MPC (beta)***: Predpovedá teplotu v miestnosti a vypočíta z nej otvorenie ventilu. Učí sa tepelné správanie miestnosti.\n***(AI) MPC v2 (QP + Kalman, experimentálne)***: Odhaduje stav miestnosti Kalmanovým filtrom a vypočíta otvorenie ventilu modelovým prediktívnym regulátorom. Nastavenie MPC v2 veľkosť miestnosti vyberá model miestnosti: naučený z miestnosti (Automaticky) alebo pevný pre veľkosť miestnosti (malá, stredná, veľká).\n***Agresívne***: Pridá ku kalibrácii navýšenie, kým sa miestnosť vykuruje, a preskočí oneskorenie tolerancie, aby TRV začal kúriť skôr. Užitočné, ak sa miestnosť ohrieva pomaly.\n***Regulátor TPI***: Vypočíta dobu zopnutia vykurovacích cyklov z rozdielu teplôt.\n***Regulátor PID***: Vypočíta otvorenie ventilu z odchýlky teploty pomocou proporcionálnej, integračnej a derivačnej zložky.\n***Bez kalibrácie***: Pošle cieľovú teplotu do TRV bez zmeny a nepoužije žiadnu korekciu.",
+          "calibration_mode": "Ako sa kalibrácia vypočíta\n***AI podľa času (predvolené)***: Postupne sa učí vykurovací výkon miestnosti a odvodí z neho kalibráciu.\n***Iba posun externého snímača***: Opraví interný snímač TRV podľa vášho externého snímača teploty. Navyše nebeží žiadny regulátor.\n***Prediktívne MPC (beta)***: Predpovedá teplotu v miestnosti a vypočíta z nej otvorenie ventilu. Učí sa tepelné správanie miestnosti.\n***(AI) MPC v2 (QP + Kalman, experimentálne)***: Odhaduje stav miestnosti Kalmanovým filtrom a vypočíta otvorenie ventilu modelovým prediktívnym regulátorom. Nastavenie MPC v2 veľkosť miestnosti vyberá model miestnosti: model strednej miestnosti (Automaticky) alebo model zvolenej veľkosti miestnosti (malá, stredná, veľká).\n***Agresívne***: Pridá ku kalibrácii navýšenie, kým sa miestnosť vykuruje, a preskočí oneskorenie tolerancie, aby TRV začal kúriť skôr. Užitočné, ak sa miestnosť ohrieva pomaly.\n***Regulátor TPI***: Vypočíta dobu zopnutia vykurovacích cyklov z rozdielu teplôt.\n***Regulátor PID***: Vypočíta otvorenie ventilu z odchýlky teploty pomocou proporcionálnej, integračnej a derivačnej zložky.\n***Bez kalibrácie***: Pošle cieľovú teplotu do TRV bez zmeny a nepoužije žiadnu korekciu.",
           "no_off_system_mode": "S touto možnosťou Better Thermostat posiela TRV jeho minimálnu teplotu namiesto 'vypnuté'. TRV, ktorý hlási svoju minimálnu teplotu, sa považuje za vypnutý: keď sú všetky TRV v miestnosti vypnuté, miestnosť sa vypne, a otočenie gombíka nahor ju znova zapne. Počíta sa aj otočenie pri otvorenom okne alebo dverách; kúrenie potom čaká, kým nie sú všetky okná a dvere zatvorené. TRV bez režimu vypnutia dostane svoju minimálnu teplotu aj bez tejto možnosti. Zapnite ju pre TRV, ktorého režim vypnutia nefunguje, alebo pre TRV bez režimu vypnutia, ktorého gombík má zapínať a vypínať Better Thermostat.",
-          "mpc_v2_plant_preset": "Používa sa iba v režime kalibrácie MPC v2.\n***Automaticky***: Odvodí model miestnosti z toho, čo sa Better Thermostat o miestnosti naučil, napríklad z miery jej tepelných strát.\n***Malá, stredná alebo veľká miestnosť***: Začína s pevným modelom miestnosti pre túto veľkosť.",
+          "mpc_v2_plant_preset": "Používa sa iba v režime kalibrácie MPC v2.\n***Automaticky***: Používa model strednej miestnosti a prispôsobuje sa tepelným ziskom a stratám, ktoré model nezahŕňa, napríklad slnku alebo otvoreným dverám. Model miestnosti sa z jej údajov neučí.\n***Malá, stredná alebo veľká miestnosť***: Začína s pevným modelom miestnosti pre túto veľkosť.",
           "keep_sensor_selection": "Pre TRV, ktoré môžu regulovať podľa externej teploty (Sonoff TRVZB a TRV-ZBT, Aqara SRTS-A01). Vypnuté: Better Thermostat prepne TRV na externú teplotu, ktorú zapisuje, aj po resetovaní alebo opätovnom spárovaní. Zapnuté: snímač zvolený na TRV zostane zvolený a teplota miestnosti sa naďalej zapisuje do externého vstupu. TRV, ktorý sa vráti k vlastnému snímaču, sa potom neprepne späť."
         }
       }
@@ -225,6 +281,10 @@
       "title": "BT: {trv} ovláda viac ako jeden Better Thermostat",
       "description": "Termostat {trv} patrí týmto Better Thermostat: {entries}. Zapisujú doň konkurenčné cieľové teploty a režimy. V ich nastaveniach ho odstráňte zo všetkých okrem jedného; potom tento problém sám zmizne."
     },
+    "unsupported_home_assistant": {
+      "title": "BT: Home Assistant {running} je pre Better Thermostat príliš starý",
+      "description": "Táto verzia Better Thermostat vyžaduje Home Assistant {required} alebo novší, ale beží Home Assistant {running}. Kým Home Assistant neaktualizujete, žiadny Better Thermostat sa nenastaví. Aktualizujte Home Assistant alebo dovtedy znova nainštalujte poslednú verziu Better Thermostat, ktorá podporuje váš Home Assistant."
+    },
     "setpoint_not_applied": {
       "title": "BT: {name} - {entity} neprijíma cieľovú teplotu",
       "description": "Better Thermostat opakovane zapisuje cieľovú teplotu {wanted} do {entity}, ale termostat stále hlási {held}. Miestnosť sa nevykuruje tak, ako Better Thermostat zamýšľa.\n\nČasté príčiny:\n- Termostat má vlastný limit nastavenej hodnoty nižší ako maximum, ktoré zverejňuje, napríklad `max_heat_setpoint_limit` v Zigbee2MQTT.\n- Termostat je v režime alebo predvoľbe, v ktorej ignoruje cieľové teploty, napríklad v režime rozvrhu.\n- Termostat stratil rádiové spojenie alebo má slabú batériu.\n\nBetter Thermostat cieľovú teplotu ďalej zapisuje, najviac raz za hodinu. Tento problém zmizne sám, keď termostat nahlási cieľovú teplotu."
@@ -249,7 +309,7 @@
       "fields": {
         "apply_pid_defaults": {
           "name": "Po vynulovaní použiť predvolené hodnoty PID",
-          "description": "Ak je povolené, aktuálne cieľové pásma sa predvyplnia predvolenými zosilneniami PID (kp/ki/kd). Predvolené hodnoty môžete prepísať nižšie."
+          "description": "Ak je povolené, po resetovaní sa zosilnenia PID (kp/ki/kd) každej termostatickej hlavice nastavia na predvolené hodnoty. Predvolené hodnoty môžete prepísať nižšie."
         },
         "defaults_kp": {
           "name": "Predvolené kp",
@@ -402,10 +462,27 @@
     },
     "mpc_v2_plant_preset": {
       "options": {
-        "auto": "Automaticky (použiť naučenú mieru tepelných strát)",
+        "auto": "Automaticky (model strednej miestnosti, prispôsobuje sa poruchám)",
         "small_room": "Malá miestnosť (~10 m², rýchla odozva)",
         "medium_room": "Stredná miestnosť (~20 m², štandard)",
         "large_room": "Veľká miestnosť (~40 m², pomalý obvodový plášť)"
+      }
+    },
+    "room_type": {
+      "options": {
+        "living": "Obývačka alebo kancelária",
+        "bedroom": "Spálňa alebo detská izba",
+        "bathroom": "Kúpeľňa",
+        "kitchen": "Kuchyňa",
+        "other": "Chodba alebo iné"
+      }
+    },
+    "room_size": {
+      "options": {
+        "small": "Malá (pod 12 m²)",
+        "medium": "Stredná (12–25 m²)",
+        "large": "Veľká (nad 25 m²)",
+        "auto": "Neviem"
       }
     }
   },
@@ -530,6 +607,9 @@
       },
       "tolerance": {
         "name": "Tolerancia"
+      },
+      "target_offset": {
+        "name": "Posun cieľovej teploty"
       }
     },
     "switch": {
@@ -541,12 +621,6 @@
       },
       "release_trv_no_trv": {
         "name": "Uvoľnenie TRV"
-      },
-      "pid_auto_tune": {
-        "name": "{trv_name} PID Auto Tune"
-      },
-      "pid_auto_tune_no_trv": {
-        "name": "PID Auto Tune"
       },
       "child_lock": {
         "name": "{trv_name} Detská poistka"
@@ -572,7 +646,11 @@
           "degraded_mode_entered": "vstúpil do núdzového režimu, pretože niektoré senzory sú nedostupné",
           "degraded_mode_resolved": "ukončil núdzový režim, pretože všetky senzory sú dostupné",
           "door_open": "turned off because a door was opened",
-          "door_close": "resumed heating because a door was closed"
+          "door_close": "resumed heating because a door was closed",
+          "target_changed": "changed the target temperature",
+          "cooling_target_changed": "changed the cooling target",
+          "mode_changed": "switched the mode",
+          "preset_changed": "changed the preset"
         }
       },
       "external_temp_ema": {
@@ -619,6 +697,125 @@
       },
       "pid_error": {
         "name": "Odchýlka PID"
+      },
+      "target_change": {
+        "name": "Last target change",
+        "state": {
+          "set_temperature": "Target set",
+          "set_hvac_mode": "Mode set",
+          "preset": "Preset",
+          "preset_temperature": "Preset temperature",
+          "trv": "Thermostat valve",
+          "cooler": "Cooler",
+          "range": "Device range",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "Changed by",
+            "state": {
+              "user": "User",
+              "automation": "Automation",
+              "service": "Service call",
+              "device": "Device",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "Changed at"
+          },
+          "heat_target_before": {
+            "name": "Heating target before"
+          },
+          "heat_target_after": {
+            "name": "Heating target after"
+          },
+          "cool_target_before": {
+            "name": "Cooling target before"
+          },
+          "cool_target_after": {
+            "name": "Cooling target after"
+          },
+          "source_entity_id": {
+            "name": "Source device"
+          },
+          "user_id": {
+            "name": "User ID"
+          },
+          "context_id": {
+            "name": "Context ID"
+          },
+          "temperature_unit": {
+            "name": "Temperature unit"
+          }
+        }
+      },
+      "mode_change": {
+        "name": "Last mode change",
+        "state": {
+          "set_temperature": "Target set",
+          "set_hvac_mode": "Mode set",
+          "preset": "Preset",
+          "preset_temperature": "Preset temperature",
+          "trv": "Thermostat valve",
+          "cooler": "Cooler",
+          "range": "Device range",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "Changed by",
+            "state": {
+              "user": "User",
+              "automation": "Automation",
+              "service": "Service call",
+              "device": "Device",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "Changed at"
+          },
+          "hvac_mode_before": {
+            "name": "Mode before"
+          },
+          "hvac_mode_after": {
+            "name": "Mode after"
+          },
+          "preset_before": {
+            "name": "Preset before"
+          },
+          "preset_after": {
+            "name": "Preset after"
+          },
+          "source_entity_id": {
+            "name": "Source device"
+          },
+          "user_id": {
+            "name": "User ID"
+          },
+          "context_id": {
+            "name": "Context ID"
+          }
+        }
+      },
+      "trv_status": {
+        "name": "TRV status",
+        "state": {
+          "offline": "Offline",
+          "write_failing": "Writes failing",
+          "setpoint_not_applied": "Setpoint not applied",
+          "valve_refused": "Valve position refused",
+          "offset_at_limit": "Offset at limit",
+          "initializing": "Initializing",
+          "released": "Released",
+          "ok": "OK"
+        },
+        "state_attributes": {
+          "trvs": {
+            "name": "TRVs"
+          }
+        }
       }
     }
   },
@@ -663,9 +860,6 @@
     },
     "pid_state_not_ready": {
       "message": "{device_name} ešte nenačítal naučený stav. Skúste to znova, keď sa spustí."
-    },
-    "pid_defaults_without_target": {
-      "message": "{device_name} nemá cieľovú teplotu, na ktorú by sa dali použiť predvolené hodnoty PID. Nič sa neresetovalo."
     },
     "pid_reset_failed": {
       "message": "Resetovanie učenia PID pre {device_name} zlyhalo. Podrobnosti sú v logu."

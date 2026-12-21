@@ -13,10 +13,11 @@ Because Better Thermostat talks through Home Assistant entities rather than dire
 |---|---|---|---|---|
 | **Zigbee2MQTT (Z2M)** *(Recommended for Zigbee)* | ✅ All TRVs | ✅ Most TRVs (`number.*_local_temperature_calibration`) | ✅ Supported models (`TRVZB`, `SPZB0001`, Danfoss/Popp/Hive) | Exposes full device clusters (offsets, valve position, child lock, external sensor input). Enable Z2M's **Availability** tracking so unavailable TRVs are reported through Better Thermostat's critical-entity error path ([Missing entity](/faq/missing-entity/)). |
 | **ZHA (Zigbee Home Automation)** | ✅ All TRVs | ⚠️ Device-dependent (many TRVs hide offset in ZHA) | ⚠️ Rarely exposed | Works reliably via `Target Temperature Based` even when ZHA only creates a `climate` entity. |
-| **Shelly (Native HA)** | ✅ Shelly TRV Gen1 (`SHTRV-01`) | ✅ Where exposed | ✅ **Shelly BLU TRV** (via BLU Gateway Gen3) | Disable Shelly's internal auto-temp mode on BLU TRVs to unlock writable valve control (see below). |
+| **Shelly (Native HA)** | ✅ Shelly TRV Gen1 (`SHTRV-01`) | ✅ Where exposed | ✅ **Shelly BLU TRV** (via BLU Gateway Gen3), **Shelly TRV Gen1** (`SHTRV-01`) | Disable Shelly's internal auto-temp mode on BLU TRVs to unlock writable valve control; the Gen1 needs no such step (see below). |
 | **Homematic(IP) Local / OpenCCU** | ✅ All TRVs | ✅ Yes (via `select.*_temperature_offset` once un-ignored) | ❌ Not writable | Un-ignore `TEMPERATURE_OFFSET` in OpenCCU ([instructions](/configuration/#homematicip--openccu-enabling-offset-based-calibration)) and keep the **HomematicIP** 10-minute duty-cycle option enabled. |
-| **Z-Wave JS** | ✅ All TRVs | ✅ When exposed as a `number` entity (including `0.1 °C` / `0.01 °C` config parameters once enabled) | ✅ **Eurotronic Spirit Z / Aeotec `ZWA021`** | On `ZWA021`, Better Thermostat supports parameter 8 local offsets and engages *Manufacturer Specific* mode when `Direct Valve Based` is chosen. |
+| **Z-Wave JS** | ✅ All TRVs | ✅ When exposed as a `number` entity (including `0.1 °C` / `0.01 °C` config parameters once enabled) | ✅ **Eurotronic Spirit Z / Aeotec `ZWA021`**, Eurotronic `STELLA Z` | On `ZWA021`, Better Thermostat supports parameter 8 local offsets and engages *Manufacturer Specific* mode when `Direct Valve Based` is chosen. |
 | **tado° / deCONZ / Matter / Generic `climate`** | ✅ All TRVs | ✅ tado°, deCONZ, and any device exposing an offset entity | ❌ Usually not exposed | Works out of the box (Matter remote-sensing bindings automatically select `No Calibration`). |
+| **Ramses RF** | ✅ Heating Zones| ❌ Not supported | ❌ Not exposed | See [RAMSES RF](#ramses-rf) section for details |
 
 ---
 
@@ -49,18 +50,19 @@ Better Thermostat automatically detects the device model in Home Assistant's Dev
 |---|---|---|
 | **`TRVZB`** | **Sonoff Zigbee TRV (Z2M & ZHA)** | Supports **`Direct Valve Based`** (`0–100 %` via opening and closing degree numbers), **`Offset Based`** (note `-12.7 °C` firmware lower bound), and automatically **mirrors your external room sensor reading** into the TRV's external temperature input and selects external sensor mode (unless `Keep the TRV's sensor selection` is enabled). |
 | **`TRV-ZBT`** | **Sonoff Zigbee TRV Gen2** | Automatically mirrors your external room sensor reading into the TRV's external sensor input. Supports `Direct Valve Based`: Better Thermostat writes the valve position into both `heating_valve_position` and `idle_valve_position` ([Direct valve control](/calibration_algorithms/#devices-that-support-it)). |
-| **`SRTS-A01`** | **Aqara Smart Radiator Thermostat E1** | Automatically mirrors your external room sensor reading into `external_temperature_input` and switches `sensor` between `external` (during normal `optimal` control) and `internal` (during `sensor_fallback` / `hold`), unless `Keep the TRV's sensor selection` is enabled. |
-| **`014G2461`** | **Danfoss Ally (`014G2461` / `014G2463`), Popp `701721`, Hive `UK7004240`** | In **`No Calibration`** mode, automatically writes your room sensor reading (in hundredths of a `°C`, refreshed every 30 min) to `external_measured_room_sensor` so the Danfoss firmware regulates on your room thermometer natively. |
+| **`SRTS-A01`** | **Aqara Smart Radiator Thermostat E1**, Aqara Radiator Thermostat W600 (Zigbee2MQTT: `WT-A03E`) | Automatically mirrors your external room sensor reading into `external_temperature_input` and switches `sensor` between `external` (during normal `optimal` control) and `internal` (during `sensor_fallback` / `hold`), unless `Keep the TRV's sensor selection` is enabled. |
+| **`014G2461`** | **Danfoss Ally (`014G2461` / `014G2463`), Popp `701721`, Hive `UK7004240` (Z2M); `eTRV0100` / `eTRV0101` / `eTRV0103`, Popp `eT093WRO` / `eT093WRG`, Hive `TRV001` / `TRV003` (ZHA)** | In **`No Calibration`** mode, automatically writes your room sensor reading (refreshed every 30 min) to `external_measured_room_sensor` (ZHA: *External temperature sensor*) so the Danfoss firmware regulates on your room thermometer natively. |
 | **`SBTR-001AEU` (`Shelly BLU TRV`)** | **Shelly BLU TRV (via BLU Gateway)** | Dedicated **`Direct Valve Based`** adapter (`0–100 %` valve actuator, `25 %` emergency opening on total sensor loss), or writes your room temperature to `external_temperature` when used in **`No Calibration`** mode with Shelly's own thermostat enabled. See dedicated setup rules below. |
-| **`SHTRV-01`** | **Shelly TRV (Gen1 Wi-Fi)** | Prevents `4.0 °C` minimum-setpoint writes from unintentionally reporting back as the user turning the thermostat `off` (floors active closing writes one `0.5 °C` step above `4.0 °C`). |
+| **`SHTRV-01`** | **Shelly TRV (Gen1 Wi-Fi)** | Supports **`Direct Valve Based`** (`0–100 %`) through its `Valve position` number (see the Shelly setup rules below). Prevents `4.0 °C` minimum-setpoint writes from unintentionally reporting back as the user turning the thermostat `off` (floors active closing writes one `0.5 °C` step above `4.0 °C`). |
 | **`SPZB0001`** | **Eurotronic Spirit Zigbee** | Supports **`Direct Valve Based`** (`0–100 %`) and safely clamps **`Offset Based`** writes to the hardware's `±5.0 °C` limit. |
-| **`ZWA021`** | **Eurotronic Spirit Z / Aeotec Z-Wave** | Automatically switches the TRV into its hidden Z-Wave *Manufacturer Specific* mode (`Multilevel Switch`) when **`Direct Valve Based`** is selected, and supports Z-Wave parameter 8 (`0.1 °C` tenths of a degree, skipping reserved `-128`) for **`Offset Based`** calibration once enabled in Home Assistant. |
-| **`COZB0001`** | **Eurotronic Comet Zigbee** | Compensates for firmware that applies `local_temperature_calibration` to the internal setpoint instead of the reported temperature reading. |
-| **`SEA801-Zigbee` / `SEA802-Zigbee`** | **Saswell / Tuya OEM Zigbee TRVs** | Normalizes offset rounding quirks. *(Hardware has a small local offset window—switch to **`Target Temperature Based`** if the radiator sits in a hot pocket!)* |
-| **`BTH-RM` / `BTH-RM230Z`** | **Bosch Smart Home Thermostats** | Adapts temperature ranges and dual-setpoint climate handling. |
+| **`ZWA021`** | **Eurotronic Spirit Z / Aeotec Z-Wave** | Automatically switches the TRV into its hidden Z-Wave *Manufacturer Specific* mode (`Multilevel Switch`) when **`Direct Valve Based`** is selected, and supports Z-Wave parameter 8 (`0.1 °C` tenths of a degree, skipping reserved `-128`) for **`Offset Based`** calibration once enabled in Home Assistant. When parameter 8 is set to `-128` and **`No Calibration`** is selected, reports your room temperature to the TRV (see [Room temperature written to the TRV](#room-temperature-written-to-the-trv)). The Eurotronic `STELLA Z` gets the same **`Direct Valve Based`** handling; it has no offset parameter. |
+| **`COZB0001`** | **Eurotronic Comet Zigbee** (also when it reports `SPZB0001`, as under ZHA: Better Thermostat recognizes it by its IEEE address) | Compensates for firmware that applies `local_temperature_calibration` to the internal setpoint instead of the reported temperature reading. |
+| **`SEA801-Zigbee` / `SEA802-Zigbee`** | **Saswell / Tuya OEM Zigbee TRVs, Nous `H1Z`** (through ZHA they report `TS0601`; Better Thermostat recognizes them by their manufacturer string) | Normalizes offset rounding quirks. *(Hardware has a small local offset window—switch to **`Target Temperature Based`** if the radiator sits in a hot pocket!)* |
+| **`BTH-RM` / `BTH-RM230Z`** | **Bosch Smart Home Thermostats** (ZHA: `RBSH-RTH0-BAT-ZB-EU` / `RBSH-RTH0-ZB-EU`) | Adapts temperature ranges and dual-setpoint climate handling. |
 | **`ME167`** | **Avatto Zigbee TRV** | Verified offset passthrough and state synchronization. |
-| **`BHT-002-GCLZB`** | **Moes / Beca Wall Thermostat** | Sanitizes erroneous `±1e6` floating-point calibration values sometimes published via Zigbee2MQTT. |
-| **`TS0601` / `TS0601_thermostat` / `TV02-Zigbee`** | **Tuya / Moes / TuYa OEM Zigbee TRVs** | Direction-aware offset rounding and mode handling for quirky Tuya cluster implementations. |
+| **`BHT-002-GCLZB`** | **Moes / Beca Wall Thermostat** (Zigbee2MQTT: `BHT-002`, `BHT-002/BHT-006`) | Sanitizes erroneous `±1e6` floating-point calibration values sometimes published via Zigbee2MQTT. |
+| **`TS0601` / `TS0601_thermostat` / `TV02-Zigbee`** | **Tuya / Moes / TuYa OEM Zigbee TRVs**, with the Zigbee2MQTT white labels Immax `07732L`, Emos `P5630S`, THALEOS `HY368` (`TS0601_thermostat`) and Moes `ZTRV-ZX-TV01-MS` / `TV01-ZB` / `ZTRV-ZX-TV02`, AlecoAir `HA-08_THERMO`, GIEX `TV06`, EKF `ETT-8` (`TV02-Zigbee`) | Direction-aware offset rounding and mode handling for quirky Tuya cluster implementations. |
+| **`18437` / `20480` / `38` / `KE100` (Matter)** | **Aqara Radiator Thermostat W600 (`18437`), IKEA LILJEBAGGE (`20480`), Tink Basics TRV (`38`, Tink devices only), Kasa KE100 behind the Kasa hub (`KE100`)** | Home Assistant's Matter integration names the first three by their Matter product id. Their offset entities accept `-12.7` to `12.7 °C`, but the devices apply less of it or none. **`Offset Based`** writes to the W600 are held to the `±5.0 °C` it applies. Writes to the LILJEBAGGE on firmware `1.1.12` and newer are held to the `±2.5 °C` it applies. The LILJEBAGGE on firmware before `1.1.12`, the Tink TRV and the KE100 over Matter do not apply the offset to the temperature they report, so Better Thermostat does not offer **`Offset Based`** for them and its calibration writes no offset; when it starts, it resets an offset left on the device to `0`. Use **`Target Temperature Based`**. |
 | **`Heater` (TermoWeb)** | **TermoWeb Electric Radiators (`ha-termoweb`)** | Automatically inverts the temperature offset sign (`+1 K` offset lowers reported reading by `1 K` on TermoWeb hardware). |
 
 :::caution[Community notes on tricky budget TRV firmware]
@@ -74,24 +76,28 @@ Missing a quirk for your TRV model? [Open a GitHub issue](https://github.com/Kar
 
 Models with dedicated built-in handling in Better Thermostat:
 
-- `014G2461` (Danfoss Ally, also Danfoss `014G2463`, Popp `701721` and Hive `UK7004240`)
-- `BHT-002-GCLZB`
-- `BTH-RM`
-- `BTH-RM230Z`
-- `COZB0001` (Eurotronic Comet Zigbee)
+- `014G2461` (Danfoss Ally, also Danfoss `014G2463`, Popp `701721` and Hive `UK7004240`; through ZHA `eTRV0100`, `eTRV0101`, `eTRV0103`, `eT093WRO`, `eT093WRG`, `TRV001` and `TRV003`)
+- `18437` (Aqara W600 under Matter)
+- `20480` (IKEA LILJEBAGGE under Matter)
+- `38` (Tink Basics TRV under Matter)
+- `BHT-002-GCLZB` (Zigbee2MQTT names it `BHT-002`, or `BHT-002/BHT-006`)
+- `BTH-RM` (through ZHA `RBSH-RTH0-BAT-ZB-EU`)
+- `BTH-RM230Z` (through ZHA `RBSH-RTH0-ZB-EU`)
+- `COZB0001` (Eurotronic Comet Zigbee, also when it reports `SPZB0001`)
 - `Heater` (TermoWeb electric radiator, through the `ha-termoweb` integration)
+- `KE100` (Kasa KE100, through the Kasa hub over Matter)
 - `ME167` (Avatto)
-- `SEA801-Zigbee` / `SEA802-Zigbee`
+- `SEA801-Zigbee` / `SEA802-Zigbee` (also Nous `H1Z`)
 - `SBTR-001AEU` (Shelly BLU TRV)
 - `SHTRV-01` (Shelly TRV, Gen1)
 - `SPZB0001` (Eurotronic Spirit Zigbee)
-- `SRTS-A01` (Aqara Smart Radiator Thermostat E1)
+- `SRTS-A01` (Aqara Smart Radiator Thermostat E1, also the Aqara W600 under Zigbee2MQTT as `WT-A03E`)
 - `TRV-ZBT` (Sonoff TRV-ZBT)
 - `TRVZB` (Sonoff TRVZB)
-- `TS0601`
-- `TS0601_thermostat`
-- `TV02-Zigbee`
-- `ZWA021` (Eurotronic Spirit Z / Aeotec ZWA021, Z-Wave)
+- `TS0601` (through ZHA: a Saswell SEA801/SEA802 head gets its handling, every other Tuya TRV passes its calibration through unchanged)
+- `TS0601_thermostat` (also Immax `07732L`, Emos `P5630S`, THALEOS `HY368`)
+- `TV02-Zigbee` (also Moes `ZTRV-ZX-TV01-MS`, `TV01-ZB` and `ZTRV-ZX-TV02`, AlecoAir `HA-08_THERMO`, GIEX `TV06`, EKF `ETT-8`)
+- `ZWA021` (Eurotronic Spirit Z / Aeotec ZWA021, Z-Wave; also ZVIDAR `Z-TRV-V01` and Eurotronic `STELLA Z`)
 
 ---
 
@@ -100,9 +106,11 @@ Models with dedicated built-in handling in Better Thermostat:
 Some TRVs can regulate on a room temperature sent to them instead of their own sensor. For these models Better Thermostat writes its room temperature to the device:
 
 - **Sonoff TRVZB and TRV-ZBT** (Zigbee2MQTT): to `external_temperature_input`, and switches the device's temperature sensor selection to it. A TRVZB paired through ZHA gets it in `external_temperature_sensor_value`, and its `external_temperature_sensor` switch is turned on. With the TRV's advanced option **Keep the TRV's sensor selection** on, the value is still written but the selection and the switch stay as you set them, for example on `local_temperature` so that each TRV regulates on its own sensor (see [Configuration](/configuration/#second-step)).
-- **Aqara SRTS-A01 (Smart Radiator Thermostat E1)** (Zigbee2MQTT): writes the room temperature to `external_temperature_input` and switches the device's `sensor` selector to `external` while Better Thermostat is in normal (`optimal`) control. Because the SRTS-A01 does not time out an external reading on its own, Better Thermostat automatically switches `sensor` back to `internal` whenever the room sensor enters `sensor_fallback` or `hold` (unless **Keep the TRV's sensor selection** is turned on).
-- **Danfoss Ally, Popp 701721, Hive UK7004240** (Zigbee2MQTT): to `external_measured_room_sensor`, in hundredths of a degree Celsius as Zigbee2MQTT expects, but only with the calibration mode **No Calibration**. The device corrects for its own sensor itself once it has the room temperature, so any other calibration mode would correct the same bias a second time. A change of at least 0.1 °C is written at once. An unchanged value goes out again with Better Thermostat's 30-minute refresh, which stays within the time after which the device drops the value and returns to its own sensor: 3 hours, or 35 minutes with `radiator_covered` on. Better Thermostat does not change `radiator_covered`; set it to match how the radiator is mounted. Open windows are not reported through `window_open_external`, and `heat_available` is not used.
+- **Aqara SRTS-A01 (Smart Radiator Thermostat E1)** (Zigbee2MQTT): writes the room temperature to `external_temperature_input` and switches the device's `sensor` selector to `external` while Better Thermostat is in normal (`optimal`) control. Because the SRTS-A01 does not time out an external reading on its own, Better Thermostat automatically switches `sensor` back to `internal` whenever the room sensor enters `sensor_fallback` or `hold` (unless **Keep the TRV's sensor selection** is turned on). If the configured room sensor belongs to the SRTS-A01 itself, its reading is not written back and Better Thermostat keeps `sensor` on `internal`. With **Keep the TRV's sensor selection** turned on, Better Thermostat leaves the selector alone, so set `sensor` to `internal` yourself.
+- **Aqara Radiator Thermostat W600** (Zigbee2MQTT, `WT-A03E`): handled exactly like the SRTS-A01, through the same `sensor` selector and `external_temperature_input`. The W600 returns to its own sensor after 75 minutes without a written temperature; Better Thermostat's 30-minute refresh keeps it on the room temperature. A W600 paired through Matter is not covered here.
+- **Danfoss Ally, Popp 701721, Hive UK7004240** (Zigbee2MQTT and ZHA): to `external_measured_room_sensor`, in hundredths of a degree Celsius as Zigbee2MQTT expects, but only with the calibration mode **No Calibration**. The device corrects for its own sensor itself once it has the room temperature, so any other calibration mode would correct the same bias a second time. A change of at least 0.1 °C is written at once. An unchanged value goes out again with Better Thermostat's 30-minute refresh, which stays within the time after which the device drops the value and returns to its own sensor: 3 hours, or 35 minutes with `radiator_covered` on. Better Thermostat does not change `radiator_covered`; set it to match how the radiator is mounted. Through ZHA the input is the number **External temperature sensor** (`external_temperature_sensor`), which takes degrees Celsius, and `radiator_covered` is the switch **Prioritize external temperature sensor**. Open windows are not reported through `window_open_external`, and `heat_available` is not used.
 - **Shelly BLU TRV** (SBTR-001AEU, Home Assistant's Shelly integration): to its **External temperature** number (`external_temperature`), but only with the calibration mode **No Calibration** and not under **Direct Valve Based** control, for the same reason as the Danfoss Ally: the TRV corrects for its own sensor once it has the room temperature, and under direct valve control its own thermostat is off. Only readings Better Thermostat accepts are written; its sensor filter can hold a small or flickering change back for a while. An accepted change of at least 0.1 °C is written at once. An unchanged value goes out again with the first accepted reading or 30-minute refresh that comes at least 5 minutes after the last write, so two writes stay less than 35 minutes apart. If the number is missing or disabled, a warning is logged once.
+- **Eurotronic Spirit Z / Aeotec ZWA021** (Z-Wave JS): as a Sensor Multilevel air temperature report (command class 49), but only while three things hold: the calibration mode is **No Calibration**, the calibration type is not **Direct Valve Based**, and the TRV's temperature offset (configuration parameter 8) holds its reserved value `-128` (*External temperature sensor*). Better Thermostat never writes that value itself: Home Assistant creates the offset entity disabled, so enable it and set it to `-128`. A TRV added after that gets **No Calibration** preselected in setup; for a TRV already in Better Thermostat, choose **No Calibration** in its options. A changed value is reported at once; an unchanged value goes out again with the first reading or 30-minute refresh that comes at least 15 minutes after the last report.
 
 No value is written while the room sensor gives no reading, or when the room sensor belongs to the TRV itself.
 
@@ -114,7 +122,7 @@ Some Matter thermostats, such as the Eve Thermo, can be bound to a room temperat
 
 - In setup and options, the thermostat accepts only the calibration mode **No Calibration**, and it is preselected. Any other mode would put a second control loop on top of the thermostat's own and is refused. A new thermostat starts on the calibration type **Target Temperature Based**.
 - Better Thermostat sends the target temperature unchanged, also for an entry configured before the binding.
-- Better Thermostat never writes or resets the thermostat's temperature offset. The offset shifts the bound sensor's reading on the device, so keep it at the value you set.
+- Better Thermostat never writes or resets the thermostat's temperature offset. While remote sensing is on, the Eve Thermo ignores that offset and regulates on the bound sensor's reading unchanged, so correct a wrong room reading on the sensor itself. The offset applies again once the thermostat falls back to its own sensor.
 
 While that binary sensor is unavailable, Better Thermostat still sends the target unchanged and leaves the offset alone; setup and options only insist on No Calibration while it is on. Window and door detection, grouping, presets and the rest of Better Thermostat keep working.
 
@@ -128,7 +136,7 @@ These thermostats offer no valve control over Matter, so the **Direct Valve Base
 
 Use Home Assistant's native **Shelly** integration with a compatible Shelly BLU Gateway (e.g. BLU Gateway Gen3):
 
-1. **Disable Shelly's internal automatic temperature control** in the Shelly device settings first. Home Assistant will then replace the read-only valve sensor with a writable **`Valve position` (`number.*`)** entity on the same TRV device (a gateway can serve several TRVs, and the `number` must belong to the same device as the `climate` entity). Wait until that `number` entity is available before setting up Better Thermostat. *(Note: Shelly TRV Gen1 `SHTRV-01` also exposes a valve number, but its internal thermostat stays active, so this direct-control path is specific to the BLU TRV.)*
+1. **Disable Shelly's internal automatic temperature control** in the Shelly device settings first. Home Assistant will then replace the read-only valve sensor with a writable **`Valve position` (`number.*`)** entity on the same TRV device (a gateway can serve several TRVs, and the `number` must belong to the same device as the `climate` entity). Wait until that `number` entity is available before setting up Better Thermostat. *(The Shelly TRV Gen1 `SHTRV-01` publishes its `Valve position` number all the time and needs no switch-over; see [Shelly TRV Gen1](#shelly-trv-gen1-shtrv-01-direct-valve-control) below.)*
 2. In Better Thermostat (Screen 2), select:
    - **`Calibration type`:** **`Direct Valve Based`**
    - **`Calibration mode`:** One of the **5 valve-computing modes** — **`(AI) Time Based (Default)`**, **`TPI Controller`**, **`(AI) MPC v2 (QP + Kalman, experimental)`**, **`PID Controller`**, or **`MPC Predictive (Beta)`**.
@@ -142,6 +150,36 @@ Use Home Assistant's native **Shelly** integration with a compatible Shelly BLU 
 5. **Switching back to Shelly's built-in temperature control (own thermostat):**
    - First set Better Thermostat to **`off`**, wait until the valve reports **`0 %`**, and stop any other automation that writes the valve. Re-enable automatic temperature control inside Shelly, wait for Home Assistant to refresh the device's entities, and then set **`Calibration type`** in Better Thermostat to **`Target Temperature Based`** (and **`Calibration mode`** to **`No Calibration`** if you want Better Thermostat to pass its target unchanged and write the room temperature to Shelly's **External temperature** `number`; see [Room temperature written to the TRV](#room-temperature-written-to-the-trv)). Never flip Shelly's internal control mode while Better Thermostat is actively driving the valve.
 
+### Shelly TRV Gen1 (`SHTRV-01`): direct valve control
+
+The Gen1 TRV, paired over Wi-Fi with Home Assistant's native **Shelly** integration, publishes a writable **`Valve position`** (`number.*`) entity next to its `climate` entity at all times. Select **`Direct Valve Based`** with one of the 5 valve-computing modes, as for the BLU TRV above.
+
+- Writing a valve position switches the Gen1's own automatic temperature control off. It stays off while Better Thermostat drives the valve, because Better Thermostat then sends the TRV no setpoints or HVAC modes.
+- Setting a temperature on the TRV itself, in the Shelly app or through its `climate` entity switches the Gen1's own control back on, and a Shelly schedule can do the same. Better Thermostat notices the valve leaving its commanded position and writes the position again, which switches the Gen1's control off again. Turn off Shelly schedules on a TRV that Better Thermostat drives.
+- Steps 3 and 4 of the BLU TRV rules above apply unchanged, including the `25 %` emergency opening on total sensor loss.
+- To hand control back to the Gen1, set **`Calibration type`** to **`Target Temperature Based`**. The next setpoint Better Thermostat writes switches the Gen1's own control back on.
+
+---
+
+## RAMSES RF
+
+- Only the Evohome heating-zone `climate` entities provided by the [RAMSES RF](https://github.com/ramses-rf/ramses_cc) are supported. Choose the individual zone (e.g. `climate.controller_42_123456_room`), **not** the system-controller entity.
+- Heating setpoints use `ramses_cc.set_zone_mode` with `permanent_override`, so an Evohome schedule change or RAMSES RF defaults do not replace
+the requested temperature.
+- An explicit **OFF** request uses the zone's configured minimum setpoint.
+- The adapter has a hard dependency on zone configuration received from the Evohome controller via RAMSES RF message 000A. Zone configuration may not be available immediately after Home Assistant starts. Until the required configuration is received, the adapter withholds control commands rather than relying on default temperature limits. If the configuration remains unavailable, verify that ramses_cc has received the zone configuration from the controller by reviewing the entity state in
+Home Assistant.
+- Use `ramses_cc.send_packet` action (should be enabled in integration `Settings` - `Advanced features`) to explicitly request zone configuration from the
+controller via [000A packet](https://github.com/ramses-rf/ramses_protocol/wiki/000A:-Zone-Configuration):
+
+   ```yaml
+   action: ramses_cc.send_packet
+   data:
+      device_id: "42:123456"   # replace with your controller ID
+      verb: "RQ"
+      code: "000A"
+      payload: "00"            # replace with the index of the affected zone
+   ```
 ---
 
 ## Known limitations
@@ -182,4 +220,4 @@ When using a `weather.*` entity for [Summer mode](/deep-explanations/summer-mode
 
 ### 8. Learning algorithms improve over days, not minutes
 
-`(AI) Time Based` and `(AI) MPC v2` (`Auto`) learn across complete heating and cooling cycles. `PID Auto Tune` adjusts the gains at most every 5 minutes, and only when one of its tuning conditions holds. `PID Controller` and `MPC Predictive` are in Beta (`MPC Predictive` causes higher valve wear and can over-react in multi-TRV rooms), and `(AI) MPC v2` is experimental for direct-valve TRVs ([Calibration types & algorithms](/calibration_algorithms/)).
+`(AI) Time Based` learns across complete heating and cooling cycles, and `(AI) MPC v2` settles its disturbance estimate within hours. `PID Controller` and `MPC Predictive` are in Beta (`MPC Predictive` causes higher valve wear and can over-react in multi-TRV rooms), and `(AI) MPC v2` is experimental for direct-valve TRVs ([Calibration types & algorithms](/calibration_algorithms/)).

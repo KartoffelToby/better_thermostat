@@ -1,6 +1,8 @@
 {
     "sourceLanguageTag": "en",
     "languageTags": [
+        "ar",
+        "bg",
         "da",
         "de",
         "el",
@@ -10,8 +12,11 @@
         "pl",
         "ru",
         "sk",
+        "sr",
+        "sr-Latn",
         "tr",
-        "zh-Hans"
+        "zh-Hans",
+        "zh-Hant"
     ],
     "modules": [
         "https://cdn.jsdelivr.net/npm/@inlang/plugin-i18next@4/dist/index.js",

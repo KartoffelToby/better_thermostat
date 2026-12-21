@@ -8,13 +8,15 @@ convert thermostat states and prepare outbound payloads.
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import datetime
 import logging
+import math
 from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 from homeassistant.components.climate.const import HVACMode
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import State, callback
+from homeassistant.const import EVENT_STATE_CHANGED, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import Context, Event, EventStateChangedData, State, callback
 from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 
@@ -24,6 +26,7 @@ from custom_components.better_thermostat.calibration import (
     calculate_calibration_setpoint,
 )
 from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
+from custom_components.better_thermostat.core.target_change import ChangeCause
 from custom_components.better_thermostat.events.cooler import cooling_writes_as_held
 from custom_components.better_thermostat.model_fixes.model_quirks import (
     lowest_setpoint,
@@ -48,30 +51,33 @@ from custom_components.better_thermostat.utils.helpers import (
     configured_calibration_output,
     convert_to_float,
     cooler_send_cache,
+    cooling_owns_dual_role_device,
     cooling_owns_dual_role_report,
     defers_to_bound_sensor,
     device_offers_mode,
     device_released,
     dual_role_entity_id,
     group_all_members_off,
+    is_own_context,
     is_reasonable_temperature,
     mode_remap,
     normalize_step,
     published_in_whole_fahrenheit,
     read_bound_celsius,
     read_setpoint_celsius,
+    regulation_target,
     resolve_inbound_setpoint,
     resolve_state_change_event,
     room_mode_intent,
     setpoint_at_minimum,
     setpoint_echo_window,
+    target_offset_of,
 )
 from custom_components.better_thermostat.utils.hvac_action import parse_hvac_action
 from custom_components.better_thermostat.utils.scheduler import request_control_cycle
+from custom_components.better_thermostat.utils.target_changes import change_cause
 
 if TYPE_CHECKING:
-    from homeassistant.core import Event, EventStateChangedData
-
     from custom_components.better_thermostat.climate import BetterThermostat
     from custom_components.better_thermostat.trv import Trv
 
@@ -143,7 +149,13 @@ def accepts_user_setpoint(
 
 
 def _hold_report(
-    self: BetterThermostat, trv: Trv, old_state: State, new_state: State
+    self: BetterThermostat,
+    trv: Trv,
+    old_state: State,
+    new_state: State,
+    *,
+    copied: bool = False,
+    held_state: bool = False,
 ) -> None:
     """Park a report that arrives while a control cycle holds the handler off.
 
@@ -163,9 +175,16 @@ def _hold_report(
     has cached the device as on by then, and reads the move as a press.
     Any report that moves the setpoint of a device that is on is kept as
     the held turn, for the end of the cycle to read when a later report
-    switches the device off or brings it back.
+    switches the device off or brings it back. A report ``copied`` from a
+    neighbour's write is no turn, and the end of the cycle could no longer
+    tell once the neighbour has moved on.
+
+    A ``held_state`` report stands in for one that crossed a release or a
+    take-back. The end of the cycle reads it as such as long as no report of
+    the device's own was held since, so the setpoint it shows is no turn.
     """
     unread = trv.unread_report
+    only_held_states = held_state and (unread is None or unread.held_state)
     previous_setpoint = _held_setpoint(self, old_state)
     returned = previous_setpoint is None
     moved_after_return = _held_setpoint(
@@ -177,26 +196,193 @@ def _hold_report(
         and _reports_on(new_state)
     )
     pressed_after_switch_on = (
-        unread is not None
+        not trv.switched_on_during_cycle
+        and unread is not None
         and unread.hvac_mode_before == HVACMode.OFF
         and _reports_on(old_state)
         and _reports_on(new_state)
         and previous_setpoint != _held_setpoint(self, new_state)
     )
     if unread is None or returned or moved_after_return:
-        unread = UnreadReport(state_before=old_state, hvac_mode_before=trv.hvac_mode)
+        mode_before = HVACMode.OFF if trv.switched_on_during_cycle else trv.hvac_mode
+        unread = UnreadReport(state_before=old_state, hvac_mode_before=mode_before)
     if switched_on_after_first_report:
         unread = UnreadReport(state_before=old_state, hvac_mode_before=HVACMode.OFF)
     if pressed_after_switch_on:
         unread = UnreadReport(state_before=old_state, hvac_mode_before=old_state.state)
     if (
-        _reports_on(old_state)
+        not copied
+        and not trv.switched_on_during_cycle
+        and _reports_on(old_state)
         and _reports_on(new_state)
         and previous_setpoint is not None
         and _held_setpoint(self, new_state) not in (None, previous_setpoint)
     ):
         trv.held_turn = (old_state, new_state)
-    trv.unread_report = unread
+    trv.unread_report = replace(unread, held_state=only_held_states)
+
+
+def sibling_setpoint_writes(
+    self: BetterThermostat, entity_id: str
+) -> list[tuple[float, float]]:
+    """Return the setpoints Better Thermostat wants the room's other TRVs to hold.
+
+    Some systems keep the TRVs of one room on a shared setpoint: Tado copies
+    the setpoint of one TRV in a Tado room onto the others. A calibration that
+    gives each TRV its own setpoint then sees a TRV report the value Better
+    Thermostat wrote to its neighbour. That value is Better Thermostat's own
+    write arriving at the wrong device, not a turn at the device, so it counts
+    among the values Better Thermostat wrote. A TRV released to the user is
+    not Better Thermostat's to write, so its values do not count.
+
+    Only values the neighbour is meant to hold now count: its last command,
+    the writes still on the wire, and the setpoint it confirmed for that
+    command, which may be another form of it such as one step lower. A
+    confirmation of a command since replaced does not count: a neighbour
+    that has not yet taken the room's new setpoint still confirms the
+    previous one, which is the value a user turns back to.
+
+    A neighbour whose state is unreadable (missing, unavailable, or
+    ``unknown`` on a model that does not operate while ``unknown``) takes no
+    write and copies none, and its command is the one from before it dropped
+    out, so it counts with no value.
+
+    Parameters
+    ----------
+    self : BetterThermostat
+        The thermostat whose TRVs are compared.
+    entity_id : str
+        The TRV that reported; its own writes are not included.
+
+    Returns
+    -------
+    list[tuple[float, float]]
+        The last command, the setpoint confirmed for it and the writes still
+        on the wire of every other readable TRV the room controls, in °C,
+        each with the setpoint step of the TRV it was written to.
+    """
+    values: list[tuple[float, float]] = []
+    for sibling_id, sibling in self.real_trvs.items():
+        if (
+            sibling_id == entity_id
+            or device_released(self, sibling_id)
+            or trv_report_is_unreadable(
+                self, sibling_id, self.hass.states.get(sibling_id)
+            )
+        ):
+            continue
+        confirmed = (
+            sibling.confirmed_setpoint
+            if sibling.confirmed_command == sibling.commanded_setpoint
+            else None
+        )
+        step = normalize_step(
+            sibling.target_temp_step or self.bt_target_temperature_step
+        )
+        values += [
+            (value, step)
+            for value in (
+                sibling.commanded_setpoint,
+                confirmed,
+                *sibling.echo_setpoint_values(),
+            )
+            if value is not None
+        ]
+    return values
+
+
+def reports_sibling_write(
+    self: BetterThermostat, entity_id: str, reported: float, step: float
+) -> bool:
+    """Return whether a reported setpoint is one BT wrote to another TRV of the room.
+
+    A system that keeps one setpoint per room holds one value for all of its
+    TRVs, so the copy sits on both TRVs' grids and matches the neighbour's
+    write within the echo window of the finer of the two steps. A value a
+    coarser step away from the write, such as a whole degree next to a
+    half-degree write, is a setpoint of its own.
+
+    Parameters
+    ----------
+    self : BetterThermostat
+        The thermostat whose TRVs are compared.
+    entity_id : str
+        The TRV that reported; its own writes are not included.
+    reported : float
+        The setpoint the TRV reported, in °C.
+    step : float
+        The setpoint step of the TRV that reported, in °C.
+
+    Returns
+    -------
+    bool
+        Whether the reported setpoint is one of the values
+        ``sibling_setpoint_writes`` returns.
+    """
+    return any(
+        abs(reported - value) < setpoint_echo_window(min(step, sibling_step))
+        for value, sibling_step in sibling_setpoint_writes(self, entity_id)
+    )
+
+
+def _note_copied_setpoint(
+    self: BetterThermostat, trv: Trv, entity_id: str, reported: float
+) -> bool:
+    """Record whether a TRV's reported setpoint is a copy of a neighbour's write.
+
+    A system that keeps one setpoint per room copies a value BT wrote to one
+    of the room's other TRVs onto this one, and the device reports it as it
+    got it. The device holds the copy until it reports another setpoint, so
+    a later report of it is BT's write even once the neighbour has moved on;
+    a report of any other value ends the copy.
+
+    Parameters
+    ----------
+    self : BetterThermostat
+        The thermostat whose TRVs are compared.
+    trv : Trv
+        The TRV that reported; its copy is updated.
+    entity_id : str
+        The TRV's entity id.
+    reported : float
+        The setpoint the TRV reported, in °C, before any range clamp.
+
+    Returns
+    -------
+    bool
+        Whether the reported setpoint is a neighbour's write or the copy the
+        TRV already held.
+    """
+    step = normalize_step(trv.target_temp_step or self.bt_target_temperature_step)
+    copied = reports_sibling_write(self, entity_id, reported, step) or (
+        trv.copied_setpoint is not None
+        and abs(reported - trv.copied_setpoint) < setpoint_echo_window(step)
+    )
+    trv.copied_setpoint = reported if copied else None
+    return copied
+
+
+def _note_copied_report(
+    self: BetterThermostat, trv: Trv, entity_id: str, state: State
+) -> bool:
+    """Update a TRV's copy from a report the handler reads no further.
+
+    A report that says the device is gone says nothing about what it holds,
+    whatever setpoint it still names.
+
+    Returns
+    -------
+    bool
+        Whether the report carries a neighbour's write or the TRV's copy.
+    """
+    if trv_report_is_unreadable(self, entity_id, state):
+        return False
+    reported = read_setpoint_celsius(
+        self, state, TRV_SETPOINT_KEYS, "trigger_trv_change()"
+    )
+    if reported is None:
+        return False
+    return _note_copied_setpoint(self, trv, entity_id, reported)
 
 
 def reports_written_setpoint(
@@ -206,6 +392,8 @@ def reports_written_setpoint(
 
     The setpoint counts as written when it lies within the echo window of the
     last command, the setpoint the device last confirmed, or a write since,
+    of the same values of the room's other TRVs, of a setpoint a confirmation
+    on this TRV replaced within the last ``SUPERSEDED_SETPOINT_ECHO_SECONDS``,
     and on the device that also serves as the cooler, of the cooling
     channel's writes as the device holds them.
 
@@ -226,6 +414,8 @@ def reports_written_setpoint(
     bool | None
         None when the state carries no setpoint or nothing has been written
         to compare it with, else whether the setpoint is one of those writes.
+        Another TRV's write counts the way ``reports_sibling_write`` matches
+        it, within the window of the finer of the two TRVs' steps.
     """
     reported = read_setpoint_celsius(
         self, state, TRV_SETPOINT_KEYS, "reports_written_setpoint()"
@@ -234,16 +424,19 @@ def reports_written_setpoint(
         trv.commanded_setpoint,
         trv.confirmed_setpoint,
         *trv.echo_setpoint_values(),
+        *trv.superseded_setpoint_values(self.clock.monotonic()),
+        trv.copied_setpoint,
     ]
     if state is not None and entity_id == dual_role_entity_id(self):
         known += cooling_writes_as_held(self, state)
     written = [value for value in known if value is not None]
-    if reported is None or not written:
+    if reported is None or not (written or sibling_setpoint_writes(self, entity_id)):
         return None
-    window = setpoint_echo_window(
-        normalize_step(trv.target_temp_step or self.bt_target_temperature_step)
-    )
-    return any(abs(reported - value) < window for value in written)
+    step = normalize_step(trv.target_temp_step or self.bt_target_temperature_step)
+    window = setpoint_echo_window(step)
+    return any(
+        abs(reported - value) < window for value in written
+    ) or reports_sibling_write(self, entity_id, reported, step)
 
 
 def _reports_only_own_writes(
@@ -333,9 +526,83 @@ def _adopt_reported_range(
         trv.min_temp,
         trv.max_temp,
     )
+    # A setpoint the device held in place of its old maximum says nothing
+    # about the one it publishes now, and the next write of it finds out.
+    if _ceiling != trv.max_temp:
+        trv.held_ceiling = None
     trv.min_temp = _floor
     trv.max_temp = _ceiling
     return True
+
+
+def hand_over_trv(self: BetterThermostat, entity_id: str, trv: Trv) -> bool:
+    """Settle a TRV's record for a release or a take-back that just happened.
+
+    A report still on its way to the handler was sent by whoever held the
+    TRV before, so the handover is counted and such a report is not read as
+    the TRV's. What the TRV was sent before is no repeat for the cycle that
+    takes it back, and a neighbour's setpoint it copied says nothing about a
+    turn after it.
+
+    A TRV that is no longer released is read from the state Home Assistant
+    holds. Home Assistant sets a state before it hands its report to the
+    listeners, so that state is at least as new as any report still on its
+    way. Its mode is cached as it reports it and its heating range is read as
+    a report's, so the next report reads as no change. Its setpoint was set
+    while the device was the user's and is kept as the TRV's copy: a report
+    that repeats it is no press, and the room's next control cycle writes the
+    room's setpoint over it. A state that says the device is gone says
+    nothing about what it holds, and a TRV still awaiting its initialisation
+    reads the device's state itself.
+
+    Returns
+    -------
+    bool
+        True when that read moved the TRV's heating range or the bounds it
+        is driven in.
+    """
+    trv.handovers += 1
+    trv.last_hvac_mode_sent = None
+    trv.mode_write_run_mode = None
+    trv.mode_write_run = 0
+    trv.copied_setpoint = None
+    if device_released(self, entity_id) or trv.awaiting_initialization:
+        return False
+    state = self.hass.states.get(entity_id)
+    if state is None or trv_report_is_unreadable(self, entity_id, state):
+        return False
+    adopt_reported_hvac_modes(trv, state.attributes.get("hvac_modes"))
+    trv.hvac_mode = state.state
+    trv.copied_setpoint = read_setpoint_celsius(
+        self, state, TRV_SETPOINT_KEYS, "hand_over_trv()"
+    )
+    heating_range_before = trv.heating_range
+    return (
+        _adopt_reported_range(self, entity_id, trv, state)
+        or trv.heating_range != heating_range_before
+    )
+
+
+def _crossed_handover(trv: Trv, handovers: int) -> bool:
+    """Return whether the TRV was released or taken back since ``handovers``."""
+    return trv.handovers != handovers
+
+
+def _report_of_held_state(
+    entity_id: str, state: State | None
+) -> Event[EventStateChangedData]:
+    """Build a report of the state Home Assistant holds that changes nothing.
+
+    It stands in for a report that crossed a release or a take-back: the
+    state it repeats is at least as new as that report, and the change that
+    report carried was made by whoever held the device before. A TRV whose
+    state is gone gives a report the handler reads nothing of.
+    """
+    return Event(
+        EVENT_STATE_CHANGED,
+        EventStateChangedData(entity_id=entity_id, old_state=state, new_state=state),
+        context=Context(),
+    )
 
 
 def _read_internal_temperature_later(
@@ -417,7 +684,9 @@ def _read_internal_temperature_later(
         )
         trv.current_temperature = _reading
         trv.last_internal_sensor_change = dt_util.now()
-        request_control_cycle(self)
+        # The reading is the one the state carries, so the cycle answers
+        # that state's report as it would have answered it on arrival.
+        request_control_cycle(self, origin=None if _state is None else _state.context)
 
     def _release_unstarted(_task: asyncio.Task[object]) -> None:
         if not started:
@@ -433,6 +702,94 @@ def _read_internal_temperature_later(
     task.add_done_callback(_release_unstarted)
 
 
+def _decode_offset_turn(
+    self: BetterThermostat, reported: float, commanded: float
+) -> float:
+    """Return the heating target a turn of a TRV driven with the target offset names.
+
+    The device holds the target plus the offset, so the offset comes off a
+    setpoint turned on it. The room's range and the cooling cap can hold
+    the shifted target short of the full offset, and a turn from there
+    decoded by the full offset can land on the far side of the target it
+    turned from: up from a target of 29 °C written as 30 °C with an offset
+    of +3 K decodes 30.5 °C as 27.5 °C. A turn that would so reverse is
+    taken as the same turn of the target, by the distance the knob moved
+    from what was written.
+
+    Parameters
+    ----------
+    self : BetterThermostat
+        The thermostat the TRV belongs to.
+    reported : float
+        The setpoint the TRV reports, in °C.
+    commanded : float
+        The setpoint last written to the TRV, in °C.
+
+    Returns
+    -------
+    float
+        The heating target the turn names, in °C, before the room's range
+        is applied.
+    """
+    target_offset = target_offset_of(self)
+    decoded = reported - target_offset
+    target = self.heat_target_temperature
+    if math.isclose(regulation_target(self) - target, target_offset, abs_tol=1e-9):
+        return decoded
+    turned = reported - commanded
+    if (turned > 0 and decoded < target) or (turned < 0 and decoded > target):
+        return target + turned
+    return decoded
+
+
+def _report_origin(self: BetterThermostat, context: Context) -> Context | None:
+    """Return the cause a device report speaks for, or None for the device.
+
+    A report under the context of one of BT's own writes that still moves
+    the target is no copy of that write: the device moved it, and the cause
+    of BT's write does not stand behind the move.
+    """
+    return None if is_own_context(self, context) else context
+
+
+def end_withdrawn_mode_on_cool_report(
+    self: BetterThermostat, entity_id: str, reported: State | None
+) -> None:
+    """Forget a withdrawn mode command once the device reports COOL after it.
+
+    A device carrying both roles that reports COOL while the cooling channel
+    owns it has taken that channel's command, which supersedes every heating
+    command still on the wire, so the mode it left is no longer one that
+    can land late: a report of it from now on is a press. The device's own
+    echo of that command says so as well, and no cycle follows it to say it
+    instead. A COOL report while the heating channel owns the device is the
+    mode a heating command is moving it out of, and that command can still
+    land late.
+
+    This holds for a report as it arrives and for the state Home Assistant
+    holds, which is the newest report. A report read later than it arrived
+    says nothing about a command withdrawn in between: the device had not
+    taken the command that replaced it when it reported.
+
+    Parameters
+    ----------
+    self : BetterThermostat
+        The thermostat the TRV belongs to.
+    entity_id : str
+        The reporting device.
+    reported : State | None
+        The report as it arrives, or the state Home Assistant holds.
+    """
+    trv = self.real_trvs.get(entity_id)
+    if (
+        trv is not None
+        and reported is not None
+        and reported.state == HVACMode.COOL
+        and cooling_owns_dual_role_device(self, entity_id)
+    ):
+        trv.withdrawn_hvac_mode = None
+
+
 async def trigger_trv_change(
     self: BetterThermostat,
     event: Event[EventStateChangedData],
@@ -440,6 +797,10 @@ async def trigger_trv_change(
     mode_settled: bool = False,
     request_cycle: bool = True,
     prior_hvac_mode: str | None = None,
+    earlier_turn: bool = False,
+    handovers: int | None = None,
+    held_state: bool = False,
+    report_context: Context | None = None,
 ) -> None:
     """Trigger a change in the trv state.
 
@@ -449,7 +810,24 @@ async def trigger_trv_change(
     control cycle for it, for a caller that decides that itself.
     ``prior_hvac_mode`` is the mode the device was cached in before the
     report, for a caller whose cache has moved since; without it the cache
-    is that mode.
+    is that mode. ``earlier_turn`` reads a turn a control cycle held off. It
+    was no copy when it arrived and the TRV's copy follows the reports after
+    it, so the two are not compared.
+
+    ``handovers`` is the TRV's handover count when the report arrived; without
+    it the count is read here. A report that crossed a release or a take-back
+    of the TRV was sent by a device someone else held, and nothing of it is
+    read: the state Home Assistant holds is read in its place, as a report
+    that changes nothing.
+
+    ``held_state`` reads such a stand-in. Its setpoint is no turn: a turn
+    made since the handover reaches the handler as a report of its own, and
+    one made before it was the user's. The setpoint is never adopted, so
+    what the TRV holds is read without becoming the room's target.
+
+    ``report_context`` is the context the device reported under, for a
+    caller that hands the report over under a context of its own; without it
+    the event's context is. A target the report moves is attributed to it.
     """
     if self.startup_running:
         return
@@ -479,6 +857,17 @@ async def trigger_trv_change(
             entity_id,
         )
         return
+    if handovers is None:
+        handovers = trv.handovers
+    elif _crossed_handover(trv, handovers):
+        return await _read_held_state_instead(
+            self, entity_id, trv, _org_trv_state, mode_settled, request_cycle
+        )
+    # A device seen holding the mode last sent to it has taken that write, so
+    # it leaving the mode again is a new divergence: the write that answers it
+    # is no repeat of a write the device did not take.
+    if new_state.state == trv.last_hvac_mode_sent:
+        trv.last_hvac_mode_sent = None
     # The offered mode list changes at runtime on devices whose
     # heating/cooling changeover is driven centrally, so every mode is judged
     # against the list reported with it rather than the startup snapshot: a
@@ -513,16 +902,48 @@ async def trigger_trv_change(
             self.bt_max_temp,
             self.heat_target_temperature,
         )
-        self._refresh_heating_range()
+        # A target the new range moves is the range's doing, and traces
+        # back to this report.
+        with change_cause(
+            self,
+            ChangeCause.RANGE,
+            origin=_report_origin(self, report_context or event.context),
+            entity_id=entity_id,
+        ):
+            self._refresh_heating_range()
         _range_changed = _range_changed or _room_before != (
             self.bt_min_temp,
             self.bt_max_temp,
             self.heat_target_temperature,
         )
-    if event.context == self.context and _reports_only_own_writes(
+    # The state Home Assistant holds is the device's newest report, so a
+    # COOL there follows any withdrawn mode on record.
+    end_withdrawn_mode_on_cool_report(self, entity_id, _org_trv_state)
+    if is_own_context(self, event.context) and _reports_only_own_writes(
         self, trv, entity_id, old_state, new_state
     ):
-        if _range_changed and request_cycle:
+        # A write the device first held one step lower can still arrive in
+        # full, and a device holding it holds its published maximum.
+        # A setpoint a confirmed write replaced, reported again, leaves the
+        # device away from the command, so the cycle writes the command back.
+        _holds_superseded = False
+        if not cooling_owns_dual_role_report(self, entity_id, _org_trv_state.state):
+            _echoed_setpoint = read_setpoint_celsius(
+                self, new_state, TRV_SETPOINT_KEYS, "trigger_trv_change()"
+            )
+            if _echoed_setpoint is not None:
+                trv.lift_setpoint_ceiling(_echoed_setpoint)
+                _holds_superseded = trv.holds_superseded_setpoint(
+                    _echoed_setpoint,
+                    setpoint_echo_window(
+                        normalize_step(
+                            trv.target_temp_step or self.bt_target_temperature_step
+                        )
+                    ),
+                    self.clock.monotonic(),
+                )
+        _note_copied_report(self, trv, entity_id, new_state)
+        if (_range_changed or _holds_superseded) and request_cycle:
             self.async_write_ha_state()
             request_control_cycle(self)
         return
@@ -545,7 +966,7 @@ async def trigger_trv_change(
         # Reachability/fail-soft state must re-evaluate now; otherwise it
         # stays stale until the next unrelated event.
         self.async_write_ha_state()
-        request_control_cycle(self)
+        request_control_cycle(self, origin=event.context)
         return
 
     advanced = trv.advanced
@@ -651,6 +1072,15 @@ async def trigger_trv_change(
             _main_change = False
             if trv.calibration is CalibrationOutput.LOCAL_BASED:
                 trv.last_calibration = await get_calibration_offset(self, entity_id)
+                if _crossed_handover(trv, handovers):
+                    return await _read_held_state_instead(
+                        self,
+                        entity_id,
+                        trv,
+                        self.hass.states.get(entity_id),
+                        mode_settled,
+                        request_cycle,
+                    )
 
         # Under SENSOR_FALLBACK the TRV readings are the room temperature,
         # so a new one is controlled on even when it confirms an offset write.
@@ -666,7 +1096,14 @@ async def trigger_trv_change(
         _read_internal_temperature_later(self, trv, entity_id, _time_diff)
 
     if self.ignore_states:
-        _hold_report(self, trv, old_state, new_state)
+        _hold_report(
+            self,
+            trv,
+            old_state,
+            new_state,
+            copied=_note_copied_report(self, trv, entity_id, new_state),
+            held_state=held_state,
+        )
         if _main_change or _range_changed:
             trv.temperature_moved_while_held = True
         return
@@ -713,7 +1150,7 @@ async def trigger_trv_change(
         trv.hvac_mode = _org_trv_state.state
         self.async_write_ha_state()
         if request_cycle and (_main_change or _range_changed):
-            request_control_cycle(self)
+            request_control_cycle(self, origin=event.context)
         return
 
     _was_off = (
@@ -754,7 +1191,14 @@ async def trigger_trv_change(
                 # The decoded mode is the room's intent, which the service
                 # paths store the same way; get_hvac_bt_mode() publishes it as
                 # HEAT_COOL in a room with a cooler.
-                self.bt_hvac_mode = room_mode_intent(HVACMode(mapped_state))
+                with change_cause(
+                    self,
+                    ChangeCause.TRV,
+                    origin=_report_origin(self, report_context or event.context),
+                    device_report=True,
+                    entity_id=entity_id,
+                ):
+                    self.bt_hvac_mode = room_mode_intent(HVACMode(mapped_state))
 
     if (
         child_lock
@@ -773,8 +1217,10 @@ async def trigger_trv_change(
         self, old_state, TRV_SETPOINT_KEYS, "trigger_trv_change()"
     )
     # Compare only against values BT itself wrote to this device: the last
-    # command, the setpoint the device last confirmed, and the writes since,
-    # which a device may still hold against a later write it did not take.
+    # command, the setpoint the device last confirmed, the writes since,
+    # which a device may still hold against a later write it did not take,
+    # and for a while after a confirmation the setpoints it replaced, which a
+    # device may still report from before it took the write.
     # The room target is not one of them: the device holds it rounded onto
     # its own grid, and a knob turned one step toward an off-grid target
     # lands closer to the target than a step.
@@ -787,11 +1233,14 @@ async def trigger_trv_change(
     # either channel wrote: the cooling channel's own write is no more a user
     # press than the heating channel's is.
     _cooling_owns = cooling_owns_dual_role_report(self, entity_id, _org_trv_state.state)
+    _is_no_off_device = advanced_flag(advanced, CONF_NO_OFF_SYSTEM_MODE)
+    target_offset = target_offset_of(self)
     if entity_id == dual_role_entity_id(self):
         _known_values = (
             trv.commanded_setpoint,
             trv.confirmed_setpoint,
             *trv.echo_setpoint_values(),
+            *trv.superseded_setpoint_values(self.clock.monotonic()),
             *cooling_writes_as_held(self, _org_trv_state),
         )
     else:
@@ -799,6 +1248,7 @@ async def trigger_trv_change(
             trv.commanded_setpoint,
             trv.confirmed_setpoint,
             *trv.echo_setpoint_values(),
+            *trv.superseded_setpoint_values(self.clock.monotonic()),
         )
     _setpoint = resolve_inbound_setpoint(
         self,
@@ -809,8 +1259,56 @@ async def trigger_trv_change(
         log_source="trigger_trv_change()",
         # A report the cooling channel owns is bounded by the cooling range.
         cooling=_cooling_owns,
+        echo_offset=(0.0 if _cooling_owns else target_offset),
     )
-    _is_no_off_device = advanced_flag(advanced, CONF_NO_OFF_SYSTEM_MODE)
+    # The echo comparison shifts the minimum by the offset and can land on a
+    # write; a no-off device's own minimum is only an echo of a write of that
+    # exact value.
+    if (
+        target_offset
+        and not _cooling_owns
+        and _setpoint is not None
+        and _setpoint.is_echo
+        and mode_settled
+        and _is_no_off_device
+        and not child_lock
+        and _setpoint.raw == trv.min_temp
+    ):
+        _setpoint = _setpoint._replace(
+            is_echo=any(
+                isinstance(known, (int, float))
+                and abs(_setpoint.raw - known) < setpoint_echo_window(_step)
+                for known in _known_values
+            )
+        )
+    # Only the reported value counts here: a turn beyond BT's range that the
+    # clamp brings onto a neighbour's write is still a turn.
+    if (
+        _setpoint is not None
+        and not earlier_turn
+        and not trv_report_is_unreadable(self, entity_id, new_state)
+        and _note_copied_setpoint(self, trv, entity_id, _setpoint.raw)
+        and not _setpoint.is_echo
+    ):
+        _setpoint = _setpoint._replace(is_echo=True)
+    if _setpoint is not None and not _cooling_owns:
+        trv.lift_setpoint_ceiling(_setpoint.raw)
+        # A device that took a write of its published maximum and holds one
+        # step less reports the write as it took it, not a press at the knob.
+        _written_maximum = trv.commanded_setpoint
+        if not _setpoint.is_echo and trv.learn_setpoint_ceiling(
+            _written_maximum, _setpoint.raw, _step
+        ):
+            _LOGGER.debug(
+                "better_thermostat %s: TRV %s holds %s for its published maximum "
+                "%s, writing at most %s from now on",
+                self.device_name,
+                entity_id,
+                _setpoint.raw,
+                _written_maximum,
+                trv.setpoint_ceiling,
+            )
+            _setpoint = _setpoint._replace(is_echo=True)
     # An AUTO the mode decoding ignores says nothing about the room, so the
     # setpoint it carries, typically the device's own schedule, is not adopted
     # either. A swapped device decodes AUTO as HEAT and never matches. The
@@ -846,7 +1344,7 @@ async def trigger_trv_change(
         _raw_heating_setpoint = _setpoint.raw
         _new_heating_setpoint = _setpoint.value
         _is_echo = _setpoint.is_echo
-        _accept_user_setpoint = accepts_user_setpoint(
+        _accept_user_setpoint = not held_state and accepts_user_setpoint(
             trv, is_echo=_is_echo, child_lock=child_lock, was_off=_was_off
         )
         if _was_off and trv.hvac_mode != HVACMode.OFF and not _is_echo:
@@ -858,90 +1356,127 @@ async def trigger_trv_change(
                 _raw_heating_setpoint, trv.confirmed_write_id
             )
         if _accept_user_setpoint:
-            if _setpoint.clamped:
+            _reported_display_target = (
+                _raw_heating_setpoint - target_offset
+                if _cooling_owns or trv.commanded_setpoint is None
+                else _decode_offset_turn(
+                    self, _raw_heating_setpoint, trv.commanded_setpoint
+                )
+            )
+            _bounded_heating_setpoint = (
+                self._bound_target_to_range(_reported_display_target)
+                if target_offset and not _cooling_owns
+                else _new_heating_setpoint
+            )
+            if (
+                _setpoint.clamped
+                if _cooling_owns or not target_offset
+                else _bounded_heating_setpoint != _reported_display_target
+            ):
                 _LOGGER.warning(
                     "better_thermostat %s: New TRV %s setpoint outside of range, overwriting it",
                     self.device_name,
                     entity_id,
                 )
-            if _cooling_owns:
-                # The device is running as the cooler, so a press on its own
-                # remote names a cooling setpoint. It is filed under the
-                # cooling channel with the same bound the cooler handler
-                # applies: the value is raised to clear the heating target
-                # rather than pulling that target down.
-                _adopted_cooling_setpoint = self._clamp_inbound_cool_target(
-                    _new_heating_setpoint
-                )
-                if _adopted_cooling_setpoint != _new_heating_setpoint:
-                    _LOGGER.info(
-                        "better_thermostat %s: TRV %s reported setpoint %.2f does "
-                        "not clear the heating target %.2f, keeping %.2f",
+            with change_cause(
+                self,
+                ChangeCause.COOLER if _cooling_owns else ChangeCause.TRV,
+                origin=_report_origin(self, report_context or event.context),
+                device_report=True,
+                entity_id=entity_id,
+            ):
+                if _cooling_owns:
+                    # The device is running as the cooler, so a press on its own
+                    # remote names a cooling setpoint. It is filed under the
+                    # cooling channel with the same bound the cooler handler
+                    # applies: the value is raised to clear the heating target
+                    # rather than pulling that target down.
+                    _adopted_cooling_setpoint = self._clamp_inbound_cool_target(
+                        _new_heating_setpoint
+                    )
+                    if _adopted_cooling_setpoint != _new_heating_setpoint:
+                        _LOGGER.info(
+                            "better_thermostat %s: TRV %s reported setpoint %.2f does "
+                            "not clear the heating target %.2f, keeping %.2f",
+                            self.device_name,
+                            entity_id,
+                            _new_heating_setpoint,
+                            self.heat_target_temperature,
+                            _adopted_cooling_setpoint,
+                        )
+                    _LOGGER.debug(
+                        "better_thermostat %s: TRV %s decoded cooling target changed "
+                        "from %s to %s",
                         self.device_name,
                         entity_id,
-                        _new_heating_setpoint,
-                        self.heat_target_temperature,
+                        self.cool_target_temperature,
                         _adopted_cooling_setpoint,
                     )
-                _LOGGER.debug(
-                    "better_thermostat %s: TRV %s decoded cooling target changed "
-                    "from %s to %s",
-                    self.device_name,
-                    entity_id,
-                    self.cool_target_temperature,
-                    _adopted_cooling_setpoint,
-                )
-                self.cool_target_temperature = _adopted_cooling_setpoint
-                # The turn takes the place of the cooling channel's last write
-                # as what the device holds, so the cycle compares the cooling
-                # target with the turn rather than with a write the device no
-                # longer holds. The turn was not sent, so it carries no send
-                # time for the resend throttle, and the device has not settled
-                # on any write since.
-                _cooler_sent = cooler_send_cache(self)
-                _cooler_sent["temperature"] = SentCommand(_raw_heating_setpoint, None)
-                _cooler_sent.pop("temperature_settled", None)
-                # Residual tie-break only, the counterpart of the one below.
-                self._enforce_heat_below_cool()
-            else:
-                # What the TRV reports speaks for the heating channel alone: a
-                # value that would cross the cooling target is lowered below
-                # it, so a knob turn on a radiator valve cannot move the
-                # cooler's target.
-                _adopted_heating_setpoint = self._clamp_inbound_heat_target(
-                    _new_heating_setpoint
-                )
-                if _adopted_heating_setpoint != _new_heating_setpoint:
-                    # A user turning the knob up step by step would collect one
-                    # warning per press, so yielding to the cooling target is an
-                    # INFO: the range clamp above and the ordering fallback below
-                    # own the WARNING level.
-                    _LOGGER.info(
-                        "better_thermostat %s: TRV %s reported setpoint %.2f does not "
-                        "clear the cooling target %.2f, keeping %.2f",
+                    _heating_target_before = self.heat_target_temperature
+                    self.cool_target_temperature = _adopted_cooling_setpoint
+                    # The turn takes the place of the cooling channel's last write
+                    # as what the device holds, so the cycle compares the cooling
+                    # target with the turn rather than with a write the device no
+                    # longer holds. The turn was not sent, so it carries no send
+                    # time for the resend throttle, and the device has not settled
+                    # on any write since.
+                    _cooler_sent = cooler_send_cache(self)
+                    _cooler_sent["temperature"] = SentCommand(
+                        _raw_heating_setpoint, None
+                    )
+                    _cooler_sent.pop("temperature_settled", None)
+                    trv.drop_superseded_setpoints()
+                    # Residual tie-break only, the counterpart of the one below.
+                    self._enforce_heat_below_cool()
+                    # A turn at the device is a manual target like one set through
+                    # the entity: it leaves a preset it does not match.
+                    self._record_manual_targets(
+                        heating=self.heat_target_temperature != _heating_target_before,
+                        cooling=True,
+                    )
+                else:
+                    # What the TRV reports speaks for the heating channel alone: a
+                    # value that would cross the cooling target is lowered below
+                    # it, so a knob turn on a radiator valve cannot move the
+                    # cooler's target.
+                    _adopted_heating_setpoint = self._clamp_inbound_heat_target(
+                        _bounded_heating_setpoint
+                    )
+                    if _adopted_heating_setpoint != _bounded_heating_setpoint:
+                        # A user turning the knob up step by step would collect one
+                        # warning per press, so yielding to the cooling target is an
+                        # INFO: the range clamp above and the ordering fallback below
+                        # own the WARNING level.
+                        _LOGGER.info(
+                            "better_thermostat %s: TRV %s reported setpoint %.2f does not "
+                            "clear the cooling target %.2f, keeping %.2f",
+                            self.device_name,
+                            entity_id,
+                            _raw_heating_setpoint,
+                            self.cool_target_temperature,
+                            _adopted_heating_setpoint,
+                        )
+                    _LOGGER.debug(
+                        "better_thermostat %s: TRV %s decoded TRV target temp changed from %s to %s",
                         self.device_name,
                         entity_id,
-                        _new_heating_setpoint,
-                        self.cool_target_temperature,
+                        self.heat_target_temperature,
                         _adopted_heating_setpoint,
                     )
-                _LOGGER.debug(
-                    "better_thermostat %s: TRV %s decoded TRV target temp changed from %s to %s",
-                    self.device_name,
-                    entity_id,
-                    self.heat_target_temperature,
-                    _adopted_heating_setpoint,
-                )
-                self.heat_target_temperature = _adopted_heating_setpoint
-                trv.remember_setpoint_adopted(_raw_heating_setpoint)
-                # The clamp leaves the cooling target alone, so this only settles
-                # the degenerate case where no heating value below the cooling
-                # target exists inside the range: at a cooling target within one
-                # step of bt_min_temp it lifts that target by one step, and a
-                # range the children narrowed above a target already in place is
-                # what moves it further — that move is what brings it back inside
-                # the range.
-                self._enforce_cool_above_heat()
+                    self.heat_target_temperature = _adopted_heating_setpoint
+                    trv.remember_setpoint_adopted(_raw_heating_setpoint)
+                    # The clamp leaves the cooling target alone, so this only settles
+                    # the degenerate case where no heating value below the cooling
+                    # target exists inside the range: at a cooling target within one
+                    # step of bt_min_temp it lifts that target by one step, and a
+                    # range the children narrowed above a target already in place is
+                    # what moves it further — that move is what brings it back inside
+                    # the range.
+                    self._enforce_cool_above_heat()
+                    # A turn at the device is a manual target like one set through
+                    # the entity: it leaves a preset it does not match, and in
+                    # PRESET_NONE it is recorded as the manual temperature.
+                    self._record_manual_targets(heating=True, cooling=False)
 
             _main_change = True
         elif (
@@ -985,6 +1520,16 @@ async def trigger_trv_change(
                 trv.echo_setpoint_values(),
                 _step,
             )
+            # A setpoint the device held before a confirmed write, reported
+            # again, leaves the device away from the command: the cycle
+            # requested for it writes the command back as soon as the
+            # channel's write budget allows.
+            if _is_echo and trv.holds_superseded_setpoint(
+                _raw_heating_setpoint,
+                setpoint_echo_window(_step),
+                self.clock.monotonic(),
+            ):
+                _main_change = True
 
         if _is_no_off_device and _accept_user_setpoint:
             # The setpoint of a device without an off mode carries the room's
@@ -997,42 +1542,82 @@ async def trigger_trv_change(
             # all the same; the contact keeps the heating suppressed until it
             # closes.
             _room_before = (self.bt_hvac_mode, self.cool_target_temperature)
-            if setpoint_at_minimum(
-                _raw_heating_setpoint,
-                trv.min_temp,
-                step=trv.target_temp_step,
-                whole_degrees=published_in_whole_fahrenheit(
-                    new_state, self.hass.config.units.temperature_unit
-                ),
+            with change_cause(
+                self,
+                ChangeCause.TRV,
+                origin=_report_origin(self, report_context or event.context),
+                device_report=True,
+                entity_id=entity_id,
             ):
-                # Only when the whole group agrees, so a single no_off valve
-                # dropping to min_temp cannot switch the room off.
-                if group_all_members_off(self):
-                    if self.bt_hvac_mode != HVACMode.OFF:
-                        _LOGGER.debug(
-                            "better_thermostat %s: TRV %s reported min_temp %s on a "
-                            "no_off_system_mode device -> interpreting as heating OFF",
-                            self.device_name,
-                            entity_id,
-                            _new_heating_setpoint,
+                if setpoint_at_minimum(
+                    _raw_heating_setpoint,
+                    trv.min_temp,
+                    step=trv.target_temp_step,
+                    whole_degrees=published_in_whole_fahrenheit(
+                        new_state, self.hass.config.units.temperature_unit
+                    ),
+                ):
+                    # Only when the whole group agrees, so a single no_off valve
+                    # dropping to min_temp cannot switch the room off.
+                    if group_all_members_off(self):
+                        # A room already off for another reason, such as the
+                        # user switching it off, stays off for that reason.
+                        _off_from_reported_minimum = (
+                            self.off_from_reported_minimum
+                            if self.bt_hvac_mode == HVACMode.OFF
+                            else _raw_heating_setpoint
                         )
-                    self.bt_hvac_mode = HVACMode.OFF
-            else:
-                self.bt_hvac_mode = HVACMode.HEAT
-                # Leaving OFF is what puts a group with a cooler into HEAT_COOL,
-                # so this is the first moment the ordering of the two targets is
-                # checked at all: a setpoint adopted while the group was still
-                # off has not passed that check yet.
-                self._enforce_cool_above_heat()
+                        if self.bt_hvac_mode != HVACMode.OFF:
+                            _LOGGER.debug(
+                                "better_thermostat %s: TRV %s reported min_temp %s on a "
+                                "no_off_system_mode device -> interpreting as heating OFF",
+                                self.device_name,
+                                entity_id,
+                                _new_heating_setpoint,
+                            )
+                        self.bt_hvac_mode = HVACMode.OFF
+                        self.off_from_reported_minimum = _off_from_reported_minimum
+                else:
+                    self.bt_hvac_mode = HVACMode.HEAT
+                    # Leaving OFF is what puts a group with a cooler into HEAT_COOL,
+                    # so this is the first moment the ordering of the two targets is
+                    # checked at all: a setpoint adopted while the group was still
+                    # off has not passed that check yet.
+                    self._enforce_cool_above_heat()
             if (self.bt_hvac_mode, self.cool_target_temperature) != _room_before:
                 _main_change = True
 
     if (_main_change is True or _range_changed) and request_cycle:
         self.async_write_ha_state()
-        return request_control_cycle(self)
+        return request_control_cycle(self, origin=event.context)
 
     self.async_write_ha_state()
     return
+
+
+async def _read_held_state_instead(
+    self: BetterThermostat,
+    entity_id: str,
+    trv: Trv,
+    state: State | None,
+    mode_settled: bool,
+    request_cycle: bool,
+) -> None:
+    """Read the state Home Assistant holds in place of a report that crossed a handover."""
+    _LOGGER.debug(
+        "better_thermostat %s: TRV %s was released or taken back while its "
+        "report was on its way; reading its current state instead",
+        self.device_name,
+        entity_id,
+    )
+    await trigger_trv_change(
+        self,
+        _report_of_held_state(entity_id, state),
+        mode_settled=mode_settled,
+        request_cycle=request_cycle,
+        handovers=trv.handovers,
+        held_state=True,
+    )
 
 
 def convert_inbound_states(
@@ -1082,18 +1667,18 @@ def convert_outbound_states(
         if defers_to_bound_sensor(self.hass, entity_id):
             # The TRV controls the room on the sensor bound to it, so any
             # calibration would work against its own control.
-            _new_heating_setpoint = self.heat_target_temperature
+            _new_heating_setpoint = regulation_target(self)
 
         elif _calibration_output == CalibrationOutput.LOCAL_BASED:
             _new_local_calibration = calculate_calibration_local(self, entity_id)
-            _new_heating_setpoint = self.heat_target_temperature
+            _new_heating_setpoint = regulation_target(self)
 
         elif _calibration_output in (
             CalibrationOutput.TARGET_TEMP_BASED,
             CalibrationOutput.DIRECT_VALVE_BASED,
         ):
             if _calibration_mode == CalibrationMode.NO_CALIBRATION:
-                _new_heating_setpoint = self.heat_target_temperature
+                _new_heating_setpoint = regulation_target(self)
             else:
                 _new_heating_setpoint = calculate_calibration_setpoint(self, entity_id)
             _new_local_calibration = None
@@ -1107,7 +1692,7 @@ def convert_outbound_states(
                 self.device_name,
                 advanced.get(CONF_CALIBRATION),
             )
-            _new_heating_setpoint = self.heat_target_temperature
+            _new_heating_setpoint = regulation_target(self)
             _new_local_calibration = None
 
         # System mode handling - applies to ALL calibration modes including fallback

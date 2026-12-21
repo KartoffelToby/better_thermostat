@@ -58,6 +58,9 @@ class ValveChannel(StrEnum):
     NONE = "none"
     NUMBER_ENTITY = "number_entity"
     MODEL_QUIRK = "model_quirk"
+    DEGREE_PAIR = "degree_pair"
+    """The Sonoff TRVZB's opening and closing degree numbers, which its
+    model quirk writes together."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -84,6 +87,8 @@ class DeviceProfile:
     it needs ``has_device_registry_entry`` to be readable at all.
     ``model_id`` is the model id the entry reports beside it, which Zigbee2MQTT
     fills with the model string and which takes precedence over ``model``.
+    ``sw_version`` is the firmware the entry reports, and ``None`` is a device
+    that reports none. A quirk that depends on the firmware reads it there.
 
     ``system_unit`` is the unit system of the Home Assistant instance, and
     ``None`` puts the instance on the device's own unit. A device on a system
@@ -121,6 +126,18 @@ class DeviceProfile:
     and unique id Home Assistant's Shelly integration gives it, with no value
     until one is written.
 
+    ``danfoss_ally_external_sensor`` puts the number a Danfoss Ally regulates
+    on when it is given the room temperature onto the device, as ZHA registers
+    it: an entity id after its translation key ``external_temperature_sensor``,
+    a unique id that ends with the attribute name
+    ``external_measured_room_sensor``, Celsius from -80 to 35 with no device
+    class, and -80 standing for no value until one is written.
+
+    ``copies_setpoint_of`` is the entity id of another head in the same group
+    whose setpoint this one takes on each time that head's setpoint changes,
+    the way Tado holds the TRVs of one Tado room on one setpoint. ``None``
+    holds only what is written to this head.
+
     ``off_target_temperature`` is the setpoint the device publishes while it
     is off, in place of the one it holds: a Tado unit shows its 5 °C minimum
     there. ``None`` publishes the held setpoint in every mode.
@@ -147,6 +164,7 @@ class DeviceProfile:
     has_device_registry_entry: bool
     model: str | None = None
     model_id: str | None = None
+    sw_version: str | None = None
     entity_id: str = TRV_ID
     entity_name: str = "fake trv"
     hvac_modes: tuple[HVACMode, ...] = (HVACMode.HEAT, HVACMode.OFF)
@@ -179,6 +197,8 @@ class DeviceProfile:
     setpoint_ceiling: float | None = None
     valve_unique_id: str | None = None
     blu_trv_external_temperature: bool = False
+    danfoss_ally_external_sensor: bool = False
+    copies_setpoint_of: str | None = None
     rejects_hvac_mode_writes: bool = False
 
 
@@ -240,9 +260,19 @@ def blu_trv_external_temperature_id(profile: DeviceProfile) -> str:
     return f"number.{profile.entity_id.split('.', 1)[1]}_external_temperature"
 
 
+def danfoss_ally_external_sensor_id(profile: DeviceProfile) -> str:
+    """Return the entity id of the Danfoss Ally external sensor input on this device."""
+    return f"number.{profile.entity_id.split('.', 1)[1]}_external_temperature_sensor"
+
+
 def valve_number_id(profile: DeviceProfile) -> str:
     """Return the entity id of the valve number on this device."""
     return f"number.{profile.entity_id.split('.', 1)[1]}_valve_position"
+
+
+def valve_degree_id(profile: DeviceProfile, degree: str) -> str:
+    """Return the entity id of the ``valve_<degree>_degree`` number on this device."""
+    return f"number.{profile.entity_id.split('.', 1)[1]}_valve_{degree}_degree"
 
 
 def sensor_selector_id(profile: DeviceProfile) -> str:
@@ -495,6 +525,26 @@ Its offset number takes the -12.7 to 12.7 °C Matter allows, while the head
 applies only -5.0 to 5.0 °C; the model's quirk declares that narrower range.
 """
 
+MATTER_FIRMWARE_OFFSET_TRV = DeviceProfile(
+    name="matter_firmware_offset_trv",
+    integration="matter",
+    calibration="local_calibration_based",
+    has_device_registry_entry=True,
+    model="20480",
+    sw_version="1.1.12",
+    current_temperature=19.0,
+    offset_channel=OffsetChannel.NUMBER_ENTITY,
+    offset_translation_key="temperature_offset",
+    offset_device_class=NumberDeviceClass.TEMPERATURE_DELTA,
+    offset_unit=UnitOfTemperature.CELSIUS,
+    offset_range=(-12.7, 12.7, 0.1),
+)
+"""An IKEA LILJEBAGGE under Matter on the first firmware that applies its offset.
+
+Firmware 1.1.6 takes the offset and ignores it, 1.1.12 applies it from -2.5 to
+2.5 °C. The model's quirk reads the firmware off the device registry entry.
+"""
+
 TADO_OFFSET_TRV = DeviceProfile(
     name="tado_offset_trv",
     integration="tado",
@@ -597,6 +647,23 @@ valve channel comes from the quirk alone. The device registry model is the whole
 makes it this device: it is what selects the quirk.
 """
 
+ZHA_TRVZB_VALVE_DEGREES = DeviceProfile(
+    name="zha_trvzb_valve_degrees",
+    integration="zha",
+    calibration="direct_valve_based",
+    calibration_mode="heating_power_calibration",
+    has_device_registry_entry=True,
+    model="TRVZB",
+    current_temperature=19.0,
+    valve_channel=ValveChannel.DEGREE_PAIR,
+)
+"""A Sonoff TRVZB under ZHA driven by its valve opening and closing degree.
+
+The opening degree holds the valve while the TRV's own controller heats, the
+closing degree while it idles. Only the TRVZB quirk writes them, the closing
+degree as the complement of the opening.
+"""
+
 EXTERNAL_INPUT_TRVZB = DeviceProfile(
     name="external_input_trvzb",
     integration="mqtt",
@@ -612,6 +679,23 @@ EXTERNAL_INPUT_TRVZB = DeviceProfile(
 The device carries an external temperature input and the selector that
 points its control loop at that input instead of its own sensor. The model
 selects the TRVZB quirk, which is what writes the input and the selector.
+"""
+
+ZHA_DANFOSS_ALLY_TRV = DeviceProfile(
+    name="zha_danfoss_ally_trv",
+    integration="zha",
+    calibration="target_temp_based",
+    calibration_mode="no_calibration",
+    has_device_registry_entry=True,
+    model="eTRV0103",
+    current_temperature=19.0,
+    danfoss_ally_external_sensor=True,
+)
+"""A Danfoss Ally under ZHA that regulates on the room temperature BT writes.
+
+ZHA names the device ``eTRV0103``, which selects the Danfoss Ally quirk.
+Better Thermostat passes its target through unchanged and keeps the
+device's external sensor input on the room temperature.
 """
 
 RANGE_ONLY_HEAT_TRV = DeviceProfile(
@@ -751,6 +835,42 @@ Neither profile configures a setpoint step, because a configured step is
 entry-wide and would flatten the very axis this scenario exists for.
 """
 
+SHARED_SETPOINT_LEADER = DeviceProfile(
+    name="shared_setpoint_leader",
+    integration="generic_thermostat",
+    calibration="target_temp_based",
+    has_device_registry_entry=False,
+    entity_id="climate.shared_setpoint_leader_trv",
+    entity_name="shared setpoint leader trv",
+)
+"""The head of a Tado room whose setpoint the room's other head copies."""
+
+SHARED_SETPOINT_FOLLOWER = DeviceProfile(
+    name="shared_setpoint_follower",
+    integration="generic_thermostat",
+    calibration="target_temp_based",
+    has_device_registry_entry=False,
+    entity_id="climate.shared_setpoint_follower_trv",
+    entity_name="shared setpoint follower trv",
+    copies_setpoint_of="climate.shared_setpoint_leader_trv",
+)
+"""The head of a Tado room that takes on the other head's setpoint.
+
+It holds a setpoint written to it until the leader's setpoint changes. Where
+the two heads read alike the copy changes nothing; a head that reads warmer
+is written a setpoint of its own, which the copy then replaces.
+"""
+
+SHARED_SETPOINT_GROUP = GroupScenario(
+    name="shared_setpoint_group",
+    profiles=(SHARED_SETPOINT_FOLLOWER, SHARED_SETPOINT_LEADER),
+)
+"""Two heads that the system they belong to keeps on one setpoint.
+
+The follower is listed first, so Better Thermostat writes it before the
+leader, and the leader's write then reaches the follower as well.
+"""
+
 VALVE_GROUP_WARM = DeviceProfile(
     name="valve_group_warm",
     integration="mqtt",
@@ -826,11 +946,13 @@ SINGLE_ROLE_PROFILES = (
     ZWAVE_CAPPED_TRV,
     ZWAVE_SPIRIT_OFFSET_TRV,
     MATTER_NARROW_OFFSET_TRV,
+    MATTER_FIRMWARE_OFFSET_TRV,
     TADO_OFFSET_TRV,
     VALVE_TRV,
     BOSCH_BTH_RA_VALVE_TRV,
     SHELLY_BLU_VALVE_TRV,
     SHELLY_BLU_THERMOSTAT_TRV,
+    ZHA_DANFOSS_ALLY_TRV,
     RANGE_ONLY_HEAT_TRV,
 )
 """Every profile a test can drive as the single controlled device."""
@@ -838,7 +960,7 @@ SINGLE_ROLE_PROFILES = (
 ROLE_SCENARIOS = (HEAT_ONLY, SEPARATE_COOLER, RANGED_COOLER, DUAL_ROLE)
 """Every wiring of a room a test can drive."""
 
-GROUP_SCENARIOS = (GROUP_OF_THREE, MIXED_GRID_GROUP, VALVE_GROUP)
+GROUP_SCENARIOS = (GROUP_OF_THREE, MIXED_GRID_GROUP, VALVE_GROUP, SHARED_SETPOINT_GROUP)
 """Every group of heads a test can drive as one room."""
 
 SHAPES_FROM_REPORTS: dict[str, DeviceProfile | RoleScenario | GroupScenario] = {
@@ -849,11 +971,17 @@ SHAPES_FROM_REPORTS: dict[str, DeviceProfile | RoleScenario | GroupScenario] = {
     "a BLU TRV that regulates on the room temperature it is given": (
         SHELLY_BLU_THERMOSTAT_TRV
     ),
+    "a Danfoss Ally under ZHA that regulates on the room temperature it is given": (
+        ZHA_DANFOSS_ALLY_TRV
+    ),
     "a head that offers no heating mode at all": AUTO_COOL_AC,
     "a head whose calibration is a number entity on its device": MQTT_OFFSET_TRV,
     "one entity wired as thermostat and as cooler": DUAL_ROLE,
     "a thermostat entity with no device registry entry": GENERIC_HEAT_TRV,
     "a room with several heads that can disagree": GROUP_OF_THREE,
+    "a room whose heads the system they belong to keeps on one setpoint": (
+        SHARED_SETPOINT_GROUP
+    ),
     "a head that resets its setpoint whenever it is told a mode": TUYA_OFFSET_TRV,
     "a head that holds no setpoint as high as the maximum it publishes": (
         ZWAVE_CAPPED_TRV
@@ -863,6 +991,9 @@ SHAPES_FROM_REPORTS: dict[str, DeviceProfile | RoleScenario | GroupScenario] = {
     ),
     "a head that applies less of its offset than its number entity takes": (
         MATTER_NARROW_OFFSET_TRV
+    ),
+    "a head that applies its offset only from a later firmware on": (
+        MATTER_FIRMWARE_OFFSET_TRV
     ),
 }
 """The device shapes users have reported a bug against, by what they are.

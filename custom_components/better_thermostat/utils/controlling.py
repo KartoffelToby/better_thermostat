@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Coroutine, Iterable, Sequence
+from collections.abc import Callable, Coroutine, Iterable, Sequence
+import contextlib
 from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import Enum
@@ -12,8 +13,10 @@ import math
 from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
 
 from homeassistant.components.climate.const import (
+    ATTR_HVAC_ACTION,
     ATTR_MAX_TEMP,
     ATTR_MIN_TEMP,
+    HVACAction,
     HVACMode,
 )
 from homeassistant.const import (
@@ -33,16 +36,19 @@ from homeassistant.core import (
 from homeassistant.helpers.event import async_call_later
 from homeassistant.util.unit_conversion import TemperatureConverter
 
+from custom_components.better_thermostat.adapters import ramses_cc
 from custom_components.better_thermostat.adapters.base import published_reading
 from custom_components.better_thermostat.adapters.delegate import (
+    VALVE_WRITE_PATHS,
+    WritePath,
     calibration_entity_disabled,
     get_calibration_offset,
     set_calibration_offset,
-    set_hvac_mode,
     set_temperature,
     set_valve,
     setpoint_on_device_grid,
     valve_channel_available,
+    write_hvac_mode,
 )
 from custom_components.better_thermostat.adapters.valve_entity import (
     ValveEntityRange,
@@ -51,8 +57,16 @@ from custom_components.better_thermostat.adapters.valve_entity import (
 )
 from custom_components.better_thermostat.calibration import effective_room_temperature
 from custom_components.better_thermostat.core.decide import decide, is_boost_heating
-from custom_components.better_thermostat.core.desired import DesiredState, TrvDesired
+from custom_components.better_thermostat.core.desired import (
+    DesiredState,
+    Suppression,
+    TrvDesired,
+)
 from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
+from custom_components.better_thermostat.core.fsm.maintenance import (
+    MAX_RUN_S,
+    MaintenanceRunning,
+)
 from custom_components.better_thermostat.core.safety import (
     clamp as safety_clamp,
     resolve_offset_bounds,
@@ -62,7 +76,10 @@ from custom_components.better_thermostat.core.watchdog import (
     WATCHDOG_MAX_AGE_S,
     control_loop_stalled,
 )
-from custom_components.better_thermostat.entity import announce_learned_state
+from custom_components.better_thermostat.entity import (
+    announce_cycle_done,
+    announce_learned_state,
+)
 from custom_components.better_thermostat.events.cooler import cooling_writes_as_held
 from custom_components.better_thermostat.events.trv import (
     convert_outbound_states,
@@ -71,9 +88,7 @@ from custom_components.better_thermostat.events.trv import (
 )
 from custom_components.better_thermostat.model_fixes.model_quirks import (
     offset_from_device,
-    override_set_hvac_mode,
     override_set_temperature,
-    quirk_ignores_calibration_offset,
     trv_report_is_unreadable,
     trv_state_unknown_as_available,
     valve_readings,
@@ -85,6 +100,12 @@ from custom_components.better_thermostat.model_fixes.types import (
 from custom_components.better_thermostat.trv import BudgetRetry, WithdrawnHvacMode
 from custom_components.better_thermostat.utils.advanced_flags import advanced_flag
 from custom_components.better_thermostat.utils.calibration.pid import resolve_unique_id
+from custom_components.better_thermostat.utils.clock import (
+    HaDeadline,
+    wait_for_change,
+    wait_for_ha_timer,
+)
+from custom_components.better_thermostat.utils.command_context import newer_cause
 from custom_components.better_thermostat.utils.const import (
     CONF_CHILD_LOCK,
     CONF_HOMEMATICIP,
@@ -122,6 +143,7 @@ from custom_components.better_thermostat.utils.helpers import (
     on_cooler_grid,
     read_bound_celsius,
     read_setpoint_celsius,
+    regulation_target,
     setpoint_echo_window,
     settle_cooler_reading,
     state_is_assumed,
@@ -129,6 +151,7 @@ from custom_components.better_thermostat.utils.helpers import (
     state_temperature_unit,
     supports_single_target_temperature,
     supports_temperature_range,
+    target_offset_of,
 )
 from custom_components.better_thermostat.utils.hvac_action import (
     COOLER_MODE_HYSTERESIS_K,
@@ -161,6 +184,14 @@ _LOGGER = logging.getLogger(__name__)
 # TRVs are battery- and radio-constrained; bursts of writes are a real
 # failure cause. Safety-relevant writes (frost floor, OFF) bypass this.
 MIN_WRITE_INTERVAL_S = 30.0
+
+# How far short of its interval a write may come and still find its budget
+# open. A cycle scheduled for the end of the interval measures the interval
+# as a difference of two clock readings, which rounding can leave a few
+# 1e-14 s short; a millisecond is far above that and far below any spacing
+# the budget keeps.
+WRITE_BUDGET_TOLERANCE_S = 0.001
+
 # A HomematicIP head shares its access point's 1 % radio duty cycle (36 s of
 # airtime an hour) with every other HomematicIP device in the home, so it is
 # written at most once per ten minutes per channel, the interval its own
@@ -248,6 +279,25 @@ FAILED_CYCLE_WARNING_INTERVAL_S = 3600.0
 # window instead of being taken as a change made at the device.
 TRV_STATE_SETTLE_S = 3.0
 
+# Pause a write watchdog waits after an optimistic match before confirming it.
+# Strictly longer than TRV_STATE_SETTLE_S so a delayed packet carrying the
+# replaced value during the settle pause cannot replay against a cleared record.
+WRITE_CONFIRM_SETTLE_SECONDS = 4.0
+
+# How long after a write is confirmed a report of the setpoint the device held
+# before it still counts as the device repeating that setpoint rather than as a
+# press. Tuya heads under ZHA show a written setpoint at once, so the settle
+# pause confirms the write, and then report the setpoint they held before the
+# write once more up to about 16 s after it went out. 30 s covers that with
+# margin and stays short enough that a deliberate turn back to the previous
+# setpoint half a minute later is a press again.
+SUPERSEDED_SETPOINT_ECHO_SECONDS = 30.0
+
+# Pause after a calibration watchdog ends, before it reopens the offset
+# write gate, so the device's reports of the offset just confirmed land
+# before the next offset write may go out.
+CALIBRATION_CONFIRM_SETTLE_SECONDS = 2.0
+
 # How long a write channel waits for the device to confirm a command
 # before its watchdog releases the in-flight flag and assumes the command
 # applied. Shared by the mode, setpoint and calibration watchdogs, so a
@@ -281,11 +331,135 @@ SETPOINT_RETRY_BACKOFF_MAX_RUN = 1 + math.ceil(
 # than a sleeping device takes to wake and answer.
 SETPOINT_UNAPPLIED_WRITES_LIMIT = 6
 
+# A valve write the device refused is attempted again, and each further
+# attempt of the run waits this factor longer than the one before, starting
+# at the normal write interval. A refusing battery head woken for every
+# attempt congests its radio network. The close of an OFF or of an open
+# window or door is repeated at the normal write interval instead, and a
+# write after a user change since the last attempt waits only for the
+# write budget.
+VALVE_REFUSAL_BACKOFF_FACTOR = 2.0
+# Ceiling of that wait, the period of the five-minute recompute tick that
+# re-derives the valve position anyway. A device that starts taking writes
+# again is picked up within one tick.
+VALVE_REFUSAL_BACKOFF_MAX_S = 300.0
+# Longest run the backoff tells apart; past it the wait is pinned at the
+# ceiling, and the exponent stays finite on a device that refuses for weeks.
+VALVE_REFUSAL_BACKOFF_MAX_RUN = 1 + math.ceil(
+    math.log(
+        VALVE_REFUSAL_BACKOFF_MAX_S / MIN_WRITE_INTERVAL_S, VALVE_REFUSAL_BACKOFF_FACTOR
+    )
+)
 
-def _user_changed_since_setpoint_write(self: BetterThermostat, trv: Trv) -> bool:
-    """Whether the user changed the room's target or mode since the last setpoint write."""
+# A mode written again in a run of writes of the same mode waits this factor
+# longer with each further write, starting at the normal write interval and
+# ending at the mode channel's own interval. A device that keeps leaving the
+# mode it is sent, or keeps reporting the mode it held before, is then not
+# written on each of its reports. A write more than twice the channel's
+# interval after the one before starts a new run.
+MODE_REPEAT_BACKOFF_FACTOR = 2.0
+# Longest run the backoff tells apart; past it the wait is pinned at the
+# channel's interval anyway.
+MODE_REPEAT_BACKOFF_MAX_RUN = 1 + math.ceil(
+    math.log(
+        HOMEMATICIP_MIN_WRITE_INTERVAL_S / MIN_WRITE_INTERVAL_S,
+        MODE_REPEAT_BACKOFF_FACTOR,
+    )
+)
+
+
+def _mode_write_wait_remaining(
+    self: BetterThermostat, trv: Trv, mode: str, *, suppressed: bool
+) -> float:
+    """Seconds until ``mode`` may be written to this TRV; zero when it may now.
+
+    A mode other than the one last written goes out at once, and so does the
+    first write after the device was seen holding the mode and left it again,
+    on a HomematicIP head for a ``suppressed`` OFF only (see
+    :func:`_mode_write_repeats`).
+    Writing again a mode the device has not been seen taking waits for the
+    mode channel's interval. ``suppressed`` marks the OFF of an open window,
+    door or no call for heat that keeps the normal pace (see
+    :func:`_suppression_off_keeps_normal_pace`): it waits the normal write
+    interval on a HomematicIP head too, so the head does not heat into the
+    open window for its whole interval. Each further write of a run waits
+    longer than the one before, up to the channel's interval.
+    """
+    last_write = trv.last_write_monotonic.get("mode")
+    if last_write is None or mode != trv.mode_write_run_mode:
+        return 0.0
+    run = min(trv.mode_write_run, MODE_REPEAT_BACKOFF_MAX_RUN)
+    repeats = (
+        mode == trv.last_hvac_mode_sent
+        if suppressed
+        else _mode_write_repeats(trv, mode)
+    )
+    if not repeats and run <= 1:
+        return 0.0
+    interval = _write_interval_seconds(self, trv, "mode")
+    wait = interval
+    if suppressed:
+        wait = min(
+            MIN_WRITE_INTERVAL_S * MODE_REPEAT_BACKOFF_FACTOR ** (run - 1),
+            max(interval, MIN_WRITE_INTERVAL_S),
+        )
+    return max(wait - (self.clock.monotonic() - last_write), 0.0)
+
+
+def _count_mode_write(self: BetterThermostat, trv: Trv, mode: str) -> None:
+    """Count a write of ``mode`` into the TRV's run of writes of one mode.
+
+    Read before the write stamps the mode channel: the run goes on while
+    the write before carried the same mode and lies less than twice the
+    channel's interval back.
+    """
+    last_write = trv.last_write_monotonic.get("mode")
+    if (
+        mode == trv.mode_write_run_mode
+        and last_write is not None
+        and self.clock.monotonic() - last_write
+        < 2 * _write_interval_seconds(self, trv, "mode")
+    ):
+        trv.mode_write_run = min(trv.mode_write_run + 1, MODE_REPEAT_BACKOFF_MAX_RUN)
+        return
+    trv.mode_write_run_mode = mode
+    trv.mode_write_run = 1
+
+
+def _valve_refusal_wait_remaining(
+    self: BetterThermostat, trv: Trv, *, safety_close: bool
+) -> float:
+    """Seconds until a TRV that refused its last valve write is written again.
+
+    Zero when the last valve write went through, when the user changed the
+    room's target or mode since that attempt, or when the run's wait has
+    already passed. ``safety_close`` marks the close of an OFF or of an open
+    window or door, which waits only the normal write interval.
+    """
+    run = min(trv.refused_valve_writes, VALVE_REFUSAL_BACKOFF_MAX_RUN)
+    last_attempt = trv.last_write_monotonic.get("valve")
+    if run == 0 or last_attempt is None:
+        return 0.0
     user_change = self.last_user_change_monotonic
-    last_write = trv.last_write_monotonic.get("setpoint")
+    if user_change is not None and user_change > last_attempt:
+        return 0.0
+    wait = (
+        MIN_WRITE_INTERVAL_S
+        if safety_close
+        else min(
+            MIN_WRITE_INTERVAL_S * VALVE_REFUSAL_BACKOFF_FACTOR ** (run - 1),
+            VALVE_REFUSAL_BACKOFF_MAX_S,
+        )
+    )
+    return max(wait - (self.clock.monotonic() - last_attempt), 0.0)
+
+
+def _user_changed_since_write(
+    self: BetterThermostat, trv: Trv, channel: WriteChannel
+) -> bool:
+    """Whether the user changed the room's target or mode since the last write on ``channel``."""
+    user_change = self.last_user_change_monotonic
+    last_write = trv.last_write_monotonic.get(channel)
     return user_change is not None and (last_write is None or last_write < user_change)
 
 
@@ -294,8 +468,8 @@ def _write_interval_seconds(
 ) -> float:
     """Minimum spacing between non-safety writes to this TRV on ``channel``.
 
-    The first setpoint write after the user changed the room's target or
-    mode goes out at the normal pace on a HomematicIP head too: the user
+    The first setpoint or mode write after the user changed the room's
+    target or mode goes out at the normal pace on a HomematicIP head too: the user
     expects the head to follow within the normal interval, and a flurry of
     changes still coalesces on it. That write consumes the exemption.
 
@@ -306,12 +480,16 @@ def _write_interval_seconds(
     """
     homematicip = advanced_flag(trv.advanced, CONF_HOMEMATICIP)
     interval = HOMEMATICIP_MIN_WRITE_INTERVAL_S if homematicip else MIN_WRITE_INTERVAL_S
+    if channel == "mode":
+        if homematicip and _user_changed_since_write(self, trv, channel):
+            return MIN_WRITE_INTERVAL_S
+        return interval
     if channel != "setpoint":
         return interval
     run = min(trv.unapplied_setpoint_writes, SETPOINT_RETRY_BACKOFF_MAX_RUN)
     if run <= 1 and not homematicip:
         return interval
-    if _user_changed_since_setpoint_write(self, trv):
+    if _user_changed_since_write(self, trv, channel):
         return MIN_WRITE_INTERVAL_S
     if run <= 1:
         return interval
@@ -319,11 +497,58 @@ def _write_interval_seconds(
     return max(interval, min(backoff, SETPOINT_RETRY_BACKOFF_MAX_S))
 
 
+def _mode_write_repeats(trv: Trv, mode: str) -> bool:
+    """Whether writing ``mode`` to ``trv`` repeats a mode write, which waits for the budget.
+
+    A mode the device has not been seen taking yet is a repeat. On a
+    HomematicIP head the mode Better Thermostat last commanded is one as
+    well after the device took it and left it again: every mode write
+    costs airtime on the access point's duty cycle, and a head that keeps
+    leaving the mode would otherwise be written on every report (#2968).
+    """
+    if mode == trv.last_hvac_mode_sent:
+        return True
+    return mode == trv.last_hvac_mode and advanced_flag(trv.advanced, CONF_HOMEMATICIP)
+
+
+def _suppression_off_keeps_normal_pace(
+    self: BetterThermostat, trv: Trv, mode: str, state: State
+) -> bool:
+    """Whether the OFF of an open window, door or no call for heat repeats at the normal pace.
+
+    It does on every head that is not HomematicIP. On a HomematicIP head it
+    does while the head has not been seen taking the OFF last sent, and
+    while the head's current report shows it able to heat: a setpoint above
+    the head's minimum, or the head saying it is heating. Such a head heats
+    into the open window, whether it never got the OFF or was switched back
+    on the device, so it is not left alone for the head's whole interval.
+    A head that took the OFF and dropped back to heating mode at its
+    minimum without heating waits for the head's interval instead, so a
+    head that keeps dropping back is not written every few seconds on the
+    access point's duty cycle.
+    """
+    if not advanced_flag(trv.advanced, CONF_HOMEMATICIP):
+        return True
+    if mode == trv.last_hvac_mode_sent:
+        return True
+    if state.attributes.get(ATTR_HVAC_ACTION) == HVACAction.HEATING:
+        return True
+    setpoints = get_current_set_temperatures(self, state, "controlling()")
+    if trv.min_temp is None or not setpoints:
+        return True
+    return max(setpoints) > trv.min_temp + _reconcile_tolerance(self, state)
+
+
 def _budget_open(
     last_write: float, now_monotonic: float, interval_seconds: float
 ) -> bool:
-    """Whether a channel's write-budget slot is free again."""
-    return now_monotonic - last_write >= interval_seconds
+    """Whether a channel's write-budget slot is free again.
+
+    A follow-up cycle is scheduled for the time the budget has left, so it
+    reads the elapsed time as a sum on a float clock that can fall a
+    rounding error short of the interval. Such a cycle finds the slot free.
+    """
+    return now_monotonic - last_write >= interval_seconds - WRITE_BUDGET_TOLERANCE_S
 
 
 def _consume_budget(
@@ -384,6 +609,52 @@ def _no_off_system_mode(trv: Trv) -> bool:
     return not trv.capabilities().supports_off_mode
 
 
+def _heating_rests_dual_role_device(self: BetterThermostat, entity_id: str) -> bool:
+    """Whether the heating channel switches a device carrying both roles off.
+
+    A reversible air conditioner held in its heating mode runs its own
+    thermostat on its own sensor, and the lowest setpoint it accepts does not
+    keep it from heating: it heats a room that needs no heat, and in a room
+    with a cooling target it heats the room into the cooling band, where the
+    cooling channel takes it over and cools it back down. While the room
+    needs no heat, the heating channel therefore switches the device off, as
+    the cooling channel switches a cooler of its own off.
+
+    Heating starts below the regulation target, the heating target shifted by
+    the target offset, minus the tolerance, the edge the room's heating action
+    uses. Once the heating channel has switched the
+    device into a heating mode it stays there until the room is back at the
+    target; a tolerance narrower than COOLER_MODE_HYSTERESIS_K takes the
+    missing width from above the target, so a device whose own thermostat
+    holds the room at the target is not switched off and on with every
+    reading there. The room's temperature is the one the heating law reads:
+    under SENSOR_FALLBACK the TRV readings, since the value the failed room
+    sensor last sent stays on the entity. A room without a usable
+    temperature, which HOLD is, keeps the heating mode, as the heating
+    channel's other devices do. A device that cannot be
+    switched off keeps its heating mode as well: in place of OFF it would
+    receive its lowest setpoint without a mode, and a device the cooling
+    channel left in COOL would keep cooling at that setpoint.
+    """
+    if entity_id != dual_role_entity_id(self):
+        return False
+    if _no_off_system_mode(self.real_trvs[entity_id]):
+        return False
+    if self.kernel_state.control_mode.mode == ControlMode.HOLD:
+        return False
+    room_temperature = effective_room_temperature(self)
+    if room_temperature is None:
+        return False
+    heat_target_temperature = regulation_target(self)
+    tolerance = max(0.0, self.tolerance)
+    last_mode = self.real_trvs[entity_id].last_hvac_mode
+    if last_mode not in (None, HVACMode.OFF, HVACMode.COOL):
+        return room_temperature >= heat_target_temperature + max(
+            0.0, COOLER_MODE_HYSTERESIS_K - tolerance
+        )
+    return room_temperature >= heat_target_temperature - tolerance
+
+
 def _schedule_budget_retry(
     self: BetterThermostat, entity_id: str, retry_in_seconds: float
 ) -> None:
@@ -396,30 +667,75 @@ def _schedule_budget_retry(
 
     A retry already due no later than this one covers it. A retry due
     later, such as one waiting out a HomematicIP head's interval when a
-    user change has since shortened it, is cancelled and replaced.
+    user change has since shortened it, is cancelled and replaced. Whichever
+    timer stays, the retry answers the newer of the two causes: a room's
+    cycle covers every TRV, so a cycle answering an older call can defer a
+    write that a newer call asked for.
     """
     trv = self.real_trvs[entity_id]
     delay = max(retry_in_seconds, 0.0)
     due_at = self.clock.monotonic() + delay
+    # The deferred write answers the cause of the cycle that deferred it,
+    # not that cycle's own context: the logbook reads the user behind a
+    # write from the parent of its context alone.
+    origin = self.command_contexts.cause_of(self.context)
     scheduled = trv.budget_retry
     if scheduled is not None:
+        # A cycle nothing asked for, or one that answers an older cause,
+        # leaves the retry the cause it has.
+        origin = newer_cause(scheduled.origin, origin)
         if scheduled.due_at <= due_at:
+            # The retry already pending carries this cycle's write as well.
+            if origin is not scheduled.origin:
+                trv.budget_retry = replace(scheduled, origin=origin)
             return
         scheduled.task.cancel()
         trv.budget_retry = None
 
     async def _retry() -> None:
+        answered = origin
         try:
-            await asyncio.sleep(delay)
+            await wait_for_ha_timer(self.hass, delay)
         finally:
             # A replacement retry owns the bookkeeping from here on.
-            if trv.budget_retry is not None and trv.budget_retry.due_at == due_at:
+            pending = trv.budget_retry
+            if pending is not None and pending.due_at == due_at:
+                answered = pending.origin
                 trv.budget_retry = None
-        request_control_cycle(self)
+        request_control_cycle(self, origin=answered)
 
     task = self.task_manager.create_task(_retry(), name=f"bt_budget_retry_{entity_id}")
     if task is not None:
-        trv.budget_retry = BudgetRetry(due_at=due_at, task=task)
+        trv.budget_retry = BudgetRetry(due_at=due_at, task=task, origin=origin)
+
+
+def _offset_entity_reports_an_offset(state: State | None) -> bool:
+    """Return whether a calibration entity reports an offset it holds.
+
+    Only such a report confirms an offset write. Without an entity, or with
+    one that is unavailable, holds no number or holds a value it reserves,
+    the adapter reads 0.0, which says nothing about the TRV.
+    """
+    if not state_is_live(state):
+        return False
+    try:
+        return published_reading(state) is not None
+    except ValueError, TypeError:
+        return False
+
+
+def _end_write_outage(
+    self: BetterThermostat, entity_id: str, channel: WritePath
+) -> None:
+    """End the outage of a write channel whose value the device holds."""
+    if self.real_trvs[entity_id].unreachable_write_channels.pop(channel, None):
+        _LOGGER.info(
+            "better_thermostat %s: %s holds what its failed %s write carried; "
+            "the channel no longer counts as failing",
+            self.device_name,
+            entity_id,
+            channel,
+        )
 
 
 def _schedule_reachability_retry(self: BetterThermostat, entity_id: str) -> None:
@@ -506,15 +822,15 @@ def _get_valve_control(
 ) -> tuple[ValveCommand | None, str | None]:
     """Determine valve control settings from the intent, boost or calibration.
 
-    ``hvac_mode`` is the kernel's intended mode for the TRV. An OFF intent
-    (BT off, an open window or door, no call for heat) closes the valve
-    wherever BT drives it, under a calibration mode that writes the valve
-    or under boost: the controllers publish no valve command then, so the
-    valve would otherwise stay at its last opening. A valve-only device
-    closes for an incompatible stored calibration mode and uses a fixed
-    emergency opening in HOLD, since it has no thermostat to take over.
-    Other devices keep their existing behaviour when the mode produces no
-    valve output.
+    BT drives the valve only under a calibration mode that computes a valve
+    opening. Under a mode that only sends setpoints, nothing writes the
+    valve again later, so any write, a boost opening or an OFF close, would
+    stay for good; such a TRV heats by setpoint, boost included. Where BT
+    drives the valve, an OFF intent (``hvac_mode``: BT off, an open window
+    or door, no call for heat) closes it, since the controllers publish no
+    valve command then. A valve-only device closes for an incompatible
+    stored calibration mode and uses a fixed emergency opening in HOLD,
+    since it has no thermostat to take over.
 
     Returns a tuple of (valve_command, source_name).
     Returns (None, None) if no valve control should be applied.
@@ -530,11 +846,11 @@ def _get_valve_control(
         # Stored configurations may predate the form validation. Neither
         # boost nor an OFF intent may leave an invalid controller's valve open.
         return {"valve_percent": 0, "apply_valve": True}, "invalid_calibration_mode"
+    if calibration_mode not in VALVE_CALIBRATION_MODES:
+        return None, None
 
     if hvac_mode == HvacMode.OFF:
-        if calibration_mode in VALVE_CALIBRATION_MODES or is_boost_heating(snapshot):
-            return {"valve_percent": 0, "apply_valve": True}, "hvac_off"
-        return None, None
+        return {"valve_percent": 0, "apply_valve": True}, "hvac_off"
 
     if valve_only and self.kernel_state.control_mode.mode == ControlMode.HOLD:
         return {
@@ -557,7 +873,6 @@ def _get_valve_control(
         cal_bal is not None
         and cal_bal.get("apply_valve")
         and cal_bal.get("valve_percent") is not None
-        and calibration_mode in VALVE_CALIBRATION_MODES
     ):
         return cal_bal, calibration_mode.value
 
@@ -804,18 +1119,24 @@ def _valve_readback(self: BetterThermostat, trv: Trv, percent: int) -> ValveRead
     divergence. That holds for an assumed state too: it repeats the last
     command, so a different value means a later command replaced this one.
     An assumed state that matches only repeats the write and confirms
-    nothing. An entity without a usable range is not read.
+    nothing. An entity without a usable range is not read. The write is
+    held only when every entity it set reports its value: one entity that
+    cannot be read leaves a write the others match unreadable, since the
+    device may never have taken that part of it.
     """
     if not trv.capabilities().supports_valve_write:
         return ValveReadback.UNREADABLE
     verdict = ValveReadback.UNREADABLE
+    every_entity_read = True
     for reading in _valve_readings(self, trv, percent):
         state = reading.state
         if not state_is_live(state):
+            every_entity_read = False
             continue
         reported = finite_or_none(state.state)
         band = _valve_band(state)
         if reported is None or band is None:
+            every_entity_read = False
             continue
         below, above = band
         if not -below <= reported - reading.expected_value <= above:
@@ -824,6 +1145,8 @@ def _valve_readback(self: BetterThermostat, trv: Trv, percent: int) -> ValveRead
             verdict = ValveReadback.UNCONFIRMED
         elif verdict is ValveReadback.UNREADABLE:
             verdict = ValveReadback.HOLDS
+    if verdict is ValveReadback.HOLDS and not every_entity_read:
+        return ValveReadback.UNREADABLE
     return verdict
 
 
@@ -961,7 +1284,9 @@ def desired_diverges(
             continue
 
         if intent.hvac_mode is not None:
-            if intent.hvac_mode == HVACMode.OFF:
+            if intent.hvac_mode == HVACMode.OFF or _heating_rests_dual_role_device(
+                self, entity_id
+            ):
                 # A device that cannot switch off converges on its min
                 # temperature instead; the setpoint comparison below covers it.
                 if not _no_off_system_mode(trv) and state.state not in (
@@ -970,6 +1295,19 @@ def desired_diverges(
                     STATE_UNKNOWN,
                 ):
                     return True
+                # A device carrying both roles that holds OFF has converged:
+                # the setpoint it holds may be the one the cooling channel
+                # wrote, and a cycle that keeps it off writes neither a
+                # setpoint nor an offset, so comparing them with the heating
+                # channel's last command would queue a cycle on every tick.
+                if (
+                    state.state == HVACMode.OFF
+                    and not _no_off_system_mode(trv)
+                    and entity_id == dual_role_entity_id(self)
+                ):
+                    if _valve_diverges(self, trv):
+                        return True
+                    continue
             elif state.state == HVACMode.OFF:
                 return True
 
@@ -1164,6 +1502,7 @@ class _UserIntent(NamedTuple):
     heat_target_temperature: float
     cool_target_temperature: float | None
     hvac_mode: HVACMode | None
+    target_offset: float
 
 
 @dataclass
@@ -1201,13 +1540,19 @@ def _user_intent(self: BetterThermostat) -> _UserIntent:
         heat_target_temperature=self.heat_target_temperature,
         cool_target_temperature=self.cool_target_temperature,
         hvac_mode=self.bt_hvac_mode,
+        target_offset=target_offset_of(self),
     )
 
 
-async def _requeue_failed_cycle(self: BetterThermostat, delay_seconds: float) -> None:
-    """Request a control cycle once a failed cycle's pause has passed."""
-    await asyncio.sleep(delay_seconds)
-    request_control_cycle(self)
+async def _requeue_failed_cycle(
+    self: BetterThermostat, delay_seconds: float, origin: Context | None
+) -> None:
+    """Request a control cycle once a failed cycle's pause has passed.
+
+    The retry answers the cause of the cycle that failed, ``origin``.
+    """
+    await wait_for_ha_timer(self.hass, delay_seconds)
+    request_control_cycle(self, origin=origin)
 
 
 def _controlled_cleanly(
@@ -1242,6 +1587,7 @@ def _pace_failed_cycle(
     failures: list[tuple[str, BaseException | bool]],
     dispatched: list[str],
     desired: DesiredState | None,
+    retried: bool,
 ) -> _FailedCycleRun | None:
     """Report a cycle's failures and schedule its retry; return the run.
 
@@ -1257,17 +1603,19 @@ def _pace_failed_cycle(
 
     A clean cycle ends the run once the retry has fired and it controlled
     every TRV that failed in the run, or once the user has set new targets.
-    A clean cycle before the retry fired, one the write budget deferred for
-    instance, never tried the refused write again and keeps the run, and so
-    does one whose decision left a failing TRV unaddressed or left it to the
-    cooling channel. ``desired`` is the decision the cycle ran on, None when
-    the cycle had no shared one.
+    A clean cycle that started before the retry fired, one the write budget
+    deferred for instance, never tried the refused write again and keeps the
+    run, even when the retry fires while it runs, and so does one whose
+    decision left a failing TRV unaddressed or left it to the cooling
+    channel. ``desired`` is the decision the cycle ran on, None when the
+    cycle had no shared one. ``retried`` tells whether the run's retry had
+    fired when the cycle started.
     """
     if not failures:
         if run is None:
             return None
         if run.intent == _user_intent(self) and (
-            not run.retry.done()
+            not retried
             or not all(
                 _controlled_cleanly(self, entity_id, dispatched, desired)
                 for entity_id in run.failing
@@ -1345,7 +1693,9 @@ def _pace_failed_cycle(
     if at_ceiling and warn_again:
         warned_at = now
     retry = asyncio.create_task(
-        _requeue_failed_cycle(self, delay_seconds),
+        _requeue_failed_cycle(
+            self, delay_seconds, self.command_contexts.cause_of(self.context)
+        ),
         name=f"bt_failed_cycle_retry_{self.device_name}",
     )
     return _FailedCycleRun(
@@ -1497,6 +1847,7 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
         The Better Thermostat climate entity instance
     """
     for entity_id, trv in list(self.real_trvs.items()):
+        trv.switched_on_during_cycle = False
         unread = trv.unread_report
         if unread is None:
             continue
@@ -1508,6 +1859,10 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
         held_turn = trv.held_turn
         trv.held_turn = None
         state = self.hass.states.get(entity_id)
+        # Both reports below are read as of this state, so a release or a
+        # take-back while the first is read makes the second a report that
+        # crossed it.
+        handovers = trv.handovers
         if trv_report_is_unreadable(self, entity_id, state):
             continue
         held_report = Event(
@@ -1518,10 +1873,22 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
             context=Context(),
         )
         acted_on_before = _held_report_control_inputs(self, trv)
+        turn_hidden = held_turn is not None and _turn_hidden_by_later_report(
+            self, previous, state
+        )
+        shows_held_turn = not turn_hidden and _state_shows_held_turn(
+            self, held_turn, state
+        )
+        # A state that still shows the held turn moves the target for the
+        # turn, whatever report replaced it since.
+        last_report_context = state.context if state is not None else None
+        report_context = (
+            held_turn[1].context
+            if shows_held_turn and held_turn is not None
+            else last_report_context
+        )
         try:
-            if held_turn is not None and _turn_hidden_by_later_report(
-                self, previous, state
-            ):
+            if held_turn is not None and turn_hidden:
                 turned_from, turned_to = held_turn
                 await trigger_trv_change(
                     self,
@@ -1537,6 +1904,9 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
                     mode_settled=True,
                     request_cycle=False,
                     prior_hvac_mode=turned_from.state,
+                    earlier_turn=True,
+                    handovers=handovers,
+                    report_context=turned_to.context,
                 )
             await trigger_trv_change(
                 self,
@@ -1544,6 +1914,10 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
                 mode_settled=trv.system_mode_received is False,
                 request_cycle=False,
                 prior_hvac_mode=prior_hvac_mode,
+                earlier_turn=shows_held_turn,
+                handovers=handovers,
+                held_state=unread.held_state,
+                report_context=report_context,
             )
         except Exception:
             _LOGGER.exception(
@@ -1561,13 +1935,42 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
             and state is not None
             and state.state != HVACMode.OFF
         )
+        inputs_moved = _held_report_control_inputs(self, trv) != acted_on_before
         if (
             temperature_moved
             or switched_on
-            or _held_report_control_inputs(self, trv) != acted_on_before
+            or inputs_moved
             or _locked_device_moved(self, entity_id, trv, state)
+            or _holds_superseded_setpoint(self, trv, state)
         ):
-            request_control_cycle(self)
+            # The cycle answers what moved its inputs: the held turn where
+            # the state read above still showed it, so a later report that
+            # repeats the turn's values does not take the cycle from the
+            # turn's cause. A cycle only the last report asks for, with a
+            # new reading or a device switched on, answers that report.
+            request_control_cycle(
+                self, origin=report_context if inputs_moved else last_report_context
+            )
+
+
+def _state_shows_held_turn(
+    self: BetterThermostat, held_turn: tuple[State, State] | None, state: State | None
+) -> bool:
+    """Return whether the state read at cycle end still shows a held turn.
+
+    The turn was no copy of a neighbour's write when it arrived. A write BT
+    sends a neighbour later in the cycle can land on the same value, so the
+    state that still shows the turn is read as the turn, not as a copy.
+    """
+    if held_turn is None:
+        return False
+    shown = read_setpoint_celsius(
+        self, state, TRV_SETPOINT_KEYS, "read_reports_held_during_cycle()"
+    )
+    turned_to = read_setpoint_celsius(
+        self, held_turn[1], TRV_SETPOINT_KEYS, "read_reports_held_during_cycle()"
+    )
+    return shown is not None and shown == turned_to
 
 
 def _turn_hidden_by_later_report(
@@ -1629,6 +2032,7 @@ def _locked_device_moved(
         trv.commanded_setpoint,
         trv.confirmed_setpoint,
         *trv.echo_setpoint_values(),
+        *trv.superseded_setpoint_values(self.clock.monotonic()),
     ]
     if entity_id == dual_role_entity_id(self):
         # The cooling channel's writes as the device holds them, on the grid
@@ -1642,10 +2046,30 @@ def _locked_device_moved(
     return all(abs(reported - value) >= window for value in known_values)
 
 
+def _holds_superseded_setpoint(
+    self: BetterThermostat, trv: Trv, state: State | None
+) -> bool:
+    """Return whether a TRV reports a setpoint a confirmation replaced.
+
+    Such a report is no press and moves no control input, so the cycle that
+    writes the command back has to be asked for by what the device holds.
+    """
+    reported = read_setpoint_celsius(
+        self, state, TRV_SETPOINT_KEYS, "read_reports_held_during_cycle()"
+    )
+    if reported is None:
+        return False
+    step = normalize_step(trv.target_temp_step or self.bt_target_temperature_step)
+    return trv.holds_superseded_setpoint(
+        reported, setpoint_echo_window(step), self.clock.monotonic()
+    )
+
+
 def _held_report_control_inputs(self: BetterThermostat, trv: Trv) -> tuple[object, ...]:
     """Return what a report read at cycle end can move that a cycle acts on."""
     return (
         self.heat_target_temperature,
+        target_offset_of(self),
         self.cool_target_temperature,
         self.bt_hvac_mode,
         trv.hvac_mode,
@@ -1668,6 +2092,34 @@ def _end_offset_at_limit_runs(
         trv = self.real_trvs.get(entity_id)
         if trv is not None:
             trv.calibration_offset_at_limit = None
+
+
+def _maintenance_hold_left_seconds(self: BetterThermostat) -> float | None:
+    """Return the seconds until a blocking maintenance stops holding, or None.
+
+    A run older than the maximum runtime stops blocking with no state
+    change, so the held loop needs that instant as its deadline. A run past
+    it holds nothing: a loop still held then waits for the next change of
+    a hold.
+    """
+    maintenance = self.kernel_state.maintenance
+    now = self.clock.monotonic()
+    if not isinstance(maintenance, MaintenanceRunning) or not maintenance.is_blocking(
+        now, MAX_RUN_S
+    ):
+        return None
+    return MAX_RUN_S - (now - maintenance.running_since)
+
+
+async def _wait_for_hold_change(self: BetterThermostat) -> None:
+    """Wait until a hold on the control loop may have lifted.
+
+    Every change of ``ignore_states`` and of the kernel's regions sets the
+    event. A running maintenance also lifts at its maximum runtime.
+    """
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout(_maintenance_hold_left_seconds(self)):
+            await self.control_hold_changed.wait()
 
 
 async def control_queue(self: BetterThermostat) -> None:
@@ -1693,19 +2145,17 @@ async def control_queue(self: BetterThermostat) -> None:
     failed_run: _FailedCycleRun | None = None
     try:
         while True:
-            if self.in_maintenance:
+            self.control_hold_changed.clear()
+            if self.in_maintenance or self.ignore_states or self.startup_running:
                 _end_offset_at_limit_runs(self, self.real_trvs)
-                await asyncio.sleep(1)
-                continue
-
-            if self.ignore_states or self.startup_running:
-                _end_offset_at_limit_runs(self, self.real_trvs)
-                await asyncio.sleep(1)
+                await _wait_for_hold_change(self)
                 continue
             else:
                 await self.control_queue_task.get()
+                retried = failed_run is None or failed_run.retry.done()
                 try:
                     self.ignore_states = True
+                    self.context = self.command_contexts.open()
                     self.control_cycle_started_monotonic = self.clock.monotonic()
                     pause_changes_before_learners = self.learning_pause_changes
 
@@ -1865,9 +2315,11 @@ async def control_queue(self: BetterThermostat) -> None:
                         failures,
                         controlled_trvs,
                         cycle[1] if cycle is not None else None,
+                        retried,
                     )
 
                     announce_learned_state(self.hass, resolve_unique_id(self))
+                    announce_cycle_done(self.hass, resolve_unique_id(self))
 
                     if not self.in_maintenance:
                         # The inbound handler stood down for the whole
@@ -1917,6 +2369,8 @@ async def control_queue(self: BetterThermostat) -> None:
                     # reaches this loop between the get() and the end of the
                     # work it hands out.
                     self.control_cycle_started_monotonic = None
+                    # A write made between cycles answers none of them.
+                    self.context = self.command_contexts.open_unrelated()
                     self.control_queue_task.task_done()
     except asyncio.CancelledError:
         _LOGGER.debug(
@@ -2029,7 +2483,8 @@ async def _write_cooler_mode(
     current_hvac_mode: str,
     desired_mode: HVACMode,
     now_monotonic: float,
-) -> None:
+    before_send: Callable[[], None] | None = None,
+) -> bool | None:
     """Send the cooler the mode the cycle decided on, when it needs one.
 
     Identical resends are throttled the same way as setpoint commands, and a
@@ -2044,6 +2499,13 @@ async def _write_cooler_mode(
     against the command, or an integration that reports the command before
     the device takes it, still receives no more than two commands per
     interval.
+
+    ``before_send`` runs right before the command goes out, so whatever it
+    records is in place for every report that arrives while the call is
+    open.
+
+    Returns True when a command went out and the call returned, False when
+    the call failed, and None when no command was sent.
     """
     _sent_mode = last_sent.get("hvac_mode", _NOTHING_SENT)
     last_mode = _sent_mode.value
@@ -2099,6 +2561,8 @@ async def _write_cooler_mode(
             current_hvac_mode,
             desired_mode,
         )
+        if before_send is not None:
+            before_send()
         # Any exception from this one service call is isolated, so a failing
         # mode channel does not abort the cooler cycle and the setpoint
         # channel still gets its turn.
@@ -2121,14 +2585,16 @@ async def _write_cooler_mode(
                 self.cooler_entity_id,
                 err,
             )
-        else:
-            last_sent["hvac_mode_resent_early"] = (
-                not mode_changed_since_last_send
-                and last_mode_ts is not None
-                and (now_monotonic - last_mode_ts) < COOLER_RESEND_INTERVAL_S
-            )
-            last_sent["hvac_mode"] = SentCommand(desired_mode, now_monotonic)
-            last_sent.pop("hvac_mode_failed", None)
+            return False
+        last_sent["hvac_mode_resent_early"] = (
+            not mode_changed_since_last_send
+            and last_mode_ts is not None
+            and (now_monotonic - last_mode_ts) < COOLER_RESEND_INTERVAL_S
+        )
+        last_sent["hvac_mode"] = SentCommand(desired_mode, now_monotonic)
+        last_sent.pop("hvac_mode_failed", None)
+        return True
+    return None
 
 
 async def control_cooler(
@@ -2333,8 +2799,8 @@ async def control_cooler(
     # cooling on any setpoint write, and some drop a setpoint written while
     # the unit is off, so a setpoint sent ahead of the mode would either start
     # the unit Better Thermostat is stopping or be lost on the unit it starts.
-    # A device that also carries the heating role is never off for the
-    # cooling channel, which takes it over from a heating mode; its setpoint
+    # A device that also carries the heating role is taken over from the mode
+    # the heating channel left it in, a heating mode or OFF; its setpoint
     # goes out first, so the mode report that hands it to the cooling channel
     # carries the cooling setpoint and not the heating one.
     if _shared_entity_id is None:
@@ -2633,9 +3099,57 @@ async def control_cooler(
                 last_sent.pop("target_temp_low_settled", None)
 
     if _shared_entity_id is not None:
-        await _write_cooler_mode(
-            self, last_sent, current_hvac_mode, desired_mode, now_monotonic
+        # The device leaves the mode the heating channel commanded, OFF
+        # included, so its mode cache follows the cooling channel once the
+        # device holds COOL or the command goes out: a device cached as off
+        # would have a press on it read as a turn at a switched-off device. A
+        # device sent COOL can still report the mode it is leaving before it
+        # reports COOL; that mode is the heating channel's own command, which
+        # COOL supersedes, so it is remembered as withdrawn and a report of it
+        # is not read as a press back to it. Both are recorded before the
+        # command goes out, so every report that arrives while the call is
+        # open is read against them: a report of COOL ends the record, and a
+        # press of the mode the device left after that is a press. A failed
+        # command leaves the device in its old mode, so the cache and the
+        # record go back to what they were, unless a report has ended the
+        # record meanwhile. The device's mode is read again here: the
+        # setpoint write above awaits, and a COOL reported during it needs
+        # no command.
+        _reported_now = self.hass.states.get(cooler_entity_id)
+        if _reported_now is not None and state_is_live(_reported_now):
+            current_hvac_mode = _reported_now.state
+        _shared_trv = self.real_trvs[_shared_entity_id]
+        _mode_before_send = _shared_trv.last_hvac_mode
+        _withdrawn_before_send = _shared_trv.withdrawn_hvac_mode
+        _withdrawn_by_send: WithdrawnHvacMode | None = None
+
+        def _record_mode_left() -> None:
+            nonlocal _withdrawn_by_send
+            _withdrawn_by_send = WithdrawnHvacMode(
+                mode=current_hvac_mode,
+                until=self.clock.monotonic() + WRITE_CONFIRM_TIMEOUT_S,
+            )
+            _shared_trv.last_hvac_mode = HVACMode.COOL
+            _shared_trv.withdrawn_hvac_mode = _withdrawn_by_send
+
+        if current_hvac_mode == HVACMode.COOL:
+            _shared_trv.last_hvac_mode = HVACMode.COOL
+            _shared_trv.withdrawn_hvac_mode = None
+        _mode_written = await _write_cooler_mode(
+            self,
+            last_sent,
+            current_hvac_mode,
+            desired_mode,
+            now_monotonic,
+            before_send=_record_mode_left,
         )
+        if (
+            _mode_written is False
+            and _withdrawn_by_send is not None
+            and _shared_trv.withdrawn_hvac_mode is _withdrawn_by_send
+        ):
+            _shared_trv.last_hvac_mode = _mode_before_send
+            _shared_trv.withdrawn_hvac_mode = _withdrawn_before_send
 
 
 async def control_trv(
@@ -2676,6 +3190,7 @@ async def control_trv(
     try:
         async with self._temperature_lock:
             self.real_trvs[entity_id].ignore_trv_states = True
+            self.real_trvs[entity_id].switched_on_during_cycle = False
             _suppression_owned = True
             # The run of cycles with the offset at its limit continues only
             # if this cycle follows the offset again below.
@@ -2738,8 +3253,9 @@ async def control_trv(
             _advanced = self.real_trvs[entity_id].advanced
             _calibration_mode = configured_calibration_mode(_advanced)
             _calibration_output = configured_calibration_output(_advanced)
-            # Pair the forced 100 % valve with a max-temperature setpoint so the TRV
-            # firmware does not fight the valve command.
+            # Boost sends the max-temperature setpoint: it pairs with the forced
+            # valve opening under a valve mode, so the TRV firmware does not fight
+            # it, and it is the boost itself under a mode that only sends setpoints.
             if (
                 is_boost_heating(snapshot)
                 and _calibration_output == CalibrationOutput.DIRECT_VALVE_BASED
@@ -2809,6 +3325,28 @@ async def control_trv(
                     # it is not written again takes the repeat once its
                     # keepalive is due.
                     _repeat = _valve_repeat_readback(self, entity_id, target_percent)
+                    if _repeat is ValveReadback.HOLDS:
+                        # The valve holds the position wanted, so a run of
+                        # refused writes is over, whether or not a keepalive
+                        # goes out now. So is the outage of the channel that
+                        # put the position there; the other channel's outage
+                        # stays until a write of its own goes through.
+                        _held_trv = self.real_trvs[entity_id]
+                        _held_trv.refused_valve_writes = 0
+                        if _held_trv.last_valve_method is not None:
+                            _end_write_outage(
+                                self,
+                                entity_id,
+                                VALVE_WRITE_PATHS[_held_trv.last_valve_method],
+                            )
+                    _safety_close = target_percent == 0 and (
+                        trv_desired.suppression
+                        in (Suppression.WINDOW, Suppression.DOOR)
+                        or (
+                            trv_desired.suppression is None
+                            and trv_desired.hvac_mode == HvacMode.OFF
+                        )
+                    )
                     _keepalive = _repeat in (
                         ValveReadback.HOLDS,
                         ValveReadback.UNREADABLE,
@@ -2826,6 +3364,20 @@ async def control_trv(
                             entity_id,
                             target_percent,
                         )
+                    elif (
+                        _refusal_wait := _valve_refusal_wait_remaining(
+                            self, self.real_trvs[entity_id], safety_close=_safety_close
+                        )
+                    ) > 0:
+                        _LOGGER.debug(
+                            "better_thermostat %s: %s refused %d valve writes in "
+                            "a row, next attempt in %.0fs",
+                            self.device_name,
+                            entity_id,
+                            self.real_trvs[entity_id].refused_valve_writes,
+                            _refusal_wait,
+                        )
+                        _schedule_budget_retry(self, entity_id, _refusal_wait)
                     elif _consume_budget(
                         self,
                         entity_id,
@@ -2843,12 +3395,14 @@ async def control_trv(
                             ", keepalive" if _keepalive else "",
                         )
                         ok = await set_valve(self, entity_id, target_percent)
+                        _written = self.real_trvs[entity_id]
                         if ok:
-                            _written = self.real_trvs[entity_id]
                             _written.last_valve_written_monotonic = (
                                 self.clock.monotonic()
                             )
+                            _written.refused_valve_writes = 0
                         else:
+                            _written.refused_valve_writes += 1
                             _LOGGER.debug(
                                 "better_thermostat %s: delegate.set_valve returned False (target=%s%%, entity=%s, source=%s)",
                                 self.device_name,
@@ -2859,14 +3413,20 @@ async def control_trv(
                             # The budget was already consumed but the valve never
                             # moved; re-derive on the catch-up cycle so the write
                             # is not dropped permanently. A close bypasses the
-                            # budget, so its retry keeps the normal spacing
-                            # instead of a HomematicIP head's interval.
+                            # budget, so its retry waits only the refusal
+                            # backoff instead of a HomematicIP head's interval.
+                            _refusal_wait = _valve_refusal_wait_remaining(
+                                self, _written, safety_close=_safety_close
+                            )
                             _schedule_budget_retry(
                                 self,
                                 entity_id,
-                                MIN_WRITE_INTERVAL_S
+                                _refusal_wait
                                 if target_percent == 0
-                                else _budget_remaining(self, entity_id, "valve"),
+                                else max(
+                                    _refusal_wait,
+                                    _budget_remaining(self, entity_id, "valve"),
+                                ),
                             )
                     else:
                         # A deferred valve write re-derives on the catch-up
@@ -2888,10 +3448,15 @@ async def control_trv(
             # Apply the kernel's intent: a suppression (open window/door, no heat
             # demand) forces a literal OFF; otherwise the mode follows the
             # device-specific remap of the BT mode. The intent carries the
-            # distinction so no shell code re-derives it from the regions.
+            # distinction so no shell code re-derives it from the regions. A
+            # device carrying both roles is switched off while the room needs
+            # no heat.
             if (
                 trv_desired.hvac_mode == HVACMode.OFF
                 and trv_desired.suppression is not None
+            ) or (
+                trv_desired.hvac_mode != HVACMode.OFF
+                and _heating_rests_dual_role_device(self, entity_id)
             ):
                 _new_hvac_mode = HVACMode.OFF
             else:
@@ -2948,6 +3513,31 @@ async def control_trv(
                         else None
                     )
                 _mode_trv.last_hvac_mode = _new_hvac_mode
+                _mode_trv.announce_command_moved()
+            if _new_hvac_mode is not None and _new_hvac_mode == _reported_hvac_mode:
+                # The device holds the mode a failed write carried, so the
+                # write landed after all, or no longer matters.
+                _end_write_outage(self, entity_id, "hvac_mode")
+            # A device seen holding the mode last sent has taken it, also when
+            # its report did not reach the inbound handler.
+            if (
+                _new_hvac_mode is not None
+                and _new_hvac_mode == _reported_hvac_mode
+                and _mode_trv.last_hvac_mode_sent == _new_hvac_mode
+            ):
+                _mode_trv.last_hvac_mode_sent = None
+            # A device holding a mode the room now wants other than the one
+            # its run of writes carried has not left that run's mode on its
+            # own: the room took the mode back. The run ends, and the next
+            # write of the earlier mode goes out as a new request.
+            if (
+                _new_hvac_mode is not None
+                and _new_hvac_mode == _reported_hvac_mode
+                and _mode_trv.mode_write_run_mode is not None
+                and _mode_trv.mode_write_run_mode != _new_hvac_mode
+            ):
+                _mode_trv.mode_write_run_mode = None
+                _mode_trv.mode_write_run = 0
             # An open window or door switches the device off whatever was
             # switched on it meanwhile.
             if (
@@ -2973,62 +3563,105 @@ async def control_trv(
                     or (_trv_has_no_off is False)
                 )
             ):
-                _LOGGER.debug(
-                    "better_thermostat %s: TO TRV set_hvac_mode: %s from: %s to: %s",
-                    self.device_name,
-                    entity_id,
-                    _reported_hvac_mode,
-                    _new_hvac_mode,
-                )
+                # Writing again a mode the device has not been seen taking
+                # waits for the channel's write budget, so a device that
+                # refuses it or stays off it is not written on every cycle. A
+                # different mode goes out at once, a switch to OFF included,
+                # and so does a mode the device took and left again, once,
+                # on a HomematicIP head only the OFF of an open window, door
+                # or no call for heat while the head has not been seen taking
+                # it or its report shows it able to heat: a device that keeps
+                # leaving it is written it again at a slowing pace (see
+                # _mode_write_wait_remaining).
                 if _released_during_cycle(self, entity_id):
                     return True
-                _commanded_before = self.real_trvs[entity_id].last_hvac_mode
-                self.real_trvs[entity_id].last_hvac_mode = _new_hvac_mode
-                self.real_trvs[entity_id].withdrawn_hvac_mode = None
-                _mode_refused = False
-                _mode_unanswered = False
-                try:
-                    _tvr_has_quirk = await override_set_hvac_mode(
-                        self, entity_id, _new_hvac_mode
+                _mode_wait = _mode_write_wait_remaining(
+                    self,
+                    _mode_trv,
+                    _new_hvac_mode,
+                    suppressed=trv_desired.suppression is not None
+                    and _suppression_off_keeps_normal_pace(
+                        self, _mode_trv, _new_hvac_mode, _live_trv
+                    ),
+                )
+                # The wait is the one admission decision: a write it admits
+                # is counted into its run and stamps the mode channel, and
+                # one it holds back leaves both as they are.
+                if _mode_wait > 0:
+                    _LOGGER.debug(
+                        "better_thermostat %s: mode write of %s to %s waits %.0fs",
+                        self.device_name,
+                        _new_hvac_mode,
+                        entity_id,
+                        _mode_wait,
                     )
-                    if _tvr_has_quirk is False:
+                    _schedule_budget_retry(self, entity_id, _mode_wait)
+                else:
+                    _count_mode_write(self, _mode_trv, _new_hvac_mode)
+                    _consume_budget(self, entity_id, "mode", bypass=True)
+                    _LOGGER.debug(
+                        "better_thermostat %s: TO TRV set_hvac_mode: %s from: %s to: %s",
+                        self.device_name,
+                        entity_id,
+                        _reported_hvac_mode,
+                        _new_hvac_mode,
+                    )
+                    _commanded_before = self.real_trvs[entity_id].last_hvac_mode
+                    self.real_trvs[entity_id].last_hvac_mode = _new_hvac_mode
+                    self.real_trvs[entity_id].last_hvac_mode_sent = _new_hvac_mode
+                    self.real_trvs[entity_id].announce_command_moved()
+                    self.real_trvs[entity_id].withdrawn_hvac_mode = None
+                    if (
+                        _reported_hvac_mode == HVACMode.OFF
+                        and _new_hvac_mode != HVACMode.OFF
+                    ):
+                        self.real_trvs[entity_id].switched_on_during_cycle = True
+                    _mode_refused = False
+                    _mode_unanswered = False
+                    try:
                         _mode_refused = (
-                            await set_hvac_mode(self, entity_id, _new_hvac_mode)
+                            await write_hvac_mode(self, entity_id, _new_hvac_mode)
                             is False
                         )
-                except DeviceCallTimeoutError:
-                    _mode_unanswered = True
-                # A refused mode is written again by the next cycle, which
-                # still finds the device in its old mode; there is nothing to
-                # wait for until then. Until it goes through, the device holds
-                # the mode it reports, and that is the mode last commanded as
-                # far as the mode cache and the inbound handler are concerned:
-                # the refused one would read the device's next plain report
-                # as a press back to its old mode. A write that did not answer
-                # is handled the same way, but the device may have queued it
-                # and apply it later, a sleeping node once it wakes, so it is
-                # remembered as withdrawn: landing late, it is not a press.
-                if _mode_refused or _mode_unanswered:
-                    self.real_trvs[entity_id].last_hvac_mode = (
-                        _commanded_before
-                        if _reported_hvac_mode in (STATE_UNAVAILABLE, STATE_UNKNOWN)
-                        else _reported_hvac_mode
-                    )
-                if _mode_unanswered:
-                    self.real_trvs[entity_id].withdrawn_hvac_mode = WithdrawnHvacMode(
-                        mode=_new_hvac_mode,
-                        until=self.clock.monotonic() + WRITE_CONFIRM_TIMEOUT_S,
-                    )
-                if (
-                    not _mode_refused
-                    and not _mode_unanswered
-                    and self.real_trvs[entity_id].system_mode_received is True
-                ):
-                    self.real_trvs[entity_id].system_mode_received = False
-                    self.task_manager.create_task(
-                        check_system_mode(self, entity_id),
-                        name=f"bt_check_system_mode_{entity_id}",
-                    )
+                    except DeviceCallTimeoutError:
+                        _mode_unanswered = True
+                    if _mode_refused and not _mode_unanswered:
+                        self.real_trvs[entity_id].switched_on_during_cycle = False
+                    # A refused mode is written again by a later cycle that
+                    # still finds the device in its old mode, once the mode
+                    # channel's write budget lets it. Until it goes through, the
+                    # device holds
+                    # the mode it reports, and that is the mode last commanded as
+                    # far as the mode cache and the inbound handler are concerned:
+                    # the refused one would read the device's next plain report
+                    # as a press back to its old mode. A write that did not answer
+                    # is handled the same way, but the device may have queued it
+                    # and apply it later, a sleeping node once it wakes, so it is
+                    # remembered as withdrawn: landing late, it is not a press.
+                    if _mode_refused or _mode_unanswered:
+                        self.real_trvs[entity_id].last_hvac_mode = (
+                            _commanded_before
+                            if _reported_hvac_mode in (STATE_UNAVAILABLE, STATE_UNKNOWN)
+                            else _reported_hvac_mode
+                        )
+                        self.real_trvs[entity_id].announce_command_moved()
+                    if _mode_unanswered:
+                        self.real_trvs[
+                            entity_id
+                        ].withdrawn_hvac_mode = WithdrawnHvacMode(
+                            mode=_new_hvac_mode,
+                            until=self.clock.monotonic() + WRITE_CONFIRM_TIMEOUT_S,
+                        )
+                    if (
+                        not _mode_refused
+                        and not _mode_unanswered
+                        and self.real_trvs[entity_id].system_mode_received is True
+                    ):
+                        self.real_trvs[entity_id].system_mode_received = False
+                        self.task_manager.create_task(
+                            check_system_mode(self, entity_id),
+                            name=f"bt_check_system_mode_{entity_id}",
+                        )
 
             # set new calibration offset
             if (
@@ -3039,9 +3672,7 @@ async def control_trv(
                 # offset is not pursued until it is enabled again.
                 and not calibration_entity_disabled(self, entity_id)
                 # Nor is the offset of a model that ignores it.
-                and not quirk_ignores_calibration_offset(
-                    self.real_trvs[entity_id].model_quirks
-                )
+                and not self.real_trvs[entity_id].calibration_offset_ignored
             ):
                 _current_calibration_raw = await get_calibration_offset(self, entity_id)
 
@@ -3075,6 +3706,17 @@ async def control_trv(
 
                 trv = self.real_trvs[entity_id]
                 _offset_tolerance = _calibration_match_tolerance(self, entity_id)
+                # An adapter reads an offset entity that reports nothing as
+                # 0.0, which is no offset the TRV holds.
+                _offset_entity = trv.local_temperature_calibration_entity
+                _offset_state = (
+                    self.hass.states.get(_offset_entity)
+                    if _offset_entity is not None
+                    else None
+                )
+                _offset_report_live = _offset_entity is None or state_is_live(
+                    _offset_state
+                )
 
                 # COMMAND: what the adapter actually put on the wire. Only
                 # that value can be acknowledged; before the first write it is
@@ -3133,6 +3775,7 @@ async def control_trv(
                             ):
                                 trv.calibration_received = False
                                 trv.calibration_write_generation += 1
+                                trv.announce_command_moved()
                                 self.task_manager.create_task(
                                     check_calibration(
                                         self,
@@ -3147,18 +3790,18 @@ async def control_trv(
                                 entity_id,
                                 _budget_remaining(self, entity_id, "offset"),
                             )
+                    elif _command_confirmed and _offset_entity_reports_an_offset(
+                        _offset_state
+                    ):
+                        # The device holds the offset the room asks for, so a
+                        # write that raised on its way there is over.
+                        _end_write_outage(self, entity_id, "offset")
 
-                # An adapter reads an offset entity that reports nothing as
-                # 0.0, which is no offset the TRV holds.
-                _offset_entity = trv.local_temperature_calibration_entity
                 follow_calibration_offset_at_limit(
                     self,
                     entity_id,
                     _calibration,
-                    _current_calibration
-                    if _offset_entity is None
-                    or state_is_live(self.hass.states.get(_offset_entity))
-                    else None,
+                    _current_calibration if _offset_report_live else None,
                     resolve_offset_bounds(snapshot.trvs.get(entity_id)),
                     effective_room_temperature(self),
                     _offset_at_limit,
@@ -3193,9 +3836,31 @@ async def control_trv(
                 or trv_desired.suppression is not None
                 or not advanced_flag(_advanced, CONF_NO_OFF_SYSTEM_MODE)
             )
+            _live_setpoint_trv = self.hass.states.get(entity_id)
+            if _live_setpoint_trv is not None and not trv_report_is_unreadable(
+                self, entity_id, _live_setpoint_trv
+            ):
+                _trv = _live_setpoint_trv
+                _current_set_temperatures = get_current_set_temperatures(
+                    self, _trv, "controlling()"
+                )
             if _temperature is not None and (
                 _new_hvac_mode != HVACMode.OFF or _trv_has_no_off
             ):
+                # RAMSES set_hvac_mode(heat) is a no-op. A temperature write is
+                # forced while the zone's mode still holds the OFF threshold,
+                # even if the reported target temperature already matches. A
+                # zone off through the system-wide HeatingOff keeps its own
+                # setpoint in its mode and gets no forced write.
+                _ramses_off_setpoint = (
+                    ramses_cc.zone_mode_off_setpoint(_trv)
+                    if self.real_trvs[entity_id].integration == "ramses_cc"
+                    and _reported_hvac_mode == HVACMode.OFF
+                    and trv_desired.hvac_mode == HVACMode.HEAT
+                    else None
+                )
+                _ramses_restoring_heat = _ramses_off_setpoint is not None
+
                 # Tolerance-based comparison: the outbound value lies on the
                 # device step grid, the read-back values on the 0.01 grid, so
                 # exact set membership would re-send identical setpoints.
@@ -3208,23 +3873,41 @@ async def control_trv(
                         self.device_name,
                         entity_id,
                     )
-                elif not matches_any_setpoint(
-                    as_published_setpoint(
-                        _temperature, _trv, self.hass.config.units.temperature_unit
-                    ),
-                    _current_set_temperatures,
+                elif (
+                    not matches_any_setpoint(
+                        as_published_setpoint(
+                            _temperature, _trv, self.hass.config.units.temperature_unit
+                        ),
+                        _current_set_temperatures,
+                    )
+                    or _ramses_restoring_heat
                 ):
                     if _released_during_cycle(self, entity_id):
                         return True
                     trv = self.real_trvs[entity_id]
+                    # A zone whose mode holds the OFF threshold has not taken
+                    # the writes, whatever its target temperature reports.
                     _follow_unapplied_setpoint(
-                        self, entity_id, _trv, _temperature, _current_set_temperatures
+                        self,
+                        entity_id,
+                        _trv,
+                        _temperature,
+                        {_ramses_off_setpoint}
+                        if _ramses_off_setpoint is not None
+                        else _current_set_temperatures,
                     )
                     # Everything but a safety-relevant write waits for the
                     # next slot and converges via the scheduled retry.
                     if _consume_budget(
                         self, entity_id, "setpoint", bypass=_safety_relevant_setpoint
                     ):
+                        if _ramses_restoring_heat:
+                            _LOGGER.debug(
+                                "better_thermostat %s: Forcing RAMSES zone %s temperature write "
+                                "to restore HEAT despite matching reported setpoint",
+                                self.device_name,
+                                entity_id,
+                            )
                         if _current_set_temperatures:
                             trv.unapplied_setpoint_writes += 1
                         old = trv.commanded_setpoint
@@ -3285,12 +3968,13 @@ async def control_trv(
                     # again. That value is BT's own from here on.
                     self.real_trvs[entity_id].remember_setpoint_held(_temperature)
                     clear_unapplied_setpoint(self, entity_id)
+                    _end_write_outage(self, entity_id, "temperature")
 
         # Watchdog heartbeat: the control loop demonstrably ran.
         _stamp_heartbeat(self)
 
         # Let TRV state updates propagate before accepting new state events
-        await asyncio.sleep(TRV_STATE_SETTLE_S)
+        await wait_for_ha_timer(self.hass, TRV_STATE_SETTLE_S)
         return True
     finally:
         if _suppression_owned:
@@ -3405,7 +4089,14 @@ def _setpoint_turned_during_cycle(self: BetterThermostat, entity_id: str) -> boo
     unread = trv.unread_report
     if unread is None or advanced_flag(trv.advanced, CONF_CHILD_LOCK):
         return False
-    if unread.state_before is not None and unread.state_before.state == HVACMode.OFF:
+    if (
+        trv.switched_on_during_cycle
+        or unread.hvac_mode_before == HVACMode.OFF
+        or (
+            unread.state_before is not None
+            and unread.state_before.state == HVACMode.OFF
+        )
+    ):
         return False
     before = read_setpoint_celsius(
         self, unread.state_before, TRV_SETPOINT_KEYS, "control_trv()"
@@ -3444,12 +4135,26 @@ def _mode_switched_during_cycle(
     return reported_mode not in (before.state, trv.last_hvac_mode)
 
 
+def _watchdog_state_unreadable(
+    state: State | None, *, state_unknown_as_available: bool
+) -> bool:
+    """Return whether a write watchdog should treat ``state`` as unavailable."""
+    return (
+        state is None
+        or state.state == STATE_UNAVAILABLE
+        or (state.state == STATE_UNKNOWN and not state_unknown_as_available)
+    )
+
+
 async def check_system_mode(self: BetterThermostat, entity_id: str) -> bool:
     """Wait for TRV to confirm HVAC mode change, timeout after 6 minutes.
 
-    Polls the TRV's live entity state every second until it matches
-    last_hvac_mode or timeout is reached. Sets system_mode_received flag
-    when complete. Reading the live state directly avoids depending on the
+    Re-reads the TRV's live entity state on every report it sends until it
+    matches last_hvac_mode or timeout is reached. A match counts once no
+    contradicting report arrives within the settle window, and no window
+    starts once the timeout has passed. Sets
+    system_mode_received flag when complete. Reading the live state directly
+    avoids depending on the
     internal hvac_mode cache, which is not refreshed while state events are
     suppressed (control cycle) or when child lock is configured.
 
@@ -3465,48 +4170,89 @@ async def check_system_mode(self: BetterThermostat, entity_id: str) -> bool:
     bool
         Always returns True
     """
-    _timeout = 0
+    _timed_out = False
+    _settled = False
+    _confirming = False
     trv = self.real_trvs[entity_id]
     state_unknown_as_available = trv_state_unknown_as_available(self, entity_id)
-    while True:
-        _trv_state = self.hass.states.get(entity_id)
-        if (
-            _trv_state is None
-            or _trv_state.state == STATE_UNAVAILABLE
-            or (_trv_state.state == STATE_UNKNOWN and not state_unknown_as_available)
-        ):
-            _LOGGER.debug(
-                "better_thermostat %s: %s became unavailable during check_system_mode",
-                self.device_name,
-                entity_id,
-            )
-            break
+
+    def _mode_matches(state: State | None) -> bool:
         # A device whose quirk reads `unknown` as operating cannot report the
         # mode back: the mode it is in is not one the climate entity
         # describes. Waiting for a match it will never make would hold the
         # write open for the full confirmation budget and then warn about a
         # device that is doing exactly what it was told.
-        if _trv_state.state == trv.last_hvac_mode or (
-            _trv_state.state == STATE_UNKNOWN and state_unknown_as_available
-        ):
-            _timeout = 0
-            break
-        if _timeout > WRITE_CONFIRM_TIMEOUT_S:
-            _LOGGER.warning(
-                "better_thermostat %s: TRV %s did not confirm the system mode change "
-                "after %ss (wrote=%s, last reported=%s); a control cycle that "
-                "finds it off the command writes it again",
-                self.device_name,
-                entity_id,
-                WRITE_CONFIRM_TIMEOUT_S,
-                trv.last_hvac_mode,
-                _trv_state.state,
+        return state is not None and (
+            state.state == trv.last_hvac_mode
+            or (state.state == STATE_UNKNOWN and state_unknown_as_available)
+        )
+
+    with HaDeadline(self.hass, WRITE_CONFIRM_TIMEOUT_S) as _deadline:
+        while True:
+            _trv_state = self.hass.states.get(entity_id)
+            if _watchdog_state_unreadable(
+                _trv_state, state_unknown_as_available=state_unknown_as_available
+            ):
+                _LOGGER.debug(
+                    "better_thermostat %s: %s became unavailable during check_system_mode",
+                    self.device_name,
+                    entity_id,
+                )
+                _settled = _confirming
+                break
+            assert _trv_state is not None
+            if _mode_matches(_trv_state):
+                if _confirming:
+                    # A device seen holding the mode last sent has taken it, also
+                    # when its report did not reach the inbound handler.
+                    if _trv_state.state == trv.last_hvac_mode_sent:
+                        trv.last_hvac_mode_sent = None
+                    _settled = True
+                    break
+                if _deadline.passed:
+                    # A device that keeps leaving the mode and returning
+                    # gets no settle window after the watchdog's deadline.
+                    _LOGGER.warning(
+                        "better_thermostat %s: TRV %s did not hold the system mode "
+                        "%s for %ss within %ss of the write; the write stays "
+                        "unconfirmed",
+                        self.device_name,
+                        entity_id,
+                        trv.last_hvac_mode,
+                        WRITE_CONFIRM_SETTLE_SECONDS,
+                        WRITE_CONFIRM_TIMEOUT_S,
+                    )
+                    break
+                _confirming = not await wait_for_change(
+                    self.hass,
+                    (entity_id,),
+                    WRITE_CONFIRM_SETTLE_SECONDS,
+                    accept=lambda state: not _mode_matches(state),
+                )
+                continue
+            _was_confirming = _confirming
+            _confirming = False
+            if _timed_out:
+                _LOGGER.warning(
+                    "better_thermostat %s: TRV %s did not confirm the system mode change "
+                    "after %ss (wrote=%s, last reported=%s); a control cycle that "
+                    "finds it off the command writes it again",
+                    self.device_name,
+                    entity_id,
+                    WRITE_CONFIRM_TIMEOUT_S,
+                    trv.last_hvac_mode,
+                    _trv_state.state,
+                )
+                _settled = _was_confirming
+                break
+            _timed_out = not await wait_for_change(
+                self.hass,
+                (entity_id,),
+                _deadline,
+                subscribe=trv.subscribe_command_moved,
             )
-            _timeout = 0
-            break
-        await asyncio.sleep(1)
-        _timeout += 1
-    await asyncio.sleep(2)
+    if not _settled:
+        await wait_for_ha_timer(self.hass, WRITE_CONFIRM_SETTLE_SECONDS)
     trv.system_mode_received = True
     return True
 
@@ -3516,8 +4262,9 @@ async def check_target_temperature(
 ) -> bool:
     """Wait for TRV to confirm target temperature change, timeout after 6 minutes.
 
-    Polls the TRV's temperature (and target_temp_low, when range mode is
-    supported) attribute every second until either matches the awaited
+    Re-reads the TRV's temperature (and target_temp_low, when range mode is
+    supported) attribute on every report and every newer setpoint write
+    until either matches the awaited
     command within SETPOINT_MATCH_TOLERANCE or timeout is reached. Sets
     target_temperature_received flag when complete. The command is fixed when the
     watchdog is started: valve maintenance writes through the same delegate
@@ -3526,7 +4273,10 @@ async def check_target_temperature(
     write. The id that command went out under is fixed with it, so the
     confirmation retires that write and the ones before it and leaves
     anything written while the wait ran. An unreadable setpoint ends the
-    wait without confirming one.
+    wait without confirming one. A device that goes unreadable while a match
+    settles has not held the match for that window: the window starts again
+    once the device can be read. No window starts once the timeout has
+    passed, so a match interrupted then ends the wait unconfirmed.
 
     Each control write starts a watchdog of its own. Once a newer write has
     gone out, this one no longer speaks for the channel: it still records a
@@ -3550,95 +4300,176 @@ async def check_target_temperature(
     bool
         Always returns True
     """
-    _timeout = 0
+    _timed_out = False
+    _logged = False
+    _settled = False
+    _confirming = False
     trv = self.real_trvs[entity_id]
     _awaited_setpoint = setpoint
     _awaited_write_id = write_id
     state_unknown_as_available = trv_state_unknown_as_available(self, entity_id)
-    while True:
-        _trv_state = self.hass.states.get(entity_id)
-        if (
-            _trv_state is None
-            or _trv_state.state == STATE_UNAVAILABLE
-            or (_trv_state.state == STATE_UNKNOWN and not state_unknown_as_available)
-        ):
-            _LOGGER.debug(
-                "better_thermostat %s: %s became unavailable during check_target_temperature",
-                self.device_name,
-                entity_id,
-            )
-            break
-        # See get_current_set_temperatures() docstring for why we accept a
-        # match on either the single-setpoint or range-low attribute.
-        _current_set_temperatures = get_current_set_temperatures(
-            self, _trv_state, "check_target_temperature()"
+    _unit = self.hass.config.units.temperature_unit
+
+    def _expected_setpoint() -> float | None:
+        # A device found to hold less than its published maximum while the
+        # wait ran confirms the write with the setpoint it holds instead.
+        return (
+            None
+            if _awaited_setpoint is None
+            else min(_awaited_setpoint, trv.setpoint_ceiling)
         )
-        if _timeout == 0:
-            _LOGGER.debug(
-                "better_thermostat %s: %s / check_target_temp / _last: %s - _current: %s",
-                self.device_name,
-                entity_id,
-                _awaited_setpoint,
-                _current_set_temperatures,
-            )
-        # An empty set (no readable setpoint) ends the wait without a
-        # confirmation, so the writes the device may still hold stay
-        # remembered; a non-empty set is matched with a tolerance because
-        # written and read-back setpoints lie on different float rounding
-        # grids.
-        if not _current_set_temperatures:
-            _timeout = 0
-            break
-        if matches_any_setpoint(
-            as_published_setpoint(
-                _awaited_setpoint, _trv_state, self.hass.config.units.temperature_unit
-            ),
-            _current_set_temperatures,
+
+    def _holds_awaited(state: State | None) -> bool:
+        if state is None:
+            return False
+        # A RAMSES zone whose mode holds the OFF threshold has not taken a
+        # heating setpoint, whatever its target temperature reports.
+        if (
+            trv.integration == "ramses_cc"
+            and ramses_cc.zone_mode_off_setpoint(state) is not None
         ):
-            trv.remember_setpoint_confirmed(_awaited_setpoint, _awaited_write_id)
-            if trv.last_setpoint_write_id == _awaited_write_id:
-                clear_unapplied_setpoint(self, entity_id)
-            _timeout = 0
-            break
-        if trv.last_setpoint_write_id != _awaited_write_id:
-            _LOGGER.debug(
-                "better_thermostat %s: a newer setpoint write superseded the one "
-                "%s was being watched for, leaving the channel to its watchdog",
-                self.device_name,
-                entity_id,
-            )
-            return True
-        if _timeout > WRITE_CONFIRM_TIMEOUT_S:
-            _LOGGER.warning(
-                "better_thermostat %s: TRV %s did not confirm the target temperature "
-                "after %ss (wrote=%s, last reported=%s); a control cycle that "
-                "finds it off the command writes it again",
-                self.device_name,
-                entity_id,
-                WRITE_CONFIRM_TIMEOUT_S,
-                _awaited_setpoint,
-                _current_set_temperatures,
-            )
-            # The device holds what it reports in place of the write, the
-            # write as a device with a lower ceiling than it publishes took
-            # it, so that value coming back is no press. The write stays the
-            # command and on the wire: the device may still apply it, and the
-            # next cycle still finds the device off the command. A device
-            # valve maintenance drove elsewhere meanwhile reports that drive,
-            # which answers no write.
-            _held_setpoint = read_setpoint_celsius(
-                self, _trv_state, TRV_SETPOINT_KEYS, "check_target_temperature()"
-            )
-            if (
-                _held_setpoint is not None
-                and trv.commanded_setpoint == _awaited_setpoint
+            return False
+        return matches_any_setpoint(
+            as_published_setpoint(_expected_setpoint(), state, _unit),
+            get_current_set_temperatures(self, state, "check_target_temperature()"),
+        )
+
+    def _ends_settling(state: State | None) -> bool:
+        # An unavailable entity can keep the setpoint it last reported, which
+        # says nothing about what the device holds meanwhile.
+        return _watchdog_state_unreadable(
+            state, state_unknown_as_available=state_unknown_as_available
+        ) or not _holds_awaited(state)
+
+    with HaDeadline(self.hass, WRITE_CONFIRM_TIMEOUT_S) as _deadline:
+        while True:
+            _trv_state = self.hass.states.get(entity_id)
+            if _watchdog_state_unreadable(
+                _trv_state, state_unknown_as_available=state_unknown_as_available
             ):
-                trv.remember_setpoint_confirmed(_held_setpoint, trv.confirmed_write_id)
-            _timeout = 0
-            break
-        await asyncio.sleep(1)
-        _timeout += 1
-    await asyncio.sleep(2)
+                _LOGGER.debug(
+                    "better_thermostat %s: %s became unavailable during check_target_temperature",
+                    self.device_name,
+                    entity_id,
+                )
+                _settled = _confirming
+                break
+            assert _trv_state is not None
+            # See get_current_set_temperatures() docstring for why we accept a
+            # match on either the single-setpoint or range-low attribute.
+            _current_set_temperatures = get_current_set_temperatures(
+                self, _trv_state, "check_target_temperature()"
+            )
+            if not _logged:
+                _logged = True
+                _LOGGER.debug(
+                    "better_thermostat %s: %s / check_target_temp / _last: %s - _current: %s",
+                    self.device_name,
+                    entity_id,
+                    _awaited_setpoint,
+                    _current_set_temperatures,
+                )
+            # An empty set (no readable setpoint) ends the wait without a
+            # confirmation, so the writes the device may still hold stay
+            # remembered; a non-empty set is matched with a tolerance because
+            # written and read-back setpoints lie on different float rounding
+            # grids.
+            if not _current_set_temperatures:
+                _settled = _confirming
+                break
+            if _holds_awaited(_trv_state):
+                if _confirming:
+                    trv.remember_setpoint_confirmed(
+                        _expected_setpoint(),
+                        _awaited_write_id,
+                        answering=_awaited_setpoint,
+                        superseded_until=self.clock.monotonic()
+                        + SUPERSEDED_SETPOINT_ECHO_SECONDS,
+                    )
+                    if trv.last_setpoint_write_id == _awaited_write_id:
+                        clear_unapplied_setpoint(self, entity_id)
+                    _settled = True
+                    break
+                if _deadline.passed:
+                    # A device that keeps interrupting the match gets no
+                    # settle window after the watchdog's deadline, so the
+                    # write ends unconfirmed and stays remembered.
+                    if trv.last_setpoint_write_id == _awaited_write_id:
+                        _LOGGER.warning(
+                            "better_thermostat %s: TRV %s did not hold the target "
+                            "temperature %s for %ss within %ss of the write; the "
+                            "write stays unconfirmed",
+                            self.device_name,
+                            entity_id,
+                            _awaited_setpoint,
+                            WRITE_CONFIRM_SETTLE_SECONDS,
+                            WRITE_CONFIRM_TIMEOUT_S,
+                        )
+                    break
+                _confirming = not await wait_for_change(
+                    self.hass,
+                    (entity_id,),
+                    WRITE_CONFIRM_SETTLE_SECONDS,
+                    accept=_ends_settling,
+                )
+                continue
+            _was_confirming = _confirming
+            _confirming = False
+            if trv.last_setpoint_write_id != _awaited_write_id:
+                _LOGGER.debug(
+                    "better_thermostat %s: a newer setpoint write superseded the one "
+                    "%s was being watched for, leaving the channel to its watchdog",
+                    self.device_name,
+                    entity_id,
+                )
+                return True
+            if _timed_out:
+                _LOGGER.warning(
+                    "better_thermostat %s: TRV %s did not confirm the target temperature "
+                    "after %ss (wrote=%s, last reported=%s); a control cycle that "
+                    "finds it off the command writes it again",
+                    self.device_name,
+                    entity_id,
+                    WRITE_CONFIRM_TIMEOUT_S,
+                    _awaited_setpoint,
+                    _current_set_temperatures,
+                )
+                # The device holds what it reports in place of the write, the
+                # write as a device with a lower ceiling than it publishes took
+                # it, so that value coming back is no press. The write stays the
+                # command and on the wire: the device may still apply it, and the
+                # next cycle still finds the device off the command. A write of
+                # the published maximum held one step lower is the exception: that
+                # step is the device's ceiling, and later writes go out at it. A
+                # device valve maintenance drove elsewhere meanwhile reports that
+                # drive, which answers no write.
+                _held_setpoint = read_setpoint_celsius(
+                    self, _trv_state, TRV_SETPOINT_KEYS, "check_target_temperature()"
+                )
+                if (
+                    _held_setpoint is not None
+                    and trv.commanded_setpoint == _awaited_setpoint
+                    and not trv.learn_setpoint_ceiling(
+                        _awaited_setpoint,
+                        _held_setpoint,
+                        normalize_step(
+                            trv.target_temp_step or self.bt_target_temperature_step
+                        ),
+                    )
+                ):
+                    trv.remember_setpoint_confirmed(
+                        _held_setpoint, trv.confirmed_write_id
+                    )
+                _settled = _was_confirming
+                break
+            _timed_out = not await wait_for_change(
+                self.hass,
+                (entity_id,),
+                _deadline,
+                subscribe=trv.subscribe_command_moved,
+            )
+    if not _settled:
+        await wait_for_ha_timer(self.hass, WRITE_CONFIRM_SETTLE_SECONDS)
 
     if trv.last_setpoint_write_id == _awaited_write_id:
         trv.target_temperature_received = True
@@ -3650,7 +4481,9 @@ async def check_calibration(
 ) -> bool:
     """Wait for TRV to confirm a calibration offset write, timeout after 6 minutes.
 
-    Polls the device's reported offset every second until it is within
+    Re-reads the device's reported offset on every report of the TRV or of
+    its calibration entity, and on every newer offset command, until it is
+    within
     the device's own step tolerance of the value last written, or the
     timeout is reached. Sets calibration_received when complete: the
     write gate only re-asserts an offset once that flag is back, so a
@@ -3689,58 +4522,64 @@ async def check_calibration(
     bool
         Always returns True
     """
-    _timeout = 0
+    _timed_out = False
     trv = self.real_trvs[entity_id]
     _tolerance = _calibration_match_tolerance(self, entity_id)
+    _watched = [entity_id]
+    if trv.local_temperature_calibration_entity is not None:
+        _watched.append(trv.local_temperature_calibration_entity)
     try:
-        while True:
-            if trv.calibration_write_generation != generation:
-                _LOGGER.debug(
-                    "better_thermostat %s: a newer calibration command superseded "
-                    "the one %s was being watched for, leaving the write gate to "
-                    "its watchdog",
+        with HaDeadline(self.hass, WRITE_CONFIRM_TIMEOUT_S) as _deadline:
+            while True:
+                if trv.calibration_write_generation != generation:
+                    _LOGGER.debug(
+                        "better_thermostat %s: a newer calibration command superseded "
+                        "the one %s was being watched for, leaving the write gate to "
+                        "its watchdog",
+                        self.device_name,
+                        entity_id,
+                    )
+                    return True
+                _trv_state = self.hass.states.get(entity_id)
+                if _trv_state is None or _trv_state.state in (
+                    STATE_UNAVAILABLE,
+                    STATE_UNKNOWN,
+                ):
+                    _LOGGER.debug(
+                        "better_thermostat %s: %s became unavailable during check_calibration",
+                        self.device_name,
+                        entity_id,
+                    )
+                    break
+                _reported = convert_to_float(
+                    str(await get_calibration_offset(self, entity_id)),
                     self.device_name,
-                    entity_id,
+                    "check_calibration()",
                 )
-                return True
-            _trv_state = self.hass.states.get(entity_id)
-            if _trv_state is None or _trv_state.state in (
-                STATE_UNAVAILABLE,
-                STATE_UNKNOWN,
-            ):
-                _LOGGER.debug(
-                    "better_thermostat %s: %s became unavailable during check_calibration",
-                    self.device_name,
-                    entity_id,
+                if (
+                    _reported is not None
+                    and abs(_reported - trv.last_calibration) <= _tolerance
+                ):
+                    break
+                if _timed_out:
+                    _LOGGER.warning(
+                        "better_thermostat %s: TRV %s did not confirm the calibration offset "
+                        "after %ss (wrote=%s, last reported=%s); a control cycle that "
+                        "finds it off the command writes it again",
+                        self.device_name,
+                        entity_id,
+                        WRITE_CONFIRM_TIMEOUT_S,
+                        trv.last_calibration,
+                        _reported,
+                    )
+                    break
+                _timed_out = not await wait_for_change(
+                    self.hass,
+                    _watched,
+                    _deadline,
+                    subscribe=trv.subscribe_command_moved,
                 )
-                break
-            _reported = convert_to_float(
-                str(await get_calibration_offset(self, entity_id)),
-                self.device_name,
-                "check_calibration()",
-            )
-            if (
-                _reported is not None
-                and abs(_reported - trv.last_calibration) <= _tolerance
-            ):
-                _timeout = 0
-                break
-            if _timeout > WRITE_CONFIRM_TIMEOUT_S:
-                _LOGGER.warning(
-                    "better_thermostat %s: TRV %s did not confirm the calibration offset "
-                    "after %ss (wrote=%s, last reported=%s); a control cycle that "
-                    "finds it off the command writes it again",
-                    self.device_name,
-                    entity_id,
-                    WRITE_CONFIRM_TIMEOUT_S,
-                    trv.last_calibration,
-                    _reported,
-                )
-                _timeout = 0
-                break
-            await asyncio.sleep(1)
-            _timeout += 1
-        await asyncio.sleep(2)
+        await wait_for_ha_timer(self.hass, CALIBRATION_CONFIRM_SETTLE_SECONDS)
     finally:
         if trv.calibration_write_generation == generation:
             trv.calibration_received = True
