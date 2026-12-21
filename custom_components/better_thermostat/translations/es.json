@@ -151,6 +151,7 @@
       "trv_not_found": "Home Assistant no conoce {trv}. Selecciona un termostato que exista.",
       "trv_is_better_thermostat": "{trv} es un Better Thermostat. Selecciona en su lugar un termostato real.",
       "trv_no_target_temperature": "{trv} no acepta una temperatura objetivo. Selecciona un termostato que sí la acepte.",
+      "ramses_requires_heating_zone": "La entidad RAMSES RF {trv} no es una zona de calefacción Evohome. El controlador del sistema Evohome y las entidades de ventilación no se pueden usar como termostatos. Selecciona la entidad climate de una zona de calefacción individual.",
       "cooler_is_better_thermostat": "{cooler} es un Better Thermostat. Selecciona en su lugar un dispositivo de refrigeración real.",
       "cooler_no_target_temperature": "{cooler} no acepta una temperatura objetivo. Selecciona un dispositivo de refrigeración que sí la acepte.",
       "valve_only_calibration_mode": "El control directo de la válvula en este dispositivo requiere un controlador que genere una posición de válvula. Elige (IA) Basado en tiempo, MPC, MPC v2, PID o TPI.",
@@ -252,6 +253,7 @@
       "trv_not_found": "Home Assistant no conoce {trv}. Selecciona un termostato que exista.",
       "trv_is_better_thermostat": "{trv} es un Better Thermostat. Selecciona en su lugar un termostato real.",
       "trv_no_target_temperature": "{trv} no acepta una temperatura objetivo. Selecciona un termostato que sí la acepte.",
+      "ramses_requires_heating_zone": "La entidad RAMSES RF {trv} no es una zona de calefacción Evohome. El controlador del sistema Evohome y las entidades de ventilación no se pueden usar como termostatos. Selecciona la entidad climate de una zona de calefacción individual.",
       "cooler_is_better_thermostat": "{cooler} es un Better Thermostat. Selecciona en su lugar un dispositivo de refrigeración real.",
       "cooler_no_target_temperature": "{cooler} no acepta una temperatura objetivo. Selecciona un dispositivo de refrigeración que sí la acepte.",
       "valve_only_calibration_mode": "El control directo de la válvula en este dispositivo requiere un controlador que genere una posición de válvula. Elige (IA) Basado en tiempo, MPC, MPC v2, PID o TPI.",
@@ -849,6 +851,24 @@
     }
   },
   "exceptions": {
+    "ramses_invalid_zone": {
+      "message": "{entity} no es una zona de calefacción RAMSES RF."
+    },
+    "ramses_missing_zone_config": {
+      "message": "La zona RAMSES RF {entity} no tiene configuración de zona."
+    },
+    "ramses_invalid_zone_bounds": {
+      "message": "La zona RAMSES RF {entity} tiene límites de temperatura no válidos."
+    },
+    "ramses_service_unavailable": {
+      "message": "La acción set_zone_mode de RAMSES RF no está disponible."
+    },
+    "ramses_unsupported_hvac_mode": {
+      "message": "La zona RAMSES RF {entity} no admite el modo HVAC {mode}."
+    },
+    "ramses_invalid_setpoint": {
+      "message": "La zona RAMSES RF {entity} tiene una consigna no válida: {temperature}."
+    },
     "unsupported_hvac_mode": {
       "message": "{device_name} no admite el modo HVAC {mode}. Modos admitidos: {modes}."
     },
