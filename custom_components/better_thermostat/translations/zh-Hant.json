@@ -1,0 +1,883 @@
+{
+  "title": "Better Thermostat",
+  "config": {
+    "step": {
+      "menu": {
+        "title": "設定 Better Thermostat",
+        "description": "**簡易** 只會詢問裝置與房間，並為你選擇其他設定。**進階** 會逐項詢問每一項設定。之後可在「設定」中變更任何設定。",
+        "menu_options": {
+          "quick": "簡易（建議）",
+          "full": "進階"
+        }
+      },
+      "quick": {
+        "title": "簡易設定",
+        "description": "選擇此房間的裝置並描述房間。Better Thermostat 會依各溫控器的能力選擇校準方式。之後可在「設定」中變更任何設定。\n\n**詳細資訊：** {docs_url}",
+        "data": {
+          "name": "名稱",
+          "thermostat": "實際溫控器",
+          "cooler": "降溫裝置（選填）",
+          "temperature_sensor": "室溫感測器",
+          "room_type": "房間類型",
+          "room_size": "房間大小"
+        },
+        "data_description": {
+          "name": "此溫控器及其在 Home Assistant 中裝置的名稱。",
+          "thermostat": "此房間的暖氣溫控器（TRV）。Better Thermostat 會統一驅動它們。",
+          "cooler": "選填。與溫控器一同為此房間降溫的冷氣或其他氣候實體。",
+          "temperature_sensor": "Better Thermostat 用來控制室溫的感測器。請遠離暖氣片放置。",
+          "room_type": "房間的用途。\n***客廳或辦公室***：白天活動的房間。\n***臥室或兒童房***：睡眠的房間。\n***衛浴***：通風後需要快速回暖的房間。\n***廚房***：烹飪也會加熱的房間。\n***走廊或其他***：其他所有房間。",
+          "room_size": "大約的樓地板面積。它決定 MPC v2 校準一開始使用的房間模型。\n***小（12 m² 以下）***：升溫快速的房間。\n***中（12–25 m²）***：一般房間。\n***大（25 m² 以上）***：升溫緩慢的房間。\n***不確定***：Better Thermostat 會使用中等房間的房間模型，並在運作過程中適應房間。不確定時選這個。"
+        },
+        "sections": {
+          "sensors": {
+            "name": "選填感測器",
+            "description": "窗戶、門、濕度與室外感測器可讓設定更精確。每個欄位都可以留空。",
+            "data": {
+              "humidity_sensor": "濕度感測器",
+              "window_sensors": "窗戶感測器",
+              "door_sensors": "門感測器",
+              "outdoor_sensor": "室外溫度感測器",
+              "weather": "取得室外溫度的氣象實體"
+            },
+            "data_description": {
+              "humidity_sensor": "選填。其讀值會顯示在溫控器上，並供濕度裝置觸發器使用。",
+              "window_sensors": "選填。回報窗戶開啟的感測器或群組；當它回報開啟時，暖氣會暫停。",
+              "door_sensors": "選填。運作方式與窗戶感測器相同，並有自己的延遲。",
+              "outdoor_sensor": "選填。為室外門檻提供室外溫度，優先於氣象實體。",
+              "weather": "選填。未選擇室外感測器時，由它提供室外溫度。"
+            }
+          }
+        }
+      },
+      "quick_confirm": {
+        "title": "確認簡易設定",
+        "description": "你即將把 `{name}` 加入 Home Assistant。\n\nBetter Thermostat 選擇了以下設定。\n\n溫控器（校準類型 · 校準模式 · MPC v2 房間大小）：\n{trvs}\n\n房間：\n- 容差：{tolerance}\n- 窗戶：溫控器會在 {window_open_delay} 後關閉，並在 {window_close_delay} 後再次開啟（分:秒）\n- 門：溫控器會在 {door_open_delay} 後關閉，並在 {door_close_delay} 後再次開啟（分:秒）\n- 夏季停用：{summer_cutoff}\n\n之後可在「設定」中變更每一個值。"
+      },
+      "quick_confirm_no_off_mode": {
+        "title": "確認簡易設定",
+        "description": "你即將把 `{name}` 加入 Home Assistant。\n\nBetter Thermostat 選擇了以下設定。\n\n溫控器（校準類型 · 校準模式 · MPC v2 房間大小）：\n{trvs}\n\n房間：\n- 容差：{tolerance}\n- 窗戶：溫控器會在 {window_open_delay} 後關閉，並在 {window_close_delay} 後再次開啟（分:秒）\n- 門：溫控器會在 {door_open_delay} 後關閉，並在 {door_close_delay} 後再次開啟（分:秒）\n- 夏季停用：{summer_cutoff}\n\n這些溫控器沒有關閉模式：{trv_without_off_mode}。Better Thermostat 對它們改用最低溫度代替關閉。\n\n之後可在「設定」中變更每一個值。"
+      },
+      "user": {
+        "description": "設定你的 Better Thermostat 以整合至 Home Assistant\n\n**詳細資訊：** {docs_url}",
+        "data": {
+          "name": "名稱",
+          "thermostat": "實際溫控器",
+          "cooler": "降溫裝置（選填）",
+          "temperature_sensor": "室溫感測器",
+          "humidity_sensor": "濕度感測器",
+          "window_sensors": "窗戶感測器",
+          "door_sensors": "門感測器",
+          "off_temperature": "溫控器應關閉時的室外溫度",
+          "tolerance": "容差，用於避免溫控器過於頻繁地開關",
+          "window_off_delay": "窗戶開啟後溫控器關閉前的延遲",
+          "window_off_delay_after": "窗戶關閉後溫控器開啟前的延遲",
+          "door_off_delay": "門開啟後溫控器關閉前的延遲",
+          "door_off_delay_after": "門關閉後溫控器開啟前的延遲",
+          "outdoor_sensor": "室外溫度感測器",
+          "weather": "取得室外溫度的氣象實體",
+          "availability_guard": "可用性守衛",
+          "availability_guard_grace_seconds": "可用性守衛開啟後的寬限期",
+          "target_temp_min": "目標最低溫度",
+          "target_temp_max": "目標最高溫度",
+          "target_temp_step": "目標溫度級距",
+          "presets": "啟用的預置",
+          "distribute_valve_by_trv_temperature": "依各 TRV 自身溫度分配閥門開度"
+        },
+        "data_description": {
+          "name": "此溫控器及其在 Home Assistant 中裝置的名稱。",
+          "thermostat": "此房間的暖氣溫控器（TRV）。Better Thermostat 會統一驅動它們。",
+          "cooler": "選填。與溫控器一同為此房間降溫的冷氣或其他氣候實體。",
+          "temperature_sensor": "Better Thermostat 用來控制室溫的感測器。請遠離暖氣片放置。",
+          "humidity_sensor": "選填。其讀值會顯示在溫控器上，並供濕度裝置觸發器使用。",
+          "window_sensors": "選填。回報窗戶開啟的感測器或群組；當它回報開啟時，暖氣會暫停。",
+          "door_sensors": "選填。運作方式與窗戶感測器相同，並有自己的延遲。",
+          "off_temperature": "當室外溫度達到此值時暖氣關閉，降到比此值低 1 °C（1.8 °F）時再次開啟。目前的室外溫度約取一天的平均值。",
+          "tolerance": "房間可低於目標多少才重新開始加熱：目標 20、容差 0.3 時，降到 19.7 就會再次加熱。",
+          "window_off_delay": "窗戶需持續開啟多久，暖氣才會暫停。",
+          "window_off_delay_after": "所有窗戶需持續關閉多久，暖氣才會恢復。",
+          "door_off_delay": "門需持續開啟多久，暖氣才會暫停。",
+          "door_off_delay_after": "所有門需持續關閉多久，暖氣才會恢復。",
+          "outdoor_sensor": "選填。為室外門檻提供室外溫度，優先於氣象實體。",
+          "weather": "選填。未選擇室外感測器時，由它提供室外溫度。",
+          "availability_guard": "選填。在溫控器有電時保持開啟的二進位感測器、開關或 input boolean。當它關閉時，無法使用的溫控器不會產生警告，也不會建立修復。",
+          "availability_guard_grace_seconds": "可用性守衛開啟後，溫控器可維持無法使用多久才會被回報。",
+          "target_temp_min": "可設定的最低目標。自動會採用裝置回報的範圍。",
+          "target_temp_max": "可設定的最高目標。自動會採用裝置回報的範圍。",
+          "target_temp_step": "每次調整目標的幅度。自動會採用溫控器回報的最粗級距。",
+          "presets": "選擇要為此溫控器提供的預置。",
+          "distribute_valve_by_trv_temperature": "僅適用於 MPC 或 MPC v2 校準模式下有兩個以上 TRV 的情況。關閉：每個 TRV 取得相同的閥門開度。開啟：讀值比房間最暖 TRV 更冷的 TRV 會開得更大，每差 1 °C 多開 8 %（每差 1 °F 多開 4.4 %）。比較的是 TRV 自身的讀值，因此 Sonoff TRVZB 或 TRV-ZBT 需要選擇它自己的感測器，並開啟「保留 TRV 的感測器選擇」。透過偏移校準的 TRV 會取得房間的閥門開度。"
+        }
+      },
+      "advanced": {
+        "description": "進階設定 {trv}\n\n**詳細資訊：** {docs_url}",
+        "data": {
+          "protect_overheating": "過熱保護？",
+          "heat_auto_swapped": "若你的 TRV 的「auto」代表暖氣，而你希望對調",
+          "child_lock": "像童鎖一樣忽略 TRV 上的所有輸入",
+          "homematicip": "若使用 HomematicIP，建議啟用此項以減緩請求，避免超出工作週期",
+          "valve_maintenance": "若溫控器沒有自己的維護模式，可使用這個",
+          "calibration": "校準類型",
+          "calibration_mode": "校準模式",
+          "no_off_system_mode": "使用最低溫度代替「關閉」",
+          "mpc_v2_plant_preset": "MPC v2 房間大小",
+          "keep_sensor_selection": "保留 TRV 的感測器選擇"
+        },
+        "data_description": {
+          "protect_overheating": "有些 TRV 在達到溫度時不會完全關閉閥門，或者暖氣片仍有大量餘熱。這可能造成過熱。此選項可以避免。",
+          "heat_auto_swapped": "針對加熱模式名為「auto」的 TRV：Better Thermostat 之後會傳送「auto」來加熱。",
+          "child_lock": "在 TRV 有童鎖的機型上鎖定其按鍵，因此在 TRV 本身所做的變更會被忽略。",
+          "homematicip": "降低指令傳送頻率，讓 HomematicIP 裝置維持在其工作週期內。",
+          "valve_maintenance": "不時開關閥門，避免卡死。適用於沒有自身維護程序的 TRV。",
+          "calibration": "校準如何套用到 TRV\n***基於目標溫度***：將校準套用到目標溫度。\n***基於偏移***：將校準套用到溫度偏移。僅在 TRV 有可寫入的溫度偏移時提供。\n***基於閥門直接控制***：直接設定閥門開度。僅在 TRV 有可寫入的閥門位置，或 Better Thermostat 為其型號提供閥門控制時提供。不產生閥門開度的校準模式會改為傳送目標溫度。",
+          "calibration_mode": "校準如何計算\n***(AI) 基於時間（預設）***：隨時間學習你房間的加熱功率，並據此推算校準。\n***僅外部感測器偏移***：用你的外部溫度感測器校正 TRV 的內部感測器。其上不再執行控制器。\n***MPC 預測（Beta）***：預測室溫並據此計算閥門開度。會學習房間的熱行為。\n***(AI) MPC v2（QP + Kalman，實驗性）***：以 Kalman 濾波器估計房間狀態，並以模型預測控制器計算閥門開度。MPC v2 房間大小設定決定房間模型：中等房間的模型（自動），或所選房間大小的模型（小、中、大）。\n***積極***：房間加熱時為校準加上加成，並跳過容差延遲，讓 TRV 更早開始加熱。房間升溫慢時很有用。\n***TPI 控制器***：依溫差計算加熱工作週期。\n***PID 控制器***：依溫度誤差，以比例、積分與微分項計算閥門開度。\n***無校準***：將目標溫度原樣傳送給 TRV，不做任何修正。",
+          "no_off_system_mode": "啟用此選項後，Better Thermostat 會以最低溫度代替「關閉」傳送給 TRV。轉到最低溫度的 TRV 視為已關閉：一旦房間內每個 TRV 都關閉，房間就會關閉；把旋鈕往上轉則會重新開啟。窗戶或門開啟時的轉動也會計入；此時暖氣會等到所有窗戶與門都關閉。沒有「關閉」模式的 TRV，即使不啟用此選項也會收到最低溫度。若某個 TRV 的「關閉」模式無法運作，或某個沒有「關閉」模式的 TRV 希望用旋鈕開關 Better Thermostat，請為它啟用此選項。",
+          "mpc_v2_plant_preset": "僅由 MPC v2 校準模式使用。\n***自動***：使用中等房間的房間模型，並適應模型未涵蓋的得熱與熱損失，例如日照或開啟的門。不會從房間資料學習房間模型。\n***小、中或大房間***：使用該房間大小對應的固定房間模型，不從房間資料學習。",
+          "keep_sensor_selection": "適用於能依外部溫度調節的 TRV（Sonoff TRVZB 與 TRV-ZBT、Aqara SRTS-A01）。關閉：Better Thermostat 會把 TRV 切換到它寫入的外部溫度，重設或重新配對後也一樣。開啟：你在 TRV 上選擇的感測器會保持選取，室溫仍會寫入外部輸入。之後退回自身感測器的 TRV 不會被切換回來。"
+        }
+      },
+      "confirm": {
+        "title": "確認新增 Better Thermostat",
+        "description": "你即將把 `{name}` 加入 Home Assistant。\n以 {trv} 作為實際溫控器"
+      }
+    },
+    "error": {
+      "failed": "發生錯誤。",
+      "no_name": "請輸入名稱。",
+      "no_heater": "請至少選擇一個實際溫控器。",
+      "no_off_mode": "你的裝置較特殊，沒有關閉模式 :(\nBetter Thermostat 將改用最低目標溫度。",
+      "no_outside_temp": "你沒有室外溫度感測器。Better Thermostat 將改用氣象實體。",
+      "target_temp_min_above_max": "目標最低溫度不得高於目標最高溫度。",
+      "trv_not_found": "Home Assistant 不認識 {trv}。請選擇存在的溫控器。",
+      "trv_is_better_thermostat": "{trv} 是 Better Thermostat。請改選實際溫控器。",
+      "trv_no_target_temperature": "{trv} 不接受目標溫度。請選擇支援目標溫度的溫控器。",
+      "cooler_is_better_thermostat": "{cooler} 是 Better Thermostat。請改選實際降溫裝置。",
+      "cooler_no_target_temperature": "{cooler} 不接受目標溫度。請選擇支援目標溫度的降溫裝置。",
+      "valve_only_calibration_mode": "在此裝置上直接控制閥門需要能產生閥門位置的控制器。請選擇 AI 基於時間、MPC、MPC v2、PID 或 TPI。",
+      "bound_sensor_calibration_mode": "此溫控器依綁定於它的溫度感測器（Matter Binding）調節，並自行控制房間。請選擇無校準：其他模式會在溫控器自身控制之上再加一層控制迴路。"
+    },
+    "abort": {
+      "single_instance_allowed": "每個實際溫控器只允許一個 Better Thermostat。",
+      "no_devices_found": "找不到溫控器實體，請確認你的 Home Assistant 中有 climate 實體",
+      "already_configured": "已有同名 Better Thermostat 正在控制這些溫控器。",
+      "trv_in_use": "{trv} 已由 Better Thermostat {entry} 控制。一個溫控器只能屬於一個 Better Thermostat；請先在那裡移除。"
+    }
+  },
+  "options": {
+    "step": {
+      "user": {
+        "description": "更新你的 Better Thermostat 設定\n\n**詳細資訊：** {docs_url}",
+        "data": {
+          "name": "名稱",
+          "thermostat": "實際溫控器",
+          "temperature_sensor": "室溫感測器",
+          "humidity_sensor": "濕度感測器",
+          "window_sensors": "窗戶感測器",
+          "door_sensors": "門感測器",
+          "off_temperature": "溫控器應關閉時的室外溫度",
+          "tolerance": "容差，用於避免溫控器過於頻繁地開關",
+          "window_off_delay": "窗戶開啟後溫控器關閉前的延遲",
+          "window_off_delay_after": "窗戶關閉後溫控器開啟前的延遲",
+          "door_off_delay": "門開啟後溫控器關閉前的延遲",
+          "door_off_delay_after": "門關閉後溫控器開啟前的延遲",
+          "outdoor_sensor": "室外溫度感測器",
+          "weather": "取得室外溫度的氣象實體",
+          "availability_guard": "可用性守衛",
+          "availability_guard_grace_seconds": "可用性守衛開啟後的寬限期",
+          "target_temp_min": "目標最低溫度",
+          "target_temp_max": "目標最高溫度",
+          "target_temp_step": "目標溫度級距",
+          "presets": "啟用的預置",
+          "cooler": "降溫裝置（選填）",
+          "distribute_valve_by_trv_temperature": "依各 TRV 自身溫度分配閥門開度"
+        },
+        "data_description": {
+          "name": "此溫控器及其在 Home Assistant 中裝置的名稱。",
+          "thermostat": "此房間的暖氣溫控器（TRV）。Better Thermostat 會統一驅動它們。",
+          "temperature_sensor": "Better Thermostat 用來控制室溫的感測器。請遠離暖氣片放置。",
+          "humidity_sensor": "選填。其讀值會顯示在溫控器上，並供濕度裝置觸發器使用。",
+          "window_sensors": "選填。回報窗戶開啟的感測器或群組；當它回報開啟時，暖氣會暫停。",
+          "door_sensors": "選填。運作方式與窗戶感測器相同，並有自己的延遲。",
+          "off_temperature": "當室外溫度達到此值時暖氣關閉，降到比此值低 1 °C（1.8 °F）時再次開啟。目前的室外溫度約取一天的平均值。",
+          "tolerance": "房間可低於目標多少才重新開始加熱：目標 20、容差 0.3 時，降到 19.7 就會再次加熱。",
+          "window_off_delay": "窗戶需持續開啟多久，暖氣才會暫停。",
+          "window_off_delay_after": "所有窗戶需持續關閉多久，暖氣才會恢復。",
+          "door_off_delay": "門需持續開啟多久，暖氣才會暫停。",
+          "door_off_delay_after": "所有門需持續關閉多久，暖氣才會恢復。",
+          "outdoor_sensor": "選填。為室外門檻提供室外溫度，優先於氣象實體。",
+          "weather": "選填。未選擇室外感測器時，由它提供室外溫度。",
+          "availability_guard": "選填。在溫控器有電時保持開啟的二進位感測器、開關或 input boolean。當它關閉時，無法使用的溫控器不會產生警告，也不會建立修復。",
+          "availability_guard_grace_seconds": "可用性守衛開啟後，溫控器可維持無法使用多久才會被回報。",
+          "target_temp_min": "可設定的最低目標。自動會採用裝置回報的範圍。",
+          "target_temp_max": "可設定的最高目標。自動會採用裝置回報的範圍。",
+          "target_temp_step": "每次調整目標的幅度。自動會採用溫控器回報的最粗級距。",
+          "presets": "選擇要為此溫控器提供的預置。",
+          "cooler": "選填。與溫控器一同為此房間降溫的冷氣或其他氣候實體。",
+          "distribute_valve_by_trv_temperature": "僅適用於 MPC 或 MPC v2 校準模式下有兩個以上 TRV 的情況。關閉：每個 TRV 取得相同的閥門開度。開啟：讀值比房間最暖 TRV 更冷的 TRV 會開得更大，每差 1 °C 多開 8 %（每差 1 °F 多開 4.4 %）。比較的是 TRV 自身的讀值，因此 Sonoff TRVZB 或 TRV-ZBT 需要選擇它自己的感測器，並開啟「保留 TRV 的感測器選擇」。透過偏移校準的 TRV 會取得房間的閥門開度。"
+        }
+      },
+      "advanced": {
+        "description": "進階設定 {trv}\n\n**詳細資訊：** {docs_url}",
+        "data": {
+          "protect_overheating": "過熱保護？",
+          "heat_auto_swapped": "若你的 TRV 的「auto」代表暖氣，而你希望對調",
+          "child_lock": "像童鎖一樣忽略 TRV 上的所有輸入",
+          "homematicip": "若使用 HomematicIP，建議啟用此項以減緩請求，避免超出工作週期",
+          "valve_maintenance": "若溫控器沒有自己的維護模式，可使用這個",
+          "calibration": "校準類型",
+          "calibration_mode": "校準模式",
+          "no_off_system_mode": "使用最低溫度代替「關閉」",
+          "mpc_v2_plant_preset": "MPC v2 房間大小",
+          "keep_sensor_selection": "保留 TRV 的感測器選擇"
+        },
+        "data_description": {
+          "protect_overheating": "有些 TRV 在達到溫度時不會完全關閉閥門，或者暖氣片仍有大量餘熱。這可能造成過熱。此選項可以避免。",
+          "heat_auto_swapped": "針對加熱模式名為「auto」的 TRV：Better Thermostat 之後會傳送「auto」來加熱。",
+          "child_lock": "在 TRV 有童鎖的機型上鎖定其按鍵，因此在 TRV 本身所做的變更會被忽略。",
+          "homematicip": "降低指令傳送頻率，讓 HomematicIP 裝置維持在其工作週期內。",
+          "valve_maintenance": "不時開關閥門，避免卡死。適用於沒有自身維護程序的 TRV。",
+          "calibration": "校準如何套用到 TRV\n***基於目標溫度***：將校準套用到目標溫度。\n***基於偏移***：將校準套用到溫度偏移。僅在 TRV 有可寫入的溫度偏移時提供。\n***基於閥門直接控制***：直接設定閥門開度。僅在 TRV 有可寫入的閥門位置，或 Better Thermostat 為其型號提供閥門控制時提供。不產生閥門開度的校準模式會改為傳送目標溫度。",
+          "calibration_mode": "校準如何計算\n***(AI) 基於時間（預設）***：隨時間學習你房間的加熱功率，並據此推算校準。\n***僅外部感測器偏移***：用你的外部溫度感測器校正 TRV 的內部感測器。其上不再執行控制器。\n***MPC 預測（Beta）***：預測室溫並據此計算閥門開度。會學習房間的熱行為。\n***(AI) MPC v2（QP + Kalman，實驗性）***：以 Kalman 濾波器估計房間狀態，並以模型預測控制器計算閥門開度。MPC v2 房間大小設定決定房間模型：中等房間的模型（自動），或所選房間大小的模型（小、中、大）。\n***積極***：房間加熱時為校準加上加成，並跳過容差延遲，讓 TRV 更早開始加熱。房間升溫慢時很有用。\n***TPI 控制器***：依溫差計算加熱工作週期。\n***PID 控制器***：依溫度誤差，以比例、積分與微分項計算閥門開度。\n***無校準***：將目標溫度原樣傳送給 TRV，不做任何修正。",
+          "no_off_system_mode": "啟用此選項後，Better Thermostat 會以最低溫度代替「關閉」傳送給 TRV。轉到最低溫度的 TRV 視為已關閉：一旦房間內每個 TRV 都關閉，房間就會關閉；把旋鈕往上轉則會重新開啟。窗戶或門開啟時的轉動也會計入；此時暖氣會等到所有窗戶與門都關閉。沒有「關閉」模式的 TRV，即使不啟用此選項也會收到最低溫度。若某個 TRV 的「關閉」模式無法運作，或某個沒有「關閉」模式的 TRV 希望用旋鈕開關 Better Thermostat，請為它啟用此選項。",
+          "mpc_v2_plant_preset": "僅由 MPC v2 校準模式使用。\n***自動***：使用中等房間的房間模型，並適應模型未涵蓋的得熱與熱損失，例如日照或開啟的門。不會從房間資料學習房間模型。\n***小、中或大房間***：使用該房間大小對應的固定房間模型，不從房間資料學習。",
+          "keep_sensor_selection": "適用於能依外部溫度調節的 TRV（Sonoff TRVZB 與 TRV-ZBT、Aqara SRTS-A01）。關閉：Better Thermostat 會把 TRV 切換到它寫入的外部溫度，重設或重新配對後也一樣。開啟：你在 TRV 上選擇的感測器會保持選取，室溫仍會寫入外部輸入。之後退回自身感測器的 TRV 不會被切換回來。"
+        }
+      }
+    },
+    "error": {
+      "no_heater": "請至少選擇一個實際溫控器。",
+      "target_temp_min_above_max": "目標最低溫度不得高於目標最高溫度。",
+      "no_sensor": "請選擇室溫感測器。",
+      "trv_in_use": "{trv} 已由 Better Thermostat {entry} 控制。一個溫控器只能屬於一個 Better Thermostat。",
+      "trv_not_found": "Home Assistant 不認識 {trv}。請選擇存在的溫控器。",
+      "trv_is_better_thermostat": "{trv} 是 Better Thermostat。請改選實際溫控器。",
+      "trv_no_target_temperature": "{trv} 不接受目標溫度。請選擇支援目標溫度的溫控器。",
+      "cooler_is_better_thermostat": "{cooler} 是 Better Thermostat。請改選實際降溫裝置。",
+      "cooler_no_target_temperature": "{cooler} 不接受目標溫度。請選擇支援目標溫度的降溫裝置。",
+      "valve_only_calibration_mode": "在此裝置上直接控制閥門需要能產生閥門位置的控制器。請選擇 AI 基於時間、MPC、MPC v2、PID 或 TPI。",
+      "bound_sensor_calibration_mode": "此溫控器依綁定於它的溫度感測器（Matter Binding）調節，並自行控制房間。請選擇無校準：其他模式會在溫控器自身控制之上再加一層控制迴路。"
+    }
+  },
+  "issues": {
+    "invalid_valve_calibration": {
+      "title": "BT：{name} - 閥門控制器不相容",
+      "description": "已儲存的校準模式（{mode}）無法控制 {entity} 的閥門。Better Thermostat 會要求關閉閥門，並封鎖此裝置的加熱，直到設定修正為止。關閉需要裝置可連線。\n\n請開啟 設定 → 裝置與服務 → Better Thermostat → 設定，為「基於閥門直接控制」選擇 AI 基於時間、MPC、MPC v2、PID 或 TPI。已儲存的演算法不會自動變更。"
+    },
+    "missing_entity": {
+      "title": "BT：{name} - 相關實體不存在",
+      "description": "原因是實體（{entity}）不在你的 Home Assistant 中。\n\n若實體被重新命名或裝置被更換，其實體 ID 已改變，而 Better Thermostat 仍在尋找 {entity}。請開啟此 Better Thermostat 的設定（設定 → 裝置與服務 → Better Thermostat → 設定）並選擇新的實體。\n\n你也可以檢查裝置電量是否充足，或將它重新連線到 HA 來修正。當實體恢復可用，或從此 Better Thermostat 的設定中移除後，此問題會自行解除。"
+    },
+    "degraded_mode": {
+      "title": "BT：{name} - 感測器錯誤：{sensors} 正在降級模式運作",
+      "description": "Better Thermostat 正在降級模式運作，因為部分感測器無法使用：{sensors}\n\n溫控器仍會繼續控制，並逐步降級：\n- 若室溫感測器無法使用，會以其 TRV 內部溫度的平均值替代。\n- 若房間感測器與所有 TRV 溫度皆無法使用，溫控器會停止調整並維持最後指派的狀態；防凍保護仍會作用。僅以閥門作為致動器的裝置則會收到固定的 25% 緊急開度，因為它們自身的溫控器無法接手。這可保留有限的加熱，但無法保證防凍保護。指令要成功，裝置必須可連線。全速不會覆寫此開度；關閉、窗戶或門開啟，以及無效的校準模式仍會關閉閥門。\n- 若接觸感測器（窗戶或門）無法使用，會假設接觸為關閉並繼續加熱；失去感測器不應停止加熱。\n- 若室外／氣象感測器無法使用，暖氣仍會維持啟用。\n\n請檢查受影響裝置是否有電量或連線問題。當所有感測器恢復可用後，此問題會自行解除。"
+    },
+    "invalid_window_state": {
+      "title": "BT：{name} - 窗戶感測器狀態無效",
+      "description": "Better Thermostat {name} 的窗戶感測器回報了無法辨識的狀態：{state}。\n\n預期的狀態為：'on'、'off'、'true'、'false'、'open'、'closed'。\n\n請檢查你的窗戶感測器設定。"
+    },
+    "invalid_door_state": {
+      "title": "BT：{name} - 門感測器狀態無效",
+      "description": "Better Thermostat {name} 的門感測器回報了無法辨識的狀態：{state}。\n\n預期的狀態為：'on'、'off'、'true'、'false'、'open'、'closed'。\n\n請檢查你的門感測器設定。"
+    },
+    "invalid_external_temperature": {
+      "title": "BT：{name} - 外部溫度無效",
+      "description": "Better Thermostat {name} 的外部溫度感測器回報了不合理的值：{value}。\n\n此讀值超出合理範圍，已被忽略。請檢查你的溫度感測器設定。"
+    },
+    "shared_trv": {
+      "title": "BT：{trv} 由多個 Better Thermostat 控制",
+      "description": "溫控器 {trv} 屬於這些 Better Thermostat：{entries}。它們會對它寫入互相競爭的目標溫度與模式。請在它們的設定中只保留一個，其餘移除；之後此問題會自行解除。"
+    },
+    "unsupported_home_assistant": {
+      "title": "BT：Home Assistant {running} 版本過舊，無法用於 Better Thermostat",
+      "description": "此版本的 Better Thermostat 需要 Home Assistant {required} 或更新版本，但目前執行的是 Home Assistant {running}。在 Home Assistant 更新前，不會設定任何 Better Thermostat。請更新 Home Assistant，或在更新前先安裝最後一個支援你目前 Home Assistant 的 Better Thermostat 版本。"
+    },
+    "setpoint_not_applied": {
+      "title": "BT：{name} - {entity} 未採用目標溫度",
+      "description": "Better Thermostat 持續將目標溫度 {wanted} 寫入 {entity}，但溫控器仍回報 {held}。房間未依 Better Thermostat 的預期加熱。\n\n常見原因：\n- 溫控器自身的設定點上限低於它公布的最大值，例如 Zigbee2MQTT 中的 `max_heat_setpoint_limit`。\n- 溫控器處於會忽略目標溫度的模式或預置，例如排程模式。\n- 溫控器失去無線連線或電量不足。\n\nBetter Thermostat 會持續寫入目標溫度，每小時最多一次。當溫控器回報目標溫度後，此問題會自行解除。"
+    },
+    "calibration_offset_at_limit": {
+      "title": "BT：{name} - {entity} 的校準偏移一直停在極限值",
+      "description": "Better Thermostat 寫入 {entity} 的校準偏移，已在溫控器可接受範圍的極限停留 {minutes} 分鐘。基於偏移的校準會把室溫與溫控器自身讀值之間的差距加到偏移上，因此一直停在極限的偏移已沒有可用的修正量。\n\n常見原因：\n- 溫控器接受偏移但不套用，因此其讀值從未變動。部分 Matter 溫控器會這樣。\n- 溫控器只在比公布範圍更窄的區間內套用偏移。\n- 溫控器自身讀值與室溫的差距超出其偏移範圍可及之處，例如它就裝在暖氣片正上方。\n\n請將此溫控器切換為 **基於目標溫度** 的校準類型（設定 → 裝置與服務 → Better Thermostat → 設定）；它不依賴偏移。當偏移離開極限，或溫控器不再使用基於偏移的校準後，此問題會自行解除。"
+    }
+  },
+  "services": {
+    "run_valve_maintenance": {
+      "name": "立即執行閥門維護",
+      "description": "立即為此 Better Thermostat 實體執行閥門維護循環。"
+    },
+    "reset_heating_power": {
+      "name": "重設加熱功率",
+      "description": "將加熱功率重設為預設值。"
+    },
+    "reset_pid_learnings": {
+      "name": "重設 PID 學習結果",
+      "description": "清除此實體所有已學習的 PID 狀態。",
+      "fields": {
+        "apply_pid_defaults": {
+          "name": "重設後套用 PID 預設值",
+          "description": "啟用後，會在重設後將每個 TRV 的 PID 增益（kp/ki/kd）設為預設值。你可以在下方覆寫預設值。"
+        },
+        "defaults_kp": {
+          "name": "預設 kp",
+          "description": "重設後填入的比例增益（未提供時退回內建的 PID 預設值）。"
+        },
+        "defaults_ki": {
+          "name": "預設 ki",
+          "description": "重設後填入的積分增益（未提供時退回內建的 PID 預設值）。"
+        },
+        "defaults_kd": {
+          "name": "預設 kd",
+          "description": "重設後填入的微分增益（未提供時退回內建的 PID 預設值）。"
+        }
+      }
+    }
+  },
+  "selector": {
+    "presets": {
+      "options": {
+        "eco": "節能",
+        "away": "離家",
+        "boost": "全速",
+        "comfort": "舒適",
+        "home": "在家",
+        "sleep": "睡眠",
+        "activity": "活動"
+      }
+    },
+    "target_temp_min": {
+      "options": {
+        "auto": "自動",
+        "min_max_0": "0 °C",
+        "min_max_1": "1 °C",
+        "min_max_2": "2 °C",
+        "min_max_3": "3 °C",
+        "min_max_4": "4 °C",
+        "min_max_5": "5 °C",
+        "min_max_6": "6 °C",
+        "min_max_7": "7 °C",
+        "min_max_8": "8 °C",
+        "min_max_9": "9 °C",
+        "min_max_10": "10 °C",
+        "min_max_11": "11 °C",
+        "min_max_12": "12 °C",
+        "min_max_13": "13 °C",
+        "min_max_14": "14 °C",
+        "min_max_15": "15 °C",
+        "min_max_16": "16 °C",
+        "min_max_17": "17 °C",
+        "min_max_18": "18 °C",
+        "min_max_19": "19 °C",
+        "min_max_20": "20 °C",
+        "min_max_21": "21 °C",
+        "min_max_22": "22 °C",
+        "min_max_23": "23 °C",
+        "min_max_24": "24 °C",
+        "min_max_25": "25 °C",
+        "min_max_26": "26 °C",
+        "min_max_27": "27 °C",
+        "min_max_28": "28 °C",
+        "min_max_29": "29 °C",
+        "min_max_30": "30 °C",
+        "min_max_31": "31 °C",
+        "min_max_32": "32 °C",
+        "min_max_33": "33 °C",
+        "min_max_34": "34 °C",
+        "min_max_35": "35 °C",
+        "min_max_36": "36 °C",
+        "min_max_37": "37 °C",
+        "min_max_38": "38 °C",
+        "min_max_39": "39 °C",
+        "min_max_40": "40 °C"
+      }
+    },
+    "target_temp_max": {
+      "options": {
+        "auto": "自動",
+        "min_max_0": "0 °C",
+        "min_max_1": "1 °C",
+        "min_max_2": "2 °C",
+        "min_max_3": "3 °C",
+        "min_max_4": "4 °C",
+        "min_max_5": "5 °C",
+        "min_max_6": "6 °C",
+        "min_max_7": "7 °C",
+        "min_max_8": "8 °C",
+        "min_max_9": "9 °C",
+        "min_max_10": "10 °C",
+        "min_max_11": "11 °C",
+        "min_max_12": "12 °C",
+        "min_max_13": "13 °C",
+        "min_max_14": "14 °C",
+        "min_max_15": "15 °C",
+        "min_max_16": "16 °C",
+        "min_max_17": "17 °C",
+        "min_max_18": "18 °C",
+        "min_max_19": "19 °C",
+        "min_max_20": "20 °C",
+        "min_max_21": "21 °C",
+        "min_max_22": "22 °C",
+        "min_max_23": "23 °C",
+        "min_max_24": "24 °C",
+        "min_max_25": "25 °C",
+        "min_max_26": "26 °C",
+        "min_max_27": "27 °C",
+        "min_max_28": "28 °C",
+        "min_max_29": "29 °C",
+        "min_max_30": "30 °C",
+        "min_max_31": "31 °C",
+        "min_max_32": "32 °C",
+        "min_max_33": "33 °C",
+        "min_max_34": "34 °C",
+        "min_max_35": "35 °C",
+        "min_max_36": "36 °C",
+        "min_max_37": "37 °C",
+        "min_max_38": "38 °C",
+        "min_max_39": "39 °C",
+        "min_max_40": "40 °C"
+      }
+    },
+    "target_temp_step": {
+      "options": {
+        "auto_legacy": "自動（舊版）",
+        "auto": "自動",
+        "step_0_1": "0.1 °C",
+        "step_0_2": "0.2 °C",
+        "step_0_25": "0.25 °C",
+        "step_0_5": "0.5 °C",
+        "step_1_0": "1 °C"
+      }
+    },
+    "calibration_mode": {
+      "options": {
+        "heating_power_calibration": "(AI) 基於時間（預設）",
+        "default": "僅外部感測器偏移",
+        "mpc_calibration": "MPC 預測（Beta）",
+        "mpc_v2_calibration": "(AI) MPC v2（QP + Kalman，實驗性）",
+        "fix_calibration": "積極",
+        "tpi_calibration": "TPI 控制器",
+        "pid_calibration": "PID 控制器",
+        "no_calibration": "無校準"
+      }
+    },
+    "calibration_output": {
+      "options": {
+        "direct_valve_based": "基於閥門直接控制",
+        "target_temp_based": "基於目標溫度",
+        "local_calibration_based": "基於偏移"
+      }
+    },
+    "mpc_v2_plant_preset": {
+      "options": {
+        "auto": "自動（中等房間模型，可適應干擾）",
+        "small_room": "小房間（約 10 m²，反應快速）",
+        "medium_room": "中等房間（約 20 m²，標準）",
+        "large_room": "大房間（約 40 m²，外殼反應慢）"
+      }
+    },
+    "room_type": {
+      "options": {
+        "living": "客廳或辦公室",
+        "bedroom": "臥室或兒童房",
+        "bathroom": "衛浴",
+        "kitchen": "廚房",
+        "other": "走廊或其他"
+      }
+    },
+    "room_size": {
+      "options": {
+        "small": "小（12 m² 以下）",
+        "medium": "中（12–25 m²）",
+        "large": "大（25 m² 以上）",
+        "auto": "不確定"
+      }
+    }
+  },
+  "entity": {
+    "climate": {
+      "better_thermostat": {
+        "state_attributes": {
+          "heating_blocked_by": {
+            "name": "暖氣受阻原因",
+            "state": {
+              "devices_released": "裝置已釋放",
+              "startup": "啟動中",
+              "valve_maintenance": "閥門維護",
+              "hvac_off": "溫控器關閉",
+              "window": "窗戶開啟",
+              "door": "門開啟",
+              "no_call_for_heat": "無供熱需求"
+            }
+          },
+          "active_overrides": {
+            "name": "作用中的覆寫",
+            "state": {
+              "devices_released": "裝置已釋放",
+              "trvs_released": "TRV 已釋放",
+              "learning_paused": "學習已暫停",
+              "window_detection_off": "窗戶偵測已關閉"
+            }
+          }
+        }
+      }
+    },
+    "number": {
+      "pid_kp": {
+        "name": "{trv_name} PID Kp（比例）"
+      },
+      "pid_ki": {
+        "name": "{trv_name} PID Ki（積分）"
+      },
+      "pid_kd": {
+        "name": "{trv_name} PID Kd（微分）"
+      },
+      "pid_kp_no_trv": {
+        "name": "PID Kp（比例）"
+      },
+      "pid_ki_no_trv": {
+        "name": "PID Ki（積分）"
+      },
+      "pid_kd_no_trv": {
+        "name": "PID Kd（微分）"
+      },
+      "preset_eco": {
+        "name": "節能"
+      },
+      "preset_eco_min": {
+        "name": "節能下限"
+      },
+      "preset_eco_max": {
+        "name": "節能上限"
+      },
+      "preset_away": {
+        "name": "離家"
+      },
+      "preset_away_min": {
+        "name": "離家下限"
+      },
+      "preset_away_max": {
+        "name": "離家上限"
+      },
+      "preset_boost": {
+        "name": "全速"
+      },
+      "preset_boost_min": {
+        "name": "全速下限"
+      },
+      "preset_boost_max": {
+        "name": "全速上限"
+      },
+      "preset_comfort": {
+        "name": "舒適"
+      },
+      "preset_comfort_min": {
+        "name": "舒適下限"
+      },
+      "preset_comfort_max": {
+        "name": "舒適上限"
+      },
+      "preset_home": {
+        "name": "在家"
+      },
+      "preset_home_min": {
+        "name": "在家下限"
+      },
+      "preset_home_max": {
+        "name": "在家上限"
+      },
+      "preset_sleep": {
+        "name": "睡眠"
+      },
+      "preset_sleep_min": {
+        "name": "睡眠下限"
+      },
+      "preset_sleep_max": {
+        "name": "睡眠上限"
+      },
+      "preset_activity": {
+        "name": "活動"
+      },
+      "preset_activity_min": {
+        "name": "活動下限"
+      },
+      "preset_activity_max": {
+        "name": "活動上限"
+      },
+      "valve_max_opening": {
+        "name": "{trv_name} 閥門最大開度"
+      },
+      "valve_max_opening_no_trv": {
+        "name": "閥門最大開度"
+      },
+      "off_temperature": {
+        "name": "室外溫度門檻"
+      },
+      "tolerance": {
+        "name": "容差"
+      },
+      "target_offset": {
+        "name": "目標偏移"
+      }
+    },
+    "switch": {
+      "release_devices": {
+        "name": "釋放裝置"
+      },
+      "release_trv": {
+        "name": "{trv_name} 釋放"
+      },
+      "release_trv_no_trv": {
+        "name": "TRV 釋放"
+      },
+      "child_lock": {
+        "name": "{trv_name} 童鎖"
+      },
+      "child_lock_no_trv": {
+        "name": "童鎖"
+      },
+      "pause_learning": {
+        "name": "暫停學習"
+      },
+      "window_detection": {
+        "name": "窗戶偵測"
+      }
+    },
+    "sensor": {
+      "logbook": {
+        "state": {
+          "window_open": "因窗戶開啟而關閉",
+          "window_close": "因窗戶關閉而恢復加熱",
+          "summer_mode_on": "因室外溫度過高而關閉",
+          "summer_mode_off": "因室外溫度下降而恢復加熱",
+          "weather_forecast_missing": "因氣象預報無法使用而恢復加熱",
+          "degraded_mode_entered": "因部分感測器無法使用而進入降級模式",
+          "degraded_mode_resolved": "因所有感測器恢復而退出降級模式",
+          "door_open": "因門開啟而關閉",
+          "door_close": "因門關閉而恢復加熱",
+          "target_changed": "變更了目標溫度",
+          "cooling_target_changed": "變更了降溫目標",
+          "mode_changed": "切換了模式",
+          "preset_changed": "變更了預置"
+        }
+      },
+      "external_temp_ema": {
+        "name": "溫度 EMA"
+      },
+      "external_temp_ema_1h": {
+        "name": "溫度 EMA 1 小時"
+      },
+      "temp_slope": {
+        "name": "溫度斜率"
+      },
+      "heating_power": {
+        "name": "加熱功率"
+      },
+      "heat_loss": {
+        "name": "熱損失"
+      },
+      "virtual_temp": {
+        "name": "虛擬溫度"
+      },
+      "mpc_gain": {
+        "name": "MPC 增益"
+      },
+      "mpc_loss": {
+        "name": "MPC 損失"
+      },
+      "mpc_ka": {
+        "name": "MPC 隔熱（Ka）"
+      },
+      "mpc_v2_virtual_temp": {
+        "name": "MPC v2 虛擬溫度"
+      },
+      "mpc_v2_coupling": {
+        "name": "MPC v2 耦合"
+      },
+      "mpc_v2_disturbance": {
+        "name": "MPC v2 干擾"
+      },
+      "mpc_v2_room_time_constant": {
+        "name": "MPC v2 房間時間常數"
+      },
+      "pid_output": {
+        "name": "PID 輸出"
+      },
+      "pid_error": {
+        "name": "PID 誤差"
+      },
+      "target_change": {
+        "name": "最近一次目標變更",
+        "state": {
+          "set_temperature": "設定目標",
+          "set_hvac_mode": "設定模式",
+          "preset": "預置",
+          "preset_temperature": "預置溫度",
+          "trv": "溫控器閥門",
+          "cooler": "降溫裝置",
+          "range": "裝置範圍",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "變更者",
+            "state": {
+              "user": "使用者",
+              "automation": "自動化",
+              "service": "服務呼叫",
+              "device": "裝置",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "變更時間"
+          },
+          "heat_target_before": {
+            "name": "變更前的加熱目標"
+          },
+          "heat_target_after": {
+            "name": "變更後的加熱目標"
+          },
+          "cool_target_before": {
+            "name": "變更前的降溫目標"
+          },
+          "cool_target_after": {
+            "name": "變更後的降溫目標"
+          },
+          "source_entity_id": {
+            "name": "來源裝置"
+          },
+          "user_id": {
+            "name": "使用者 ID"
+          },
+          "context_id": {
+            "name": "情境 ID"
+          },
+          "temperature_unit": {
+            "name": "溫度單位"
+          }
+        }
+      },
+      "mode_change": {
+        "name": "最近一次模式變更",
+        "state": {
+          "set_temperature": "設定目標",
+          "set_hvac_mode": "設定模式",
+          "preset": "預置",
+          "preset_temperature": "預置溫度",
+          "trv": "溫控器閥門",
+          "cooler": "降溫裝置",
+          "range": "裝置範圍",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "變更者",
+            "state": {
+              "user": "使用者",
+              "automation": "自動化",
+              "service": "服務呼叫",
+              "device": "裝置",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "變更時間"
+          },
+          "hvac_mode_before": {
+            "name": "變更前的模式"
+          },
+          "hvac_mode_after": {
+            "name": "變更後的模式"
+          },
+          "preset_before": {
+            "name": "變更前的預置"
+          },
+          "preset_after": {
+            "name": "變更後的預置"
+          },
+          "source_entity_id": {
+            "name": "來源裝置"
+          },
+          "user_id": {
+            "name": "使用者 ID"
+          },
+          "context_id": {
+            "name": "情境 ID"
+          }
+        }
+      },
+      "trv_status": {
+        "name": "TRV 狀態",
+        "state": {
+          "offline": "離線",
+          "write_failing": "寫入失敗",
+          "setpoint_not_applied": "設定點未生效",
+          "valve_refused": "閥門位置被拒絕",
+          "offset_at_limit": "偏移已達極限",
+          "initializing": "初始化中",
+          "released": "已釋放",
+          "ok": "正常"
+        },
+        "state_attributes": {
+          "trvs": {
+            "name": "TRV"
+          }
+        }
+      }
+    }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "heating_active": "溫控器切換為加熱",
+      "heating_stopped": "溫控器停止加熱",
+      "humidity_high": "濕度超過門檻",
+      "window_opened": "窗戶開啟",
+      "window_closed": "窗戶關閉",
+      "battery_low": "電量不足",
+      "device_error": "偵測到裝置錯誤",
+      "target_temp_reached": "已達到目標溫度",
+      "hvac_mode_changed": "HVAC 模式已變更",
+      "current_temperature_changed": "目前溫度已變更",
+      "current_humidity_changed": "目前濕度已變更"
+    },
+    "condition_type": {
+      "is_hvac_mode": "溫控器設為特定 HVAC 模式",
+      "is_hvac_action": "溫控器正在執行特定 HVAC 動作"
+    },
+    "action_type": {
+      "set_hvac_mode": "設定 HVAC 模式",
+      "set_temperature": "設定目標溫度"
+    }
+  },
+  "exceptions": {
+    "unsupported_hvac_mode": {
+      "message": "{device_name} 不支援 HVAC 模式 {mode}。支援的模式：{modes}。"
+    },
+    "non_numeric_temperature": {
+      "message": "{device_name} 在 {attribute} 收到 {value}，這不是數字。"
+    },
+    "valve_maintenance_running": {
+      "message": "{device_name} 的閥門維護已在執行中。"
+    },
+    "valve_maintenance_not_enabled": {
+      "message": "{device_name} 沒有啟用閥門維護的閥門。"
+    },
+    "valve_maintenance_failed": {
+      "message": "{device_name} 的閥門維護失敗。詳細資訊請見記錄。"
+    },
+    "pid_state_not_ready": {
+      "message": "{device_name} 尚未載入其學習狀態。請待啟動後再試一次。"
+    },
+    "pid_reset_failed": {
+      "message": "重設 {device_name} 的 PID 學習結果失敗。詳細資訊請見記錄。"
+    },
+    "invalid_settings": {
+      "message": "無法讀取此 Better Thermostat 已儲存的設定：{reason}。請在其選項中變更，或移除後重新加入。"
+    },
+    "devices_released": {
+      "message": "{device_name} 的裝置已釋放。關閉「釋放裝置」即可讓 Better Thermostat 重新控制它們。"
+    },
+    "trv_released": {
+      "message": "{device_name} 的這些 TRV 已釋放：{entity}。關閉其釋放開關即可讓 Better Thermostat 重新控制它們。"
+    }
+  }
+}
