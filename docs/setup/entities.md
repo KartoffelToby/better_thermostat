@@ -13,6 +13,18 @@ The thermostat entity carries the name of the device. You set the target tempera
 
 You can change the thermostat's entity ID in the entity settings. Better Thermostat then reloads the device and carries on under the new ID with the same targets, preset and learned state.
 
+### Which TRVs it controls
+
+The thermostat's `trv_entity_ids` attribute lists the entity ids of its TRVs, so an automation can act on them without naming each one. TRVs you have released are listed too; `released_trvs` names those. This action sets every TRV of the living room to 25 °C once **Release devices** has handed them to you:
+
+```yaml
+action: climate.set_temperature
+target:
+  entity_id: "{{ state_attr('climate.living_room', 'trv_entity_ids') }}"
+data:
+  temperature: 25
+```
+
 ### Why the room is not heated
 
 The thermostat's `heating_blocked_by` attribute names what keeps Better Thermostat from heating the room. It comes from the same decision that sets the TRVs, so it changes when the TRVs are told to, and it holds one of these values:

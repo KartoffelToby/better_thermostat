@@ -196,6 +196,7 @@ async def test_a_released_trv_gets_nothing_while_the_other_is_controlled(
     published = hass.states.get(BT_ENTITY)
     assert published.state == HVACMode.HEAT
     assert published.attributes["temperature"] == 23.0
+    assert published.attributes["trv_entity_ids"] == [BY_HAND, CONTROLLED]
     assert published.attributes["released_trvs"] == [BY_HAND]
     assert published.attributes["devices_released"] is False
     assert published.attributes["active_overrides"] == ["trvs_released"]
