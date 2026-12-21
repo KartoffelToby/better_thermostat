@@ -28,18 +28,28 @@ their own; it ranks nothing. [Results](#results) gives the current
 numbers.
 
 The single-TRV runs spread over one worker process per CPU (`--jobs`);
-the full default run, all 32 controllers, takes about eighteen minutes
+the full default run, all 33 controllers, takes about eighteen minutes
 with 12 workers on a 14-core machine, the same in the holdout rooms.
 `--compare` without `--controller` runs only the compared controllers
 and the reference.
 
 Every run is stored in `.benchmark-cache/` (`--cache-dir`, off with
 `--no-cache`) under a hash of the run and of every file it can depend
-on, so a repeated run is read instead of simulated. A reference run
-reads no controller code, so its key leaves the controllers out
-(`tests/benchmark/cell_cache.py`): after a change to a controller only
-the candidates run again. The reference is most of the cost: about
-ten of the full run's eighteen minutes. In the 26 training rooms,
+on, so a repeated run is read instead of simulated. Each controller's
+key covers the import closure of the runner and of the adapter modules
+its factory in `ADAPTER_FACTORIES` names, read from the source
+(`tests/benchmark/cell_cache.py`); a reference run names no factory and
+its key holds no controller code. After a change to one controller only
+the controllers whose closure holds the changed file run again: a change
+to `adapters/mpc_v2_adapter.py` runs MPC v2 again and reads PID, TPI and
+the reference. PID, TPI, MPC and MPC v2 all import
+`utils/state_manager.py`, which imports the code of all four, so a
+change to any of them in the integration runs those four again; the
+passive modes, the baselines, the heating-power controller and the
+reference stay read. The benchmark's data files, the integration's
+manifest, `uv.lock`, the Python version and the solver build are in
+every key. The reference is most of the cost: about ten of the full
+run's eighteen minutes. In the 26 training rooms,
 `--compare pid tpi` takes about ten minutes from an empty cache, eleven
 seconds after a change to PID and under a second unchanged. Scripts that call the runner directly
 use the cache named by `BT_BENCHMARK_CACHE`.
@@ -54,7 +64,7 @@ use the cache named by `BT_BENCHMARK_CACHE`.
 | `uv run python -m tests.benchmark.runner --rooms quintiles --per-room` | The five named measured rooms, one column each |
 | `uv run python -m tests.benchmark.runner --controller mpc --scenario S01_setpoint_step_small` | One controller × one scenario |
 | `uv run python -m tests.benchmark.runner --profile longevity_first` | Re-weight toward actuator wear |
-| `uv run python -m tests.benchmark.runner --per-scenario` | Add the per-scenario score table and the valve writes per day per TRV |
+| `uv run python -m tests.benchmark.runner --per-scenario` | Add the per-scenario score table and the motor starts and radio writes per day per TRV |
 | `uv run python -m tests.benchmark.runner --per-scenario --seeds 5` | Average every cell over five sensor-noise seeds, plus each cell's spread |
 | `uv run python -m tests.benchmark.runner --multi-trv` | Add one matrix per multi-TRV layout: each room's radiator split over three TRVs |
 | `uv run python -m tests.benchmark.runner --plant measured_p90` | Every scenario on one plant (`measured_p10` … `measured_p90`, `underfloor`, a fitted room such as `ideal_62_bedroom708`; `all` for every named one) |
@@ -70,35 +80,40 @@ room; the intervals are the runner's 95 % intervals from the bootstrap
 over the rooms' homes and the scenarios. Comfort is measured against the
 clairvoyant bound, actuator and energy against the reference's run
 without foresight, `ideal_oracle`, which therefore scores 1.0 there
-except where it moves the valve more than the actuator ceiling
-(DESIGN.md §3, §6).
+except where it moves the valve more than the actuator ceiling or starts
+its motor more than once per control tick (DESIGN.md §3, §6).
 
 | controller | overall, training [95 %] | comfort | actuator | energy | overall, holdout [95 %] |
 |---|---|---|---|---|---|
-| `ideal_oracle` | 0.895 [0.844, 0.940] | 0.817 | 0.956 | 1.000 | 0.907 [0.861, 0.947] |
-| `mpc_v2` | 0.795 [0.743, 0.849] | 0.783 | 0.706 | 0.957 | 0.799 [0.743, 0.854] |
-| `mpc_v2+flow_temperature` | 0.791 [0.739, 0.842] | 0.782 | 0.692 | 0.959 | 0.781 [0.726, 0.836] |
-| `pid` | 0.742 [0.663, 0.824] | 0.733 | 0.679 | 0.858 | 0.741 [0.640, 0.845] |
-| `tpi` | 0.677 [0.641, 0.717] | 0.670 | 0.528 | 0.919 | 0.667 [0.619, 0.710] |
-| `mpc_v2+indirect_trv` | 0.670 [0.622, 0.729] | 0.761 | 0.345 | 0.929 | 0.680 [0.616, 0.751] |
-| `no_calibration` | 0.655 [0.636, 0.683] | 0.336 | 0.957 | 1.000 | 0.666 [0.642, 0.696] |
-| `default` | 0.652 [0.617, 0.688] | 0.442 | 0.770 | 1.000 | 0.676 [0.627, 0.718] |
-| `tpi+indirect_trv` | 0.633 [0.591, 0.683] | 0.736 | 0.335 | 0.824 | 0.621 [0.561, 0.690] |
-| `mpc` | 0.632 [0.591, 0.681] | 0.723 | 0.274 | 0.943 | 0.665 [0.618, 0.709] |
-| `linear_p` | 0.631 [0.591, 0.671] | 0.497 | 0.606 | 1.000 | 0.661 [0.599, 0.710] |
-| `heating_power` | 0.629 [0.589, 0.670] | 0.631 | 0.384 | 0.992 | 0.647 [0.590, 0.694] |
-| `heating_power+indirect_trv` | 0.627 [0.591, 0.667] | 0.738 | 0.214 | 0.971 | 0.632 [0.591, 0.677] |
-| `pid+indirect_trv` | 0.623 [0.549, 0.706] | 0.706 | 0.360 | 0.810 | 0.628 [0.528, 0.731] |
-| `mpc+indirect_trv` | 0.598 [0.552, 0.652] | 0.725 | 0.177 | 0.910 | 0.623 [0.571, 0.681] |
-| `aggressive` | 0.595 [0.545, 0.656] | 0.762 | 0.141 | 0.860 | 0.594 [0.513, 0.682] |
-| `bangbang` | 0.494 [0.398, 0.595] | 0.572 | 0.254 | 0.658 | 0.525 [0.404, 0.652] |
+| `ideal_oracle` | 0.901 [0.855, 0.942] | 0.817 | 0.974 | 1.000 | 0.913 [0.872, 0.949] |
+| `mpc_v2` | 0.846 [0.801, 0.890] | 0.784 | 0.870 | 0.965 | 0.855 [0.813, 0.896] |
+| `pid` | 0.845 [0.798, 0.893] | 0.766 | 0.919 | 0.932 | 0.852 [0.805, 0.902] |
+| `mpc_v2+flow_temperature` | 0.844 [0.800, 0.888] | 0.784 | 0.863 | 0.966 | 0.850 [0.806, 0.891] |
+| `mpc_v2+large_room` | 0.839 [0.794, 0.886] | 0.780 | 0.858 | 0.957 | 0.832 [0.784, 0.881] |
+| `mpc_v2+indirect_trv` | 0.777 [0.733, 0.825] | 0.759 | 0.705 | 0.931 | 0.781 [0.727, 0.837] |
+| `pid+indirect_trv` | 0.754 [0.706, 0.811] | 0.728 | 0.719 | 0.871 | 0.755 [0.686, 0.830] |
+| `tpi` | 0.744 [0.712, 0.776] | 0.670 | 0.749 | 0.919 | 0.728 [0.686, 0.764] |
+| `heating_power` | 0.723 [0.689, 0.757] | 0.631 | 0.699 | 0.992 | 0.734 [0.687, 0.773] |
+| `mpc` | 0.723 [0.684, 0.768] | 0.723 | 0.576 | 0.943 | 0.749 [0.707, 0.790] |
+| `heating_power+indirect_trv` | 0.719 [0.686, 0.755] | 0.737 | 0.521 | 0.969 | 0.723 [0.685, 0.763] |
+| `tpi+indirect_trv` | 0.718 [0.677, 0.764] | 0.734 | 0.624 | 0.820 | 0.706 [0.649, 0.769] |
+| `default` | 0.699 [0.667, 0.732] | 0.438 | 0.935 | 1.000 | 0.722 [0.679, 0.761] |
+| `mpc+indirect_trv` | 0.692 [0.652, 0.742] | 0.723 | 0.495 | 0.908 | 0.718 [0.671, 0.770] |
+| `aggressive` | 0.683 [0.640, 0.738] | 0.762 | 0.433 | 0.862 | 0.682 [0.609, 0.760] |
+| `linear_p` | 0.680 [0.645, 0.717] | 0.497 | 0.773 | 1.000 | 0.707 [0.652, 0.751] |
+| `no_calibration` | 0.616 [0.587, 0.651] | 0.336 | 0.826 | 1.000 | 0.628 [0.589, 0.671] |
+| `bangbang` | 0.597 [0.507, 0.690] | 0.572 | 0.598 | 0.658 | 0.623 [0.512, 0.739] |
 
-The `mpc_v2` row runs MPC v2 on the benchmark's plant prior, the one
-`make_plant_prior()` returns without inputs, a room time constant of
-480 min (`adapters/mpc_v2_adapter.py`). That is not the cold start a new
-installation gets: the integration derives its prior from the heat-loss
-rate it has learned and, under `Auto`, from a re-identified fit, so the
-row does not measure MPC v2 as it ships. A `*+indirect_trv` row is the
+The `mpc_v2` row runs MPC v2 as it ships on `Auto`, through the
+integration's own functions (`adapters/mpc_v2_production_adapter.py`,
+DESIGN.md §2): the room model of the `Medium` room size, a room time
+constant of 480 min, and one controller state per 0.5 °C target bucket.
+The valve-split figures further
+down ran an earlier weighting of valve moves (43 against 400,
+growing with the square of the sensor threshold rather than with the
+threshold); the matrix above rose by 0.017 with the present one.
+`mpc_v2+large_room` runs the `Large` room size, 720 min.
+A `*+indirect_trv` row is the
 mean over the four vendor presets (see
 [Indirect TRVs](#indirect-trvs-pidindirect_trv-tpiindirect_trv-mpcindirect_trv-mpc_v2indirect_trv)).
 The `mpc_v2+flow_temperature` row is described in
@@ -110,56 +125,59 @@ verdict; `--compare A B` prints each, per dimension as well. The holdout
 difference is in the fourth column, and the fifth gives the verdict over
 the 15 holdout rooms of the homes no split has trained on
 (`--rooms holdout-clean`), which alone confirm a change decided before
-the present split. Four
-verdicts differ in the holdout rooms, all four in the never-trained ones
-too.
+the present split. Two
+verdicts differ in the holdout rooms, one of them in the never-trained
+ones too.
 
 | comparison | training: difference [95 %] | verdict | holdout: difference, verdict | never-trained holdout |
 |---|---|---|---|---|
-| `mpc_v2` − `pid` | +0.053 [+0.001, +0.112] | better | +0.057, **not distinguishable** | +0.069, **not distinguishable** |
-| `mpc_v2` − `tpi` | +0.117 [+0.072, +0.165] | better | +0.131, better | +0.102, better |
-| `pid` − `tpi` | +0.064 [−0.011, +0.135] | not distinguishable | +0.074, not distinguishable | +0.033, not distinguishable |
-| `pid` − `default` | +0.090 [+0.011, +0.170] | better | +0.065, **not distinguishable** | +0.056, **not distinguishable** |
-| `tpi` − `default` | +0.025 [−0.006, +0.062] | not distinguishable | −0.009, not distinguishable | +0.022, not distinguishable |
-| `tpi` − `mpc` | +0.045 [+0.009, +0.088] | better | +0.003, **not distinguishable** | +0.031, **not distinguishable** |
-| `default` − `mpc` | +0.020 [−0.029, +0.068] | not distinguishable | +0.011, not distinguishable | +0.009, not distinguishable |
-| `mpc` − `heating_power` | +0.003 [−0.040, +0.045] | not distinguishable | +0.018, not distinguishable | +0.001, not distinguishable |
-| `heating_power` − `bangbang` | +0.135 [+0.040, +0.236] | better | +0.122, **not distinguishable** | +0.147, **not distinguishable** |
+| `mpc_v2` − `pid` | +0.000 [−0.021, +0.020] | not distinguishable | +0.003, not distinguishable | +0.005, not distinguishable |
+| `mpc_v2` − `tpi` | +0.102 [+0.070, +0.134] | better | +0.127, better | +0.107, better |
+| `pid` − `tpi` | +0.101 [+0.066, +0.139] | better | +0.123, better | +0.102, better |
+| `pid` − `default` | +0.146 [+0.096, +0.198] | better | +0.130, better | +0.140, better |
+| `tpi` − `default` | +0.044 [+0.015, +0.077] | better | +0.006, **not distinguishable** | +0.038, better |
+| `tpi` − `mpc` | +0.021 [−0.010, +0.059] | not distinguishable | −0.021, not distinguishable | +0.005, not distinguishable |
+| `default` − `mpc` | −0.023 [−0.067, +0.021] | not distinguishable | −0.027, not distinguishable | −0.033, not distinguishable |
+| `mpc` − `heating_power` | −0.001 [−0.039, +0.035] | not distinguishable | +0.015, not distinguishable | −0.000, not distinguishable |
+| `heating_power` − `bangbang` | +0.127 [+0.039, +0.222] | better | +0.111, **not distinguishable** | +0.141, **not distinguishable** |
 
 Every verdict that differs loses its training verdict to an interval
-that reaches zero. One overall difference changes sign, `tpi` −
-`default` in the holdout rooms (−0.009), and it cannot be told apart
-from zero on either side. MPC v2 ahead of
-PID, the one verdict that ranks two of the leading modes, does not hold
-in the holdout rooms: read it as not confirmed.
+that reaches zero. Two overall differences change sign in the holdout
+rooms, `tpi` − `mpc` (−0.021) and `mpc` − `heating_power` (+0.015),
+and neither can be told apart from zero on either side. MPC v2 and
+PID, the two leading modes, cannot be told apart in the training rooms,
+the holdout rooms or the never-trained ones; both are ahead of TPI in
+all three.
 
-Per dimension (training), PID moves the valve less than TPI (actuator
-+0.151 [+0.043, +0.261]); in the holdout rooms that difference points
-the same way but cannot be told apart from zero. In comfort PID and TPI
-cannot be told apart (+0.062 [−0.016, +0.134]). MPC v2 is ahead of PID
-in comfort (+0.050 [+0.009, +0.102]) and in energy (+0.099 [+0.046,
-+0.170]), in the holdout rooms too, not in actuator (+0.027 [−0.067,
-+0.121]). In energy MPC v2 (0.96) heats least beyond the reference of
-the three, TPI (0.92) next and PID (0.86) most. The controllers
-that leave the room cold, `default` and `no_calibration`, score level
-with TPI overall: they lose comfort and win it back on a still valve
-and on energy, which never rewards a cold room (DESIGN.md §6).
+Per dimension (training), PID is ahead of TPI in comfort (+0.096
+[+0.047, +0.150]) and in actuator (+0.170 [+0.121, +0.219]), not in
+energy (+0.013 [−0.019, +0.047]). MPC v2 and PID cannot be told apart
+in comfort (+0.017 [−0.007, +0.041]); MPC v2 is ahead in energy
+(+0.033 [+0.014, +0.053]) and PID in actuator (+0.049 [+0.025,
++0.079]), in the holdout rooms too. MPC v2 starts its motor a median 93
+times a day, PID 42 and TPI 95. TPI wears the valve less than MPC
+v1 (actuator +0.174 [+0.136, +0.209]), in the holdout rooms too. In
+energy MPC v2 (0.96) heats least beyond the reference of the three, PID
+(0.93) and TPI (0.92) next. `default`, which leaves the room cold,
+scores within 0.05 of TPI overall: it loses comfort and wins it back on
+a still valve and on energy, which never rewards a cold room
+(DESIGN.md §6).
 
 **Scenarios on their own plants.** The nine scenarios that pin a plant
 (underfloor, a 42 °C supply, a pipe delay, the heat pumps, the
 cold-climate weeks) run apart and rank nothing (DESIGN.md §8). Their
 mean, training realisation (holdout realisation in brackets):
-`mpc_v2` 0.853 (0.853), `pid` 0.762 (0.780), `tpi` 0.713 (0.721),
-`mpc` 0.668 (0.658), `heating_power` 0.613 (0.645), `bangbang` 0.575
-(0.570).
+`pid` 0.944 (0.955), `mpc_v2+large_room` 0.923 (0.919), `mpc_v2` 0.910 (0.916), `tpi` 0.815 (0.822),
+`mpc` 0.798 (0.791), `heating_power` 0.773 (0.789), `bangbang` 0.721
+(0.717).
 
 A run draws its sensor noise and random events from a fixed seed, so
 every run is reproducible. A single seed is one realisation, though.
 Across five seeds (`--seeds 5`) the means of `mpc_v2`, `tpi`, `pid`,
-`mpc`, `heating_power` and `bangbang` move by at most 0.006
-(`pid`), but a single room × scenario cell moves by up to 0.84
-(`pid` on S07 in `ideal_242_bathroom2258`), and the better of two of
-them changes between seeds in 1448 of 11310 cell × pair comparisons.
+`mpc`, `heating_power` and `bangbang` move by at most 0.004
+(`heating_power`), but a single room × scenario cell moves by up to 0.67
+(`bangbang` on S11 in `ideal_105_bedroom1114`), and the better of two of
+them changes between seeds in 1238 of 11310 cell × pair comparisons.
 Averaged over the five seeds, every verdict among these six stays the
 one of the single seed. Read the matrix from one seed; read
 `--per-scenario` with `--seeds`, and a difference between two
@@ -170,23 +188,32 @@ controllers from its interval.
 * **`ideal_oracle`** — the reference's run without foresight. It scores
   1.0 in actuator and energy by construction, except in the cells where
   it moves the valve beyond the actuator ceiling (S21 and S36 in every
-  room, S25, S31, S06, S20 and S07 in some); in comfort it is measured
-  against the clairvoyant bound like every candidate, and stays below
-  1.0 wherever foresight helps.
+  room, S25, S31, S06, S20 and S07 in some) or starts its motor more
+  than once per control tick (88 of the 754 training cells); in comfort
+  it is measured against the clairvoyant bound like every candidate,
+  and stays below 1.0 wherever foresight helps.
 * **`bangbang`** — the noise floor, a deliberately naive on/off
-  controller, 0.10 below the next row; anything near it has a clear
-  weakness in at least one dimension.
-* **Controllers.** `mpc_v2` scores highest of the candidates and is
-  ahead of PID in comfort and in energy; overall it is
-  ahead in the training rooms only, and the holdout rooms do not confirm
-  it. PID cannot be told apart from TPI.
-* **Read the columns, not the overall alone.** `no_calibration` scores
-  level with TPI on a still valve (actuator 0.96) while it
-  leaves the room cold (comfort 0.34); `aggressive` scores near the
-  bottom the other way round, with comfort 0.76 and actuator 0.14.
+  controller; anything near it has a clear weakness in at least one
+  dimension. Its few large moves cost it less on the actuator's
+  logarithm than its overshoot costs it in comfort and energy.
+* **Controllers.** `mpc_v2` and PID score highest of the candidates and
+  cannot be told apart overall, in the holdout rooms too; MPC v2 is
+  ahead in energy, PID in actuator. Both are ahead of TPI.
+* **The offset modes rest on an estimate.** Nothing but the TRV's own
+  loop moves the valve of `default`, `aggressive` and `no_calibration`,
+  so their rows depend on the TRV motor's deadband, 5 % of the stroke,
+  which nobody has measured. At 2, 5 and 10 % `default` scores 0.668,
+  0.699 and 0.691 and `no_calibration` 0.629, 0.616 and 0.601
+  (training rooms, DESIGN.md §6). Their scores are provisional until a
+  measured deadband replaces the 5 %, and so is their distance to the
+  controller modes.
+* **Read the columns, not the overall alone.** `no_calibration` keeps
+  a fairly still valve (actuator 0.83) while it leaves the room cold
+  (comfort 0.34); `aggressive` scores near the bottom the other way
+  round, with comfort 0.76 and actuator 0.43.
 
 Rule of thumb: when a controller scores well below the reference, look at
-which dimension column dropped. A 0.80 comfort with 0.20 actuator means
+which dimension column dropped. A 0.80 comfort with 0.40 actuator means
 the controller tracks the setpoint by thrashing the valve.
 
 ## Rooms, holdout and intervals
@@ -253,19 +280,28 @@ settled.
 | 0.50–0.70 | Clear comfort violations on the harder scenarios. |
 | < 0.50 | Significant deviations, often a scenario the controller never converges on. |
 
-**actuator** — valve travel per day (`Σ|Δu_pct|` over the run, divided
-by its length in days) beyond that of the Oracle, the reference's run
-without foresight, against a floor of 200 % a day where the Oracle
-barely moves the valve and a ceiling of 1000 % a day where it moves it a
-lot.
+**actuator** — what the controller costs the TRV's motor per day: the
+valve travel (`Σ|Δu_pct|` over the run, divided by its length in days)
+plus 2 % of travel for each motor start, a start being a change of the
+position the valve holds. It is measured against the same cost of the
+Oracle, the reference's run without foresight, whose travel counts at
+most 1000 % a day and whose starts at most one per control tick (288 a
+day). Both are offset by 200 % a day, and the score falls with the
+logarithm of the ratio of the offset costs: each doubling of the cost
+plus 200 % loses 0.20, and the score reaches 0 where that sum is 30
+times the Oracle's cost plus 200 %. Against an idle Oracle a cost of
+100 % a day loses 0.12 and 0 comes at 5800 %; against one at 1000 % a
+day it comes at 35 800 %. Well above the floor the ratio is close to
+that of the raw costs, so halving a controller's wear from 4000 % a day
+shows almost as much as halving it from 400 %.
 
 | Score | What it means in practice |
 |---|---|
 | 1.00 | As little actuator activity as the Oracle. |
-| 0.70–1.00 | Healthy modulation. |
-| 0.40–0.70 | Detectable wear / battery drain on Zigbee TRVs. |
-| 0.20–0.40 | High wear; expect motor lifetime and battery hits. |
-| < 0.20 | Pathological cycling (BangBang territory). |
+| 0.80–1.00 | Healthy modulation: cost plus 200 % up to twice the Oracle's. |
+| 0.60–0.80 | Detectable wear / battery drain on Zigbee TRVs: two to four times. |
+| 0.40–0.60 | High wear; expect motor lifetime and battery hits: four to eight times. |
+| < 0.40 | Pathological cycling: more than eight times the Oracle's cost plus 200 %. |
 
 **energy** — heat the radiator delivered to the room beyond the heat of
 the Oracle, against the heat that would warm the room 0.5 K and hold it
@@ -291,16 +327,18 @@ holds back adds no heat over a closed valve, however often it is sent.
 ranking can flip. Always check the per-dimension columns to see *why*
 a controller wins.
 
-**valve writes per day** — reported with `--per-scenario`, not scored:
-how many valve commands one TRV receives per day, counted as changes of
-the whole-percent command. It is the radio and battery cost of a
-controller, which travel misses, because a battery TRV pays per command
-received, not per percent moved. Samples with an open window count no
-write (BT switches the TRV off instead), and for the passive and
-indirect modes the number is the TRV's own valve moves, since BT writes
-them a setpoint or an offset. Below the scenario rows the table gives
-each controller's median, 90th percentile and maximum; with `--seeds`
-each cell is the mean over the seeds.
+**motor starts per day** and **radio writes per day** — reported with
+`--per-scenario`. A motor start is a change of the position the valve
+holds, after the actuator's deadband, hysteresis and quantisation, on
+the whole-percent grid; it is scored, inside the actuator dimension. A
+radio write is a changed command BT sends one TRV: the whole-percent
+valve command, or the setpoint of an indirect TRV. It is the radio and
+battery cost of a controller, which neither travel nor starts see, and
+it is reported, not scored. Samples with an open window count no write
+(BT switches the TRV off instead), and the offset modes show NaN: the
+benchmark does not simulate the offset they write. Below the scenario
+rows each table gives each controller's median, 90th percentile and
+maximum; with `--seeds` each cell is the mean over the seeds.
 
 ### Signal path
 
@@ -340,27 +378,27 @@ scenarios that run in every room, in each of the 26 training rooms):
 
 | σ | threshold | mpc_v2 | mpc_v2 learned | tpi | pid | mpc | heating_power | bangbang |
 |---|---|---|---|---|---|---|---|---|
-| 0.00 K | 0.1 K | 0.800 | 0.800 | 0.758 | 0.740 | 0.631 | 0.700 | 0.494 |
-| **0.02 K** | **0.1 K** | **0.795** | **0.795** | **0.677** | **0.742** | **0.632** | **0.629** | **0.494** |
-| 0.05 K | 0.1 K | 0.766 | 0.767 | 0.588 | 0.694 | 0.628 | 0.559 | 0.492 |
-| 0.00 K | 0.5 K | 0.795 | 0.797 | 0.732 | 0.590 | 0.550 | 0.668 | 0.457 |
-| 0.02 K | 0.5 K | 0.791 | 0.795 | 0.728 | 0.560 | 0.552 | 0.665 | 0.459 |
-| 0.05 K | 0.5 K | 0.780 | 0.782 | 0.716 | 0.516 | 0.559 | 0.655 | 0.456 |
+| 0.00 K | 0.1 K | 0.852 | 0.852 | 0.778 | 0.847 | 0.721 | 0.754 | 0.597 |
+| **0.02 K** | **0.1 K** | **0.846** | **0.846** | **0.744** | **0.845** | **0.723** | **0.723** | **0.597** |
+| 0.05 K | 0.1 K | 0.824 | 0.824 | 0.688 | 0.833 | 0.718 | 0.652 | 0.595 |
+| 0.00 K | 0.5 K | 0.820 | 0.819 | 0.759 | 0.772 | 0.649 | 0.735 | 0.562 |
+| 0.02 K | 0.5 K | 0.817 | 0.816 | 0.757 | 0.766 | 0.651 | 0.733 | 0.564 |
+| 0.05 K | 0.5 K | 0.805 | 0.804 | 0.753 | 0.758 | 0.657 | 0.729 | 0.561 |
 
 Bold is the default; the 0.5 K rows add an hourly report. TPI depends on
-the noise most: on a noise-free 0.1 K sensor it scores 0.758, ahead of
-PID; at the default 0.02 K it falls to 0.677, and at 0.05 K to 0.588,
-behind PID and MPC v1. Its actuator score falls from 0.79 to 0.23 over
-those three rows, while PID's falls from 0.68 to 0.55. On a 0.5 K sensor
-TPI scores 0.72–0.73 at every noise level, ahead of PID in every 0.5 K
-row. PID depends on the threshold: 0.74 on a 0.1 K sensor without noise
-or with the default, 0.52–0.59 on a 0.5 K sensor, where its actuator
-score falls to 0.29–0.45.
+the noise most: on a noise-free 0.1 K sensor it scores 0.778, behind
+PID's 0.847; at the default 0.02 K it falls to 0.744, and at 0.05 K to
+0.688, behind PID and MPC v1. Its actuator score falls from 0.86 to 0.56
+over those three rows, while PID's falls from 0.92 to 0.88. On a 0.5 K
+sensor TPI scores 0.75–0.76 at every noise level, level with PID
+(0.76–0.77). PID depends on the threshold: 0.83–0.85 on a 0.1 K sensor,
+within 0.010 of MPC v2, and 0.76–0.77 on a 0.5 K sensor, where MPC v2
+leads it by 0.05 and its actuator score falls to 0.82–0.87.
 Read the ranking of TPI, PID, `heating_power` and MPC v2 as dependent on
 the sensor. MPC v2 learns the sensor's reporting threshold from the steps
 between readings, treats a repeated value as "still within that
 threshold" rather than as a fresh measurement, and weighs valve moves
-more heavily the coarser the threshold is.
+more heavily the coarser the threshold is, in proportion to it.
 
 The `mpc_v2` column is MPC v2 after a single day of holding the room
 before each scenario, and until MPC v2 has seen three steps it treats
@@ -368,7 +406,7 @@ the sensor as a 0.1 K one. A 0.5 K sensor in a steady room takes hours
 to show three. The `mpc_v2 learned` column starts it with the threshold
 already learned (`--learned-sensor`), which is where it stands once
 enough steps are stored; they survive restarts. Learning it moves the
-score by at most 0.004.
+score by at most 0.001.
 
 ### Multi-TRV (`--multi-trv`)
 
@@ -401,40 +439,47 @@ radiator gave:
 
 Each layout prints its own matrix and headline, with a home × scenario
 bootstrap interval, and `--compare` applies to each; with `--per-scenario`
-it adds its valve writes per day, each TRV's own, since every TRV
-receives the group command. The reference
+it adds the motor starts per day, each TRV's averaged over the group,
+and the radio writes per day, each TRV's own, since every TRV receives
+the group command. The reference
 (`IdealOracleAdapter`, DESIGN.md §3) plans every radiator's heat on its
 own and commands each TRV on its own, the middle TRV of
 `heterogeneous` either shut or past its deadband: more freedom than any
 candidate has.
 
 What it tests: does the controller's output shape *survive* radiators
-that answer it differently? Eight controllers, overall mean over the 26
-training rooms with its 95 % interval, and the holdout mean:
+that answer it differently? Overall mean over the 26 training rooms
+with its 95 % interval, and the mean over the 15 never-trained holdout
+rooms (`--rooms holdout-clean`). MPC v2 runs as production runs a group,
+on the room model of its room size without an applied valve. The
+`mpc_v2+large_room` row ran in the training rooms only.
 
-| controller | symmetric [95 %] | asymmetric | heterogeneous | holdout, symmetric |
+| controller | symmetric [95 %] | asymmetric | heterogeneous | never-trained holdout, symmetric |
 |---|---|---|---|---|
-| `mpc_v2` | 0.791 [0.739, 0.845] | 0.791 | 0.785 | 0.795 |
-| `pid` | 0.738 [0.659, 0.821] | 0.739 | 0.733 | 0.738 |
-| `tpi` | 0.676 [0.639, 0.716] | 0.676 | 0.692 | 0.665 |
-| `no_calibration` | 0.655 [0.636, 0.683] | 0.655 | 0.646 | 0.666 |
-| `default` | 0.652 [0.617, 0.687] | 0.652 | 0.632 | 0.676 |
-| `mpc` | 0.630 [0.589, 0.679] | 0.630 | 0.629 | 0.662 |
-| `heating_power` | 0.627 [0.587, 0.669] | 0.629 | 0.632 | 0.645 |
-| `bangbang` | 0.490 [0.394, 0.592] | 0.488 | 0.492 | 0.521 |
+| `mpc_v2` | 0.843 [0.798, 0.887] | 0.842 | 0.849 | 0.849 |
+| `pid` | 0.843 [0.796, 0.891] | 0.843 | 0.853 | 0.849 |
+| `mpc_v2+large_room` | 0.836 [0.791, 0.882] | 0.835 | 0.838 | – |
+| `tpi` | 0.743 [0.711, 0.775] | 0.744 | 0.763 | 0.748 |
+| `heating_power` | 0.723 [0.689, 0.757] | 0.724 | 0.731 | 0.744 |
+| `mpc` | 0.722 [0.683, 0.767] | 0.722 | 0.729 | 0.743 |
+| `default` | 0.700 [0.668, 0.732] | 0.700 | 0.681 | 0.711 |
+| `no_calibration` | 0.616 [0.587, 0.652] | 0.616 | 0.628 | 0.627 |
+| `bangbang` | 0.594 [0.504, 0.687] | 0.593 | 0.606 | 0.601 |
 
 In the symmetric and asymmetric layouts every controller scores within
-0.006 of its single-TRV score. The verdicts among MPC v2, PID and TPI
-are the single-TRV ones in the holdout rooms in every layout, and in the
-training rooms in the symmetric and asymmetric layouts: MPC v2 is ahead
-of PID in the training rooms (symmetric: +0.053 [+0.001, +0.111]) and
-cannot be told apart from it in the holdout rooms, and PID against TPI
-cannot be told apart. In `heterogeneous` MPC v2 cannot be told apart
-from PID in the training rooms either (+0.052 [−0.000, +0.112]). Per
-dimension PID moves the valves less than TPI (actuator +0.151 [+0.045,
-+0.260], not distinguishable in the holdout rooms). The deadband of
-`heterogeneous` helps TPI most (+0.016 against `symmetric`) and costs
-`default` most (−0.020).
+0.005 of its single-TRV score. MPC v2 and PID cannot be told apart in
+any layout (symmetric: +0.000 [−0.022, +0.020] for MPC v2;
+`heterogeneous`: −0.003 [−0.024, +0.016]), and both are ahead of TPI
+(symmetric: MPC v2 +0.100 [+0.068, +0.131], PID +0.100 [+0.064,
++0.137]). The never-trained holdout rooms give the same verdicts: PID
+and MPC v2 not distinguishable (symmetric: +0.000 [−0.027, +0.030] for
+MPC v2), both ahead of TPI (symmetric: MPC v2 +0.101 [+0.059, +0.162],
+PID +0.101 [+0.040, +0.174]). `Large` and `Auto` cannot be told apart
+in any layout (symmetric: −0.007 [−0.020, +0.003]). Per dimension PID
+moves the valves least of the three: it is ahead of MPC v2 in actuator
+(symmetric: +0.053 [+0.029, +0.082]) and of TPI (+0.169 [+0.121,
++0.218]), while MPC v2 is ahead in energy (+0.036 [+0.017, +0.055]). The deadband of `heterogeneous` helps TPI most (+0.020 against
+`symmetric`) and costs `default` most (−0.019).
 
 The room is one node, so the plant cannot show a TRV in a colder part of
 the room. BT offers a split of the opening by the TRVs' own readings as
@@ -520,8 +565,8 @@ adjacent ranks, and takes `--compare A B` as the runner does.
 
 A scenario run scores one event after a single day of holding the room.
 A service run keeps one controller in one room for days, so what a
-controller learns on one day, such as PID's auto-tune, carries into the
-next. Each day is scored against the
+controller learns on one day, such as MPC v1's learned room, carries
+into the next. Each day is scored against the
 reference's runs on the same day, as a run of its own (DESIGN.md §3). A
 day is 86400 s in every room, and the run starts held at the first
 setpoint, as a scenario does.
@@ -568,21 +613,40 @@ setpoint's moves.
 
 | controller | days 8–14 [95 %] | day 1 | 10–22 h, days 8–14: mean \|error\| / swing / travel per 12 h |
 |---|---|---|---|
-| `mpc_v2` | 0.623 [0.592, 0.671] | 0.622 | 0.40 K / 0.54 K / 263 % |
-| `tpi` | 0.579 [0.557, 0.611] | 0.566 | 0.70 K / 0.40 K / 233 % |
-| `pid` | 0.445 [0.377, 0.537] | 0.597 | 0.49 K / 0.76 K / 992 % |
+| `pid` | 0.674 [0.646, 0.715] | 0.705 | 0.42 K / 0.62 K / 93 % |
+| `mpc_v2` | 0.667 [0.641, 0.707] | 0.688 | 0.40 K / 0.52 K / 153 % |
+| `mpc_v2+large_room` | 0.657 [0.631, 0.699] | 0.679 | 0.41 K / 0.57 K / 182 % |
+| `tpi` | 0.610 [0.592, 0.636] | 0.615 | 0.70 K / 0.40 K / 233 % |
 
-Every adjacent pair is `better`. The service scores sit below the
-scenario matrix because each day brings two setpoint changes that the
+PID and MPC v2 cannot be told apart (+0.007 [−0.001, +0.016] for PID);
+both are `better` than TPI (MPC v2 +0.057 [+0.038, +0.078], PID
++0.064 [+0.044, +0.087]). The service scores sit below the scenario
+matrix because each day brings two setpoint changes that the
 clairvoyant reference heats ahead of.
-PID scores second on day 1 and worst after a week: its auto-tune
-raises its valve travel from 479 % per 12 h on day 1 to 992 %. TPI
-moves the valve least and leaves the largest error; MPC v2 holds the
-room closer at about TPI's travel. On days 8–14 MPC v2 scores best in
-15 of the 26 rooms, TPI in 7 and PID in 3; in `ideal_139_kitchen1315`,
-the room with the least headroom, MPC v2 and PID tie at 1.000, because
-the reference saturates there, and the room gives the service runs no
-ranking signal.
+
+`Auto` keeps its room model fixed. A room model fitted to each room's
+recorded heating and cooling (an RC2 fit with a held-out check, run every
+six hours once 240 samples are buffered) takes the slow wall of a
+measured RC3 room for the room itself: on the earlier weighting of valve
+moves it was accepted in 25 of the 26 rooms, in the median after 2.7
+days, and put the room time constant on its 2000 min bound in 15. MPC
+v2, which plans one hour ahead, swings the room on that slow model. Run
+on every fit it accepted, MPC v2 with the present weighting scored 0.601
+on days 8–14 against 0.669 on the fixed model, a difference of −0.067
+[−0.100, −0.033], better by more than 0.01 in no room and worse by more
+than 0.03 in 15. Planning four hours ahead (48 steps of 5 min, a weight
+of 800 against valve moves) did not help either: 0.599 against 0.666 on
+the fixed model. The fit no longer ships and no longer runs here. In
+`ideal_139_kitchen1315`, the room with the least headroom, no fit was
+accepted: its valve stays open while the room rises 0.3 K, too little
+for a heat-up segment.
+PID scores highest on day 1 and moves the valve least, 87 % per 12 h
+on day 1 and 93 % on days 8–14, against MPC v2's 117 % and 153 %;
+MPC v2 holds the room a little closer. On days 8–14 PID scores best in
+14 of the 26 rooms, MPC v2 in 7 and TPI in 3, and two rooms tie between
+MPC v2 and PID: `ideal_96_livingroom997` and `ideal_139_kitchen1315`,
+the room with the least headroom, where both score 1.000 because the
+reference saturates there.
 
 ### Indirect TRVs (`pid+indirect_trv`, `tpi+indirect_trv`, `mpc+indirect_trv`, `mpc_v2+indirect_trv`)
 
@@ -610,20 +674,69 @@ from the TRV's own reading (see [Signal path](#signal-path)); the
 scenario's `trv_sensor_rad_fraction`, 0.1 by default, sets how much of
 the radiator's excess that reading picks up. The fraction is an
 estimate, and it moves the ranking (mean over the training rooms). MPC
-v2 leads behind every preset at every fraction except on Sonoff at 0.05
-and 0.1, where `heating_power` leads, at 0.1 by 0.0001. Of the other
-four, at 0.1 PID leads on Tado, TPI on Bosch and on Tuya, by 0.0005
-ahead of `heating_power` there, and `heating_power` on Sonoff. On Sonoff
-`heating_power` leads them at 0.05 and 0.2 as well, and on Tuya at
-0.05; on Tado TPI leads at 0.05, on Bosch PID at 0.2. Absolute scores
-move by up to 0.076 between 0.05 and 0.2, PID behind a Bosch the most.
+v2 leads behind Bosch, Sonoff and Tuya at every fraction, by as little
+as 0.003 on Bosch at 0.2; behind Tado it leads at 0.05, by 0.001, and
+PID leads at 0.1 and 0.2, by 0.004 and 0.006. Of the other four, PID
+leads behind Tado, Bosch and Tuya at every fraction; behind Sonoff
+`heating_power` leads them at 0.05 and 0.1 and PID at 0.2. Absolute
+scores move by up to 0.108 between 0.05 and 0.2, MPC v2 behind a Tado
+the most.
 The older `"heuristic"` and `"inversion"` mappings remain selectable.
+
+The TRV's motor follows the opening its loop wants only once that lies
+5 % of the stroke away, a close or a full opening at once
+(`motor_deadband_percent`, one value for every preset and for the offset
+modes; DESIGN.md §8). The setpoint BT sends is what the radio writes
+count.
 
 `reports_valve_position` decides what the inner controller gets as the
 previous valve: off (the default for all four presets), its own
 previous command; on, the opening the TRV actually chose, which Better
 Thermostat reads from a `valve_position` attribute on the TRV's climate
 entity.
+
+### Edge cases (`--dead-time-s`, `--radiator-scale`, `--quick-opening-valve`)
+
+The fitted rooms run a motorised valve on a heat source that is always
+ready. Three flags lay one installation the controller cannot see over
+every room of the run, at a level a datasheet or a field study supports
+(`edge_cases.py` names the sources):
+
+* `--dead-time-s S` delays every valve command by `S` seconds more. A
+  thermoelectric actuator waits 1 to 2 min and strokes for 3 to 4.5 min;
+  a boiler's anti-cycling lock holds the burner off for up to 13 min, a
+  heat pump's start limit for up to 20 min.
+* `--radiator-scale F` multiplies the radiator's output. Radiators in
+  existing houses give 0.5 to 4.5 times the room's design heat load, 1 to
+  6 times within one house.
+* `--quick-opening-valve` replaces the room's valve with a thermostatic
+  insert's curve, which passes most of the flow in the first fifth of the
+  lift (`1 − (1 − x)⁴`); the room keeps its deadband and quantisation.
+
+The reference runs on the changed plant and valve too, so a score stays
+relative to what the room allows. The flags combine;
+`--dead-time-s` does not combine with `--multi-trv`, whose TRV group has
+no valve delay. Under the training
+rooms, MPC v2 and PID score:
+
+| Edge case | `mpc_v2` | `pid` | `mpc_v2 − pid` |
+|---|---|---|---|
+| none | 0.846 | 0.845 | +0.000 [−0.021, +0.020] |
+| dead time 120 s | 0.841 | 0.835 | +0.006 [−0.017, +0.027] |
+| dead time 300 s | 0.829 | 0.819 | +0.010 [−0.013, +0.032] |
+| dead time 1200 s | 0.706 | 0.715 | −0.009 [−0.043, +0.016] |
+| radiator ×0.5 | 0.909 | 0.921 | −0.012 [−0.021, −0.004] |
+| radiator ×2 | 0.789 | 0.738 | +0.051 [+0.015, +0.079] |
+| radiator ×4 | 0.672 | 0.598 | +0.074 [+0.028, +0.111] |
+| quick-opening valve | 0.807 | 0.761 | +0.046 [+0.018, +0.078] |
+
+MPC v2 assumes a valve dead time of 300 s
+(`ASSUMED_VALVE_DEAD_TIME_S`) and predicts over the commands still in
+flight; a dead time costs it about as much as PID, and the two cannot be told
+apart up to 1200 s. An oversized radiator and the quick-opening valve
+put MPC v2 ahead, an undersized radiator PID. An undersized radiator
+raises both scores: the valve stands open longer, and the reference
+cannot do better either.
 
 ### Limitations
 
@@ -632,8 +745,10 @@ does not say: it is a simulation, the reference cheats, the weights are
 opinionated, energy scores over-heating only, and a tuned controller has
 seen the training rooms. Beyond those:
 
-* **The actuator floor and the discomfort threshold move the ranking.**
-  DESIGN.md §6 shows by how much.
+* **The price of a motor start, the TRV's motor deadband and the
+  discomfort threshold move the ranking.** DESIGN.md §6 shows by how
+  much. The deadband, an unmeasured 5 %, moves `default` by up to 0.031
+  and `no_calibration` by up to 0.028.
 * **The scenario library doesn't cover everything.** Notable
   omissions: multi-zone thermal coupling outside the valve split sweep,
   occupancy schedules, photovoltaic-driven setpoint shifts, HVAC
@@ -666,14 +781,21 @@ that holds the room, as a PID's integral does, offers
 room held at its setpoint, and the runner hands the holding valve over
 before the day of holding that precedes the scenario.
 
-Register it in `runner.ADAPTER_FACTORIES`:
+Register it in the `runner.ADAPTER_FACTORIES` dict literal, importing
+the adapter at the top of `runner.py` and naming it only in its factory:
 
 ```python
-ADAPTER_FACTORIES["my"] = MyAdapter
+"my": MyAdapter,
 ```
 
-Existing wrappers under `adapters/` (`mpc_v2_adapter`, `mpc_adapter`,
-`pid_adapter`, `tpi_adapter`) serve as templates.
+The cache reads the literal: its runs are keyed on the adapter's module
+and what that imports. A label added at runtime, or one whose factory is
+replaced at runtime, bypasses the cache: its runs are simulated every
+time and never stored.
+
+Existing wrappers under `adapters/` (`mpc_adapter`, `pid_adapter`,
+`tpi_adapter`) serve as templates; `mpc_v2_production_adapter` shows how
+an adapter runs a production path cycle by cycle.
 
 ## Adding a scenario
 
@@ -716,7 +838,8 @@ tests/benchmark/
 ├── multi_zone_plant.py   One radiator per air zone, zones exchanging heat
 ├── sensor.py             Room sensor (lag, resolution, reporting, faults) + TRV sensor
 ├── input_stage.py        BT's acceptance gate, EMA and slope of the room temperature
-├── actuator.py           Linear / threshold / quadratic / equal-percentage flow
+├── actuator.py           Linear / threshold / quadratic / equal-percentage / quick-opening flow
+├── edge_cases.py         Dead time, radiator size and valve curve laid over every room
 ├── schedules.py          Setpoint / outdoor / disturbance schedule builders
 ├── scenarios.py          ScenarioConfig library
 ├── weather/              Synthetic AR(1) outdoor + solar generator

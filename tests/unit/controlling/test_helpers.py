@@ -317,7 +317,7 @@ class TestCheckSystemMode:
         assert match_checks == 2
         assert (False, HVACMode.HEAT) in observations
         assert trv.system_mode_received is True
-        assert trv.last_hvac_mode_sent is None
+        assert mock_self.real_trvs["climate.trv1"].last_hvac_mode_sent is None
 
 
 # ---------------------------------------------------------------------------
@@ -1074,7 +1074,7 @@ class TestCheckTargetTemperature:
                 mock_self, "climate.trv1", watched, 21.0
             )
 
-        assert recorded is True
+        assert recorded
         assert result is True
         assert trv.last_setpoint_write_id == watched
         assert trv.target_temperature_received is True
@@ -1115,6 +1115,34 @@ class TestGetValveControlBoostCalibrationOutput:
         )
         assert source == "boost_mode"
         assert bal == {"valve_percent": 100, "apply_valve": True}
+
+    @pytest.mark.parametrize(
+        "calibration_mode",
+        [
+            CalibrationMode.DEFAULT,
+            CalibrationMode.AGGRESSIVE_CALIBRATION,
+            CalibrationMode.NO_CALIBRATION,
+            None,
+        ],
+    )
+    def test_boost_leaves_a_valve_bt_never_writes_alone(self, calibration_mode):
+        """Under a mode that only sends setpoints, boost heats by setpoint.
+
+        Nothing writes this valve once boost ends, so a boost opening would
+        stay for good: a Sonoff TRVZB at opening 100 / closing 0 no longer
+        closes while it idles and overheats the room.
+        """
+        mock_self = self._mock_in_boost()
+        bal, source = _get_valve_control(
+            mock_self,
+            _boost_snapshot(),
+            "climate.trv1",
+            calibration_mode,
+            CalibrationOutput.DIRECT_VALVE_BASED,
+            hvac_mode=HvacMode.HEAT,
+        )
+        assert bal is None
+        assert source is None
 
     def test_boost_local_based_returns_none(self):
         """LOCAL_BASED (offset) + boost → no valve override (None, None)."""
@@ -1337,19 +1365,34 @@ class TestGetValveControlOffIntent:
         assert bal is None
         assert source is None
 
-    def test_off_intent_closes_the_boost_valve_under_any_mode(self):
-        """Boost opens the valve under every mode, so the close follows it."""
+    @pytest.mark.parametrize(
+        "calibration_mode",
+        [
+            CalibrationMode.DEFAULT,
+            CalibrationMode.AGGRESSIVE_CALIBRATION,
+            CalibrationMode.NO_CALIBRATION,
+        ],
+    )
+    def test_off_intent_during_boost_leaves_a_valve_bt_never_writes_alone(
+        self, calibration_mode
+    ):
+        """Boost does not open this valve either, so nothing needs closing.
+
+        A 0 % written here would be the last valve write once boost ends: a
+        Sonoff TRVZB keeps it as the opening limit while it heats and leaves
+        the room cold.
+        """
         mock_self = self._mock_with_balance()
         bal, source = _get_valve_control(
             mock_self,
             _boost_snapshot(),
             "climate.trv1",
-            CalibrationMode.DEFAULT,
+            calibration_mode,
             CalibrationOutput.DIRECT_VALVE_BASED,
             hvac_mode=HvacMode.OFF,
         )
-        assert source == "hvac_off"
-        assert bal == {"valve_percent": 0, "apply_valve": True}
+        assert bal is None
+        assert source is None
 
     def test_heat_intent_follows_the_calibration_balance(self):
         """Switched back on, the controller's balance drives the valve again."""

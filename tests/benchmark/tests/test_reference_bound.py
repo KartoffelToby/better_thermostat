@@ -22,6 +22,7 @@ from tests.benchmark.actuator import (
 from tests.benchmark.adapters import oracle as oracle_module
 from tests.benchmark.adapters.base import BenchmarkContext
 from tests.benchmark.adapters.oracle import OBJECTIVES, IdealOracleAdapter, Objective
+from tests.benchmark.edge_cases import EdgeCase
 from tests.benchmark.metrics import MetricValues
 from tests.benchmark.plant import (
     PROFILE_MEASURED_P50,
@@ -175,8 +176,10 @@ def _metrics(
         delivered_heat_K=heat,
         heat_per_kelvin_K=heat / 20.0,
         total_valve_travel_percent=heat * 10.0,
-        valve_write_count=0,
-        valve_writes_per_day=0.0,
+        motor_start_count=0.0,
+        motor_starts_per_day=0.0,
+        radio_write_count=0,
+        radio_writes_per_day=0.0,
         run_duration_h=24.0,
         time_above_setpoint_K_h=0.0,
         time_below_setpoint_K_h=0.0,
@@ -243,6 +246,7 @@ def _args(rooms: str = "train"):
             "step_s": 30.0,
             "learned_sensor": True,
             "rooms": rooms,
+            "edge_case": EdgeCase(),
         },
     )()
 

@@ -417,7 +417,7 @@ def test_the_plan_weighs_valve_moves_by_the_learned_threshold(
         )
     assert state is not None and state.controller is not None
     controller = state.controller
-    assert controller.report_band.move_suppression_factor == pytest.approx(25.0)
+    assert controller.report_band.move_suppression_factor == pytest.approx(5.0)
     seen: list[float] = []
     solve = controller.optimiser.solve
 
@@ -455,4 +455,4 @@ def test_the_plan_weighs_valve_moves_by_the_learned_threshold(
         now=8 * _CYCLE_S,
     )
 
-    assert seen == [pytest.approx(25.0)]
+    assert seen == [pytest.approx(5.0)]

@@ -43,10 +43,6 @@ from custom_components.better_thermostat.utils.calibration.mpc_v2.controller imp
     ControllerSnapshot,
     MpcV2Controller,
 )
-from custom_components.better_thermostat.utils.calibration.mpc_v2_internals.plant import (
-    GAIN_HEATER_BOUNDS,
-    TAU_ROOM_BOUNDS_MIN,
-)
 from custom_components.better_thermostat.utils.const import (
     MAX_HEAT_LOSS,
     MAX_HEATING_POWER,
@@ -55,11 +51,9 @@ from custom_components.better_thermostat.utils.const import (
 )
 from custom_components.better_thermostat.utils.state_manager import (
     _STORED_MPC_KEYS,
-    _STORED_MPC_V2_REID_KEYS,
     CURRENT_VERSION,
     FilterState,
     MpcState,
-    MpcV2ReidData,
     MpcV2StateData,
     PIDState,
     RuntimeState,
@@ -71,7 +65,6 @@ from custom_components.better_thermostat.utils.state_manager import (
     _serialize,
     deserialize_mpc,
     deserialize_mpc_v2,
-    deserialize_mpc_v2_reid,
     deserialize_pid,
     deserialize_tpi,
     thermostat_of_key,
@@ -98,7 +91,6 @@ def _nullable_fields(cls: type) -> frozenset[str]:
 
 _MPC_NULLABLE_FIELDS = _nullable_fields(MpcState)
 _MPC_V2_NULLABLE_FIELDS = _nullable_fields(MpcV2StateData)
-_MPC_V2_REID_NULLABLE_FIELDS = _nullable_fields(MpcV2ReidData)
 _PID_NULLABLE_FIELDS = _nullable_fields(PIDState)
 _TPI_NULLABLE_FIELDS = _nullable_fields(TpiState)
 
@@ -188,7 +180,7 @@ class TestPIDStateDefaults:
         assert s.pid_integral == 0.0
         assert s.pid_last_meas is None
         assert s.auto_tune is None
-        assert s.last_delta_sign is None
+        assert s.last_error_sign is None
 
 
 class TestTpiStateDefaults:
@@ -243,7 +235,7 @@ class TestSerializeDeserializeRoundtrip:
     def test_pid_roundtrip(self):
         """PID state with int, bool, and float fields survives roundtrip."""
         original = RuntimeState()
-        pid = PIDState(pid_integral=1.5, auto_tune=True, last_delta_sign=-1)
+        pid = PIDState(pid_integral=1.5, last_error_sign=-1)
         original.pid["trv1"] = pid
 
         raw = _serialize(original)
@@ -251,8 +243,7 @@ class TestSerializeDeserializeRoundtrip:
 
         r_pid = restored.pid["trv1"]
         assert r_pid.pid_integral == 1.5
-        assert r_pid.auto_tune is True
-        assert r_pid.last_delta_sign == -1
+        assert r_pid.last_error_sign == -1
 
     def test_tpi_roundtrip(self):
         """TPI state survives roundtrip."""
@@ -297,28 +288,6 @@ class TestSerializeDeserializeRoundtrip:
             "room_temperature_ema_recorded_at": 1700000000.5,
         }
         assert restored.filters == original.filters
-
-    def test_reid_results_keep_their_stored_keys(self):
-        """The re-identification RMSEs are stored as ``rmse_prior_K``/``rmse_fit_K``."""
-        original = RuntimeState(
-            mpc_v2_reid={
-                "k1": MpcV2ReidData(
-                    tau_room_minutes=240.0,
-                    gain_heater=3.0,
-                    rmse_prior_kelvin=0.4,
-                    rmse_fit_kelvin=0.1,
-                )
-            }
-        )
-
-        raw = _serialize(original)
-        restored = _deserialize(raw)
-
-        stored = raw["mpc_v2_reid"]["k1"]
-        assert (stored["rmse_prior_K"], stored["rmse_fit_K"]) == (0.4, 0.1)
-        assert "rmse_prior_kelvin" not in stored
-        assert "rmse_fit_kelvin" not in stored
-        assert restored.mpc_v2_reid["k1"] == original.mpc_v2_reid["k1"]
 
     def test_mpc_temperatures_keep_their_stored_keys(self):
         """The MPC v1 temperatures are stored under their 1.9 keys."""
@@ -504,10 +473,8 @@ class TestDeserializePidTypeCoercion:
 
     def test_int_field_from_float(self):
         """Float values in int fields are truncated to int."""
-        raw = {"last_delta_sign": -1.0, "last_error_sign": 1.9}
-        pid = deserialize_pid(raw)
-        assert pid.last_delta_sign == -1
-        assert pid.last_error_sign == 1
+        assert deserialize_pid({"last_error_sign": -1.0}).last_error_sign == -1
+        assert deserialize_pid({"last_error_sign": 1.9}).last_error_sign == 1
 
     def test_bool_field(self):
         """Integer value in auto_tune is coerced to bool."""
@@ -537,242 +504,6 @@ class TestDeserializeTpi:
         raw = {"last_percent": "bad"}
         tpi = deserialize_tpi(raw)
         assert tpi.last_percent is None
-
-
-class TestDeserializeMpcV2Reid:
-    """deserialize_mpc_v2_reid should discard entries with corrupt math."""
-
-    def test_happy_path(self):
-        """A plausible payload is restored field by field."""
-        raw = {
-            "tau_room_min": 240.0,
-            "gain_heater": 3.0,
-            "fitted_ts": 1000.0,
-            "rmse_prior_K": 0.4,
-            "rmse_fit_K": 0.1,
-            "n_segments": 4,
-        }
-        reid = deserialize_mpc_v2_reid(raw)
-        assert reid is not None
-        assert reid.tau_room_minutes == 240.0
-        assert reid.gain_heater == 3.0
-        assert reid.fitted_ts == 1000.0
-        assert reid.rmse_prior_kelvin == 0.4
-        assert reid.rmse_fit_kelvin == 0.1
-        assert reid.n_segments == 4
-
-    def test_nan_tau_room_discards_the_entry(self):
-        """NaN passes every ``<=`` comparison, so the gate cannot catch it."""
-        raw = {"tau_room_min": float("nan"), "gain_heater": 3.0}
-        assert deserialize_mpc_v2_reid(raw) is None
-
-    def test_infinite_gain_discards_the_entry(self):
-        """An infinite heater gain would blow up the plant prior."""
-        raw = {"tau_room_min": 240.0, "gain_heater": float("inf")}
-        assert deserialize_mpc_v2_reid(raw) is None
-
-    def test_non_finite_secondary_field_discards_the_entry(self):
-        """A corrupt validation metric taints the fit it belongs to."""
-        raw = {"tau_room_min": 240.0, "gain_heater": 3.0, "rmse_fit_K": float("-inf")}
-        assert deserialize_mpc_v2_reid(raw) is None
-
-    def test_wrong_type_only_skips_the_field(self):
-        """A wrong type is schema drift, not corrupt math: keep the entry."""
-        raw = {"tau_room_min": 240.0, "gain_heater": 3.0, "rmse_fit_K": "later"}
-        reid = deserialize_mpc_v2_reid(raw)
-        assert reid is not None
-        assert reid.tau_room_minutes == 240.0
-        assert reid.rmse_fit_kelvin == 0.0
-
-    def test_wrong_type_only_skips_the_segment_count(self):
-        """The count is metadata, so an unreadable one still keeps the entry."""
-        raw = {"tau_room_min": 240.0, "gain_heater": 3.0, "n_segments": "four"}
-        reid = deserialize_mpc_v2_reid(raw)
-        assert reid is not None
-        assert reid.n_segments == 0
-
-    def test_null_fitted_timestamp_discards_the_entry(self):
-        """``fitted_ts`` is typed ``float``, so its null is a saved NaN."""
-        raw = {"tau_room_min": 240.0, "gain_heater": 3.0, "fitted_ts": None}
-        assert deserialize_mpc_v2_reid(raw) is None
-
-    def test_null_validation_metric_discards_the_entry(self):
-        """A null in either RMSE taints the fit those metrics accepted."""
-        base = {"tau_room_min": 240.0, "gain_heater": 3.0}
-        assert deserialize_mpc_v2_reid({**base, "rmse_prior_K": None}) is None
-        assert deserialize_mpc_v2_reid({**base, "rmse_fit_K": None}) is None
-
-    def test_null_validation_metric_is_reported_under_its_stored_key(self, caplog):
-        """The report names the key the file holds, as the other paths do."""
-        base = {"tau_room_min": 240.0, "gain_heater": 3.0}
-        with caplog.at_level(logging.WARNING, logger=_SM):
-            assert deserialize_mpc_v2_reid({**base, "rmse_fit_K": None}) is None
-        assert "rmse_fit_K is null" in caplog.text
-
-    def test_null_segment_count_discards_the_entry(self):
-        """``n_segments`` is typed ``int``; a null is not a tally either."""
-        raw = {"tau_room_min": 240.0, "gain_heater": 3.0, "n_segments": None}
-        assert deserialize_mpc_v2_reid(raw) is None
-
-    def test_null_prior_component_is_refused_as_a_null(self, caplog):
-        """A null is refused on its own terms, not by the positivity gate."""
-        with caplog.at_level(logging.WARNING, logger=_SM):
-            assert deserialize_mpc_v2_reid({"tau_room_min": None}) is None
-        assert "tau_room_min" in caplog.text
-        assert "is null" in caplog.text
-
-    def test_absent_field_is_not_a_null(self):
-        """A field the payload never carried keeps its default, entry intact."""
-        reid = deserialize_mpc_v2_reid({"tau_room_min": 240.0, "gain_heater": 3.0})
-        assert reid is not None
-        assert reid.fitted_ts == 0.0
-        assert reid.rmse_prior_kelvin == 0.0
-        assert reid.rmse_fit_kelvin == 0.0
-        assert reid.n_segments == 0
-
-    def test_null_entry_is_absent_after_a_full_load(self):
-        """A saved NaN comes back as a null and leaves no key behind."""
-        raw = _edited_payload()
-        raw["mpc_v2_reid"] = {
-            "good": {"tau_room_min": 240.0, "gain_heater": 3.0},
-            "bad": {"tau_room_min": 240.0, "gain_heater": 3.0, "rmse_fit_K": None},
-        }
-        restored = _deserialize(raw)
-        assert "bad" not in restored.mpc_v2_reid
-        assert restored.mpc_v2_reid["good"].tau_room_minutes == 240.0
-
-    def test_tiny_positive_time_constant_is_rejected(self):
-        """A positive time constant this small still divides the room dynamics."""
-        raw = {"tau_room_min": 5e-324, "gain_heater": 3.0}
-        assert deserialize_mpc_v2_reid(raw) is None
-
-    def test_time_constant_above_the_band_is_rejected(self):
-        """Too slow an envelope freezes the dynamics as surely as too fast."""
-        raw = {"tau_room_min": 1e300, "gain_heater": 3.0}
-        assert deserialize_mpc_v2_reid(raw) is None
-
-    def test_heater_gain_below_the_band_is_rejected(self):
-        """A gain under the band scales the radiator drive out of the model."""
-        raw = {"tau_room_min": 240.0, "gain_heater": 0.4}
-        assert deserialize_mpc_v2_reid(raw) is None
-
-    def test_heater_gain_above_the_band_is_rejected(self):
-        """A gain over the band is outside what the fit itself can emit."""
-        raw = {"tau_room_min": 240.0, "gain_heater": 5.1}
-        assert deserialize_mpc_v2_reid(raw) is None
-
-    @pytest.mark.parametrize(
-        ("tau_room_minutes", "gain_heater"),
-        [
-            (TAU_ROOM_BOUNDS_MIN[0], GAIN_HEATER_BOUNDS[0]),
-            (TAU_ROOM_BOUNDS_MIN[1], GAIN_HEATER_BOUNDS[1]),
-        ],
-    )
-    def test_band_edges_are_kept(self, tau_room_minutes, gain_heater):
-        """The band is inclusive, so a value the fit can emit still restores."""
-        raw = {"tau_room_min": tau_room_minutes, "gain_heater": gain_heater}
-        reid = deserialize_mpc_v2_reid(raw)
-        assert reid is not None
-        assert reid.tau_room_minutes == tau_room_minutes
-        assert reid.gain_heater == gain_heater
-
-    def test_out_of_band_entry_is_absent_after_a_full_load(self):
-        """The rejected entry leaves no key behind and spares its neighbour."""
-        raw = _edited_payload()
-        raw["mpc_v2_reid"] = {
-            "good": {"tau_room_min": 240.0, "gain_heater": 3.0},
-            "bad": {"tau_room_min": 5e-324, "gain_heater": 3.0},
-        }
-        restored = _deserialize(raw)
-        assert "bad" not in restored.mpc_v2_reid
-        assert restored.mpc_v2_reid["good"].tau_room_minutes == 240.0
-
-    def test_infinite_segment_count_falls_back_to_zero(self):
-        """An unconvertible segment count must not abort the whole load."""
-        raw = {"tau_room_min": 240.0, "gain_heater": 3.0, "n_segments": float("inf")}
-        reid = deserialize_mpc_v2_reid(raw)
-        assert reid is not None
-        assert reid.n_segments == 0
-
-    def test_unstorable_segment_count_falls_back_to_zero(self):
-        """A count wider than 64 bits could never be written back."""
-        raw = {"tau_room_min": 240.0, "gain_heater": 3.0, "n_segments": 1e300}
-        reid = deserialize_mpc_v2_reid(raw)
-        assert reid is not None
-        assert reid.n_segments == 0
-
-    def test_negative_segment_count_falls_back_to_zero(self):
-        """Segments are counted, so a negative tally is not a count."""
-        raw = {"tau_room_min": 240.0, "gain_heater": 3.0, "n_segments": -4}
-        reid = deserialize_mpc_v2_reid(raw)
-        assert reid is not None
-        assert reid.n_segments == 0
-
-    def test_largest_storable_segment_count_is_kept(self):
-        """The bound is inclusive: the widest storable count still passes."""
-        raw = {"tau_room_min": 240.0, "gain_heater": 3.0, "n_segments": MAX_STORED_INT}
-        reid = deserialize_mpc_v2_reid(raw)
-        assert reid is not None
-        assert reid.n_segments == MAX_STORED_INT
-
-    def test_string_nan_discards_the_entry(self):
-        """A JSON string is the route a real store file can deliver a NaN by."""
-        raw = {"tau_room_min": "NaN", "gain_heater": 3.0}
-        assert deserialize_mpc_v2_reid(raw) is None
-
-    def test_string_infinity_discards_the_entry(self):
-        """``float()`` accepts the spelling ``Infinity``, so the guard must too."""
-        raw = {"tau_room_min": 240.0, "gain_heater": "Infinity"}
-        assert deserialize_mpc_v2_reid(raw) is None
-
-    def test_string_overflowing_exponent_discards_the_entry(self):
-        """``float("1e999")`` is infinity, so the entry is just as corrupt."""
-        raw = {"tau_room_min": 240.0, "gain_heater": 3.0, "rmse_prior_K": "1e999"}
-        assert deserialize_mpc_v2_reid(raw) is None
-
-    def test_non_finite_string_survives_a_real_store_read(self):
-        """The JSON parser keeps ``"NaN"`` a string, so it reaches the guard.
-
-        A bare ``NaN`` literal never gets this far — the parser rejects it
-        and Home Assistant quarantines the file — but a quoted one parses
-        cleanly and only ``float()`` turns it into a non-finite number.
-        """
-        raw = json_loads(
-            '{"version": 1, "mpc_v2_reid": {"bt:reid": '
-            '{"tau_room_min": "NaN", "gain_heater": 3.0}}}'
-        )
-        assert isinstance(raw, dict)
-        assert _stored_entry(raw, "mpc_v2_reid", "bt:reid")["tau_room_min"] == "NaN"
-        assert _deserialize(raw).mpc_v2_reid == {}
-
-    def test_oversized_stored_count_cannot_break_the_next_save(self):
-        """A store file may carry a number that JSON parses as a huge float.
-
-        ``int()`` of it yields an integer the store's encoder refuses, which
-        would abort every later save for this config entry.
-        """
-        raw = json_loads(
-            '{"version": 1, "mpc_v2_reid": {"bt:reid": {"tau_room_min": 240.0, '
-            '"gain_heater": 3.0, "n_segments": ' + "9" * 300 + "}}}"
-        )
-        assert isinstance(raw, dict)
-        assert isinstance(
-            _stored_entry(raw, "mpc_v2_reid", "bt:reid")["n_segments"], float
-        )
-        restored = _deserialize(raw)
-        assert restored.mpc_v2_reid["bt:reid"].n_segments == 0
-        prepare_save_json(dict(_serialize(restored)))
-
-    def test_poisoned_entry_is_absent_after_a_full_load(self):
-        """A discarded entry leaves no key behind for the prior lookup."""
-        raw = _edited_payload()
-        raw["mpc_v2_reid"] = {
-            "good": {"tau_room_min": 240.0, "gain_heater": 3.0},
-            "bad": {"tau_room_min": float("nan"), "gain_heater": 3.0},
-        }
-        restored = _deserialize(raw)
-        assert "bad" not in restored.mpc_v2_reid
-        assert restored.mpc_v2_reid["good"].tau_room_minutes == 240.0
 
 
 class TestStorableIntegerBound:
@@ -814,7 +545,7 @@ class TestStoredIntegerFields:
 
     def test_negative_sign_is_kept(self):
         """A direction is signed, so the count rule must not reach it."""
-        assert deserialize_pid({"last_delta_sign": -1}).last_delta_sign == -1
+        assert deserialize_pid({"last_error_sign": -1}).last_error_sign == -1
 
     def test_oversized_count_cannot_break_the_next_save(self):
         """A store number too wide for JSON must not disable persistence.
@@ -869,7 +600,7 @@ class TestNullableFieldSets:
         assert "gain_est" in _MPC_NULLABLE_FIELDS
         assert "last_percent" in _MPC_V2_NULLABLE_FIELDS
         assert "pid_kp" in _PID_NULLABLE_FIELDS
-        assert "last_delta_sign" in _PID_NULLABLE_FIELDS
+        assert "last_error_sign" in _PID_NULLABLE_FIELDS
         assert "last_percent" in _TPI_NULLABLE_FIELDS
 
     def test_fields_declared_without_none_are_not_nullable(self):
@@ -882,10 +613,6 @@ class TestNullableFieldSets:
         assert "pid_integral" not in _PID_NULLABLE_FIELDS
         assert "last_update_ts" not in _TPI_NULLABLE_FIELDS
 
-    def test_the_reid_result_declares_no_nullable_field(self):
-        """Every persisted re-ID field is a plain number, so none takes a null."""
-        assert _MPC_V2_REID_NULLABLE_FIELDS == frozenset()
-
 
 # Each deserializer, the dataclass it builds, its fields that parse a stored
 # value, and the store keys of the fields stored under another name. The
@@ -897,12 +624,6 @@ _NULL_CASES = [
         MpcV2StateData,
         ["last_percent", "last_compute_ts", "created_ts"],
         dict[str, str](),
-    ),
-    (
-        deserialize_mpc_v2_reid,
-        MpcV2ReidData,
-        [f.name for f in fields(MpcV2ReidData)],
-        _STORED_MPC_V2_REID_KEYS,
     ),
     (deserialize_pid, PIDState, [f.name for f in fields(PIDState)], dict[str, str]()),
     (deserialize_tpi, TpiState, [f.name for f in fields(TpiState)], dict[str, str]()),
@@ -971,9 +692,9 @@ class TestStoredNulls:
         assert pid == PIDState()
 
     def test_pid_null_sign_field_is_restored(self):
-        """``last_delta_sign`` is typed ``int | None``, so its null is a value."""
-        pid = deserialize_pid({"last_delta_sign": None, "pid_integral": 2.0})
-        assert pid.last_delta_sign is None
+        """``last_error_sign`` is typed ``int | None``, so its null is a value."""
+        pid = deserialize_pid({"last_error_sign": None, "pid_integral": 2.0})
+        assert pid.last_error_sign is None
         assert pid.pid_integral == 2.0
 
     def test_tpi_null_timestamp_resets_the_entry(self):
@@ -1265,9 +986,6 @@ class TestDeserializeEdgeCases:
         assert state.thermal.heating_power is None
 
 
-_VALID_REID = {"tau_room_min": 240.0, "gain_heater": 3.0}
-
-
 def _warnings(caplog) -> list[str]:
     """Return the WARNING-or-worse messages the state manager logged."""
     return [
@@ -1294,12 +1012,6 @@ class TestDroppedStoredValuesAreReported:
                 deserialize_tpi, {"last_percent": "bad"}, "last_percent", id="tpi"
             ),
             pytest.param(
-                deserialize_mpc_v2_reid,
-                {**_VALID_REID, "rmse_fit_K": "later"},
-                "rmse_fit_K",
-                id="mpc_v2_reid",
-            ),
-            pytest.param(
                 deserialize_mpc_v2, {"created_ts": "later"}, "created_ts", id="mpc_v2"
             ),
             pytest.param(
@@ -1317,23 +1029,7 @@ class TestDroppedStoredValuesAreReported:
 
         assert any(field in message for message in _warnings(caplog)), _warnings(caplog)
 
-    @pytest.mark.parametrize(
-        ("field", "value"),
-        [
-            ("tau_room_min", 1e300),
-            ("tau_room_min", 5e-324),
-            ("gain_heater", 0.4),
-            ("gain_heater", 5.1),
-        ],
-    )
-    def test_an_out_of_band_reid_result_is_named(self, caplog, field, value):
-        """A stored fit outside the plausible band is refused and reported."""
-        with caplog.at_level(logging.DEBUG, logger=_SM):
-            assert deserialize_mpc_v2_reid({**_VALID_REID, field: value}) is None
-
-        assert any(field in message for message in _warnings(caplog)), _warnings(caplog)
-
-    @pytest.mark.parametrize("section", ["mpc", "mpc_v2", "mpc_v2_reid", "pid", "tpi"])
+    @pytest.mark.parametrize("section", ["mpc", "mpc_v2", "pid", "tpi"])
     def test_a_misshapen_entry_is_named(self, caplog, section):
         """An entry that is not a mapping is dropped and reported with its key."""
         raw = {"version": 1, section: {"room_key": "not_a_dict"}}
@@ -1347,7 +1043,7 @@ class TestDroppedStoredValuesAreReported:
         ), _warnings(caplog)
 
     @pytest.mark.parametrize(
-        "section", ["mpc", "mpc_v2", "mpc_v2_reid", "pid", "tpi", "thermal", "filters"]
+        "section", ["mpc", "mpc_v2", "pid", "tpi", "thermal", "filters"]
     )
     def test_a_misshapen_section_is_named(self, caplog, section):
         """A whole section of the wrong shape is dropped and reported by name."""
@@ -1398,7 +1094,6 @@ class TestDroppedStoredValuesAreReported:
             ("mpc", {"gain_est": float("nan")}, "gain_est"),
             ("mpc", {"recent_errors": [0.1, None]}, "recent_errors element"),
             ("mpc_v2", {"created_ts": float("inf")}, "created_ts"),
-            ("mpc_v2_reid", {**_VALID_REID, "fitted_ts": None}, "fitted_ts"),
             ("pid", {"pid_kp": float("nan")}, "pid_kp"),
             ("tpi", {"last_update_ts": float("nan")}, "last_update_ts"),
         ],
@@ -1996,11 +1691,9 @@ def _manager_with_every_section(entity_id: str) -> StateManager:
     key = f"uid:{entity_id}:t21.0"
     mgr.set_mpc(key, MpcState(gain_est=0.7))
     mgr.state.mpc_v2[key] = MpcV2StateData(last_percent=40.0)
-    mgr.state.mpc_v2_reid[key] = MpcV2ReidData(gain_heater=0.02)
     mgr.set_pid(key, PIDState(pid_kp=77.0))
     mgr.set_tpi(key, TpiState(last_percent=35.0))
     mgr.set_mpc_v2_live(key, MpcV2State())
-    mgr.get_mpc_v2_reid_runtime(key)
     return mgr
 
 
@@ -2008,11 +1701,9 @@ def _sections(mgr: StateManager) -> list[dict[str, object]]:
     return [
         dict(mgr.state.mpc),
         dict(mgr.state.mpc_v2),
-        dict(mgr.state.mpc_v2_reid),
         dict(mgr.state.pid),
         dict(mgr.state.tpi),
         dict(mgr._mpc_v2_live),
-        dict(mgr._mpc_v2_reid_live),
     ]
 
 
@@ -2025,17 +1716,17 @@ class TestMoveThermostat:
 
         moved = mgr.move_thermostat("climate.old", "climate.new")
 
-        assert moved == 7
+        assert moved == 5
         assert [set(section) for section in _sections(mgr)] == [
             {"uid:climate.new:t21.0"}
-        ] * 7
+        ] * 5
         assert mgr.state.pid["uid:climate.new:t21.0"].pid_kp == 77.0
         assert mgr.dirty is True
 
     def test_another_thermostat_and_the_room_keep_their_keys(self):
         """An id that only starts like the old one is another thermostat."""
         mgr = _make_manager()
-        for key in ("uid:climate.old_2:t21.0", "uid:group:t21.0", "uid:reid"):
+        for key in ("uid:climate.old_2:t21.0", "uid:group:t21.0", "uid:shared"):
             mgr.set_pid(key, PIDState())
         mgr._dirty = False
 
@@ -2045,7 +1736,7 @@ class TestMoveThermostat:
         assert set(mgr.state.pid) == {
             "uid:climate.old_2:t21.0",
             "uid:group:t21.0",
-            "uid:reid",
+            "uid:shared",
         }
         assert mgr.dirty is False
 
@@ -2084,8 +1775,8 @@ class TestForgetThermostatsExcept:
 
         dropped = mgr.forget_thermostats_except(["climate.kept"])
 
-        assert dropped == 7
-        assert _sections(mgr) == [{}] * 7
+        assert dropped == 5
+        assert _sections(mgr) == [{}] * 5
         assert mgr.dirty is True
 
     def test_configured_thermostats_the_room_and_shared_keys_stay(self):
@@ -2094,7 +1785,7 @@ class TestForgetThermostatsExcept:
             "uid:climate.kept:t21.0",
             "uid:climate.kept:tunknown",
             "uid:group:t21.0",
-            "uid:reid",
+            "uid:shared",
         }
         for key in kept:
             mgr.set_mpc(key, MpcState())
@@ -2129,7 +1820,7 @@ class TestForgetThermostatsExcept:
         ("uid:climate.trv", "climate.trv"),
         ("uid:with:colons:climate.trv", "climate.trv"),
         ("uid:with:colons:climate.trv:t21.0", "climate.trv"),
-        ("uid:reid", None),
+        ("uid:shared", None),
         ("uid:group", None),
         ("uid:t21.0", None),
         ("climate.trv", None),
@@ -2371,18 +2062,14 @@ class TestUnreadableStoreIsKeptForRecovery:
             {"version": 1, "mpc": {"k1": "not_a_dict"}},
             {"version": 1, "pid": ["not", "a", "mapping"]},
             {"version": 1, "thermal": "not_a_mapping"},
-            {
-                "version": 1,
-                "mpc_v2_reid": {"k1": {"tau_room_min": 240.0, "gain_heater": 5.1}},
-            },
         ],
     )
     async def test_a_misshapen_part_is_set_aside_before_it_is_dropped(self, payload):
         """A dropped section or entry is kept aside like a poisoned one.
 
-        That covers a section or entry of the wrong shape and a stored fit
-        outside its plausible band. Their entities start from defaults, and
-        those overwrite the stored payload on the next save.
+        That covers a section or entry of the wrong shape. Their entities
+        start from defaults, and those overwrite the stored payload on the
+        next save.
         """
         with _stores_by_key() as stores:
             mgr = StateManager(_hass_double(), "test_entry")

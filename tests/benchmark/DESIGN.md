@@ -105,12 +105,15 @@ sensor, and actuator.
 > `heating_power` formula to its production source so the re-implementation
 > cannot silently diverge.
 
-> Prior caveat: the `mpc_v2` adapter starts MPC v2 on the benchmark's
-> plant prior, the room time constant of 480 min that
-> `make_plant_prior()` returns without inputs. A new installation does not
-> start there: the integration derives its prior from the heat-loss rate
-> it has learned and, under `Auto`, from a re-identified fit. The `mpc_v2`
-> rows score MPC v2 on the benchmark's prior, not as it ships.
+> Production path: the `mpc_v2` rows run MPC v2 through the functions the
+> integration calls on every control cycle (`MpcV2ProductionAdapter`): the
+> plant prior of the room size, on `Auto` the `Medium` one, and one
+> controller state per 0.5 °C target bucket. A twin test
+> (`tests/test_mpc_v2_production_drift.py`) runs a day through the adapter
+> and through `_compute_mpc_v2_balance` side by side and holds every cycle
+> of the two equal. Figures below that have not been re-run since ran the
+> same 480 min model without the target buckets; the re-run ones moved by
+> at most 0.003.
 
 ---
 
@@ -207,10 +210,11 @@ plans as if every input stayed at its present value, plans again as soon
 as one moves (the outdoor temperature by 0.5 K, the sun by a twentieth),
 and holds the room where the sensor reads the setpoint, as a controller
 must that cannot see the sensor's calibration error. Its valve travel
-and its heat are the actuator and energy yardsticks: what a controller
+and motor starts, and its heat, are the actuator and energy yardsticks: what a controller
 that knows the room needs to move and spend to follow the scenario as it
 comes. It scores 1.0 on both by construction, except where it moves the
-valve more than the actuator ceiling of §6. Its comfort is that of
+valve more than the actuator ceiling of §6 or starts its motor more than
+once per control tick. Its comfort is that of
 the best controller without foresight, and it is no bound: over the
 training matrix of the acceptance check below, candidates beat its
 discomfort beyond the tolerance in 2782 runs, its overshoot in 4033 and
@@ -236,13 +240,13 @@ run in every room and all 31 controllers besides the reference (23 374
 runs), no candidate beats the reference in any component beyond its
 tolerance. Within it, and counting a run as ahead where it is ahead by
 more than 1e-9 K, a rounding floor, candidates come out ahead on
-overshoot in 406 runs, by at most 0.016 K: `default`, linear P,
+overshoot in 404 runs, by at most 0.016 K: `default`, linear P,
 `no_calibration`, TPI and `heating_power` in S31's coarse valve (182
-runs), in S21 (170) and in S07 (44), a few in S03, mostly where they
-leave the room below the setpoint. On discomfort 337 runs are ahead, by
-at most 0.0025 K, and on settling 78, all of them in S13's cold start
+runs), in S21 (167) and in S07 (45), a few in S03, mostly where they
+leave the room below the setpoint. On discomfort 336 runs are ahead, by
+at most 0.0025 K, and on settling 76, all of them in S13's cold start
 and most of them by the indirect-TRV wrappers. Counting any lead above
-zero, 759 runs are ahead on overshoot and 343 on discomfort.
+zero, 754 runs are ahead on overshoot and 343 on discomfort.
 In the same matrix in the holdout rooms one run beats the reference
 beyond the tolerance: `bangbang` in S21 in `ideal_169_hall1550`, ahead
 on discomfort by 0.0058 K against a tolerance of 0.005 K. Planning again
@@ -263,9 +267,9 @@ that inverts the plant's steady state and feeds back proportionally on the true 
 (`SteadyStateOracleAdapter`, which normalises no score) is
 beaten in the training matrix by `mpc_v2`, `tpi`,
 `pid`, `mpc`, `heating_power`, `bangbang`, linear P, `default`,
-`aggressive` and `no_calibration` (7540 runs) 3794 times on discomfort,
-by up to 1.1 K on average over the scored phase, 573 times on
-overshoot, by up to 2.8 K, and 110 times on settling.
+`aggressive` and `no_calibration` (7540 runs) 3793 times on discomfort,
+by up to 1.1 K on average over the scored phase, 566 times on
+overshoot, by up to 2.8 K, and 111 times on settling.
 
 ### Rooms with several TRVs
 
@@ -280,18 +284,19 @@ least the flow at the deadband, which no convex programme expresses.
 The plan is solved once without that floor, then again with each of
 that TRV's blocks held shut or held at least at the floor, whichever
 the first plan was nearer; at each step a flow that still falls inside
-the deadband goes to the nearer of the two. Its valve travel, the
-actuator yardstick, is each TRV's own travel, averaged over the TRVs,
-not the travel of their mean command. On one radiator behind one
+the deadband goes to the nearer of the two. Its valve travel and
+motor starts, the actuator yardstick, are each TRV's own, averaged over
+the TRVs, not those of their mean command. On one radiator behind one
 TRV the plan is the single-TRV reference's (`test_multi_trv.py`).
 
 Over the multi-TRV training matrix, the 26 training rooms, the 29
 scenarios that run in every room, the three layouts and eight
 controllers (`mpc_v2`, `pid`, `tpi`, `heating_power`, `mpc`, `default`,
-`no_calibration`, `bangbang`; 18 096 runs), no
-candidate beats the reference in any component beyond its tolerance.
-The most a candidate comes out ahead is 0.0025 K of discomfort and
-0.041 K of overshoot. In the same matrix in the holdout rooms three runs
+`no_calibration`, `bangbang`; 18 096 runs), no run beats the reference
+beyond its tolerance of 0.005 K on discomfort. The largest lead on
+discomfort is 0.0037 K (`bangbang` in S24 in `heterogeneous`); in the
+other two layouts no lead exceeds 0.0025 K. The most a candidate comes
+out ahead on overshoot is 0.041 K. In the same matrix in the holdout rooms three runs
 come out ahead beyond the tolerance, all `bangbang` in S21 in
 `ideal_169_hall1550`, one per layout, by 0.0058 K of discomfort against
 a tolerance of 0.005 K: the single-TRV case above, on three radiators.
@@ -445,26 +450,50 @@ All metrics are computed from a `TimeSeries` (`metrics.py`) of
 ### Actuator longevity
 
 * **total_valve_travel_percent** = Σ|Δu| over the run, scored per 24 h
-  of the run (`run_duration_h`). This — not cycle count
-  — is the headline wear/battery proxy. A precise controller (the
-  reference included) makes *many small* moves; counting "cycles" would punish it
-  for being smooth. Summed absolute travel is the honest measure: every
-  millimetre of motor movement costs the same battery regardless of
-  whether it reverses direction.
+  of the run (`run_duration_h`) together with the motor starts. A
+  precise controller (the reference included) makes *many small* moves;
+  counting "cycles" would punish it for being smooth. Summed absolute
+  travel prices the distance: every millimetre of motor movement costs
+  the same battery regardless of whether it reverses direction.
+* **motor_start_count**, **motor_starts_per_day** — how often the
+  position the valve *holds* changes, on the whole-percent grid a TRV's
+  motor positions to (`metrics.MOTOR_STEP_PERCENT`); where a group's
+  TRVs hold positions of their own, each TRV's starts averaged over the
+  group. Travel misses what every start costs whatever distance follows:
+  the motor's inrush, the gear's backlash taken up and the position or
+  end-stop check, so twelve 1 % steps wear the drive more than one 12 %
+  step. The count is taken after the actuator model (`actuator.py`), for
+  every mode alike: a command that the valve's hysteresis or
+  quantisation swallows starts nothing, a drift within one percent
+  starts nothing, and the close for an open window starts the motor as
+  any other move does. The flow deadband acts on the position the valve
+  takes after hysteresis and quantisation: a position below it passes no
+  water, but the motor still moves there, so it counts as a start. For
+  the modes in which the TRV regulates itself
+  (the offset modes and the indirect TRVs) the position is that of the
+  TRV's own motor, which moves only once the opening its loop wants lies
+  a deadband away (§8, Actuator). Scored with the travel (§6).
 * **valve_cycle_count** — direction reversals (with a 0.5 % deadband to
   ignore micro-noise). Reported as diagnostics, *not* scored.
-* **valve_write_count**, **valve_writes_per_day** — how often the
-  whole-percent command changes, i.e. how many valve writes one TRV
-  receives; where a group's TRVs get commands of their own, each TRV's
-  writes averaged over the group. Travel prices the motor; this prices the radio: a battery TRV
-  pays for every command it receives (radio, often a wake-up) whatever
-  distance the command moves it, so twelve 1 % steps cost twelve times
-  one 12 % step here, and the same under travel. While a window is open
-  BT switches the TRV off with a mode write, so those samples count no
-  valve write, and the first command after the window is compared with
-  the one sent before it. For the passive and indirect modes BT writes a
-  setpoint or an offset, not the valve, so their count is the TRV's own
-  valve moves. Reported, *not* scored yet.
+* **radio_write_count**, **radio_writes_per_day** — how often Better
+  Thermostat sends one TRV a changed command: the whole-percent valve
+  command in the valve modes, the setpoint it pushes in the indirect
+  modes (`BenchmarkOutput.sent_setpoint`, the setpoint before the TRV's
+  latency); where the TRVs of a group get commands of their own, each
+  TRV's writes counted on its own whole-percent command and averaged
+  over the group. A battery TRV pays for every command it receives
+  (radio, often a wake-up) whatever it then does with it. While a window is open
+  BT switches the TRV off with a mode write, whatever the controller
+  does, so those samples count no write, and the first command after the
+  window is compared with the one sent before it; keep-alive writes are
+  not simulated. The offset modes (`default`, `aggressive`,
+  `no_calibration`) report none (NaN): the benchmark models the loop the
+  TRV closes on the offset, not the offset BT writes, its rounding and
+  its write throttling, and modelling them would take a model of
+  `calibration.py`'s offset channel the passive adapters do not have.
+  Reported, *not* scored: the actuator score prices the motor, which
+  wears; radio time drains the battery too, but it does not depend on
+  the valve, and no comparable price per write exists for it yet.
 
 ### Energy
 
@@ -533,19 +562,22 @@ says "oracle", it means that reference:
   component that sees the whole run.
   The threshold below moves both: discomfort's and, since settling takes
   it from discomfort, settling's. Between 0.25 and 1 K it keeps
-  `mpc_v2` first and `pid` second (balanced, mean over the
+  `mpc_v2` and `pid` ahead of the rest, within 0.001 of each other at
+  0.25 and 1 K (balanced, mean over the
   training rooms; the 0.5 K scores are the training column of the
   [README results](README.md#results)):
 
   | threshold | `mpc_v2` | `pid` | `tpi` | `no_calibration` | `default` | `mpc` | `heating_power` | `bangbang` |
   |---|---|---|---|---|---|---|---|---|
-  | 0.25 K | 0.753 | 0.691 | 0.607 | 0.645 | 0.623 | 0.576 | 0.555 | 0.424 |
-  | 1 K | 0.826 | 0.781 | 0.740 | 0.685 | 0.705 | 0.673 | 0.702 | 0.553 |
+  | 0.25 K | 0.805 | 0.805 | 0.673 | 0.606 | 0.670 | 0.666 | 0.649 | 0.527 |
+  | 1 K | 0.878 | 0.877 | 0.806 | 0.646 | 0.753 | 0.763 | 0.797 | 0.656 |
 
   Moving discomfort's threshold alone, with settling's held at 0.5 K,
-  changes these scores by at most 0.009 and no pair's order. It moves the controllers
-  that leave the room cold: at 0.25 K `no_calibration` and `default`
-  rank above TPI; at 1 K both rank below it.
+  changes these scores by at most 0.010 and no pair's order but that of
+  `mpc_v2` and `pid`, which trade places at 0.25 K within 0.001 of each
+  other. It moves the controllers
+  that leave the room cold: at 0.25 K `default` comes within 0.003 of
+  TPI and ranks above MPC v1; at 1 K it ranks below both.
 
   Settling largely re-measures discomfort: over the settling-scored
   runs of the ten controllers of §5 in the training rooms (2710 runs)
@@ -567,55 +599,105 @@ says "oracle", it means that reference:
   settling between 40 and 60 % of its window (8 between 45 and 55 %);
   a small change of a room moves those cells' weights for every
   candidate alike.
-* **Actuator** = 1 − excess travel per day / (4 × max(yardstick,
-  200 %)), the yardstick being the oracle's travel per day, at most
-  1000 % (`ACTUATOR_CEILING_PCT_PER_DAY`). Travel is Σ|Δu| over the run
-  divided by the run's length in days, for the candidate and the oracle
-  alike, so a run's length does not change the score of the same daily
-  behaviour. Failure at 5× the oracle's travel per day. When the oracle
-  barely moves, the floor of 200 % a day takes its place, so 800 % a day
-  scores 0 against an idle oracle and the score does not jump as the
-  oracle's travel nears zero. The ceiling keeps a busy oracle from making
-  travel free: the run without foresight plans again at every window and
-  setpoint change, and in S21 and S36 it moves the valve several
-  thousand percent a day, against which a candidate could move it as
-  much again without losing a point.
+* **Actuator** = 1 − ln((cost + 200 %) / (yardstick + 200 %)) / ln 30,
+  clipped to [0, 1]. The cost is the run's valve travel per day plus
+  2 % of travel for each motor start per day (§5,
+  `MOTOR_START_COST_PCT`); the yardstick is the oracle's cost, its travel
+  taken at most at 1000 % a day (`ACTUATOR_CEILING_PCT_PER_DAY`) and its
+  starts at most at one per control tick of Better Thermostat, 288 a day
+  (`MAX_REFERENCE_STARTS_PER_DAY`, 86 400 s / `CONTROL_TICK_S`). Both
+  are taken per day of the run, for the candidate and the oracle alike,
+  so a run's length does not change the score of the same daily
+  behaviour. At or below the yardstick the score is 1, so the oracle
+  scores 1 against itself wherever neither cap binds.
 
-  The floor sits a little below what the oracle moves the valve on an
-  ordinary day of use: on a `setback_sine` service day (two setpoint
-  changes and a daily outdoor swing) its median travel is 254–405 % a
-  day across the training rooms, save 2 % in `ideal_139_kitchen1315`,
-  the training room with the least headroom; on a
-  `winter_weather` day it is 248–783 %. Within the
+  *A start's price.* Every start runs the motor for about 0.5–1 s
+  before the valve moves usefully: the inrush, the gear's backlash taken
+  up, and the position or end-stop check. A TRV drive runs its whole
+  stroke in 25–40 s, so a start costs as much as 1.3–4 % of travel; 2 %
+  sits inside that range. Over the training rooms the ranking barely
+  depends on it (balanced, mean over the training rooms):
+
+  | start cost | `mpc_v2` | `pid` | `mpc_v2+indirect_trv` | `tpi` | `heating_power` | `mpc` | `default` | `bangbang` |
+  |---|---|---|---|---|---|---|---|---|
+  | 1 % | 0.849 | 0.846 | 0.776 | 0.745 | 0.722 | 0.720 | 0.700 | 0.590 |
+  | 2 % | 0.846 | 0.845 | 0.777 | 0.744 | 0.723 | 0.723 | 0.699 | 0.597 |
+  | 5 % | 0.837 | 0.843 | 0.778 | 0.740 | 0.724 | 0.726 | 0.698 | 0.610 |
+
+  Of the 136 pairs of the 17 candidates three swap between 1 and 2 % and
+  five between 2 and 5 %, `mpc_v2` and `pid` among them, each pair within
+  0.016 of each other at either price.
+
+  *The reference's starts.* The oracle commands a continuous valve and
+  pays nothing per command, so its plan moves the valve at almost every
+  step; on the whole-percent grid it starts the motor a median 29 times a
+  day over the training cells, 321 at the 90th percentile and up to
+  1608. BT reaches the valve once per control cycle, so the yardstick
+  counts at most one start per tick; the cap binds in 88 of the 754
+  training cells, where the oracle's own run then scores below 1. With
+  the travel ceiling (112 cells) the oracle's actuator mean is 0.974.
+
+  *A logarithm, not a line.* The cost spans two orders of magnitude:
+  the oracle's median is 123 % a day, `default`'s 192, `pid`'s 296,
+  `mpc`'s 2007 and `aggressive`'s 3417 (medians over the training
+  cells). The linear scale that failed at five times the yardstick put
+  57 % of `mpc`'s runs at 0, where halving their wear changed nothing. On the logarithm each doubling of the offset cost
+  (cost plus 200 % a day, see below) costs the same share,
+  ln 2 / ln 30 = 0.20, wherever it lies, as each doubling of the wear
+  halves the battery's or the gear's life; well above the floor that is
+  close to a doubling of the cost itself. No gated controller reaches 0
+  in any training run, and `aggressive`, the most, in 3 %. The score
+  reaches 0 where the offset cost is 30 times the offset yardstick,
+  `cost = 30 · yardstick + 5800 %` a day: a TRV whose batteries last a
+  heating season of about 210 days at the reference's wear lasts a week
+  at thirty times it, which no user keeps (`ACTUATOR_FAILURE_RATIO`).
+
+  *The floor.* Cost and yardstick are both offset by 200 % a day
+  (`ACTUATOR_FLOOR_PCT_PER_DAY`) before they are compared. It keeps the
+  score continuous as the oracle's cost nears zero: against an idle
+  oracle a candidate loses 0.12 at 100 % a day, 0.20 at 200 % and
+  reaches 0 at 5800 %, instead of failing on any movement. The floor sits a little below
+  what the oracle moves the valve on an ordinary day of use: on a
+  `setback_sine` service day (two setpoint changes and a daily outdoor
+  swing) its median travel is 254–405 % a day across the training rooms,
+  save 2 % in `ideal_139_kitchen1315`, the training room with the least
+  headroom; on a `winter_weather` day it is 248–783 %. Within the
   scenario library the oracle moves much less per day in most runs,
   because a scenario is one event followed by a long settled tail: a
   median of 65 % a day, about 1200 % at the 90th percentile and about
-  9700 % at the 99th (percentiles interpolated linearly). The ceiling
-  sits below that 90th percentile; it binds in 112 of the 754 training
-  cells, in S21 and S36 in every room and in S25, S31, S06, S20 and S07
-  in some.
-  A fixed floor per run would make the score depend on the run's length:
-  a run ten times as long would keep the same floor over ten times the
-  valve travel. The ranking depends on the floor and, less, on the
-  ceiling (balanced, mean over the training rooms; the 200 % and
-  1000 % scores are the training column of the
-  [README results](README.md#results)):
+  9700 % at the 99th (percentiles interpolated linearly). The travel
+  ceiling sits below that 90th percentile; it binds in 112 of the 754
+  training cells, in S21 and S36 in every room and in S25, S31, S06, S20
+  and S07 in some. Without it a candidate could move the valve as much
+  as the oracle's thousands of percent a day in S21 and S36 without
+  losing a point. A fixed floor per run would make the score depend on
+  the run's length: a run ten times as long would keep the same floor
+  over ten times the valve travel.
 
-  | floor / ceiling % a day | `mpc_v2` | `pid` | `tpi` | `no_calibration` | `mpc` | `heating_power` | `bangbang` |
-  |---|---|---|---|---|---|---|---|
-  | floor 100 | 0.761 | 0.730 | 0.634 | 0.647 | 0.624 | 0.606 | 0.492 |
-  | floor 300 | 0.815 | 0.748 | 0.717 | 0.658 | 0.641 | 0.666 | 0.499 |
-  | floor 500 | 0.836 | 0.763 | 0.752 | 0.660 | 0.667 | 0.716 | 0.528 |
-  | ceiling 500 | 0.780 | 0.730 | 0.667 | 0.648 | 0.611 | 0.614 | 0.472 |
-  | no ceiling | 0.806 | 0.753 | 0.689 | 0.660 | 0.646 | 0.641 | 0.508 |
+  *The TRV's own motor.* The offset and indirect modes run their
+  motor behind the TRV's deadband (§8), and that deadband is an
+  estimate, not a measurement. The offset modes depend on it most,
+  because nothing but the TRV's own loop moves their valve:
 
-  TPI moves the valve 462–804 % a day in half its runs (interquartile
-  range), around where a 200 % floor reaches 0, so it moves most with
-  the floor: below `no_calibration` at 100 %, behind PID at every
-  floor. MPC v1 and `bangbang` exceed 800 % a
-  day in 82 and 87 % of their runs. The ceiling lowers every candidate
-  by about 0.01, the same for all; without it valve travel would be free
-  in S21 and S36.
+  | motor deadband | `default` | `no_calibration` | `aggressive` | `mpc_v2+indirect_trv` | `tpi+indirect_trv` |
+  |---|---|---|---|---|---|
+  | 2 % | 0.668 | 0.629 | 0.682 | 0.750 | 0.713 |
+  | 5 % | 0.699 | 0.616 | 0.683 | 0.753 | 0.718 |
+  | 10 % | 0.691 | 0.601 | 0.682 | 0.768 | 0.742 |
+
+  (Training rooms, balanced; the other modes do not change. The
+  `mpc_v2+indirect_trv` column ran an earlier weighting of valve moves;
+  at 5 % the shipped one scores 0.777.) `default`
+  moves by 0.031 between 2 and 5 %: at 2 % it ranks behind
+  `mpc+indirect_trv` and `aggressive`, at 5 % ahead of both, and its
+  motor starts fall from 94 to 26 a day. `no_calibration`
+  moves the other way, by 0.028 from 2 to 10 %: its loop closes on the
+  TRV's own sensor beside the radiator, and a deadband turns that fast
+  loop into a limit cycle that travels more (353, 533 and 768 % a day,
+  with 97, 80 and 66 motor starts). Read the rows of the offset modes,
+  and their distance to the controller modes, as conditional on the
+  5 %; the indirect rows keep their order among themselves except
+  `heating_power` and `tpi` behind an indirect TRV, which tie at 2 %.
 
   **Run length elsewhere.** The other dimensions were checked for the same
   effect. Discomfort is already a mean over the scored phase (K beyond the
@@ -654,12 +736,12 @@ says "oracle", it means that reference:
   setpoint raises the losses by a few per cent, so every controller
   scored 0.93–1.00 and the dimension told them apart by a few
   hundredths. Over the 26 training rooms the mean energy of
-  `mpc_v2`, `tpi` and `pid` is 0.86–0.96 and that of
-  `bangbang` 0.66; up to 2.3 % of the runs of the first three reach 0,
-  `bangbang`'s 7.8 %.
+  `mpc_v2`, `tpi` and `pid` is 0.92–0.96 and that of
+  `bangbang` 0.66; no run of the first three reaches 0,
+  7.8 % of `bangbang`'s do.
   The fixed 1 K of heat that warms the room air keeps short runs from
   failing on the heat a radiator still holds when the run ends: without
-  it the 5 h runs of S07 and S11 would reach 0 in 5 and 7 % of the
+  it the 5 h runs of S07 and S11 would reach 0 in 4 and 7 % of the
   runs of the first five controllers of §5.
 
   Heating less than the oracle earns nothing, so a controller cannot buy
@@ -668,18 +750,19 @@ says "oracle", it means that reference:
   comfort (`test_underheating_buys_no_energy_score` holds that for a room
   held up to 3 K low). What the sharper scale does change is the weight
   energy carries: under-heaters lose nothing in it, controllers that
-  overshoot do. Between 0.25 and 1 K the threshold keeps the order of
-  `mpc_v2`, `pid` and `tpi` (balanced, mean over the 26 training rooms,
-  one seed):
+  overshoot do. Between 0.25 and 1 K the threshold keeps `mpc_v2` and
+  `pid` ahead of `tpi`, and `pid` passes `mpc_v2` at 1 K (balanced, mean
+  over the 26 training rooms, one seed):
 
   | threshold | `mpc_v2` | `pid` | `tpi` | `no_calibration` | `default` | `heating_power` | `mpc` | `bangbang` |
   |---|---|---|---|---|---|---|---|---|
-  | 0.25 K | 0.787 | 0.723 | 0.662 | 0.655 | 0.652 | 0.627 | 0.622 | 0.458 |
-  | 0.5 K | 0.795 | 0.742 | 0.677 | 0.655 | 0.652 | 0.629 | 0.632 | 0.494 |
-  | 1 K | 0.799 | 0.756 | 0.686 | 0.655 | 0.652 | 0.630 | 0.638 | 0.525 |
+  | 0.25 K | 0.839 | 0.833 | 0.729 | 0.616 | 0.699 | 0.722 | 0.713 | 0.561 |
+  | 0.5 K | 0.846 | 0.845 | 0.744 | 0.616 | 0.699 | 0.723 | 0.723 | 0.597 |
+  | 1 K | 0.849 | 0.852 | 0.752 | 0.616 | 0.700 | 0.724 | 0.728 | 0.628 |
 
-  At 0.25 K `default` and `no_calibration`, which leave the room cold,
-  rank close to TPI; at 0.5 and 1 K TPI is further ahead of both. The
+  `default` and `no_calibration`, which leave the room cold, stay behind
+  TPI at every threshold; at 0.25 K `heating_power` ranks above MPC v1,
+  at 0.5 K they tie and at 1 K MPC v1 is ahead. The
   balanced weights stay 0.5 / 0.3 /
   0.2: they say what a user trades, and a dimension that separates
   controllers is no reason to weigh it less.
@@ -919,16 +1002,16 @@ controller's own offset only as fast as it drifts there; the
 | `mpc` (v1) | nothing: its per-bucket learned state starts empty and learns during the day of holding |
 | reference runs | nothing, and no day of holding: they read the plant itself and keep no history |
 
-The PID's integral decides most: started without it, a PID closes the
-valve on a room at its setpoint, lets it cool and winds the integral up
-again, a day of holding does not undo that in the slower rooms, and its
-mean overall score in the training rooms falls by 0.140 to 0.602
-(actuator by 0.36 to 0.32). Over the first hour of holding 21 °C against
+The day of holding makes the PID's integral matter little: started
+without it, a PID closes the valve on a room at its setpoint, lets it
+cool and winds the integral up again during that day, and its mean
+overall score in the training rooms stays at 0.845 (actuator falls by
+0.001 to 0.918). Over the first hour of holding 21 °C against
 5 °C outdoor with the default sensor, started fresh with the holding
 valve, the PID keeps the room within 0.05 K in every training room but
 the one with the least headroom (`ideal_139_kitchen1315`, 0.27 K), TPI
 within 0.03–0.50 K, `heating_power` within 0.07–0.56 K and MPC v2
-within 0.03–1.06 K. MPC v2 moves its valve at least 1.3 times as fast
+within 0.02–1.15 K. MPC v2 moves its valve at least 1.3 times as fast
 in its first six hours as on its second day in the same room, which the
 day of holding keeps out of the score. The
 reference's run without foresight keeps the held room within 0.05 K for
@@ -1367,7 +1450,30 @@ realistic for typical TRV hardware — a given fractional change in valve
 position produces the same fractional change in flow, giving the
 controller a roughly constant loop gain (Karlsson 1980). `LINEAR` is the
 simple reference default. Deadband, hysteresis (stiction), and
-quantisation model real valve imperfections (the §7-F family).
+quantisation model real valve imperfections (the §7-F family). The
+position the actuator holds after them is recorded at every step
+(`TimeSeries.held_valve_percent_per_trv`), and its changes are the motor
+starts (§5).
+
+A TRV that regulates itself, behind an offset (`adapters/passive_modes.py`)
+or behind a setpoint (`adapters/indirect_trv.py`), computes the opening it
+wants from its own P-loop, and that opening moves with every change of
+its reading. Its motor follows it only once it lies
+`MOTOR_DEADBAND_PERCENT` = 5 % of the stroke away (`adapters/trv_motor.py`);
+a close and a full opening are driven at once. Without that deadband the
+continuous output of the simulated loop changes its whole percent many
+times an hour: counted as whole-percent changes, `default` made 97 valve
+moves a day and the indirect rows 340–440 (mean over the training
+rooms), which no battery TRV makes. The value is one for every TRV
+family, derived, not measured: the families' P gains are 15–30 % per
+kelvin and their sensors resolve 0.1 K, so one digit of the reading
+moves the wanted opening by 1.5–3 %. A firmware that started its motor
+for each digit would run it on the flicker of the last digit; waiting
+for about two digits at the stiffest gain, 5 %, keeps it still until
+the room has moved, and at the start cost of §6 (2 % of travel per
+start) keeps a start's overhead below half of the move it makes. It is
+an estimate of firmware nobody has documented; §6 gives the scores at 2
+and 10 %.
 
 ---
 

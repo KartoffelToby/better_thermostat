@@ -7,16 +7,22 @@ import math
 
 import pytest
 
+from custom_components.better_thermostat.core.watchdog import CONTROL_TICK_S
 from tests.benchmark.metrics import MetricValues, TimeSeries, compute_metrics
 from tests.benchmark.plant import PlantParams
 from tests.benchmark.scoring import (
     ACTUATOR_CEILING_PCT_PER_DAY,
+    ACTUATOR_FAILURE_RATIO,
     ACTUATOR_FLOOR_PCT_PER_DAY,
     ENERGY_FAILURE_K,
+    MAX_REFERENCE_STARTS_PER_DAY,
+    MOTOR_START_COST_PCT,
     PROFILES,
     SETTLING_FAILURE_K,
     UserProfile,
+    actuator_cost_per_day,
     actuator_score,
+    actuator_yardstick_per_day,
     beaten_components,
     comfort_score,
     compute_scores,
@@ -39,8 +45,10 @@ def _zero_metrics(**overrides) -> MetricValues:
         delivered_heat_K=1.0,
         heat_per_kelvin_K=1.0,
         total_valve_travel_percent=100.0,
-        valve_write_count=0,
-        valve_writes_per_day=0.0,
+        motor_start_count=0.0,
+        motor_starts_per_day=0.0,
+        radio_write_count=0,
+        radio_writes_per_day=0.0,
         time_above_setpoint_K_h=0.0,
         time_below_setpoint_K_h=0.0,
         valve_sweet_spot_residency_percent=0.0,
@@ -202,11 +210,30 @@ def test_actuator_score_matches_oracle_returns_one():
     assert actuator_score(candidate, oracle) == pytest.approx(1.0)
 
 
-def test_actuator_score_5x_travel_scores_zero():
-    """5× the oracle's travel scores 0."""
+def test_actuator_score_reaches_zero_at_the_failure_ratio():
+    """The offset cost at the failure ratio times the yardstick's scores 0."""
     oracle = _zero_metrics(total_valve_travel_percent=500.0)
-    candidate = _zero_metrics(total_valve_travel_percent=2500.0)
-    assert actuator_score(candidate, oracle) == pytest.approx(0.0)
+    floor = ACTUATOR_FLOOR_PCT_PER_DAY
+    failing = ACTUATOR_FAILURE_RATIO * (500.0 + floor) - floor
+    assert actuator_score(
+        _zero_metrics(total_valve_travel_percent=failing), oracle
+    ) == pytest.approx(0.0, abs=1e-12)
+    assert (
+        actuator_score(_zero_metrics(total_valve_travel_percent=0.9 * failing), oracle)
+        > 0.0
+    )
+
+
+def test_actuator_score_falls_with_the_logarithm_of_the_cost_ratio():
+    """Each doubling of the offset cost costs the same share of the score."""
+    oracle = _zero_metrics(total_valve_travel_percent=300.0)
+    floor = ACTUATOR_FLOOR_PCT_PER_DAY
+    step = math.log(2.0) / math.log(ACTUATOR_FAILURE_RATIO)
+    for doublings in (1, 2, 3, 4):
+        travel = (2.0**doublings) * (300.0 + floor) - floor
+        assert actuator_score(
+            _zero_metrics(total_valve_travel_percent=travel), oracle
+        ) == pytest.approx(1.0 - doublings * step)
 
 
 def test_actuator_score_less_travel_than_oracle_scores_one():
@@ -216,14 +243,73 @@ def test_actuator_score_less_travel_than_oracle_scores_one():
     assert actuator_score(candidate, oracle) == pytest.approx(1.0)
 
 
-def test_actuator_score_handles_low_oracle_travel():
-    """When the oracle barely moved, the candidate is compared against a floor."""
-    oracle = _zero_metrics(total_valve_travel_percent=0.5)
-    candidate = _zero_metrics(
-        total_valve_travel_percent=0.5 + 2.0 * ACTUATOR_FLOOR_PCT_PER_DAY
+def test_actuator_score_is_monotone_in_travel_and_starts():
+    """A controller that wears the valve more scores lower or equal, by travel or by starts."""
+    oracle = _zero_metrics(total_valve_travel_percent=100.0, motor_starts_per_day=50.0)
+    by_travel = [
+        actuator_score(_zero_metrics(total_valve_travel_percent=t), oracle)
+        for t in (0.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0)
+    ]
+    by_starts = [
+        actuator_score(
+            _zero_metrics(total_valve_travel_percent=100.0, motor_starts_per_day=n),
+            oracle,
+        )
+        for n in (0.0, 50.0, 100.0, 400.0, 1000.0, 3000.0)
+    ]
+    assert by_travel == sorted(by_travel, reverse=True)
+    assert by_starts == sorted(by_starts, reverse=True)
+
+
+def test_actuator_score_does_not_saturate_at_the_travel_of_pid_and_mpc():
+    """Halving 2000 % a day is visible; the score is not 0 up to 5000 % a day."""
+    oracle = _zero_metrics(total_valve_travel_percent=60.0, motor_starts_per_day=30.0)
+    scores = {
+        travel: actuator_score(_zero_metrics(total_valve_travel_percent=travel), oracle)
+        for travel in (1000.0, 2000.0, 5000.0)
+    }
+    assert scores[1000.0] - scores[2000.0] > 0.15
+    assert scores[5000.0] > 0.0
+
+
+def test_a_motor_start_costs_its_travel():
+    """A start weighs as much as MOTOR_START_COST_PCT of travel."""
+    oracle = _zero_metrics(total_valve_travel_percent=100.0)
+    starts = _zero_metrics(total_valve_travel_percent=100.0, motor_starts_per_day=200.0)
+    travel = _zero_metrics(
+        total_valve_travel_percent=100.0 + 200.0 * MOTOR_START_COST_PCT
     )
-    # Two floors of excess against four → score 0.5.
-    assert actuator_score(candidate, oracle) == pytest.approx(0.5)
+    assert actuator_cost_per_day(starts) == pytest.approx(
+        100.0 + 200.0 * MOTOR_START_COST_PCT
+    )
+    assert actuator_score(starts, oracle) == pytest.approx(
+        actuator_score(travel, oracle)
+    )
+    assert actuator_score(starts, oracle) < 1.0
+
+
+@pytest.mark.parametrize(
+    ("travel", "starts"), [(0.0, 0.0), (40.0, 30.0), (900.0, 280.0)]
+)
+def test_the_oracle_scores_one_against_itself(travel: float, starts: float):
+    """Below the ceiling and the start cap the reference's own run scores 1.0."""
+    oracle = _zero_metrics(
+        total_valve_travel_percent=travel, motor_starts_per_day=starts
+    )
+    assert actuator_score(oracle, oracle) == 1.0
+
+
+def test_the_reference_starts_count_at_most_once_per_control_tick():
+    """A reference that moves at every step of its plan grants no more starts."""
+    busy = _zero_metrics(total_valve_travel_percent=50.0, motor_starts_per_day=2880.0)
+    capped = _zero_metrics(
+        total_valve_travel_percent=50.0,
+        motor_starts_per_day=MAX_REFERENCE_STARTS_PER_DAY,
+    )
+    assert actuator_yardstick_per_day(busy) == pytest.approx(
+        actuator_yardstick_per_day(capped)
+    )
+    assert actuator_score(busy, busy) < 1.0
 
 
 def test_actuator_score_is_continuous_as_oracle_travel_approaches_zero():
@@ -235,15 +321,17 @@ def test_actuator_score_is_continuous_as_oracle_travel_approaches_zero():
     assert above > 0.9
 
 
-def test_actuator_score_against_idle_oracle_fails_at_four_floors_a_day():
-    """An idle oracle still lets a candidate spend four floors of travel a day."""
+def test_actuator_score_against_an_idle_oracle_is_scored_from_the_floor():
+    """An idle oracle lets a candidate spend the floor's multiples before 0."""
     idle = _zero_metrics(total_valve_travel_percent=0.0)
+    floor = ACTUATOR_FLOOR_PCT_PER_DAY
     assert actuator_score(
-        _zero_metrics(total_valve_travel_percent=4.0 * ACTUATOR_FLOOR_PCT_PER_DAY), idle
-    ) == pytest.approx(0.0)
+        _zero_metrics(total_valve_travel_percent=floor), idle
+    ) == pytest.approx(1.0 - math.log(2.0) / math.log(ACTUATOR_FAILURE_RATIO))
     assert actuator_score(
-        _zero_metrics(total_valve_travel_percent=2.0 * ACTUATOR_FLOOR_PCT_PER_DAY), idle
-    ) == pytest.approx(0.5)
+        _zero_metrics(total_valve_travel_percent=(ACTUATOR_FAILURE_RATIO - 1) * floor),
+        idle,
+    ) == pytest.approx(0.0, abs=1e-12)
 
 
 def test_actuator_score_takes_travel_per_day() -> None:
@@ -421,14 +509,13 @@ def test_a_busy_reference_does_not_make_valve_travel_free(
     oracle = _zero_metrics(total_valve_travel_percent=reference_per_day)
     at_ceiling = _zero_metrics(total_valve_travel_percent=ACTUATOR_CEILING_PCT_PER_DAY)
     double = _zero_metrics(
-        total_valve_travel_percent=3.0 * ACTUATOR_CEILING_PCT_PER_DAY
-    )
-    failing = _zero_metrics(
-        total_valve_travel_percent=5.0 * ACTUATOR_CEILING_PCT_PER_DAY
+        total_valve_travel_percent=2.0 * ACTUATOR_CEILING_PCT_PER_DAY
+        + ACTUATOR_FLOOR_PCT_PER_DAY
     )
     assert actuator_score(at_ceiling, oracle) == 1.0
-    assert actuator_score(double, oracle) == pytest.approx(0.5)
-    assert actuator_score(failing, oracle) == 0.0
+    assert actuator_score(double, oracle) == pytest.approx(
+        1.0 - math.log(2.0) / math.log(ACTUATOR_FAILURE_RATIO)
+    )
 
 
 def _held_room(T_room: float, loss_rate_per_min: float) -> MetricValues:
@@ -486,3 +573,15 @@ def test_a_run_beats_the_reference_on_settling_only_where_settling_is_scored(
     )
     ahead = _zero_metrics(settling_window_min=480.0, settling_error_K_h=0.0)
     assert beaten_components(ahead, reference) == beaten
+
+
+def test_the_reference_start_cap_matches_the_integrations_control_tick():
+    """The cap on the reference's starts is one per control tick of the integration.
+
+    The cap is a constant of its own, so a change of the tick changes no
+    score until the cap follows it.
+    """
+    assert MAX_REFERENCE_STARTS_PER_DAY == pytest.approx(86400.0 / CONTROL_TICK_S), (
+        "CONTROL_TICK_S changed: update MAX_REFERENCE_STARTS_PER_DAY and "
+        "re-measure the documented scores"
+    )
