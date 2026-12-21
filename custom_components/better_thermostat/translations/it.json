@@ -658,7 +658,7 @@
           "target_changed": "ha modificato la temperatura obiettivo",
           "cooling_target_changed": "ha modificato l'obiettivo di raffreddamento",
           "mode_changed": "ha cambiato la modalità",
-          "preset_changed": "ha cambiato la preimpostazione"
+          "preset_changed": "ha cambiato il preset"
         }
       },
       "external_temp_ema": {
@@ -711,8 +711,8 @@
         "state": {
           "set_temperature": "Obiettivo impostato",
           "set_hvac_mode": "Modalità impostata",
-          "preset": "Preimpostazione",
-          "preset_temperature": "Temperatura della preimpostazione",
+          "preset": "Preset",
+          "preset_temperature": "Temperatura del preset",
           "trv": "Valvola termostatica",
           "cooler": "Dispositivo di raffreddamento",
           "range": "Intervallo del dispositivo",
@@ -763,8 +763,8 @@
         "state": {
           "set_temperature": "Obiettivo impostato",
           "set_hvac_mode": "Modalità impostata",
-          "preset": "Preimpostazione",
-          "preset_temperature": "Temperatura della preimpostazione",
+          "preset": "Preset",
+          "preset_temperature": "Temperatura del preset",
           "trv": "Valvola termostatica",
           "cooler": "Dispositivo di raffreddamento",
           "range": "Intervallo del dispositivo",
@@ -791,10 +791,10 @@
             "name": "Modalità dopo"
           },
           "preset_before": {
-            "name": "Preimpostazione prima"
+            "name": "Preset prima"
           },
           "preset_after": {
-            "name": "Preimpostazione dopo"
+            "name": "Preset dopo"
           },
           "source_entity_id": {
             "name": "Dispositivo di origine"

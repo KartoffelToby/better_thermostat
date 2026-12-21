@@ -858,7 +858,7 @@
       "message": "RAMSES RF zona {entity} nema konfiguraciju zone."
     },
     "ramses_invalid_zone_bounds": {
-      "message": "RAMSES RF zona {entity} ima neispravne granice temperature."
+      "message": "RAMSES RF zona {entity} ima nevažeće granice temperature."
     },
     "ramses_service_unavailable": {
       "message": "RAMSES RF akcija set_zone_mode nije dostupna."
@@ -867,7 +867,7 @@
       "message": "RAMSES RF zona {entity} ne podržava HVAC režim {mode}."
     },
     "ramses_invalid_setpoint": {
-      "message": "RAMSES RF zona {entity} ima neispravnu ciljnu temperaturu {temperature}."
+      "message": "RAMSES RF zona {entity} ima nevažeću ciljnu temperaturu {temperature}."
     },
     "unsupported_hvac_mode": {
       "message": "{device_name} ne podržava HVAC režim {mode}. Podržani režimi: {modes}."
