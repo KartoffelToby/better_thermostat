@@ -128,9 +128,17 @@ class CommandContexts:
         the calls and reports that asked for it (:func:`newer_cause`): a
         retry or a follow-up that names an older cause leaves a newer one in
         place. A request without a cause leaves the pending one alone.
+
+        A context BT wrote under is no cause of its own: a device answering
+        a write reports under it for a few seconds. It stands for the cause
+        it answered (:meth:`cause_of`), and for none when it answered none.
         """
         if not isinstance(origin, Context):
             return
+        if origin in self:
+            origin = self.cause_of(origin)
+            if origin is None:
+                return
         self._pending_origin = newer_cause(self._pending_origin, origin)
 
     def open(self) -> Context:
