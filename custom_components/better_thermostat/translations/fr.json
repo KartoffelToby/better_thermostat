@@ -129,7 +129,7 @@
           "child_lock": "Verrouille les boutons de la TRV si elle a une sécurité enfant ; les changements faits sur la TRV elle-même sont ignorés.",
           "homematicip": "Envoie les commandes moins souvent pour que les appareils HomematicIP restent dans leur duty cycle.",
           "valve_maintenance": "Ouvre et ferme la vanne de temps en temps pour qu’elle ne se bloque pas. Pour les TRV sans entretien propre.",
-          "calibration": "Comment le calibrage est appliqué sur le TRV\n***Basé sur la température cible*** : Appliquer le calibrage à la température cible.\n***Basé sur le décalage*** : Appliquer le calibrage au décalage de température. Proposé uniquement si le TRV a un décalage de température modifiable.\n***Commande directe de la vanne*** : Régler directement l'ouverture de la vanne. Proposé uniquement si le TRV a une position de vanne modifiable. Les modes de calibrage qui ne calculent pas d'ouverture de vanne envoient une température cible à la place.",
+          "calibration": "Comment le calibrage est appliqué sur le TRV\n***Basé sur la température cible*** : Appliquer le calibrage à la température cible.\n***Basé sur le décalage*** : Appliquer le calibrage au décalage de température. Proposé uniquement si le TRV a un décalage de température modifiable.\n***Commande directe de la vanne*** : Régler directement l'ouverture de la vanne. Proposé uniquement si le TRV a une position de vanne modifiable ou si Better Thermostat dispose d'une commande de vanne pour son modèle. Les modes de calibrage qui ne calculent pas d'ouverture de vanne envoient une température cible à la place.",
           "calibration_mode": "Comment le calibrage est calculé\n***IA basée sur le temps (par défaut)*** : Apprend au fil du temps la puissance de chauffe de la pièce et en déduit le calibrage.\n***Décalage du capteur externe uniquement*** : Corrige le capteur interne du TRV avec votre capteur de température externe. Aucun régulateur ne s'ajoute par-dessus.\n***MPC prédictif (bêta)*** : Prédit la température de la pièce et en déduit une ouverture de vanne. Apprend le comportement thermique de la pièce.\n***(IA) MPC v2 (QP + Kalman, expérimental)*** : Estime l'état de la pièce avec un filtre de Kalman et calcule une ouverture de vanne avec un régulateur à modèle prédictif. Le réglage MPC v2 taille de la pièce choisit le modèle de la pièce : celui d'une pièce moyenne (Auto) ou celui d'une taille de pièce choisie (petite, moyenne, grande).\n***Agressif*** : Ajoute un supplément au calibrage tant que la pièce chauffe et saute le délai de tolérance, pour que le TRV commence à chauffer plus tôt. Utile si votre pièce chauffe lentement.\n***Contrôleur TPI*** : Calcule la durée d'enclenchement des cycles de chauffe à partir de l'écart de température.\n***Contrôleur PID*** : Calcule une ouverture de vanne à partir de l'écart de température avec un terme proportionnel, intégral et dérivé.\n***Sans étalonnage*** : Envoie la température cible au TRV sans la modifier et n'applique aucune correction.",
           "no_off_system_mode": "Avec cette option, Better Thermostat envoie au TRV sa température minimale au lieu de « arrêt ». Un TRV qui indique sa température minimale est considéré comme éteint : dès que tous les TRV de la pièce sont éteints, la pièce s'éteint, et tourner une molette vers le haut la rallume. Un tour de molette pendant qu'une fenêtre ou une porte est ouverte compte aussi ; le chauffage attend alors que toutes les fenêtres et portes soient fermées. Un TRV sans mode « arrêt » reçoit sa température minimale même sans cette option. Activez-la pour un TRV dont le mode « arrêt » ne fonctionne pas, ou pour un TRV sans mode « arrêt » dont la molette doit allumer et éteindre Better Thermostat.",
           "mpc_v2_plant_preset": "Utilisé uniquement par le mode de calibrage MPC v2.\n***Auto*** : Utilise le modèle d'une pièce moyenne et s'adapte aux apports et pertes de chaleur que le modèle ne couvre pas, comme le soleil ou une porte ouverte. Il n'apprend pas le modèle de la pièce à partir de ses données.\n***Petite, moyenne ou grande pièce*** : Part d'un modèle de pièce fixe pour cette taille de pièce.",
@@ -151,8 +151,10 @@
       "trv_not_found": "Home Assistant ne connaît pas {trv}. Sélectionnez un thermostat qui existe.",
       "trv_is_better_thermostat": "{trv} est un Better Thermostat. Sélectionnez plutôt un vrai thermostat.",
       "trv_no_target_temperature": "{trv} n’accepte pas de température cible. Sélectionnez un thermostat qui en accepte une.",
+      "ramses_requires_heating_zone": "L'entité RAMSES RF {trv} n'est pas une zone de chauffage Evohome. Le contrôleur système Evohome et les entités de ventilation ne peuvent pas servir de thermostats. Sélectionnez l'entité climate d'une zone de chauffage individuelle.",
       "cooler_is_better_thermostat": "{cooler} est un Better Thermostat. Sélectionnez plutôt un vrai dispositif de refroidissement.",
       "cooler_no_target_temperature": "{cooler} n’accepte pas de température cible. Sélectionnez un dispositif de refroidissement qui en accepte une.",
+      "valve_only_calibration_mode": "La commande directe de la vanne sur cet appareil nécessite un régulateur qui calcule une position de vanne. Choisissez IA basée sur le temps, MPC, MPC v2, PID ou TPI.",
       "bound_sensor_calibration_mode": "Ce thermostat régule sur un capteur de température qui lui est lié (Matter Binding) et pilote lui-même la pièce. Choisissez Sans étalonnage : tout autre mode ajoute une seconde boucle de régulation par-dessus celle du thermostat."
     },
     "abort": {
@@ -235,7 +237,7 @@
           "child_lock": "Verrouille les boutons de la TRV si elle a une sécurité enfant ; les changements faits sur la TRV elle-même sont ignorés.",
           "homematicip": "Envoie les commandes moins souvent pour que les appareils HomematicIP restent dans leur duty cycle.",
           "valve_maintenance": "Ouvre et ferme la vanne de temps en temps pour qu’elle ne se bloque pas. Pour les TRV sans entretien propre.",
-          "calibration": "Comment le calibrage est appliqué sur le TRV\n***Basé sur la température cible*** : Appliquer le calibrage à la température cible.\n***Basé sur le décalage*** : Appliquer le calibrage au décalage de température. Proposé uniquement si le TRV a un décalage de température modifiable.\n***Commande directe de la vanne*** : Régler directement l'ouverture de la vanne. Proposé uniquement si le TRV a une position de vanne modifiable. Les modes de calibrage qui ne calculent pas d'ouverture de vanne envoient une température cible à la place.",
+          "calibration": "Comment le calibrage est appliqué sur le TRV\n***Basé sur la température cible*** : Appliquer le calibrage à la température cible.\n***Basé sur le décalage*** : Appliquer le calibrage au décalage de température. Proposé uniquement si le TRV a un décalage de température modifiable.\n***Commande directe de la vanne*** : Régler directement l'ouverture de la vanne. Proposé uniquement si le TRV a une position de vanne modifiable ou si Better Thermostat dispose d'une commande de vanne pour son modèle. Les modes de calibrage qui ne calculent pas d'ouverture de vanne envoient une température cible à la place.",
           "calibration_mode": "Comment le calibrage est calculé\n***IA basée sur le temps (par défaut)*** : Apprend au fil du temps la puissance de chauffe de la pièce et en déduit le calibrage.\n***Décalage du capteur externe uniquement*** : Corrige le capteur interne du TRV avec votre capteur de température externe. Aucun régulateur ne s'ajoute par-dessus.\n***MPC prédictif (bêta)*** : Prédit la température de la pièce et en déduit une ouverture de vanne. Apprend le comportement thermique de la pièce.\n***(IA) MPC v2 (QP + Kalman, expérimental)*** : Estime l'état de la pièce avec un filtre de Kalman et calcule une ouverture de vanne avec un régulateur à modèle prédictif. Le réglage MPC v2 taille de la pièce choisit le modèle de la pièce : celui d'une pièce moyenne (Auto) ou celui d'une taille de pièce choisie (petite, moyenne, grande).\n***Agressif*** : Ajoute un supplément au calibrage tant que la pièce chauffe et saute le délai de tolérance, pour que le TRV commence à chauffer plus tôt. Utile si votre pièce chauffe lentement.\n***Contrôleur TPI*** : Calcule la durée d'enclenchement des cycles de chauffe à partir de l'écart de température.\n***Contrôleur PID*** : Calcule une ouverture de vanne à partir de l'écart de température avec un terme proportionnel, intégral et dérivé.\n***Sans étalonnage*** : Envoie la température cible au TRV sans la modifier et n'applique aucune correction.",
           "no_off_system_mode": "Avec cette option, Better Thermostat envoie au TRV sa température minimale au lieu de « arrêt ». Un TRV qui indique sa température minimale est considéré comme éteint : dès que tous les TRV de la pièce sont éteints, la pièce s'éteint, et tourner une molette vers le haut la rallume. Un tour de molette pendant qu'une fenêtre ou une porte est ouverte compte aussi ; le chauffage attend alors que toutes les fenêtres et portes soient fermées. Un TRV sans mode « arrêt » reçoit sa température minimale même sans cette option. Activez-la pour un TRV dont le mode « arrêt » ne fonctionne pas, ou pour un TRV sans mode « arrêt » dont la molette doit allumer et éteindre Better Thermostat.",
           "mpc_v2_plant_preset": "Utilisé uniquement par le mode de calibrage MPC v2.\n***Auto*** : Utilise le modèle d'une pièce moyenne et s'adapte aux apports et pertes de chaleur que le modèle ne couvre pas, comme le soleil ou une porte ouverte. Il n'apprend pas le modèle de la pièce à partir de ses données.\n***Petite, moyenne ou grande pièce*** : Part d'un modèle de pièce fixe pour cette taille de pièce.",
@@ -251,19 +253,25 @@
       "trv_not_found": "Home Assistant ne connaît pas {trv}. Sélectionnez un thermostat qui existe.",
       "trv_is_better_thermostat": "{trv} est un Better Thermostat. Sélectionnez plutôt un vrai thermostat.",
       "trv_no_target_temperature": "{trv} n’accepte pas de température cible. Sélectionnez un thermostat qui en accepte une.",
+      "ramses_requires_heating_zone": "L'entité RAMSES RF {trv} n'est pas une zone de chauffage Evohome. Le contrôleur système Evohome et les entités de ventilation ne peuvent pas servir de thermostats. Sélectionnez l'entité climate d'une zone de chauffage individuelle.",
       "cooler_is_better_thermostat": "{cooler} est un Better Thermostat. Sélectionnez plutôt un vrai dispositif de refroidissement.",
       "cooler_no_target_temperature": "{cooler} n’accepte pas de température cible. Sélectionnez un dispositif de refroidissement qui en accepte une.",
+      "valve_only_calibration_mode": "La commande directe de la vanne sur cet appareil nécessite un régulateur qui calcule une position de vanne. Choisissez IA basée sur le temps, MPC, MPC v2, PID ou TPI.",
       "bound_sensor_calibration_mode": "Ce thermostat régule sur un capteur de température qui lui est lié (Matter Binding) et pilote lui-même la pièce. Choisissez Sans étalonnage : tout autre mode ajoute une seconde boucle de régulation par-dessus celle du thermostat."
     }
   },
   "issues": {
+    "invalid_valve_calibration": {
+      "title": "BT : {name} - régulateur de vanne incompatible",
+      "description": "Le mode de calibrage enregistré ({mode}) ne peut pas piloter la vanne de {entity}. Better Thermostat demande la fermeture de la vanne et bloque le chauffage pour cet appareil jusqu'à ce que la configuration soit corrigée. La vanne ne peut se fermer que si l'appareil est joignable.\n\nOuvrez Paramètres → Appareils et services → Better Thermostat → Configurer et choisissez IA basée sur le temps, MPC, MPC v2, PID ou TPI pour la Commande directe de la vanne. L'algorithme enregistré n'est pas modifié automatiquement."
+    },
     "missing_entity": {
       "title": "BT: {name} - l'entité associée est manquante",
       "description": "La raison en est que l'entité ({entity}) n'est pas disponible dans votre Home Assistant.\n\nSi l'entité a été renommée ou l'appareil remplacé, son identifiant d'entité a changé et Better Thermostat cherche toujours {entity}. Ouvrez les paramètres de ce Better Thermostat (Paramètres → Appareils et services → Better Thermostat → Configurer) et sélectionnez la nouvelle entité.\n\nVous pouvez résoudre ce problème en vérifiant si la batterie du dispositif est pleine ou en le reconnectant à HA. Ce problème se résout de lui-même une fois l'entité de nouveau disponible ou retirée des paramètres de ce Better Thermostat."
     },
     "degraded_mode": {
       "title": "BT: {name} - erreur de capteur : {sensors} fonctionne en mode dégradé",
-      "description": "Better Thermostat fonctionne en mode dégradé car certains capteurs sont indisponibles : {sensors}\n\nLe thermostat continue de réguler et se dégrade progressivement :\n- Si le capteur de température ambiante est indisponible, la moyenne des températures internes des TRV le remplace.\n- Si ni le capteur de pièce ni aucune température de TRV n'est exploitable, le thermostat cesse d'ajuster et conserve le dernier état commandé ; la protection antigel reste active.\n- Si le capteur de fenêtre est indisponible, la fenêtre est considérée comme fermée et le chauffage continue ; un capteur perdu ne doit pas arrêter le chauffage.\n- Si les capteurs extérieurs/météo sont indisponibles, le chauffage reste activé.\n\nVérifiez si les appareils concernés ont des problèmes de batterie ou de connectivité. Ce problème se résout de lui-même une fois tous les capteurs de nouveau disponibles."
+      "description": "Better Thermostat fonctionne en mode dégradé car certains capteurs sont indisponibles : {sensors}\n\nLe thermostat continue de réguler et se dégrade progressivement :\n- Si le capteur de température ambiante est indisponible, la moyenne des températures internes des TRV le remplace.\n- Si ni le capteur de pièce ni aucune température de TRV n'est exploitable, le thermostat cesse d'ajuster et conserve le dernier état commandé ; la protection antigel reste active. Les appareils pilotables uniquement par la vanne reçoivent à la place une ouverture d'urgence fixe de 25 %, car leur propre thermostat ne peut pas prendre le relais. Cela maintient un chauffage limité, mais ne garantit pas la protection antigel. L'appareil doit être joignable pour que la commande aboutisse. Boost ne remplace pas cette ouverture ; l'arrêt, des fenêtres ou portes ouvertes et un mode de calibrage non valide ferment toujours la vanne.\n- Si un capteur de contact (fenêtre ou porte) est indisponible, le contact est considéré comme fermé et le chauffage continue ; un capteur perdu ne doit pas arrêter le chauffage.\n- Si les capteurs extérieurs/météo sont indisponibles, le chauffage reste activé.\n\nVérifiez si les appareils concernés ont des problèmes de batterie ou de connectivité. Ce problème se résout de lui-même une fois tous les capteurs de nouveau disponibles."
     },
     "invalid_window_state": {
       "title": "BT: {name} - état du capteur de fenêtre invalide",
@@ -647,10 +655,10 @@
           "degraded_mode_resolved": "a quitté le mode dégradé car tous les capteurs sont disponibles",
           "door_open": "éteint parce qu'une porte a été ouverte",
           "door_close": "chauffage repris parce qu'une porte a été fermée",
-          "target_changed": "changed the target temperature",
-          "cooling_target_changed": "changed the cooling target",
-          "mode_changed": "switched the mode",
-          "preset_changed": "changed the preset"
+          "target_changed": "a modifié la température cible",
+          "cooling_target_changed": "a modifié la consigne de refroidissement",
+          "mode_changed": "a changé de mode",
+          "preset_changed": "a changé de préréglage"
         }
       },
       "external_temp_ema": {
@@ -699,116 +707,116 @@
         "name": "Écart PID"
       },
       "target_change": {
-        "name": "Last target change",
+        "name": "Dernier changement de consigne",
         "state": {
-          "set_temperature": "Target set",
-          "set_hvac_mode": "Mode set",
-          "preset": "Preset",
-          "preset_temperature": "Preset temperature",
-          "trv": "Thermostat valve",
-          "cooler": "Cooler",
-          "range": "Device range",
+          "set_temperature": "Consigne définie",
+          "set_hvac_mode": "Mode défini",
+          "preset": "Préréglage",
+          "preset_temperature": "Température du préréglage",
+          "trv": "Vanne thermostatique",
+          "cooler": "Dispositif de refroidissement",
+          "range": "Plage de l'appareil",
           "other": "Better Thermostat"
         },
         "state_attributes": {
           "actor": {
-            "name": "Changed by",
+            "name": "Modifié par",
             "state": {
-              "user": "User",
-              "automation": "Automation",
-              "service": "Service call",
-              "device": "Device",
+              "user": "Utilisateur",
+              "automation": "Automatisation",
+              "service": "Appel de service",
+              "device": "Appareil",
               "better_thermostat": "Better Thermostat"
             }
           },
           "changed_at": {
-            "name": "Changed at"
+            "name": "Modifié le"
           },
           "heat_target_before": {
-            "name": "Heating target before"
+            "name": "Consigne de chauffage avant"
           },
           "heat_target_after": {
-            "name": "Heating target after"
+            "name": "Consigne de chauffage après"
           },
           "cool_target_before": {
-            "name": "Cooling target before"
+            "name": "Consigne de refroidissement avant"
           },
           "cool_target_after": {
-            "name": "Cooling target after"
+            "name": "Consigne de refroidissement après"
           },
           "source_entity_id": {
-            "name": "Source device"
+            "name": "Appareil source"
           },
           "user_id": {
-            "name": "User ID"
+            "name": "ID utilisateur"
           },
           "context_id": {
-            "name": "Context ID"
+            "name": "ID de contexte"
           },
           "temperature_unit": {
-            "name": "Temperature unit"
+            "name": "Unité de température"
           }
         }
       },
       "mode_change": {
-        "name": "Last mode change",
+        "name": "Dernier changement de mode",
         "state": {
-          "set_temperature": "Target set",
-          "set_hvac_mode": "Mode set",
-          "preset": "Preset",
-          "preset_temperature": "Preset temperature",
-          "trv": "Thermostat valve",
-          "cooler": "Cooler",
-          "range": "Device range",
+          "set_temperature": "Consigne définie",
+          "set_hvac_mode": "Mode défini",
+          "preset": "Préréglage",
+          "preset_temperature": "Température du préréglage",
+          "trv": "Vanne thermostatique",
+          "cooler": "Dispositif de refroidissement",
+          "range": "Plage de l'appareil",
           "other": "Better Thermostat"
         },
         "state_attributes": {
           "actor": {
-            "name": "Changed by",
+            "name": "Modifié par",
             "state": {
-              "user": "User",
-              "automation": "Automation",
-              "service": "Service call",
-              "device": "Device",
+              "user": "Utilisateur",
+              "automation": "Automatisation",
+              "service": "Appel de service",
+              "device": "Appareil",
               "better_thermostat": "Better Thermostat"
             }
           },
           "changed_at": {
-            "name": "Changed at"
+            "name": "Modifié le"
           },
           "hvac_mode_before": {
-            "name": "Mode before"
+            "name": "Mode avant"
           },
           "hvac_mode_after": {
-            "name": "Mode after"
+            "name": "Mode après"
           },
           "preset_before": {
-            "name": "Preset before"
+            "name": "Préréglage avant"
           },
           "preset_after": {
-            "name": "Preset after"
+            "name": "Préréglage après"
           },
           "source_entity_id": {
-            "name": "Source device"
+            "name": "Appareil source"
           },
           "user_id": {
-            "name": "User ID"
+            "name": "ID utilisateur"
           },
           "context_id": {
-            "name": "Context ID"
+            "name": "ID de contexte"
           }
         }
       },
       "trv_status": {
-        "name": "TRV status",
+        "name": "État des TRV",
         "state": {
-          "offline": "Offline",
-          "write_failing": "Writes failing",
-          "setpoint_not_applied": "Setpoint not applied",
-          "valve_refused": "Valve position refused",
-          "offset_at_limit": "Offset at limit",
-          "initializing": "Initializing",
-          "released": "Released",
+          "offline": "Hors ligne",
+          "write_failing": "Échec d'écriture",
+          "setpoint_not_applied": "Consigne non appliquée",
+          "valve_refused": "Position de vanne refusée",
+          "offset_at_limit": "Décalage à la limite",
+          "initializing": "Initialisation",
+          "released": "Libéré",
           "ok": "OK"
         },
         "state_attributes": {
@@ -843,6 +851,24 @@
     }
   },
   "exceptions": {
+    "ramses_invalid_zone": {
+      "message": "{entity} n'est pas une zone de chauffage RAMSES RF."
+    },
+    "ramses_missing_zone_config": {
+      "message": "La zone RAMSES RF {entity} n'a pas de configuration de zone."
+    },
+    "ramses_invalid_zone_bounds": {
+      "message": "La zone RAMSES RF {entity} a des limites de température non valides."
+    },
+    "ramses_service_unavailable": {
+      "message": "L'action set_zone_mode de RAMSES RF est indisponible."
+    },
+    "ramses_unsupported_hvac_mode": {
+      "message": "La zone RAMSES RF {entity} ne prend pas en charge le mode HVAC {mode}."
+    },
+    "ramses_invalid_setpoint": {
+      "message": "La zone RAMSES RF {entity} a une consigne non valide : {temperature}."
+    },
     "unsupported_hvac_mode": {
       "message": "{device_name} ne prend pas en charge le mode HVAC {mode}. Modes pris en charge : {modes}."
     },

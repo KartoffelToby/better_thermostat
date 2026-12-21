@@ -151,6 +151,7 @@
       "trv_not_found": "Home Assistant 不認識 {trv}。請選擇存在的溫控器。",
       "trv_is_better_thermostat": "{trv} 是 Better Thermostat。請改選實際溫控器。",
       "trv_no_target_temperature": "{trv} 不接受目標溫度。請選擇支援目標溫度的溫控器。",
+      "ramses_requires_heating_zone": "RAMSES RF 實體 {trv} 不是 Evohome 加熱區域。Evohome 系統控制器與通風實體不能當作溫控器使用。請選擇單一加熱區域的 climate 實體。",
       "cooler_is_better_thermostat": "{cooler} 是 Better Thermostat。請改選實際降溫裝置。",
       "cooler_no_target_temperature": "{cooler} 不接受目標溫度。請選擇支援目標溫度的降溫裝置。",
       "valve_only_calibration_mode": "在此裝置上直接控制閥門需要能產生閥門位置的控制器。請選擇 AI 基於時間、MPC、MPC v2、PID 或 TPI。",
@@ -252,6 +253,7 @@
       "trv_not_found": "Home Assistant 不認識 {trv}。請選擇存在的溫控器。",
       "trv_is_better_thermostat": "{trv} 是 Better Thermostat。請改選實際溫控器。",
       "trv_no_target_temperature": "{trv} 不接受目標溫度。請選擇支援目標溫度的溫控器。",
+      "ramses_requires_heating_zone": "RAMSES RF 實體 {trv} 不是 Evohome 加熱區域。Evohome 系統控制器與通風實體不能當作溫控器使用。請選擇單一加熱區域的 climate 實體。",
       "cooler_is_better_thermostat": "{cooler} 是 Better Thermostat。請改選實際降溫裝置。",
       "cooler_no_target_temperature": "{cooler} 不接受目標溫度。請選擇支援目標溫度的降溫裝置。",
       "valve_only_calibration_mode": "在此裝置上直接控制閥門需要能產生閥門位置的控制器。請選擇 AI 基於時間、MPC、MPC v2、PID 或 TPI。",
@@ -849,6 +851,24 @@
     }
   },
   "exceptions": {
+    "ramses_invalid_zone": {
+      "message": "{entity} 不是 RAMSES RF 加熱區域。"
+    },
+    "ramses_missing_zone_config": {
+      "message": "RAMSES RF 區域 {entity} 沒有區域設定。"
+    },
+    "ramses_invalid_zone_bounds": {
+      "message": "RAMSES RF 區域 {entity} 的溫度範圍無效。"
+    },
+    "ramses_service_unavailable": {
+      "message": "RAMSES RF 的 set_zone_mode 動作無法使用。"
+    },
+    "ramses_unsupported_hvac_mode": {
+      "message": "RAMSES RF 區域 {entity} 不支援 HVAC 模式 {mode}。"
+    },
+    "ramses_invalid_setpoint": {
+      "message": "RAMSES RF 區域 {entity} 的設定點 {temperature} 無效。"
+    },
     "unsupported_hvac_mode": {
       "message": "{device_name} 不支援 HVAC 模式 {mode}。支援的模式：{modes}。"
     },
