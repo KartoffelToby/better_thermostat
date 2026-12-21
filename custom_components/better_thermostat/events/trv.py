@@ -29,6 +29,7 @@ from custom_components.better_thermostat.core.fsm.control_mode import ControlMod
 from custom_components.better_thermostat.core.target_change import ChangeCause
 from custom_components.better_thermostat.events.cooler import cooling_writes_as_held
 from custom_components.better_thermostat.model_fixes.model_quirks import (
+    is_plausible_trv_temperature,
     lowest_setpoint,
     trv_report_is_unreadable,
 )
@@ -59,7 +60,6 @@ from custom_components.better_thermostat.utils.helpers import (
     dual_role_entity_id,
     group_all_members_off,
     is_own_context,
-    is_reasonable_temperature,
     mode_remap,
     normalize_step,
     published_in_whole_fahrenheit,
@@ -670,7 +670,7 @@ def _read_internal_temperature_later(
         )
         if (
             _reading is None
-            or not is_reasonable_temperature(_reading)
+            or not is_plausible_trv_temperature(self, entity_id, _reading)
             or _reading == trv.current_temperature
         ):
             return
@@ -996,12 +996,12 @@ async def trigger_trv_change(
         and trv.current_temperature is not None
         and _new_current_temperature is not None
         and _previous_temperature is not None
-        and is_reasonable_temperature(_new_current_temperature)
-        != is_reasonable_temperature(_previous_temperature)
+        and is_plausible_trv_temperature(self, entity_id, _new_current_temperature)
+        != is_plausible_trv_temperature(self, entity_id, _previous_temperature)
     ):
         _main_change = True
-    if _new_current_temperature is not None and not is_reasonable_temperature(
-        _new_current_temperature
+    if _new_current_temperature is not None and not is_plausible_trv_temperature(
+        self, entity_id, _new_current_temperature
     ):
         _LOGGER.warning(
             "better_thermostat %s: TRV %s reports implausible current_temperature "

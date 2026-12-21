@@ -132,6 +132,7 @@ from .events.window import trigger_window_change, window_queue
 from .model_fixes.model_quirks import (
     highest_applied_calibration_offset,
     initial_tweak,
+    is_plausible_trv_temperature,
     load_model_quirks,
     local_calibration_inverted,
     lowest_applied_calibration_offset,
@@ -251,7 +252,6 @@ from .utils.helpers import (
     get_device_model,
     get_heat_temperature_range,
     get_hvac_bt_mode,
-    is_reasonable_temperature,
     member_counts_as_off,
     mode_remap,
     normalize_hvac_mode,
@@ -2671,7 +2671,9 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             candidate = attr_to_celsius(
                 self, trv_state, "current_temperature", None, "startup() TRV fallback"
             )
-            if candidate is None or not is_reasonable_temperature(candidate):
+            if candidate is None or not is_plausible_trv_temperature(
+                self, entity_id, candidate
+            ):
                 _LOGGER.debug(
                     "better_thermostat %s: TRV '%s' reports implausible "
                     "current_temperature %s; trying next TRV.",
@@ -3598,8 +3600,11 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             )
             # Marker / garbage readings (for example AVM's 126.5 / 127 °C)
             # must not seed the cache and feed the first control cycle.
-            if _trv_current_temperature is not None and not is_reasonable_temperature(
-                _trv_current_temperature
+            if (
+                _trv_current_temperature is not None
+                and not is_plausible_trv_temperature(
+                    self, entity_id, _trv_current_temperature
+                )
             ):
                 _LOGGER.warning(
                     "better_thermostat %s: TRV %s reports implausible "

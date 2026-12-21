@@ -506,6 +506,17 @@ class IgnoredOffsetQuirk(Protocol):
 
 
 @runtime_checkable
+class PlausibleTemperatureQuirk(Protocol):
+    """A quirk that knows a value its device reports in place of a measurement."""
+
+    def is_plausible_trv_temperature(
+        self, host: ModelFixHost, entity_id: str, reading: float, /
+    ) -> bool:
+        """Whether ``reading``, in Celsius, can be a measurement of the device."""
+        ...
+
+
+@runtime_checkable
 class ValveQuirk(Protocol):
     """A quirk that drives its device's valve itself."""
 
