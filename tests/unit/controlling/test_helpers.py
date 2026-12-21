@@ -2015,3 +2015,65 @@ class TestWriteConfirmTimeout:
             await check_calibration(mock_self, "climate.trv1")
 
         assert durations.count(1) == WRITE_CONFIRM_TIMEOUT_S + 1
+
+
+def _ramses_zone_awaiting_heat(mode_setpoint):
+    """Return a stand-in driving a RAMSES zone off with a heating write unconfirmed."""
+    mock_state = Mock()
+    mock_state.state = HVACMode.OFF
+    mock_state.attributes = {
+        "temperature": 22.0,
+        "mode": {"mode": "permanent_override", "setpoint": mode_setpoint},
+        "config": {"min_temp": 5.0, "max_temp": 35.0},
+    }
+    mock_hass = Mock()
+    mock_hass.states.get.return_value = mock_state
+
+    mock_self = ThermostatStandIn()
+    mock_self.device_name = "test_thermostat"
+    mock_self.hass = mock_hass
+    trv = _trv_awaiting_writes(22.0, 22.0)
+    trv.integration = "ramses_cc"
+    trv.unapplied_setpoint_writes = 2
+    mock_self.real_trvs = {"climate.trv1": trv}
+    return mock_self, mock_state
+
+
+class TestCheckTargetTemperatureRamses:
+    """A RAMSES zone takes a heating setpoint once its mode leaves OFF."""
+
+    @pytest.mark.asyncio
+    async def test_a_zone_whose_mode_stays_at_the_off_threshold_is_not_confirmed(self):
+        mock_self, _state = _ramses_zone_awaiting_heat(mode_setpoint=5.0)
+
+        async def _sleep(_duration):
+            await asyncio.sleep(0)
+
+        with (
+            patch.object(controlling_module, "WRITE_CONFIRM_TIMEOUT_S", 3),
+            _waits_as_sleeps(_sleep),
+        ):
+            await _watch_last_write(mock_self, "climate.trv1")
+
+        trv = mock_self.real_trvs["climate.trv1"]
+        assert trv.unapplied_setpoint_writes == 2
+
+    @pytest.mark.asyncio
+    async def test_a_zone_is_confirmed_once_its_mode_takes_the_setpoint(self):
+        mock_self, mock_state = _ramses_zone_awaiting_heat(mode_setpoint=5.0)
+
+        async def _sleep(duration):
+            if duration == 1:
+                mock_state.state = HVACMode.HEAT
+                mock_state.attributes = {
+                    **mock_state.attributes,
+                    "mode": {"mode": "permanent_override", "setpoint": 22.0},
+                }
+            await asyncio.sleep(0)
+
+        with _waits_as_sleeps(_sleep):
+            await _watch_last_write(mock_self, "climate.trv1")
+
+        trv = mock_self.real_trvs["climate.trv1"]
+        assert trv.unapplied_setpoint_writes == 0
+        assert trv.target_temperature_received is True
