@@ -745,7 +745,6 @@ def _look_again_once_offset_returns(
 
     unsubscribe = async_track_state_change_event(self.hass, watched, _on_change)
     trv.stop_offset_return_watch = stop
-    self.async_on_remove(stop)
 
 
 async def _refresh_trv_model(self: BetterThermostat, entity_id: str) -> None:
@@ -6632,6 +6631,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         if self.plateau_timer_cancel is not None:
             self.plateau_timer_cancel()
             self.plateau_timer_cancel = None
+        # A TRV held back for its offset entity watches that entity on hass.
+        for trv in self.real_trvs.values():
+            if trv.stop_offset_return_watch is not None:
+                trv.stop_offset_return_watch()
         # The owned tasks are cancelled before anything is awaited, for the same
         # reason: several of them write to TRVs, and awaiting the workers below
         # hands the loop back long enough for a ready one to take its turn.
