@@ -27,7 +27,7 @@
           "cooler": "Opciono. Klima-uređaj ili drugi klimatizacioni entitet koji hladi ovu prostoriju zajedno sa termostatima.",
           "temperature_sensor": "Senzor sobne temperature na osnovu kog Better Thermostat vrši regulaciju. Postavite ga dalje od radijatora.",
           "room_type": "Namena prostorije.\n***Dnevna soba ili kancelarija***: Prostorija u kojoj provodite dan.\n***Spavaća ili dečja soba***: Prostorija u kojoj spavate.\n***Kupatilo***: Prostorija koja mora brzo da se zagreje nakon provetravanja.\n***Kuhinja***: Prostorija koju dodatno zagreva i kuvanje.\n***Hodnik ili ostalo***: Sve ostale prostorije.",
-          "room_size": "Približna površina poda. Određuje model prostorije od kog polazi MPC v2 kalibracija.\n***Mala (ispod 12 m²)***: Prostorija koja se brzo zagreva.\n***Srednja (12–25 m²)***: Prosečna prostorija.\n***Velika (preko 25 m²)***: Prostorija koja se sporo zagreva.\n***Automatsko učenje***: Better Thermostat sam uči kako se prostorija zagreva. Izaberite ovo ako niste sigurni."
+          "room_size": "Približna površina poda. Određuje model prostorije od kog polazi MPC v2 kalibracija.\n***Mala (ispod 12 m²)***: Prostorija koja se brzo zagreva.\n***Srednja (12–25 m²)***: Prosečna prostorija.\n***Velika (preko 25 m²)***: Prostorija koja se sporo zagreva.\n***Ne znam***: Better Thermostat koristi model srednje prostorije i prilagođava se prostoriji tokom rada. Izaberite ovo ako niste sigurni."
         },
         "sections": {
           "sensors": {
@@ -130,9 +130,9 @@
           "homematicip": "Šalje komande ređe kako bi HomematicIP uređaji ostali unutar dozvoljenog radnog ciklusa (duty cycle).",
           "valve_maintenance": "Povremeno otvara i zatvara ventil kako se ne bi zaglavio. Namenjeno termostatskim glavama koje nemaju sopstvenu rutinu održavanja.",
           "calibration": "Način na koji se kalibracija primenjuje na termostatskoj glavi\n***Na osnovu ciljne temperature***: Primenjuje kalibraciju na ciljnu temperaturu.\n***Na osnovu ofseta***: Primenjuje kalibraciju na temperaturni ofset. Dostupno samo kada termostatska glava podržava upis temperaturnog ofseta.\n***Direktno upravljanje ventilom***: Direktno postavlja stepen otvorenosti ventila. Dostupno samo kada termostatska glava podržava upis položaja ventila ili Better Thermostat ima kontrolu ventila za taj model. Režimi kalibracije koji ne izračunavaju otvorenost ventila umesto toga šalju ciljnu temperaturu.",
-          "calibration_mode": "Način na koji se kalibracija izračunava\n***(AI) Vremenski zasnovano (podrazumevano)***: Vremenom uči snagu grejanja vaše prostorije i na osnovu toga izvodi kalibraciju.\n***Samo ofset spoljnog senzora***: Koriguje unutrašnji senzor termostatske glave pomoću vašeg spoljnog senzora temperature, bez dodatnog regulatora.\n***MPC prediktivni (Beta)***: Predviđa temperaturu prostorije i na osnovu nje izračunava otvorenost ventila. Uči toplotno ponašanje vaše prostorije.\n***(AI) MPC v2 (QP + Kalman, eksperimentalno)***: Procenjuje stanje prostorije pomoću Kalmanovog filtera i izračunava otvorenost ventila pomoću prediktivnog regulatora zasnovanog na modelu. Podešavanje veličine prostorije za MPC v2 bira model prostorije: naučen iz same prostorije (Automatski) ili fiksiran prema veličini (Mala, Srednja, Velika).\n***Agresivno***: Dodaje pojačanje kalibraciji dok se prostorija zagreva i preskače kašnjenje tolerancije, pa termostatska glava ranije počinje sa grejanjem. Korisno ako se prostorija sporo zagreva.\n***TPI regulator***: Izračunava radne cikluse grejanja na osnovu temperaturne razlike.\n***PID regulator***: Izračunava otvorenost ventila na osnovu temperaturne greške pomoću proporcionalnog, integralnog i diferencijalnog člana.\n***Bez kalibracije***: Šalje ciljnu temperaturu termostatskoj glavi nepromenjenu i ne primenjuje nikakvu korekciju.",
+          "calibration_mode": "Način na koji se kalibracija izračunava\n***(AI) Vremenski zasnovano (podrazumevano)***: Vremenom uči snagu grejanja vaše prostorije i na osnovu toga izvodi kalibraciju.\n***Samo ofset spoljnog senzora***: Koriguje unutrašnji senzor termostatske glave pomoću vašeg spoljnog senzora temperature, bez dodatnog regulatora.\n***MPC prediktivni (Beta)***: Predviđa temperaturu prostorije i na osnovu nje izračunava otvorenost ventila. Uči toplotno ponašanje vaše prostorije.\n***(AI) MPC v2 (QP + Kalman, eksperimentalno)***: Procenjuje stanje prostorije pomoću Kalmanovog filtera i izračunava otvorenost ventila pomoću prediktivnog regulatora zasnovanog na modelu. Podešavanje veličine prostorije za MPC v2 bira model prostorije: model srednje prostorije (Automatski) ili model izabrane veličine prostorije (Mala, Srednja, Velika).\n***Agresivno***: Dodaje pojačanje kalibraciji dok se prostorija zagreva i preskače kašnjenje tolerancije, pa termostatska glava ranije počinje sa grejanjem. Korisno ako se prostorija sporo zagreva.\n***TPI regulator***: Izračunava radne cikluse grejanja na osnovu temperaturne razlike.\n***PID regulator***: Izračunava otvorenost ventila na osnovu temperaturne greške pomoću proporcionalnog, integralnog i diferencijalnog člana.\n***Bez kalibracije***: Šalje ciljnu temperaturu termostatskoj glavi nepromenjenu i ne primenjuje nikakvu korekciju.",
           "no_off_system_mode": "Sa ovom opcijom, Better Thermostat šalje termostatskoj glavi njenu minimalnu temperaturu umesto komande za isključivanje („off“). Glava postavljena na minimalnu temperaturu smatra se isključenom: kada su sve glave u prostoriji isključene, grejanje prostorije se isključuje, a okretanjem točkića nagore ponovo se uključuje. Računa se i okretanje dok su prozor ili vrata otvoreni; grejanje tada čeka dok se svi prozori i vrata ne zatvore. Termostatska glava koja nema režim „off“ prima minimalnu temperaturu i bez ove opcije. Uključite je za glave čiji režim „off“ ne radi, ili za one bez režima „off“ čiji točkić treba da uključuje i isključuje Better Thermostat.",
-          "mpc_v2_plant_preset": "Koristi se samo u režimu kalibracije MPC v2.\n***Automatski (koristi naučenu stopu gubitka toplote)***: Uči model prostorije. Polazi od onoga što je Better Thermostat već naučio o prostoriji, poput stope gubitka toplote, a za pojedinačnu termostatsku glavu ponovo prilagođava model zabeleženom zagrevanju i hlađenju prostorije čim prikupi dovoljno podataka.\n***Mala prostorija (~10 m², brz odziv)***, ***Srednja prostorija (~20 m², standardno)*** ili ***Velika prostorija (~40 m², spora dinamika)***: Koristi fiksni model za tu veličinu prostorije i ne uči ga iz podataka prostorije.",
+          "mpc_v2_plant_preset": "Koristi se samo u režimu kalibracije MPC v2.\n***Automatski (model srednje prostorije, prilagođava se poremećajima)***: Koristi model srednje prostorije i prilagođava se dobicima i gubicima toplote koje model ne obuhvata, poput sunca ili otvorenih vrata. Ne uči model prostorije iz podataka prostorije.\n***Mala prostorija (~10 m², brz odziv)***, ***Srednja prostorija (~20 m², standardno)*** ili ***Velika prostorija (~40 m², spora dinamika)***: Koristi fiksni model za tu veličinu prostorije i ne uči ga iz podataka prostorije.",
           "keep_sensor_selection": "Za termostatske glave koje mogu da vrše regulaciju na osnovu spoljne temperature (Sonoff TRVZB i TRV-ZBT, Aqara SRTS-A01). Isključeno: Better Thermostat prebacuje termostatsku glavu na spoljnu temperaturu koju sam upisuje, uključujući i nakon resetovanja ili ponovnog uparivanja. Uključeno: senzor koji ste izabrali na termostatskoj glavi ostaje izabran, a sobna temperatura se i dalje upisuje u spoljni ulaz. Termostatska glava koja se vrati na sopstveni senzor tada se neće automatski vratiti na spoljni."
         }
       },
@@ -237,9 +237,9 @@
           "homematicip": "Šalje komande ređe kako bi HomematicIP uređaji ostali unutar dozvoljenog radnog ciklusa (duty cycle).",
           "valve_maintenance": "Povremeno otvara i zatvara ventil kako se ne bi zaglavio. Namenjeno termostatskim glavama koje nemaju sopstvenu rutinu održavanja.",
           "calibration": "Način na koji se kalibracija primenjuje na termostatskoj glavi\n***Na osnovu ciljne temperature***: Primenjuje kalibraciju na ciljnu temperaturu.\n***Na osnovu ofseta***: Primenjuje kalibraciju na temperaturni ofset. Dostupno samo kada termostatska glava podržava upis temperaturnog ofseta.\n***Direktno upravljanje ventilom***: Direktno postavlja stepen otvorenosti ventila. Dostupno samo kada termostatska glava podržava upis položaja ventila ili Better Thermostat ima kontrolu ventila za taj model. Režimi kalibracije koji ne izračunavaju otvorenost ventila umesto toga šalju ciljnu temperaturu.",
-          "calibration_mode": "Način na koji se kalibracija izračunava\n***(AI) Vremenski zasnovano (podrazumevano)***: Vremenom uči snagu grejanja vaše prostorije i na osnovu toga izvodi kalibraciju.\n***Samo ofset spoljnog senzora***: Koriguje unutrašnji senzor termostatske glave pomoću vašeg spoljnog senzora temperature, bez dodatnog regulatora.\n***MPC prediktivni (Beta)***: Predviđa temperaturu prostorije i na osnovu nje izračunava otvorenost ventila. Uči toplotno ponašanje vaše prostorije.\n***(AI) MPC v2 (QP + Kalman, eksperimentalno)***: Procenjuje stanje prostorije pomoću Kalmanovog filtera i izračunava otvorenost ventila pomoću prediktivnog regulatora zasnovanog na modelu. Podešavanje veličine prostorije za MPC v2 bira model prostorije: naučen iz same prostorije (Automatski) ili fiksiran prema veličini (Mala, Srednja, Velika).\n***Agresivno***: Dodaje pojačanje kalibraciji dok se prostorija zagreva i preskače kašnjenje tolerancije, pa termostatska glava ranije počinje sa grejanjem. Korisno ako se prostorija sporo zagreva.\n***TPI regulator***: Izračunava radne cikluse grejanja na osnovu temperaturne razlike.\n***PID regulator***: Izračunava otvorenost ventila na osnovu temperaturne greške pomoću proporcionalnog, integralnog i diferencijalnog člana.\n***Bez kalibracije***: Šalje ciljnu temperaturu termostatskoj glavi nepromenjenu i ne primenjuje nikakvu korekciju.",
+          "calibration_mode": "Način na koji se kalibracija izračunava\n***(AI) Vremenski zasnovano (podrazumevano)***: Vremenom uči snagu grejanja vaše prostorije i na osnovu toga izvodi kalibraciju.\n***Samo ofset spoljnog senzora***: Koriguje unutrašnji senzor termostatske glave pomoću vašeg spoljnog senzora temperature, bez dodatnog regulatora.\n***MPC prediktivni (Beta)***: Predviđa temperaturu prostorije i na osnovu nje izračunava otvorenost ventila. Uči toplotno ponašanje vaše prostorije.\n***(AI) MPC v2 (QP + Kalman, eksperimentalno)***: Procenjuje stanje prostorije pomoću Kalmanovog filtera i izračunava otvorenost ventila pomoću prediktivnog regulatora zasnovanog na modelu. Podešavanje veličine prostorije za MPC v2 bira model prostorije: model srednje prostorije (Automatski) ili model izabrane veličine prostorije (Mala, Srednja, Velika).\n***Agresivno***: Dodaje pojačanje kalibraciji dok se prostorija zagreva i preskače kašnjenje tolerancije, pa termostatska glava ranije počinje sa grejanjem. Korisno ako se prostorija sporo zagreva.\n***TPI regulator***: Izračunava radne cikluse grejanja na osnovu temperaturne razlike.\n***PID regulator***: Izračunava otvorenost ventila na osnovu temperaturne greške pomoću proporcionalnog, integralnog i diferencijalnog člana.\n***Bez kalibracije***: Šalje ciljnu temperaturu termostatskoj glavi nepromenjenu i ne primenjuje nikakvu korekciju.",
           "no_off_system_mode": "Sa ovom opcijom, Better Thermostat šalje termostatskoj glavi njenu minimalnu temperaturu umesto komande za isključivanje („off“). Glava postavljena na minimalnu temperaturu smatra se isključenom: kada su sve glave u prostoriji isključene, grejanje prostorije se isključuje, a okretanjem točkića nagore ponovo se uključuje. Računa se i okretanje dok su prozor ili vrata otvoreni; grejanje tada čeka dok se svi prozori i vrata ne zatvore. Termostatska glava koja nema režim „off“ prima minimalnu temperaturu i bez ove opcije. Uključite je za glave čiji režim „off“ ne radi, ili za one bez režima „off“ čiji točkić treba da uključuje i isključuje Better Thermostat.",
-          "mpc_v2_plant_preset": "Koristi se samo u režimu kalibracije MPC v2.\n***Automatski (koristi naučenu stopu gubitka toplote)***: Uči model prostorije. Polazi od onoga što je Better Thermostat već naučio o prostoriji, poput stope gubitka toplote, a za pojedinačnu termostatsku glavu ponovo prilagođava model zabeleženom zagrevanju i hlađenju prostorije čim prikupi dovoljno podataka.\n***Mala prostorija (~10 m², brz odziv)***, ***Srednja prostorija (~20 m², standardno)*** ili ***Velika prostorija (~40 m², spora dinamika)***: Koristi fiksni model za tu veličinu prostorije i ne uči ga iz podataka prostorije.",
+          "mpc_v2_plant_preset": "Koristi se samo u režimu kalibracije MPC v2.\n***Automatski (model srednje prostorije, prilagođava se poremećajima)***: Koristi model srednje prostorije i prilagođava se dobicima i gubicima toplote koje model ne obuhvata, poput sunca ili otvorenih vrata. Ne uči model prostorije iz podataka prostorije.\n***Mala prostorija (~10 m², brz odziv)***, ***Srednja prostorija (~20 m², standardno)*** ili ***Velika prostorija (~40 m², spora dinamika)***: Koristi fiksni model za tu veličinu prostorije i ne uči ga iz podataka prostorije.",
           "keep_sensor_selection": "Za termostatske glave koje mogu da vrše regulaciju na osnovu spoljne temperature (Sonoff TRVZB i TRV-ZBT, Aqara SRTS-A01). Isključeno: Better Thermostat prebacuje termostatsku glavu na spoljnu temperaturu koju sam upisuje, uključujući i nakon resetovanja ili ponovnog uparivanja. Uključeno: senzor koji ste izabrali na termostatskoj glavi ostaje izabran, a sobna temperatura se i dalje upisuje u spoljni ulaz. Termostatska glava koja se vrati na sopstveni senzor tada se neće automatski vratiti na spoljni."
         }
       }
@@ -315,7 +315,7 @@
       "fields": {
         "apply_pid_defaults": {
           "name": "Primeni podrazumevane PID vrednosti nakon resetovanja",
-          "description": "Ako je omogućeno, popunjava trenutne ciljne opsege podrazumevanim PID pojačanjima (kp/ki/kd). Podrazumevane vrednosti možete izmeniti ispod."
+          "description": "Ako je omogućeno, nakon resetovanja postavlja PID pojačanja (kp/ki/kd) svake termostatske glave na podrazumevane vrednosti. Podrazumevane vrednosti možete izmeniti ispod."
         },
         "defaults_kp": {
           "name": "Podrazumevano kp",
@@ -468,7 +468,7 @@
     },
     "mpc_v2_plant_preset": {
       "options": {
-        "auto": "Automatski (koristi naučenu stopu gubitka toplote)",
+        "auto": "Automatski (model srednje prostorije, prilagođava se poremećajima)",
         "small_room": "Mala prostorija (~10 m², brz odziv)",
         "medium_room": "Srednja prostorija (~20 m², standardno)",
         "large_room": "Velika prostorija (~40 m², spora dinamika)"
@@ -488,7 +488,7 @@
         "small": "Mala (ispod 12 m²)",
         "medium": "Srednja (12–25 m²)",
         "large": "Velika (preko 25 m²)",
-        "auto": "Automatsko učenje"
+        "auto": "Ne znam"
       }
     }
   },
@@ -627,12 +627,6 @@
       },
       "release_trv_no_trv": {
         "name": "Premosti TRV"
-      },
-      "pid_auto_tune": {
-        "name": "{trv_name} PID automatsko podešavanje"
-      },
-      "pid_auto_tune_no_trv": {
-        "name": "PID automatsko podešavanje"
       },
       "child_lock": {
         "name": "{trv_name} Dečja zaštita"
@@ -873,9 +867,6 @@
     "pid_state_not_ready": {
       "message": "{device_name} još uvek nije učitao svoje naučeno stanje. Pokušajte ponovo nakon što se pokrene."
     },
-    "pid_defaults_without_target": {
-      "message": "{device_name} nema ciljnu temperaturu na koju bi primenio podrazumevane PID vrednosti. Ništa nije resetovano."
-    },
     "pid_reset_failed": {
       "message": "Resetovanje PID učenja za {device_name} nije uspelo. Detalji se nalaze u zapisniku (log)."
     },
@@ -886,7 +877,7 @@
       "message": "Uređaji entiteta {device_name} su premošćeni. Isključite „Premosti uređaje“ da biste omogućili da Better Thermostat ponovo upravlja njima."
     },
     "trv_released": {
-      "message": "Sledeće termostatske glave (TRV) entiteta {device_name} su premošćene: {entity}. Isključite njihov prekidač za premošćevanje da biste omogućili da Better Thermostat ponovo upravlja njima."
+      "message": "Sledeće termostatske glave (TRV) entiteta {device_name} su premošćene: {entity}. Isključite njihov prekidač za premošćavanje da biste omogućili da Better Thermostat ponovo upravlja njima."
     }
   }
 }
