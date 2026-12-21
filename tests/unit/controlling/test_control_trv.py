@@ -679,6 +679,55 @@ class TestControlTrvAvailablePath:
             mock_set_temperature.assert_not_awaited()
 
     @pytest.mark.asyncio
+    async def test_a_ramses_restore_the_zone_does_not_take_extends_the_unapplied_run(
+        self,
+    ):
+        """A zone whose mode stays at the OFF threshold has not taken the writes."""
+        entity_id = "climate.trv1"
+        mock_self = _make_mock_self(
+            trv_state=HVACMode.OFF,
+            trv_attrs={
+                "temperature": 22.0,
+                "mode": {"setpoint": 5.0},
+                "config": {"min_temp": 5.0, "max_temp": 35.0},
+            },
+            call_for_heat=True,
+            heat_target_temperature=22.0,
+            real_trvs={
+                entity_id: _default_trv_config(
+                    integration="ramses_cc",
+                    hvac_mode=HVACMode.OFF,
+                    last_hvac_mode=HVACMode.OFF,
+                )
+            },
+        )
+        mock_self.real_trvs[entity_id].unapplied_setpoint_writes = 1
+
+        with (
+            patch(
+                _PATCHES["convert_outbound_states"],
+                return_value={"temperature": 22.0, "system_mode": HVACMode.HEAT},
+            ),
+            patch(
+                _PATCHES["override_set_hvac_mode"], autospec=True, return_value=False
+            ),
+            patch(
+                _PATCHES["override_set_temperature"], autospec=True, return_value=False
+            ),
+            patch(_PATCHES["set_hvac_mode"], autospec=True),
+            patch(_PATCHES["set_temperature"], autospec=True) as mock_set_temperature,
+            patch(
+                f"{_CTRL}.setpoint_on_device_grid",
+                side_effect=lambda _bt, _entity_id, value: value,
+            ),
+            patch("asyncio.sleep", new=AsyncMock()),
+        ):
+            assert await control_trv(mock_self, entity_id) is True
+
+        mock_set_temperature.assert_awaited_once_with(mock_self, entity_id, 22.0)
+        assert mock_self.real_trvs[entity_id].unapplied_setpoint_writes == 2
+
+    @pytest.mark.asyncio
     async def test_available_trv_normal_operation(self):
         """Test normal operation with available TRV."""
         mock_self = _make_mock_self(

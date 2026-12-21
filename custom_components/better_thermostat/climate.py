@@ -1962,8 +1962,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
 
         for trv in self.all_trvs:
             _advanced: TrvAdvanced = trv.get("advanced", {})
-            # Older RAMSES entries may have setpoint-based OFF enabled.
-            # RAMSES has a distinct OFF command; never simulate it with HEAT.
+            # A stored entry can enable setpoint-based OFF for a RAMSES zone.
+            # RAMSES has its own OFF command, so OFF is never simulated with HEAT.
             if trv["integration"] == "ramses_cc":
                 _advanced = _advanced.copy()
                 _advanced[CONF_NO_OFF_SYSTEM_MODE] = False

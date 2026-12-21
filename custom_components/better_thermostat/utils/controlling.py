@@ -36,6 +36,7 @@ from homeassistant.core import (
 from homeassistant.helpers.event import async_call_later
 from homeassistant.util.unit_conversion import TemperatureConverter
 
+from custom_components.better_thermostat.adapters import ramses_cc
 from custom_components.better_thermostat.adapters.base import published_reading
 from custom_components.better_thermostat.adapters.delegate import (
     VALVE_WRITE_PATHS,
@@ -3846,21 +3847,19 @@ async def control_trv(
             if _temperature is not None and (
                 _new_hvac_mode != HVACMode.OFF or _trv_has_no_off
             ):
-                # RAMSES set_hvac_mode(heat) is a no-op. Force a temperature write
-                # when the zone-mode setpoint is still at the OFF threshold,
-                # even if the reported target temperature already matches.
-                # Avoid repeated writes when OFF is caused by system-wide HeatingOff.
-                _ramses_restoring_heat = (
-                    self.real_trvs[entity_id].integration == "ramses_cc"
+                # RAMSES set_hvac_mode(heat) is a no-op. A temperature write is
+                # forced while the zone's mode still holds the OFF threshold,
+                # even if the reported target temperature already matches. A
+                # zone off through the system-wide HeatingOff keeps its own
+                # setpoint in its mode and gets no forced write.
+                _ramses_off_setpoint = (
+                    ramses_cc.zone_mode_off_setpoint(_trv)
+                    if self.real_trvs[entity_id].integration == "ramses_cc"
                     and _reported_hvac_mode == HVACMode.OFF
                     and trv_desired.hvac_mode == HVACMode.HEAT
-                    and isinstance(mode := _trv.attributes.get("mode"), dict)
-                    and isinstance(config := _trv.attributes.get("config"), dict)
-                    and isinstance(setpoint := mode.get("setpoint"), (int, float))
-                    and not isinstance(setpoint, bool)
-                    and isinstance(min_temp := config.get("min_temp"), (int, float))
-                    and setpoint <= min_temp
+                    else None
                 )
+                _ramses_restoring_heat = _ramses_off_setpoint is not None
 
                 # Tolerance-based comparison: the outbound value lies on the
                 # device step grid, the read-back values on the 0.01 grid, so
@@ -3886,8 +3885,16 @@ async def control_trv(
                     if _released_during_cycle(self, entity_id):
                         return True
                     trv = self.real_trvs[entity_id]
+                    # A zone whose mode holds the OFF threshold has not taken
+                    # the writes, whatever its target temperature reports.
                     _follow_unapplied_setpoint(
-                        self, entity_id, _trv, _temperature, _current_set_temperatures
+                        self,
+                        entity_id,
+                        _trv,
+                        _temperature,
+                        {_ramses_off_setpoint}
+                        if _ramses_off_setpoint is not None
+                        else _current_set_temperatures,
                     )
                     # Everything but a safety-relevant write waits for the
                     # next slot and converges via the scheduled retry.
@@ -4314,6 +4321,13 @@ async def check_target_temperature(
 
     def _holds_awaited(state: State | None) -> bool:
         if state is None:
+            return False
+        # A RAMSES zone whose mode holds the OFF threshold has not taken a
+        # heating setpoint, whatever its target temperature reports.
+        if (
+            trv.integration == "ramses_cc"
+            and ramses_cc.zone_mode_off_setpoint(state) is not None
+        ):
             return False
         return matches_any_setpoint(
             as_published_setpoint(_expected_setpoint(), state, _unit),

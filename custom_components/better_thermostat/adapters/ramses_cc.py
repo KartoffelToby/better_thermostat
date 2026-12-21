@@ -7,7 +7,7 @@ import logging
 import math
 from typing import NamedTuple
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 
@@ -49,6 +49,30 @@ class ZoneBounds(NamedTuple):
     off_heat: float
     min_heat: float
     max_heat: float
+
+
+def zone_mode_off_setpoint(state: State) -> float | None:
+    """Return the setpoint a zone's mode holds at its OFF threshold, or None.
+
+    RAMSES RF reports a zone off while the setpoint of its mode is at or below
+    ``config.min_temp``. The target temperature can already show a newer
+    setpoint while the mode still holds the old one, so only the mode tells
+    whether a write has taken the zone out of OFF.
+    """
+    mode = state.attributes.get("mode")
+    config = state.attributes.get("config")
+    if not isinstance(mode, Mapping) or not isinstance(config, Mapping):
+        return None
+    setpoint = mode.get("setpoint")
+    min_temp = config.get("min_temp")
+    if (
+        isinstance(setpoint, bool)
+        or not isinstance(setpoint, (int, float))
+        or isinstance(min_temp, bool)
+        or not isinstance(min_temp, (int, float))
+    ):
+        return None
+    return float(setpoint) if setpoint <= min_temp else None
 
 
 def resolve_zone_bounds(hass: HomeAssistant, entity_id: str) -> ZoneBounds:
