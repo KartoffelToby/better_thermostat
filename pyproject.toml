@@ -9,18 +9,18 @@ dependencies = ["homeassistant>=2026.11.0"]
 dev = [
     "numpy>=2",  # the integration requirement in manifest.json, for the MPC v2 code
     "pytest-timeout>=2.4",  # serves the timeout setting under [tool.pytest.ini_options]
-    "daqp>=0.11.2",  # speeds up the MPC v2 QP; a NumPy solver runs without it
+    "daqp>=0.12.1",  # speeds up the MPC v2 QP; a NumPy solver runs without it
     "pytest>=9.2",
     "pytest-asyncio>=1.5.0",
     "pytest-cov>=7.1.0",  # the per-module coverage floors in CI depend on it
     "pytest-xdist>=3.8.0",  # CI spreads the suite over the runner's cores with -n auto
-    "pytest-homeassistant>=2026.12.0",
+    "pytest-homeassistant>=2026.12.3",
     "pre-commit>=4.7.0",
-    "pyrefly>=1.5.2",
-    "ruff>=0.17.6",
+    "pyrefly>=1.5.3",
+    "ruff>=0.17.8",
     "yamllint>=1.38.0",
-    "hypothesis>=6.170.27",
-    "types-pyyaml>=6.0.12.20261122",  # lets pyrefly check the YAML-reading tests
+    "hypothesis>=6.177.1",
+    "types-pyyaml>=6.0.12.20261220",  # lets pyrefly check the YAML-reading tests
 ]
 
 [tool.uv]
