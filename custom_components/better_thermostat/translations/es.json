@@ -806,7 +806,7 @@
         }
       },
       "trv_status": {
-        "name": "Estado de las TRV",
+        "name": "Estado de los TRV",
         "state": {
           "offline": "Sin conexión",
           "write_failing": "Fallos de escritura",
@@ -814,7 +814,7 @@
           "valve_refused": "Posición de válvula rechazada",
           "offset_at_limit": "Desfase en el límite",
           "initializing": "Inicializando",
-          "released": "Liberada",
+          "released": "Liberado",
           "ok": "OK"
         },
         "state_attributes": {
