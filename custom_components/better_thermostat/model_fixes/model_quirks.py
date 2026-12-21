@@ -28,6 +28,7 @@ from custom_components.better_thermostat.model_fixes.types import (
     RegistryHost,
     SetpointOffsetQuirk,
     UnknownStateQuirk,
+    ValveOnlyQuirk,
     ValveQuirk,
     ValveReading,
     ValveReadingsQuirk,
@@ -233,6 +234,37 @@ def quirk_writes_valve(model_quirks: object) -> bool:
         True when the module carries ``override_set_valve``.
     """
     return isinstance(model_quirks, ValveQuirk)
+
+
+def quirk_requires_valve_only(model_quirks: object) -> bool:
+    """Answer whether a model takes nothing but valve positions while valve driven.
+
+    Parameters
+    ----------
+    model_quirks : object
+        Quirk module loaded for a TRV.
+
+    Returns
+    -------
+    bool
+        True when a thermostat command ends the model's valve control.
+    """
+    return isinstance(model_quirks, ValveOnlyQuirk)
+
+
+async def engage_valve_control(self: ModelFixHost, entity_id: str) -> None:
+    """Make a valve-only model follow the valve positions written to it."""
+    quirks = _quirks(self, entity_id)
+    if isinstance(quirks, ValveOnlyQuirk):
+        await quirks.engage_valve_control(self, entity_id)
+
+
+def valve_control_released(self: ModelFixHost, entity_id: str) -> bool:
+    """Whether a valve-only model reports that it ignores valve positions."""
+    quirks = _quirks(self, entity_id)
+    return isinstance(quirks, ValveOnlyQuirk) and quirks.valve_control_released(
+        self, entity_id
+    )
 
 
 def quirk_ignores_calibration_offset(

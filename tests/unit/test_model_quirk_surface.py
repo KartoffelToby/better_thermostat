@@ -65,6 +65,8 @@ OPTIONAL = (
     "local_calibration_inverted",
     "calibration_offset_ignored",
     "valve_readings",
+    "engage_valve_control",
+    "valve_control_released",
 )
 SURFACE = REQUIRED + OPTIONAL
 
@@ -83,6 +85,8 @@ CALL_CONTRACT = {
     "local_calibration_inverted": ((), bool),
     "calibration_offset_ignored": ((), bool),
     "valve_readings": ((50,), Sequence),
+    "engage_valve_control": ((), type(None)),
+    "valve_control_released": ((), bool),
 }
 
 

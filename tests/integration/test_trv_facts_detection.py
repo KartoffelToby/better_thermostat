@@ -42,6 +42,7 @@ from .device_profiles import (
     RANGE_ONLY_HEAT_TRV,
     SHELLY_BLU_THERMOSTAT_TRV,
     SHELLY_BLU_VALVE_TRV,
+    SHELLY_BLU_Z2M_TRV,
     TADO_OFFSET_TRV,
     TRV_ID,
     TUYA_OFFSET_TRV,
@@ -81,6 +82,9 @@ EXPECTED_FACTS: dict[DeviceProfile, TrvFacts] = {
     BOSCH_BTH_RA_VALVE_TRV: VALVE,
     ZHA_VALVE_QUIRK_TRV: OFFSET_AND_VALVE,
     SHELLY_BLU_VALVE_TRV: TrvFacts(valve_write=True, valve_only=True),
+    SHELLY_BLU_Z2M_TRV: TrvFacts(
+        offset_write=True, valve_write=True, valve_only=True, offers_off_mode=True
+    ),
     SHELLY_BLU_THERMOSTAT_TRV: TrvFacts(),
 }
 

@@ -56,6 +56,7 @@ from .model_fixes.model_quirks import (
     get_model_quirks_name,
     load_model_quirks,
     quirk_ignores_calibration_offset,
+    quirk_requires_valve_only,
     quirk_writes_valve,
 )
 from .model_fixes.ZWA021 import (
@@ -659,6 +660,41 @@ async def _quirk_valve_support(
         _LOGGER.debug("model quirk probe failed", exc_info=True)
         return False
     return quirk_writes_valve(quirks)
+
+
+async def _quirk_is_valve_only(
+    flow: ConfigFlow | OptionsFlowHandler,
+    entity_id: str,
+    configured_model: str | None = None,
+) -> bool:
+    """Answer whether this TRV's model takes only valve positions while valve driven.
+
+    Parameters
+    ----------
+    flow : ConfigFlow | OptionsFlowHandler
+        The flow the probe runs in, supplying Home Assistant access and the
+        instance name the model lookup logs against.
+    entity_id : str
+        Entity ID of the TRV to probe.
+    configured_model : str | None
+        Model stored for the TRV, which the lookup falls back to when the
+        device registry has none, as it does for the running thermostat.
+
+    Returns
+    -------
+    bool
+        True when the model's quirk says so, False when it does not and
+        when the model cannot be read.
+    """
+    try:
+        model = await get_device_model(
+            flow, entity_id, configured_model=configured_model
+        )
+        quirks = await load_model_quirks(flow, model, entity_id)
+    except RuntimeError, ValueError, TypeError, AttributeError, ImportError:
+        _LOGGER.debug("model quirk probe failed", exc_info=True)
+        return False
+    return quirk_requires_valve_only(quirks)
 
 
 async def _quirk_ignores_offset(
@@ -1545,20 +1581,24 @@ async def _detected_channels_and_facts(
     the advanced step reads it.
     """
     stored_model = trv.stored.get("model")
+    configured_model = stored_model if isinstance(stored_model, str) else None
     adapter, channels = await _load_adapter_info(
         flow,
         trv.integration,
         trv.entity_id,
         existing_adapter=trv.adapter,
-        configured_model=stored_model if isinstance(stored_model, str) else None,
+        configured_model=configured_model,
     )
     facts = TrvFacts(
         offset_write=channels.offset_write,
         valve_write=channels.valve_write,
         valve_only=(
             adapter is not None
-            and adapter.CAPABILITIES.valve_only
             and channels.valve_write
+            and (
+                adapter.CAPABILITIES.valve_only
+                or await _quirk_is_valve_only(flow, trv.entity_id, configured_model)
+            )
         ),
         bound_sensor=regulates_on_bound_sensor(flow.hass, trv.entity_id) is True,
         external_offset=(

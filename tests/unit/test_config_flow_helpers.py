@@ -30,6 +30,7 @@ from custom_components.better_thermostat.config_flow import (
     _normalize_user_submission,
     _offset_selects_external_temperature,
     _prepare_advanced_context,
+    _quirk_is_valve_only,
     _quirk_valve_support,
     _seconds_to_duration_dict,
     _stored_thermostats,
@@ -147,6 +148,12 @@ async def test_a_model_that_cannot_be_read_does_not_claim_valve_support():
         f"{_MODULE}.get_device_model", AsyncMock(side_effect=RuntimeError("no model"))
     ):
         assert await _quirk_valve_support(ConfigFlow(), "climate.trv") is False
+
+
+async def test_a_model_that_cannot_be_read_is_not_valve_only():
+    """A failing model lookup leaves the form with the adapter's own answer."""
+    with patch(f"{_MODULE}.get_device_model", AsyncMock(side_effect=RuntimeError)):
+        assert await _quirk_is_valve_only(ConfigFlow(), "climate.trv") is False
 
 
 async def test_a_thermostat_without_an_integration_reports_no_channels():

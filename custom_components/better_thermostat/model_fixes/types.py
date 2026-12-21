@@ -82,6 +82,10 @@ class QuirkScratchpad(TypedDict, total=False):
     """Whether the missing Shelly BLU TRV external temperature number has
     been reported in the log."""
 
+    _shelly_blu_manual_mode_missing_logged: bool
+    """Whether the missing Shelly BLU TRV manual mode switch has been
+    reported in the log."""
+
     _liljebagge_heating: bool
     """Whether the IKEA LILJEBAGGE was last given its heating setpoint."""
 
@@ -513,6 +517,24 @@ class ValveQuirk(Protocol):
         self, host: ModelFixHost, entity_id: str, percent: int, /
     ) -> bool:
         """Write the valve opening; True when the quirk took it."""
+        ...
+
+
+@runtime_checkable
+class ValveOnlyQuirk(Protocol):
+    """A quirk of a device that leaves valve control on a thermostat command.
+
+    Under direct valve control such a device takes valve positions only:
+    a mode, setpoint or offset written to it would hand the valve back to
+    its own controller.
+    """
+
+    async def engage_valve_control(self, host: ModelFixHost, entity_id: str, /) -> None:
+        """Make the device follow the valve positions written to it."""
+        ...
+
+    def valve_control_released(self, host: ModelFixHost, entity_id: str, /) -> bool:
+        """Whether the device reports that it ignores valve positions."""
         ...
 
 

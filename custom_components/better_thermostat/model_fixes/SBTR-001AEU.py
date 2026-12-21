@@ -25,6 +25,15 @@ thermostat is switched off and reads no room temperature, so nothing is
 written either. A TRV that would take the value but has no enabled number
 for it is reported once in the log.
 
+Paired directly to Zigbee2MQTT, the TRV publishes a writable valve position
+at all times and a ``manual_mode`` switch beside it. It follows the position
+only while that switch is on, and a mode written to it switches it off. Under
+direct valve control Better Thermostat therefore writes no mode, setpoint or
+offset, turns the switch on ahead of a valve write that finds it off, and
+writes the valve again once the switch reports off. The Shelly integration
+has no such switch: its valve number exists only while the TRV's own
+thermostat is disabled.
+
 Everything else stays as the default quirks have it.
 """
 
@@ -36,7 +45,13 @@ import math
 from time import monotonic
 from typing import Final
 
-from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT, UnitOfTemperature
+from homeassistant.const import (
+    ATTR_UNIT_OF_MEASUREMENT,
+    STATE_OFF,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+    UnitOfTemperature,
+)
 from homeassistant.core import State
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
@@ -59,6 +74,7 @@ from custom_components.better_thermostat.model_fixes.types import (
     ModelQuirks,
     QuirkScratchpad,
     UnknownStateQuirk,
+    ValveOnlyQuirk,
 )
 from custom_components.better_thermostat.utils.const import (
     CalibrationMode,
@@ -75,12 +91,19 @@ from custom_components.better_thermostat.utils.helpers import (
 _LOGGER = logging.getLogger(__name__)
 
 __all__ = [
+    "engage_valve_control",
     "fix_local_calibration",
     "fix_target_temperature_calibration",
     "maybe_set_external_temperature",
     "override_set_hvac_mode",
     "override_set_temperature",
+    "valve_control_released",
 ]
+
+# Zigbee2MQTT property of the switch that makes the TRV follow its valve
+# position. Its discovery sets no translation key, so the fragment finds it.
+_TK_MANUAL_MODE: Final = frozenset({"manual_mode"})
+_MANUAL_MODE_FRAGMENT: Final = "manual_mode"
 
 # Translation key the Shelly integration registers the number under, and the
 # fragment its unique id ``<address>-blutrv:<id>-external_temperature`` ends in.
@@ -192,6 +215,67 @@ def _report_missing_number(
         "reading on",
         self.device_name,
         entity_id,
+    )
+
+
+def _manual_mode_switch(self: ModelFixHost, entity_id: str) -> str | None:
+    """Return the TRV's enabled manual mode switch, or None when it has none."""
+    entity_registry = er.async_get(self.hass)
+    reg_entity = entity_registry.async_get(entity_id)
+    if reg_entity is None:
+        return None
+    return find_keyed_device_entity(
+        entity_registry,
+        reg_entity.device_id,
+        "switch",
+        _TK_MANUAL_MODE,
+        _MANUAL_MODE_FRAGMENT,
+    )
+
+
+def valve_control_released(self: ModelFixHost, entity_id: str) -> bool:
+    """Whether the TRV's manual mode switch reports off."""
+    switch = _manual_mode_switch(self, entity_id)
+    state = self.hass.states.get(switch) if switch is not None else None
+    return state is not None and state.state == STATE_OFF
+
+
+async def engage_valve_control(self: ModelFixHost, entity_id: str) -> None:
+    """Turn the TRV's manual mode on unless it already is.
+
+    A switch that is unavailable is left alone, since Home Assistant drops
+    the call. A TRV without an enabled switch is reported once in the log;
+    its valve is written all the same, which is all a TRV whose manual mode
+    was switched on elsewhere needs.
+
+    Parameters
+    ----------
+    self : ModelFixHost
+        The Better Thermostat instance, supplying ``hass``, the TRV registry
+        and the context the service call is made under.
+    entity_id : str
+        The TRV about to be written a valve position.
+    """
+    scratchpad = self.real_trvs[entity_id].extra
+    switch = _manual_mode_switch(self, entity_id)
+    if switch is None:
+        if not scratchpad.get("_shelly_blu_manual_mode_missing_logged"):
+            scratchpad["_shelly_blu_manual_mode_missing_logged"] = True
+            _LOGGER.warning(
+                "better_thermostat %s: Shelly BLU TRV %s has no enabled manual "
+                "mode switch, so Better Thermostat cannot tell whether it "
+                "follows the valve position. Enable the switch in Home "
+                "Assistant",
+                self.device_name,
+                entity_id,
+            )
+        return
+    scratchpad.pop("_shelly_blu_manual_mode_missing_logged", None)
+    state = self.hass.states.get(switch)
+    if state is None or state.state in (STATE_ON, STATE_UNAVAILABLE):
+        return
+    await self.hass.services.async_call(
+        "switch", "turn_on", {"entity_id": switch}, blocking=True, context=self.context
     )
 
 
@@ -369,6 +453,8 @@ class _Surface:
     VALVE_MAINTENANCE_INTERVAL_HOURS = VALVE_MAINTENANCE_INTERVAL_HOURS
     initial_tweak = staticmethod(initial_tweak)
     trv_state_unknown_as_available = staticmethod(trv_state_unknown_as_available)
+    engage_valve_control = staticmethod(engage_valve_control)
+    valve_control_released = staticmethod(valve_control_released)
 
 
 _MODEL_QUIRKS: ModelQuirks = _Surface()
@@ -376,3 +462,4 @@ _EXTERNAL_TEMPERATURE_QUIRK: ExternalTemperatureQuirk = _Surface()
 _INITIAL_TWEAK_QUIRK: InitialTweakQuirk = _Surface()
 _MAINTENANCE_INTERVAL_QUIRK: MaintenanceIntervalQuirk = _Surface()
 _UNKNOWN_STATE_QUIRK: UnknownStateQuirk = _Surface()
+_VALVE_ONLY_QUIRK: ValveOnlyQuirk = _Surface()

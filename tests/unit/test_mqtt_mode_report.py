@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, patch
 from homeassistant.components.climate.const import HVACMode
 
 from custom_components.better_thermostat.adapters import mqtt
-from tests.factories import ThermostatStandIn
+from tests.factories import ThermostatStandIn, trv_record
 
 ENTITY = "climate.z2m_trv"
 
@@ -14,6 +14,7 @@ ENTITY = "climate.z2m_trv"
 def _host(hass) -> ThermostatStandIn:
     host = ThermostatStandIn()
     host.hass = hass
+    host.real_trvs = {ENTITY: trv_record(entity_id=ENTITY)}
     return host
 
 

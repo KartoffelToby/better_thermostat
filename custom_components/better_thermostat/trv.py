@@ -22,6 +22,7 @@ from homeassistant.core import Context, State
 from custom_components.better_thermostat.core.calibrator import CalibratorHealth
 from custom_components.better_thermostat.core.offset_limit import OffsetAtLimit
 from custom_components.better_thermostat.model_fixes.model_quirks import (
+    quirk_requires_valve_only,
     quirk_writes_valve,
 )
 from custom_components.better_thermostat.model_fixes.types import (
@@ -905,12 +906,13 @@ class Trv:
 
         A temporarily unavailable valve keeps its identity and this policy;
         an outage must not switch the device back to thermostat commands.
-        Adapters decide which devices' valve entities they adopt.
+        Adapters decide which devices' valve entities they adopt. The policy
+        comes from the adapter, or from the quirk of the model.
         """
         declared = self.adapter.CAPABILITIES if self.adapter is not None else None
         return bool(
             declared is not None
-            and declared.valve_only
+            and (declared.valve_only or quirk_requires_valve_only(self.model_quirks))
             and self.valve_position_entity
             and self.valve_position_writable
             and configured_calibration_output(self.advanced)
