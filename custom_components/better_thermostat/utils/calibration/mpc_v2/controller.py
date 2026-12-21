@@ -477,13 +477,27 @@ class MpcV2Controller:
         """Return whether the next cycle follows a skipped one."""
         return self._paused
 
-    def mark_paused(self) -> None:
+    def mark_paused(self, t_s: float | None = None) -> None:
         """Note that the controller skipped a cycle (window open, heating off).
 
         The next cycle's interval then spans the pause, in which the room
         followed an input the controller did not command; the observer tracks
         the room across it but learns no disturbance from it.
+
+        The valve is closed while the controller is paused. The first skipped
+        cycle at ``t_s`` records that closed valve as the command in force
+        from then on, so the observer, which reads the input at the radiator
+        from the commands sent, sees the radiator cool down across the pause.
         """
+        if (
+            t_s is not None
+            and not self._paused
+            and self._u_times
+            and t_s > self._u_times[-1]
+            and self._u_history[-1] != 0.0
+        ):
+            self._u_history.append(0.0)
+            self._u_times.append(t_s)
         self._paused = True
 
     def _report_band_for(
