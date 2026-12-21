@@ -18,6 +18,10 @@ from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import Context
 import pytest
 
+from custom_components.better_thermostat.utils.controlling import (
+    WRITE_CONFIRM_SETTLE_SECONDS,
+)
+
 from .conftest import (
     BT_ENTITY,
     WINDOW_ID,
@@ -34,6 +38,9 @@ from .device_profiles import GENERIC_HEAT_TRV, GroupScenario
 
 ROOM_TARGET = 19.0
 WINDOW_SETPOINT = 4.0
+CONFIRM_SETTLE = (
+    "custom_components.better_thermostat.utils.controlling.WRITE_CONFIRM_SETTLE_SECONDS"
+)
 
 EAST_AND_WEST = GroupScenario(
     name="two_heads_without_off",
@@ -61,8 +68,12 @@ def _no_write_budget():
         yield
 
 
-def _report(head, setpoint: float | None = None) -> None:
+def _report(
+    head, setpoint: float | None = None, *, current_temperature: float | None = None
+) -> None:
     """Publish the head's state under a context of its own, as a device does."""
+    if current_temperature is not None:
+        head._attr_native_current_temperature = current_temperature
     if setpoint is not None:
         head._attr_native_target_temperature = setpoint
     head.async_set_context(Context())
@@ -137,9 +148,11 @@ async def test_a_head_still_at_the_window_setpoint_keeps_the_room_target(hass):
     west.async_set_temperature = _sleeps_through_the_write
     hass.states.async_set(WINDOW_ID, "off")
     assert await wait_for(hass, lambda: east.native_target_temperature == ROOM_TARGET)
-    _report(west)
-    _report(east)
-    _report(west)
+    # Only a report that changes something reaches the room, so each carries a
+    # new reading beside the setpoint the head holds.
+    _report(west, current_temperature=18.6)
+    _report(east, current_temperature=18.7)
+    _report(west, current_temperature=18.8)
     await hass.async_block_till_done()
     west.async_set_temperature = take_setpoint
     await _keeps_its_target(hass, bt, heads)
@@ -152,18 +165,28 @@ async def test_a_head_still_at_the_window_setpoint_keeps_the_room_target(hass):
 async def test_a_head_repeating_the_window_setpoint_keeps_the_room_target(
     hass, confirmed, repeating
 ):
-    """Both heads take the restored target, then report 4 °C once more."""
+    """Heads that took the restored target report 4 °C once more.
+
+    The settle window is stretched for the unconfirmed case, so the write is
+    still waiting for its confirmation when the report arrives.
+    """
     bt, heads = await _two_heads_with_the_window_open(hass)
-    hass.states.async_set(WINDOW_ID, "off")
-    assert await wait_for(
-        hass,
-        lambda: all(head.native_target_temperature == ROOM_TARGET for head in heads),
-    )
-    if confirmed:
-        assert await writes_confirmed(hass, bt)
-    for index in repeating:
-        _report(heads[index], WINDOW_SETPOINT)
-    await _keeps_its_target(hass, bt, heads)
+    settle_seconds = WRITE_CONFIRM_SETTLE_SECONDS if confirmed else 1000.0
+    with patch(CONFIRM_SETTLE, settle_seconds):
+        hass.states.async_set(WINDOW_ID, "off")
+        assert await wait_for(
+            hass,
+            lambda: all(
+                head.native_target_temperature == ROOM_TARGET for head in heads
+            ),
+        )
+        if confirmed:
+            assert await writes_confirmed(hass, bt)
+        for index in repeating:
+            trv = bt.real_trvs[heads[index].entity_id]
+            assert trv.target_temperature_received is confirmed
+            _report(heads[index], WINDOW_SETPOINT)
+        await _keeps_its_target(hass, bt, heads)
 
 
 async def test_a_head_switched_off_for_the_window_repeating_its_setpoint(hass):
