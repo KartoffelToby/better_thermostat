@@ -63,6 +63,17 @@ class _Attribution:
     origin: Context | None
     entity_id: str | None
 
+    @property
+    def user_id(self) -> str | None:
+        """Return the user behind the change.
+
+        A move that is the thermostat's own names no user, though the report
+        behind a narrowed range may carry a user's call.
+        """
+        if self.origin is None or self.actor is ChangeActor.BETTER_THERMOSTAT:
+            return None
+        return self.origin.user_id
+
 
 class ChangeLog:
     """The latest attributed changes and the settings they left in place."""
@@ -139,13 +150,7 @@ class ChangeLog:
             cool_before=cool_before,
             cool_after=cool,
             entity_id=why.entity_id,
-            # A move that is the thermostat's own names no user, though the
-            # report behind a narrowed range may carry a user's call.
-            user_id=(
-                origin.user_id
-                if origin is not None and why.actor is not ChangeActor.BETTER_THERMOSTAT
-                else None
-            ),
+            user_id=why.user_id,
             context_id=origin.id if origin is not None else None,
         )
         self.history.append(self.latest)
@@ -180,7 +185,7 @@ class ChangeLog:
             preset_before=preset_before,
             preset_after=preset,
             entity_id=why.entity_id,
-            user_id=origin.user_id if origin is not None else None,
+            user_id=why.user_id,
             context_id=origin.id if origin is not None else None,
         )
         self.mode_history.append(self.latest_mode)
