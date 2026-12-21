@@ -3130,10 +3130,14 @@ async def control_cooler(
             )
             _shared_trv.last_hvac_mode = HVACMode.COOL
             _shared_trv.withdrawn_hvac_mode = _withdrawn_by_send
+            _shared_trv.announce_command_moved()
 
         if current_hvac_mode == HVACMode.COOL:
+            # A mode watchdog of the heating channel waits on a state change
+            # or a newer command; the device already cooling sends neither.
             _shared_trv.last_hvac_mode = HVACMode.COOL
             _shared_trv.withdrawn_hvac_mode = None
+            _shared_trv.announce_command_moved()
         _mode_written = await _write_cooler_mode(
             self,
             last_sent,

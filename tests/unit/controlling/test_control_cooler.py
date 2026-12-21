@@ -3074,6 +3074,33 @@ class TestControlCoolerOnADualRoleEntity:
         assert shared_trv.withdrawn_hvac_mode is None
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "device_mode", [HVACMode.COOL, HVACMode.OFF], ids=["cooling", "off"]
+    )
+    async def test_taking_the_mode_over_wakes_a_waiting_mode_watchdog(
+        self, device_mode
+    ):
+        """A watchdog waiting on the heating channel's mode reads the new one.
+
+        A device already cooling sends no state change, so without the
+        notice the watchdog would sleep to its deadline and warn about a
+        mode the device holds.
+        """
+        mock_self, _, _ = self._make_shared_setup(
+            cooler_state=device_mode, cooler_temperature_attr=24.0
+        )
+        shared_trv = mock_self.real_trvs[self.SHARED_ID]
+        shared_trv.last_hvac_mode = HVACMode.HEAT
+        seen: list[HVACMode | None] = []
+        shared_trv.subscribe_command_moved(
+            lambda: seen.append(shared_trv.last_hvac_mode)
+        )
+
+        await control_cooler(mock_self, self._cooling_snapshot())
+
+        assert HVACMode.COOL in seen
+
+    @pytest.mark.asyncio
     async def test_a_shared_entity_held_by_an_open_contact_writes_nothing_either(self):
         """An airing decides OFF, so the heating channel keeps the device.
 
