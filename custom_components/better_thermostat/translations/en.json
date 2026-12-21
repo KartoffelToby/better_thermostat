@@ -27,7 +27,7 @@
           "cooler": "Optional. An air conditioner or another climate entity that cools this room alongside the thermostats.",
           "temperature_sensor": "The room temperature sensor Better Thermostat controls by. Place it away from the radiator.",
           "room_type": "What the room is used for.\n***Living room or office***: A room you spend the day in.\n***Bedroom or nursery***: A room you sleep in.\n***Bathroom***: A room that must warm up quickly after airing.\n***Kitchen***: A room that cooking also heats.\n***Hallway or other***: Every other room.",
-          "room_size": "The approximate floor area. It sets the room model the MPC v2 calibration starts with.\n***Small (under 12 m²)***: A room that heats up quickly.\n***Medium (12–25 m²)***: An average room.\n***Large (over 25 m²)***: A room that heats up slowly.\n***Learn automatically***: Better Thermostat learns how the room heats up. Choose this when unsure."
+          "room_size": "The approximate floor area. It sets the room model the MPC v2 calibration starts with.\n***Small (under 12 m²)***: A room that heats up quickly.\n***Medium (12–25 m²)***: An average room.\n***Large (over 25 m²)***: A room that heats up slowly.\n***Not sure***: Better Thermostat uses the room model of a medium room and adapts to the room as it runs. Choose this when unsure."
         },
         "sections": {
           "sensors": {
@@ -130,9 +130,9 @@
           "homematicip": "Sends commands less often so HomematicIP devices stay within their duty cycle.",
           "valve_maintenance": "Opens and closes the valve now and then so it does not get stuck. For TRVs without a maintenance routine of their own.",
           "calibration": "How the calibration is applied on the TRV\n***Target Temperature Based***: Apply the calibration to the target temperature.\n***Offset Based***: Apply the calibration to the temperature offset. Only offered when the TRV has a writable temperature offset.\n***Direct Valve Based***: Set the valve opening directly. Only offered when the TRV has a writable valve position or Better Thermostat has a valve control for its model. Calibration modes that produce no valve opening send a target temperature instead.",
-          "calibration_mode": "How the calibration is calculated\n***(AI) Time Based (Default)***: Learns the heating power of your room over time and derives the calibration from it.\n***External Sensor Offset Only***: Corrects the TRV's internal sensor with your external temperature sensor. No controller runs on top.\n***MPC Predictive (Beta)***: Predicts the room temperature and calculates a valve opening from it. Learns your room's thermal behaviour.\n***(AI) MPC v2 (QP + Kalman, experimental)***: Estimates the room state with a Kalman filter and calculates a valve opening with a model predictive controller. The MPC v2 room size setting picks the room model: learned from the room (Auto) or fixed for a room size (Small, Medium, Large).\n***Aggressive***: Adds a boost to the calibration while the room is heating and skips the tolerance delay, so the TRV starts heating sooner. Useful if your room heats slowly.\n***TPI Controller***: Calculates heating duty cycles from the temperature difference.\n***PID Controller***: Calculates a valve opening from the temperature error with a proportional, integral and derivative term.\n***No Calibration***: Sends the target temperature to the TRV unchanged and applies no correction.",
+          "calibration_mode": "How the calibration is calculated\n***(AI) Time Based (Default)***: Learns the heating power of your room over time and derives the calibration from it.\n***External Sensor Offset Only***: Corrects the TRV's internal sensor with your external temperature sensor. No controller runs on top.\n***MPC Predictive (Beta)***: Predicts the room temperature and calculates a valve opening from it. Learns your room's thermal behaviour.\n***(AI) MPC v2 (QP + Kalman, experimental)***: Estimates the room state with a Kalman filter and calculates a valve opening with a model predictive controller. The MPC v2 room size setting picks the room model: that of a medium room (Auto) or that of a chosen room size (Small, Medium, Large).\n***Aggressive***: Adds a boost to the calibration while the room is heating and skips the tolerance delay, so the TRV starts heating sooner. Useful if your room heats slowly.\n***TPI Controller***: Calculates heating duty cycles from the temperature difference.\n***PID Controller***: Calculates a valve opening from the temperature error with a proportional, integral and derivative term.\n***No Calibration***: Sends the target temperature to the TRV unchanged and applies no correction.",
           "no_off_system_mode": "With this option, Better Thermostat sends the TRV its minimum temperature in place of 'off'. A TRV turned to its minimum temperature counts as switched off: once every TRV of the room is off, the room switches off, and turning a knob up switches it back on. A turn while a window or door is open counts too; the heating then waits until every window and door is closed. A TRV that offers no 'off' mode receives its minimum temperature without this option. Enable it for a TRV whose 'off' mode does not work, or for a TRV without an 'off' mode whose knob should switch Better Thermostat on and off.",
-          "mpc_v2_plant_preset": "Only used by the MPC v2 calibration mode.\n***Auto***: Learns the room model. It starts from what Better Thermostat has learned about the room, such as its heat-loss rate, and for a single TRV refits it to the room's recorded heating and cooling once enough data is available.\n***Small, Medium or Large room***: Uses a fixed room model for that room size and does not learn it from the room's data.",
+          "mpc_v2_plant_preset": "Only used by the MPC v2 calibration mode.\n***Auto***: Uses the room model of a medium room and adapts to heat gains and losses the model does not cover, such as sun or an open door. It does not learn the room model from the room's data.\n***Small, Medium or Large room***: Uses a fixed room model for that room size and does not learn it from the room's data.",
           "keep_sensor_selection": "For TRVs that can regulate on an external temperature (Sonoff TRVZB and TRV-ZBT, Aqara SRTS-A01). Off: Better Thermostat switches the TRV to the external temperature it writes, also after a reset or re-pairing. On: the sensor you selected on the TRV stays selected, and the room temperature is still written to the external input. A TRV that falls back to its own sensor is then not switched back."
         }
       },
@@ -237,9 +237,9 @@
           "homematicip": "Sends commands less often so HomematicIP devices stay within their duty cycle.",
           "valve_maintenance": "Opens and closes the valve now and then so it does not get stuck. For TRVs without a maintenance routine of their own.",
           "calibration": "How the calibration is applied on the TRV\n***Target Temperature Based***: Apply the calibration to the target temperature.\n***Offset Based***: Apply the calibration to the temperature offset. Only offered when the TRV has a writable temperature offset.\n***Direct Valve Based***: Set the valve opening directly. Only offered when the TRV has a writable valve position or Better Thermostat has a valve control for its model. Calibration modes that produce no valve opening send a target temperature instead.",
-          "calibration_mode": "How the calibration is calculated\n***(AI) Time Based (Default)***: Learns the heating power of your room over time and derives the calibration from it.\n***External Sensor Offset Only***: Corrects the TRV's internal sensor with your external temperature sensor. No controller runs on top.\n***MPC Predictive (Beta)***: Predicts the room temperature and calculates a valve opening from it. Learns your room's thermal behaviour.\n***(AI) MPC v2 (QP + Kalman, experimental)***: Estimates the room state with a Kalman filter and calculates a valve opening with a model predictive controller. The MPC v2 room size setting picks the room model: learned from the room (Auto) or fixed for a room size (Small, Medium, Large).\n***Aggressive***: Adds a boost to the calibration while the room is heating and skips the tolerance delay, so the TRV starts heating sooner. Useful if your room heats slowly.\n***TPI Controller***: Calculates heating duty cycles from the temperature difference.\n***PID Controller***: Calculates a valve opening from the temperature error with a proportional, integral and derivative term.\n***No Calibration***: Sends the target temperature to the TRV unchanged and applies no correction.",
+          "calibration_mode": "How the calibration is calculated\n***(AI) Time Based (Default)***: Learns the heating power of your room over time and derives the calibration from it.\n***External Sensor Offset Only***: Corrects the TRV's internal sensor with your external temperature sensor. No controller runs on top.\n***MPC Predictive (Beta)***: Predicts the room temperature and calculates a valve opening from it. Learns your room's thermal behaviour.\n***(AI) MPC v2 (QP + Kalman, experimental)***: Estimates the room state with a Kalman filter and calculates a valve opening with a model predictive controller. The MPC v2 room size setting picks the room model: that of a medium room (Auto) or that of a chosen room size (Small, Medium, Large).\n***Aggressive***: Adds a boost to the calibration while the room is heating and skips the tolerance delay, so the TRV starts heating sooner. Useful if your room heats slowly.\n***TPI Controller***: Calculates heating duty cycles from the temperature difference.\n***PID Controller***: Calculates a valve opening from the temperature error with a proportional, integral and derivative term.\n***No Calibration***: Sends the target temperature to the TRV unchanged and applies no correction.",
           "no_off_system_mode": "With this option, Better Thermostat sends the TRV its minimum temperature in place of 'off'. A TRV turned to its minimum temperature counts as switched off: once every TRV of the room is off, the room switches off, and turning a knob up switches it back on. A turn while a window or door is open counts too; the heating then waits until every window and door is closed. A TRV that offers no 'off' mode receives its minimum temperature without this option. Enable it for a TRV whose 'off' mode does not work, or for a TRV without an 'off' mode whose knob should switch Better Thermostat on and off.",
-          "mpc_v2_plant_preset": "Only used by the MPC v2 calibration mode.\n***Auto***: Learns the room model. It starts from what Better Thermostat has learned about the room, such as its heat-loss rate, and for a single TRV refits it to the room's recorded heating and cooling once enough data is available.\n***Small, Medium or Large room***: Uses a fixed room model for that room size and does not learn it from the room's data.",
+          "mpc_v2_plant_preset": "Only used by the MPC v2 calibration mode.\n***Auto***: Uses the room model of a medium room and adapts to heat gains and losses the model does not cover, such as sun or an open door. It does not learn the room model from the room's data.\n***Small, Medium or Large room***: Uses a fixed room model for that room size and does not learn it from the room's data.",
           "keep_sensor_selection": "For TRVs that can regulate on an external temperature (Sonoff TRVZB and TRV-ZBT, Aqara SRTS-A01). Off: Better Thermostat switches the TRV to the external temperature it writes, also after a reset or re-pairing. On: the sensor you selected on the TRV stays selected, and the room temperature is still written to the external input. A TRV that falls back to its own sensor is then not switched back."
         }
       }
@@ -315,7 +315,7 @@
       "fields": {
         "apply_pid_defaults": {
           "name": "Apply PID defaults after reset",
-          "description": "If enabled, seeds the current target bucket(s) with PID default gains (kp/ki/kd). You can override defaults below."
+          "description": "If enabled, sets the PID gains (kp/ki/kd) of every TRV to the defaults after the reset. You can override the defaults below."
         },
         "defaults_kp": {
           "name": "Default kp",
@@ -468,7 +468,7 @@
     },
     "mpc_v2_plant_preset": {
       "options": {
-        "auto": "Auto (use learned heat-loss rate)",
+        "auto": "Auto (medium room model, adapts to disturbances)",
         "small_room": "Small room (~10 m², fast response)",
         "medium_room": "Medium room (~20 m², standard)",
         "large_room": "Large room (~40 m², slow envelope)"
@@ -488,7 +488,7 @@
         "small": "Small (under 12 m²)",
         "medium": "Medium (12–25 m²)",
         "large": "Large (over 25 m²)",
-        "auto": "Learn automatically"
+        "auto": "Not sure"
       }
     }
   },
@@ -613,6 +613,9 @@
       },
       "tolerance": {
         "name": "Tolerance"
+      },
+      "target_offset": {
+        "name": "Target Offset"
       }
     },
     "switch": {
@@ -624,12 +627,6 @@
       },
       "release_trv_no_trv": {
         "name": "TRV Release"
-      },
-      "pid_auto_tune": {
-        "name": "{trv_name} PID Auto Tune"
-      },
-      "pid_auto_tune_no_trv": {
-        "name": "PID Auto Tune"
       },
       "child_lock": {
         "name": "{trv_name} Child Lock"
@@ -869,9 +866,6 @@
     },
     "pid_state_not_ready": {
       "message": "{device_name} has not loaded its learned state yet. Try again once it has started."
-    },
-    "pid_defaults_without_target": {
-      "message": "{device_name} has no target temperature to apply the PID defaults to. Nothing was reset."
     },
     "pid_reset_failed": {
       "message": "Resetting the PID learnings of {device_name} failed. The log has the details."

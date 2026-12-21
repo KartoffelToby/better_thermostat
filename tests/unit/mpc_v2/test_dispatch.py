@@ -30,7 +30,6 @@ from custom_components.better_thermostat.utils.const import (
     CalibrationOutput,
     MpcV2PlantPreset,
 )
-from custom_components.better_thermostat.utils.state_manager import MpcV2ReidRuntime
 from custom_components.better_thermostat.utils.telemetry import MpcV2Balance
 from tests.factories import trv_record
 
@@ -46,13 +45,6 @@ class _FakeStateManager:
     def __init__(self) -> None:
         """Start with an empty per-key live MPC v2 state store."""
         self._mpc_v2_live: dict[str, MpcV2State] = {}
-        self._mpc_v2_reid_live: dict[str, MpcV2ReidRuntime] = {}
-        self.mpc_v2_reid: dict[str, object] = {}
-
-    @property
-    def state(self):
-        """Return self so ``state.mpc_v2_reid`` resolves like on the real store."""
-        return self
 
     def get_mpc_v2_live(self, key: str, params: MpcV2Params) -> MpcV2State:
         """Return the live state for key, creating a fresh one on first use."""
@@ -65,18 +57,6 @@ class _FakeStateManager:
     def set_mpc_v2_live(self, key: str, state: MpcV2State) -> None:
         """Store the live MPC v2 state for key."""
         self._mpc_v2_live[key] = state
-
-    def get_mpc_v2_reid(self, key: str) -> None:
-        """No persisted re-identification result in the fake store."""
-        return
-
-    def get_mpc_v2_reid_runtime(self, key: str) -> MpcV2ReidRuntime:
-        """Return the in-memory re-ID collection state, building it on first use."""
-        runtime = self._mpc_v2_reid_live.get(key)
-        if runtime is None:
-            runtime = MpcV2ReidRuntime()
-            self._mpc_v2_reid_live[key] = runtime
-        return runtime
 
 
 def _published_balance(trv: Trv) -> MpcV2Balance:
@@ -430,23 +410,6 @@ def test_setpoint_steered_trv_keeps_its_reported_opening_out_of_the_controller(
 
     assert len(seen) == 1
     assert seen[0].applied_valve_percent is None
-
-
-def test_setpoint_steered_trv_reported_opening_still_feeds_re_identification(
-    monkeypatch,
-) -> None:
-    """The reported opening must stay a re-identification sample of the room's input."""
-    _capture_controller_input(monkeypatch)
-    trv = _make_trv("climate.x", current_temperature=19.0, supports_valve=False)
-    trv.valve_position = 80.0
-    bt = _make_bt(real_trvs={"climate.x": trv})
-
-    _compute_mpc_v2_balance(bt, "climate.x")
-
-    runtimes = list(bt.state_mgr._mpc_v2_reid_live.values())
-    assert len(runtimes) == 1
-    samples = runtimes[0].buffer.samples
-    assert [s.u_frac for s in samples] == [0.8]
 
 
 def test_direct_valve_trv_feeds_its_reported_opening_to_the_controller(

@@ -25,6 +25,9 @@ from typing import Any, Literal, Protocol
 import zlib
 
 from custom_components.better_thermostat.core.watchdog import CONTROL_TICK_S
+from custom_components.better_thermostat.utils.calibration.plant_preset import (
+    MpcV2PlantPreset,
+)
 
 from . import schedules
 from .actuator import Actuator, ActuatorParams, ActuatorProfile, least_opening
@@ -44,7 +47,7 @@ from .adapters.indirect_trv import (
     IndirectTrvAdapter,
 )
 from .adapters.mpc_adapter import MpcAdapter
-from .adapters.mpc_v2_adapter import MpcV2Adapter
+from .adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
 from .adapters.oracle import OBJECTIVES, IdealOracleAdapter, Objective
 from .adapters.passive_modes import (
     AggressiveCalibrationAdapter,
@@ -54,7 +57,8 @@ from .adapters.passive_modes import (
 from .adapters.pid_adapter import PidAdapter
 from .adapters.tpi_adapter import TpiAdapter
 from .bootstrap import ClusteredBootstrap
-from .cell_cache import DEFAULT_CACHE_DIR, CellCache, cache_from_env
+from .cell_cache import DEFAULT_CACHE_DIR, CellCache, cache_from_env, code_fingerprint
+from .edge_cases import EdgeCase
 from .input_stage import RoomTemperatureInput
 from .metrics import MetricValues, TimeSeries, compute_metrics
 from .multi_trv_plant import TRV_LAYOUTS
@@ -108,8 +112,17 @@ from .sensor import REALISTIC_SENSOR_PARAMS, Sensor, trv_sensor_reading
 
 ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     "mpc": MpcAdapter,
-    "mpc_v2": MpcV2Adapter,
-    "mpc_v2+flow_temperature": lambda: MpcV2Adapter(configure_flow_temperature=True),
+    # MPC v2 as it ships on AUTO: the Medium room model and one controller
+    # state per target bucket.
+    "mpc_v2": MpcV2ProductionAdapter,
+    "mpc_v2+flow_temperature": lambda: MpcV2ProductionAdapter(
+        configure_flow_temperature=True
+    ),
+    # MPC v2 on the Large room size, which the documentation recommends for
+    # underfloor heating.
+    "mpc_v2+large_room": lambda: MpcV2ProductionAdapter(
+        preset=MpcV2PlantPreset.LARGE_ROOM
+    ),
     "tpi": TpiAdapter,
     "pid": PidAdapter,
     "heating_power": HeatingPowerAdapter,
@@ -126,7 +139,7 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     # live in adapters/indirect_trv.py.
     "pid+indirect_tado": lambda: IndirectTrvAdapter(PidAdapter(), TADO_PARAMS),
     "mpc+indirect_tado": lambda: IndirectTrvAdapter(MpcAdapter(), TADO_PARAMS),
-    "mpc_v2+indirect_tado": lambda: IndirectTrvAdapter(MpcV2Adapter(), TADO_PARAMS),
+    "mpc_v2+indirect_tado": lambda: MpcV2ProductionAdapter.behind_setpoint(TADO_PARAMS),
     "tpi+indirect_tado": lambda: IndirectTrvAdapter(TpiAdapter(), TADO_PARAMS),
     "heating_power+indirect_tado": lambda: IndirectTrvAdapter(
         HeatingPowerAdapter(), TADO_PARAMS
@@ -134,7 +147,9 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     # Bosch BTH-RA — wider hysteresis + command latency.
     "pid+indirect_bosch": lambda: IndirectTrvAdapter(PidAdapter(), BOSCH_PARAMS),
     "mpc+indirect_bosch": lambda: IndirectTrvAdapter(MpcAdapter(), BOSCH_PARAMS),
-    "mpc_v2+indirect_bosch": lambda: IndirectTrvAdapter(MpcV2Adapter(), BOSCH_PARAMS),
+    "mpc_v2+indirect_bosch": lambda: MpcV2ProductionAdapter.behind_setpoint(
+        BOSCH_PARAMS
+    ),
     "tpi+indirect_bosch": lambda: IndirectTrvAdapter(TpiAdapter(), BOSCH_PARAMS),
     "heating_power+indirect_bosch": lambda: IndirectTrvAdapter(
         HeatingPowerAdapter(), BOSCH_PARAMS
@@ -142,7 +157,7 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     # Tuya TS0601 family — 1 K setpoint quantisation.
     "pid+indirect_tuya": lambda: IndirectTrvAdapter(PidAdapter(), TUYA_PARAMS),
     "mpc+indirect_tuya": lambda: IndirectTrvAdapter(MpcAdapter(), TUYA_PARAMS),
-    "mpc_v2+indirect_tuya": lambda: IndirectTrvAdapter(MpcV2Adapter(), TUYA_PARAMS),
+    "mpc_v2+indirect_tuya": lambda: MpcV2ProductionAdapter.behind_setpoint(TUYA_PARAMS),
     "tpi+indirect_tuya": lambda: IndirectTrvAdapter(TpiAdapter(), TUYA_PARAMS),
     "heating_power+indirect_tuya": lambda: IndirectTrvAdapter(
         HeatingPowerAdapter(), TUYA_PARAMS
@@ -154,8 +169,8 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     "mpc+indirect_sonoff": lambda: IndirectTrvAdapter(
         MpcAdapter(), SONOFF_TRVZB_PARAMS
     ),
-    "mpc_v2+indirect_sonoff": lambda: IndirectTrvAdapter(
-        MpcV2Adapter(), SONOFF_TRVZB_PARAMS
+    "mpc_v2+indirect_sonoff": lambda: MpcV2ProductionAdapter.behind_setpoint(
+        SONOFF_TRVZB_PARAMS
     ),
     "tpi+indirect_sonoff": lambda: IndirectTrvAdapter(
         TpiAdapter(), SONOFF_TRVZB_PARAMS
@@ -164,6 +179,10 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
         HeatingPowerAdapter(), SONOFF_TRVZB_PARAMS
     ),
 }
+
+#: The factories as the source registers them; the cache stores a label's
+#: runs only while the label still maps to its registered factory.
+_REGISTERED_FACTORIES = dict(ADAPTER_FACTORIES)
 
 PLANT_PROFILES: dict[str, PlantParams] = {
     "measured_p10": PROFILE_MEASURED_P10,
@@ -822,6 +841,7 @@ def _drive_adapter(
             ),
             nominal_flow_temperature=nominal_flow_temperature,
             heat_delivered=heat_delivered,
+            room_from_trv=room_input.room_temperature is None,
         )
 
         out = adapter.step(ctx)
@@ -1138,6 +1158,7 @@ class _Cell:
     equal-percentage actuator of ``--plant-sweep``. ``layout`` names a
     ``multi_trv_plant.TRV_LAYOUTS`` entry that splits the room's radiator
     over a group of TRVs, or is ``None`` for the room's single radiator.
+    ``edge_case`` lays an edge case over the plant and valve the cell runs on.
     """
 
     controller: str
@@ -1149,6 +1170,7 @@ class _Cell:
     step_s: float
     learned_sensor: bool
     layout: str | None = None
+    edge_case: EdgeCase = EdgeCase()
 
 
 def _cell_scenario(cell: _Cell) -> ScenarioConfig:
@@ -1167,11 +1189,30 @@ def _cell_scenario(cell: _Cell) -> ScenarioConfig:
     return realised(scenario, cell.realisation)
 
 
-def _run_cell(cell: _Cell) -> ScenarioResult:
-    """Run one cell; module level so a worker process can run it."""
+def _cell_setup(cell: _Cell) -> tuple[ScenarioConfig, PlantParams, PlantParams | None]:
+    """Return the scenario a cell runs, its plant, and the plant that replaces the scenario's.
+
+    The last is ``None`` where the cell runs the scenario's own plant as
+    it is.
+    """
     scenario = _cell_scenario(cell)
     plant_override = None if cell.plant is None else plant_named(cell.plant)
     plant = plant_override if plant_override is not None else scenario.plant
+    if not cell.edge_case.is_neutral:
+        # The room's valve is found by its plant, so it is fixed before the
+        # edge case changes the plant.
+        scenario = cell.edge_case.scenario(
+            replace(
+                scenario, actuator_params=scenario.actuator_params or valve_of(plant)
+            )
+        )
+        plant = plant_override = cell.edge_case.plant(plant)
+    return scenario, plant, plant_override
+
+
+def _run_cell(cell: _Cell) -> ScenarioResult:
+    """Run one cell; module level so a worker process can run it."""
+    scenario, plant, plant_override = _cell_setup(cell)
     if cell.layout is not None:
         from .multi_trv_runner import (
             group_in,
@@ -1234,9 +1275,25 @@ def _run_cells(
     return cache.run(
         unique,
         lambda missing: _compute_cells(missing, jobs),
-        lambda cell: oracle_objective(cell.controller) is not None,
+        _cell_code,
         result_type=ScenarioResult,
     )
+
+
+def _cell_code(cell: _Cell) -> str | None:
+    """Return the fingerprint of the code a cell's run depends on.
+
+    A reference run builds no controller; a candidate run depends on its
+    own factory's code. A label added or replaced after the runner
+    registered its factories has no fingerprint, as the code of its
+    factory is unknown, and its runs bypass the cache.
+    """
+    if oracle_objective(cell.controller) is not None:
+        return code_fingerprint(None)
+    factory = ADAPTER_FACTORIES.get(cell.controller)
+    if factory is None or factory is not _REGISTERED_FACTORIES.get(cell.controller):
+        return None
+    return code_fingerprint(cell.controller)
 
 
 @dataclass(frozen=True)
@@ -1323,6 +1380,7 @@ def _block_cell(
         step_s=args.step_s,
         learned_sensor=args.learned_sensor and not reference,
         layout=block.layout,
+        edge_case=args.edge_case,
     )
 
 
@@ -1503,6 +1561,35 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--dead-time-s",
+        type=float,
+        default=0.0,
+        metavar="S",
+        help=(
+            "Delay every valve command by S seconds on its way to the radiator, "
+            "in every plant the run uses, references included (default 0)."
+        ),
+    )
+    parser.add_argument(
+        "--radiator-scale",
+        type=float,
+        default=1.0,
+        metavar="F",
+        help=(
+            "Give every plant's radiator F times its heat output at the same "
+            "temperatures, references included: below 1 undersized, above 1 "
+            "oversized (default 1)."
+        ),
+    )
+    parser.add_argument(
+        "--quick-opening-valve",
+        action="store_true",
+        help=(
+            "Replace every valve with a quick-opening one, which passes most "
+            "of its flow in the first fifth of its lift, references included."
+        ),
+    )
+    parser.add_argument(
         "--learned-sensor",
         action="store_true",
         help=(
@@ -1590,6 +1677,18 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
     args.sensor_overrides = sensor_overrides
+    try:
+        args.edge_case = EdgeCase(
+            dead_time_s=args.dead_time_s,
+            radiator_scale=args.radiator_scale,
+            quick_opening_valve=args.quick_opening_valve,
+        )
+    except ValueError:
+        print(
+            "--dead-time-s must be finite and >= 0, --radiator-scale finite and > 0",
+            file=sys.stderr,
+        )
+        return 2
     if args.seeds > 1 and (args.plant or args.plant_sweep):
         print(
             "--seeds cannot be combined with --plant or --plant-sweep", file=sys.stderr
@@ -1601,6 +1700,10 @@ def main(argv: list[str] | None = None) -> int:
             "or --plant-sweep",
             file=sys.stderr,
         )
+        return 2
+    if args.multi_trv and args.dead_time_s > 0.0:
+        # A TRV group's plant has no valve delay to carry the dead time.
+        print("--dead-time-s cannot be combined with --multi-trv", file=sys.stderr)
         return 2
 
     if args.rooms is not None and args.plant:
@@ -1690,6 +1793,8 @@ def main(argv: list[str] | None = None) -> int:
     for sr in scored:
         by_block[sr.block_label].append(sr)
 
+    if not args.edge_case.is_neutral:
+        print(f"[edge case on every plant: {args.edge_case.describe()}]")
     if args.plant_sweep:
         for label, items in by_block.items():
             print(f"\n[{label}]")

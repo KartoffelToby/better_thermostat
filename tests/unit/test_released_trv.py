@@ -183,7 +183,8 @@ class TestTheSetter:
 
         await _set_released(bt, RELEASED, False)
 
-        assert bt.real_trvs[RELEASED].last_hvac_mode_sent is None
+        taken_back = bt.real_trvs[RELEASED]
+        assert taken_back.last_hvac_mode_sent is None
 
     @pytest.mark.parametrize("released", [True, False])
     @pytest.mark.asyncio

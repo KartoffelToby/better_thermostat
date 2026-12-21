@@ -18,9 +18,9 @@ DEFAULT_FLOW_TEMPERATURE: Final = 65.0
 class MpcV2PlantPreset(StrEnum):
     """Plant-prior presets for MPC v2.
 
-    ``AUTO`` lets ``make_plant_prior`` derive ``tau_room_min`` from BT's
-    learned ``heat_loss_rate``; the other three presets are static
-    overrides keyed roughly to room size / envelope speed.
+    ``AUTO`` runs the medium room model and adapts to the room through the
+    disturbance estimate; the other three presets are fixed room models
+    keyed roughly to room size / envelope speed.
     """
 
     AUTO = "auto"

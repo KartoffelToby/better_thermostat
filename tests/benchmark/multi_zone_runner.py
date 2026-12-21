@@ -35,7 +35,7 @@ from . import schedules
 from .actuator import Actuator, ActuatorParams
 from .adapters.base import ControllerAdapter
 from .adapters.mpc_adapter import MpcAdapter
-from .adapters.mpc_v2_adapter import MpcV2Adapter
+from .adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
 from .multi_zone_plant import MultiZonePlant, MultiZonePlantParams, settled_state_at
 from .runner import _drive_adapter
 from .scenarios import (
@@ -76,11 +76,11 @@ SCENARIOS: dict[str, ScenarioConfig] = {
         S15_DAILY_CYCLE,
     )
 }
-# Production passes MPC v2 no applied valve for a room with several TRVs, so
-# the controller here gets none either.
+# MPC v2 runs as production runs it for a room with several TRVs: no applied
+# valve.
 CONTROLLER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     "mpc": MpcAdapter,
-    "mpc_v2": lambda: MpcV2Adapter(applied_valve_known=False),
+    "mpc_v2": MpcV2ProductionAdapter.for_a_group,
 }
 CONTROLLERS = tuple(CONTROLLER_FACTORIES)
 

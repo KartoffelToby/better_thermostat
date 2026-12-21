@@ -16,7 +16,6 @@ from custom_components.better_thermostat.utils.const import (
     ATTR_MPC_V2_DISTURBANCE,
     ATTR_MPC_V2_GROUP_VALVE,
     ATTR_MPC_V2_RADIATOR_TEMPERATURE,
-    ATTR_MPC_V2_REID_TAU_ROOM,
     ATTR_MPC_V2_ROOM_TEMPERATURE,
     ATTR_MPC_V2_TAU_ROOM,
     ATTR_PID_DT,
@@ -65,10 +64,10 @@ class MpcBalanceDebugInfo(MpcDebugInfo, GroupValveShare):
     """MPC debug payload with the per-TRV share of the group valve."""
 
 
-# MPC v2 debug payload: the controller diagnostics, the per-TRV share of the
-# group valve and the adopted re-identification. The keys are read by the
-# MPC v2 sensors and attributes, so they stay as they are; the functional
-# syntax keeps them as strings rather than identifiers.
+# MPC v2 debug payload: the controller diagnostics and the per-TRV share of
+# the group valve. The keys are read by the MPC v2 sensors and attributes, so
+# they stay as they are; the functional syntax keeps them as strings rather
+# than identifiers.
 MpcV2BalanceDebugInfo = TypedDict(  # noqa: UP013
     "MpcV2BalanceDebugInfo",
     {
@@ -80,8 +79,6 @@ MpcV2BalanceDebugInfo = TypedDict(  # noqa: UP013
         "group_valve_pct": float,
         "distributed_valve_pct": float,
         "controller_version": Literal["v2"],
-        "reid_tau_room": float | None,
-        "reid_gain": float | None,
     },
 )
 
@@ -371,8 +368,6 @@ type MpcV2DebugKey = Literal[
     "tau_room_min",
     "coupling_rad_room",
     "group_valve_pct",
-    "reid_tau_room",
-    "reid_gain",
 ]
 
 # (debug key, output key, decimals)
@@ -383,8 +378,6 @@ _MPC_V2_FIELDS: tuple[tuple[MpcV2DebugKey, str, int], ...] = (
     ("tau_room_min", ATTR_MPC_V2_TAU_ROOM, 1),
     ("coupling_rad_room", ATTR_MPC_V2_COUPLING, 3),
     ("group_valve_pct", ATTR_MPC_V2_GROUP_VALVE, 1),
-    ("reid_tau_room", ATTR_MPC_V2_REID_TAU_ROOM, 1),
-    ("reid_gain", "mpc_v2_reid_gain", 2),
 )
 
 

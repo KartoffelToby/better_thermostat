@@ -22,6 +22,7 @@ from tests.benchmark.actuator import (
 from tests.benchmark.adapters import oracle as oracle_module
 from tests.benchmark.adapters.base import BenchmarkContext
 from tests.benchmark.adapters.oracle import OBJECTIVES, IdealOracleAdapter, Objective
+from tests.benchmark.edge_cases import EdgeCase
 from tests.benchmark.metrics import MetricValues
 from tests.benchmark.plant import (
     PROFILE_MEASURED_P50,
@@ -245,6 +246,7 @@ def _args(rooms: str = "train"):
             "step_s": 30.0,
             "learned_sensor": True,
             "rooms": rooms,
+            "edge_case": EdgeCase(),
         },
     )()
 

@@ -13,8 +13,10 @@ import math
 from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
 
 from homeassistant.components.climate.const import (
+    ATTR_HVAC_ACTION,
     ATTR_MAX_TEMP,
     ATTR_MIN_TEMP,
+    HVACAction,
     HVACMode,
 )
 from homeassistant.const import (
@@ -140,6 +142,7 @@ from custom_components.better_thermostat.utils.helpers import (
     on_cooler_grid,
     read_bound_celsius,
     read_setpoint_celsius,
+    regulation_target,
     setpoint_echo_window,
     settle_cooler_reading,
     state_is_assumed,
@@ -147,6 +150,7 @@ from custom_components.better_thermostat.utils.helpers import (
     state_temperature_unit,
     supports_single_target_temperature,
     supports_temperature_range,
+    target_offset_of,
 )
 from custom_components.better_thermostat.utils.hvac_action import (
     COOLER_MODE_HYSTERESIS_K,
@@ -279,6 +283,15 @@ TRV_STATE_SETTLE_S = 3.0
 # replaced value during the settle pause cannot replay against a cleared record.
 WRITE_CONFIRM_SETTLE_SECONDS = 4.0
 
+# How long after a write is confirmed a report of the setpoint the device held
+# before it still counts as the device repeating that setpoint rather than as a
+# press. Tuya heads under ZHA show a written setpoint at once, so the settle
+# pause confirms the write, and then report the setpoint they held before the
+# write once more up to about 16 s after it went out. 30 s covers that with
+# margin and stays short enough that a deliberate turn back to the previous
+# setpoint half a minute later is a press again.
+SUPERSEDED_SETPOINT_ECHO_SECONDS = 30.0
+
 # Pause after a calibration watchdog ends, before it reopens the offset
 # write gate, so the device's reports of the offset just confirmed land
 # before the next offset write may go out.
@@ -336,6 +349,80 @@ VALVE_REFUSAL_BACKOFF_MAX_RUN = 1 + math.ceil(
         VALVE_REFUSAL_BACKOFF_MAX_S / MIN_WRITE_INTERVAL_S, VALVE_REFUSAL_BACKOFF_FACTOR
     )
 )
+
+# A mode written again in a run of writes of the same mode waits this factor
+# longer with each further write, starting at the normal write interval and
+# ending at the mode channel's own interval. A device that keeps leaving the
+# mode it is sent, or keeps reporting the mode it held before, is then not
+# written on each of its reports. A write more than twice the channel's
+# interval after the one before starts a new run.
+MODE_REPEAT_BACKOFF_FACTOR = 2.0
+# Longest run the backoff tells apart; past it the wait is pinned at the
+# channel's interval anyway.
+MODE_REPEAT_BACKOFF_MAX_RUN = 1 + math.ceil(
+    math.log(
+        HOMEMATICIP_MIN_WRITE_INTERVAL_S / MIN_WRITE_INTERVAL_S,
+        MODE_REPEAT_BACKOFF_FACTOR,
+    )
+)
+
+
+def _mode_write_wait_remaining(
+    self: BetterThermostat, trv: Trv, mode: str, *, suppressed: bool
+) -> float:
+    """Seconds until ``mode`` may be written to this TRV; zero when it may now.
+
+    A mode other than the one last written goes out at once, and so does the
+    first write after the device was seen holding the mode and left it again,
+    on a HomematicIP head for a ``suppressed`` OFF only (see
+    :func:`_mode_write_repeats`).
+    Writing again a mode the device has not been seen taking waits for the
+    mode channel's interval. ``suppressed`` marks the OFF of an open window,
+    door or no call for heat that keeps the normal pace (see
+    :func:`_suppression_off_keeps_normal_pace`): it waits the normal write
+    interval on a HomematicIP head too, so the head does not heat into the
+    open window for its whole interval. Each further write of a run waits
+    longer than the one before, up to the channel's interval.
+    """
+    last_write = trv.last_write_monotonic.get("mode")
+    if last_write is None or mode != trv.mode_write_run_mode:
+        return 0.0
+    run = min(trv.mode_write_run, MODE_REPEAT_BACKOFF_MAX_RUN)
+    repeats = (
+        mode == trv.last_hvac_mode_sent
+        if suppressed
+        else _mode_write_repeats(trv, mode)
+    )
+    if not repeats and run <= 1:
+        return 0.0
+    interval = _write_interval_seconds(self, trv, "mode")
+    wait = interval
+    if suppressed:
+        wait = min(
+            MIN_WRITE_INTERVAL_S * MODE_REPEAT_BACKOFF_FACTOR ** (run - 1),
+            max(interval, MIN_WRITE_INTERVAL_S),
+        )
+    return max(wait - (self.clock.monotonic() - last_write), 0.0)
+
+
+def _count_mode_write(self: BetterThermostat, trv: Trv, mode: str) -> None:
+    """Count a write of ``mode`` into the TRV's run of writes of one mode.
+
+    Read before the write stamps the mode channel: the run goes on while
+    the write before carried the same mode and lies less than twice the
+    channel's interval back.
+    """
+    last_write = trv.last_write_monotonic.get("mode")
+    if (
+        mode == trv.mode_write_run_mode
+        and last_write is not None
+        and self.clock.monotonic() - last_write
+        < 2 * _write_interval_seconds(self, trv, "mode")
+    ):
+        trv.mode_write_run = min(trv.mode_write_run + 1, MODE_REPEAT_BACKOFF_MAX_RUN)
+        return
+    trv.mode_write_run_mode = mode
+    trv.mode_write_run = 1
 
 
 def _valve_refusal_wait_remaining(
@@ -423,6 +510,34 @@ def _mode_write_repeats(trv: Trv, mode: str) -> bool:
     return mode == trv.last_hvac_mode and advanced_flag(trv.advanced, CONF_HOMEMATICIP)
 
 
+def _suppression_off_keeps_normal_pace(
+    self: BetterThermostat, trv: Trv, mode: str, state: State
+) -> bool:
+    """Whether the OFF of an open window, door or no call for heat repeats at the normal pace.
+
+    It does on every head that is not HomematicIP. On a HomematicIP head it
+    does while the head has not been seen taking the OFF last sent, and
+    while the head's current report shows it able to heat: a setpoint above
+    the head's minimum, or the head saying it is heating. Such a head heats
+    into the open window, whether it never got the OFF or was switched back
+    on the device, so it is not left alone for the head's whole interval.
+    A head that took the OFF and dropped back to heating mode at its
+    minimum without heating waits for the head's interval instead, so a
+    head that keeps dropping back is not written every few seconds on the
+    access point's duty cycle.
+    """
+    if not advanced_flag(trv.advanced, CONF_HOMEMATICIP):
+        return True
+    if mode == trv.last_hvac_mode_sent:
+        return True
+    if state.attributes.get(ATTR_HVAC_ACTION) == HVACAction.HEATING:
+        return True
+    setpoints = get_current_set_temperatures(self, state, "controlling()")
+    if trv.min_temp is None or not setpoints:
+        return True
+    return max(setpoints) > trv.min_temp + _reconcile_tolerance(self, state)
+
+
 def _budget_open(
     last_write: float, now_monotonic: float, interval_seconds: float
 ) -> bool:
@@ -504,8 +619,9 @@ def _heating_rests_dual_role_device(self: BetterThermostat, entity_id: str) -> b
     needs no heat, the heating channel therefore switches the device off, as
     the cooling channel switches a cooler of its own off.
 
-    Heating starts below the heating target minus the tolerance, the edge the
-    room's heating action uses. Once the heating channel has switched the
+    Heating starts below the regulation target, the heating target shifted by
+    the target offset, minus the tolerance, the edge the room's heating action
+    uses. Once the heating channel has switched the
     device into a heating mode it stays there until the room is back at the
     target; a tolerance narrower than COOLER_MODE_HYSTERESIS_K takes the
     missing width from above the target, so a device whose own thermostat
@@ -528,7 +644,7 @@ def _heating_rests_dual_role_device(self: BetterThermostat, entity_id: str) -> b
     room_temperature = effective_room_temperature(self)
     if room_temperature is None:
         return False
-    heat_target_temperature = self.heat_target_temperature
+    heat_target_temperature = regulation_target(self)
     tolerance = max(0.0, self.tolerance)
     last_mode = self.real_trvs[entity_id].last_hvac_mode
     if last_mode not in (None, HVACMode.OFF, HVACMode.COOL):
@@ -705,15 +821,15 @@ def _get_valve_control(
 ) -> tuple[ValveCommand | None, str | None]:
     """Determine valve control settings from the intent, boost or calibration.
 
-    ``hvac_mode`` is the kernel's intended mode for the TRV. An OFF intent
-    (BT off, an open window or door, no call for heat) closes the valve
-    wherever BT drives it, under a calibration mode that writes the valve
-    or under boost: the controllers publish no valve command then, so the
-    valve would otherwise stay at its last opening. A valve-only device
-    closes for an incompatible stored calibration mode and uses a fixed
-    emergency opening in HOLD, since it has no thermostat to take over.
-    Other devices keep their existing behaviour when the mode produces no
-    valve output.
+    BT drives the valve only under a calibration mode that computes a valve
+    opening. Under a mode that only sends setpoints, nothing writes the
+    valve again later, so any write, a boost opening or an OFF close, would
+    stay for good; such a TRV heats by setpoint, boost included. Where BT
+    drives the valve, an OFF intent (``hvac_mode``: BT off, an open window
+    or door, no call for heat) closes it, since the controllers publish no
+    valve command then. A valve-only device closes for an incompatible
+    stored calibration mode and uses a fixed emergency opening in HOLD,
+    since it has no thermostat to take over.
 
     Returns a tuple of (valve_command, source_name).
     Returns (None, None) if no valve control should be applied.
@@ -729,11 +845,11 @@ def _get_valve_control(
         # Stored configurations may predate the form validation. Neither
         # boost nor an OFF intent may leave an invalid controller's valve open.
         return {"valve_percent": 0, "apply_valve": True}, "invalid_calibration_mode"
+    if calibration_mode not in VALVE_CALIBRATION_MODES:
+        return None, None
 
     if hvac_mode == HvacMode.OFF:
-        if calibration_mode in VALVE_CALIBRATION_MODES or is_boost_heating(snapshot):
-            return {"valve_percent": 0, "apply_valve": True}, "hvac_off"
-        return None, None
+        return {"valve_percent": 0, "apply_valve": True}, "hvac_off"
 
     if valve_only and self.kernel_state.control_mode.mode == ControlMode.HOLD:
         return {
@@ -756,7 +872,6 @@ def _get_valve_control(
         cal_bal is not None
         and cal_bal.get("apply_valve")
         and cal_bal.get("valve_percent") is not None
-        and calibration_mode in VALVE_CALIBRATION_MODES
     ):
         return cal_bal, calibration_mode.value
 
@@ -1386,6 +1501,7 @@ class _UserIntent(NamedTuple):
     heat_target_temperature: float
     cool_target_temperature: float | None
     hvac_mode: HVACMode | None
+    target_offset: float
 
 
 @dataclass
@@ -1423,6 +1539,7 @@ def _user_intent(self: BetterThermostat) -> _UserIntent:
         heat_target_temperature=self.heat_target_temperature,
         cool_target_temperature=self.cool_target_temperature,
         hvac_mode=self.bt_hvac_mode,
+        target_offset=target_offset_of(self),
     )
 
 
@@ -1823,6 +1940,7 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
             or switched_on
             or inputs_moved
             or _locked_device_moved(self, entity_id, trv, state)
+            or _holds_superseded_setpoint(self, trv, state)
         ):
             # The cycle answers what moved its inputs: the held turn where
             # the state read above still showed it, so a later report that
@@ -1913,6 +2031,7 @@ def _locked_device_moved(
         trv.commanded_setpoint,
         trv.confirmed_setpoint,
         *trv.echo_setpoint_values(),
+        *trv.superseded_setpoint_values(self.clock.monotonic()),
     ]
     if entity_id == dual_role_entity_id(self):
         # The cooling channel's writes as the device holds them, on the grid
@@ -1926,10 +2045,30 @@ def _locked_device_moved(
     return all(abs(reported - value) >= window for value in known_values)
 
 
+def _holds_superseded_setpoint(
+    self: BetterThermostat, trv: Trv, state: State | None
+) -> bool:
+    """Return whether a TRV reports a setpoint a confirmation replaced.
+
+    Such a report is no press and moves no control input, so the cycle that
+    writes the command back has to be asked for by what the device holds.
+    """
+    reported = read_setpoint_celsius(
+        self, state, TRV_SETPOINT_KEYS, "read_reports_held_during_cycle()"
+    )
+    if reported is None:
+        return False
+    step = normalize_step(trv.target_temp_step or self.bt_target_temperature_step)
+    return trv.holds_superseded_setpoint(
+        reported, setpoint_echo_window(step), self.clock.monotonic()
+    )
+
+
 def _held_report_control_inputs(self: BetterThermostat, trv: Trv) -> tuple[object, ...]:
     """Return what a report read at cycle end can move that a cycle acts on."""
     return (
         self.heat_target_temperature,
+        target_offset_of(self),
         self.cool_target_temperature,
         self.bt_hvac_mode,
         trv.hvac_mode,
@@ -3113,8 +3252,9 @@ async def control_trv(
             _advanced = self.real_trvs[entity_id].advanced
             _calibration_mode = configured_calibration_mode(_advanced)
             _calibration_output = configured_calibration_output(_advanced)
-            # Pair the forced 100 % valve with a max-temperature setpoint so the TRV
-            # firmware does not fight the valve command.
+            # Boost sends the max-temperature setpoint: it pairs with the forced
+            # valve opening under a valve mode, so the TRV firmware does not fight
+            # it, and it is the boost itself under a mode that only sends setpoints.
             if (
                 is_boost_heating(snapshot)
                 and _calibration_output == CalibrationOutput.DIRECT_VALVE_BASED
@@ -3385,6 +3525,18 @@ async def control_trv(
                 and _mode_trv.last_hvac_mode_sent == _new_hvac_mode
             ):
                 _mode_trv.last_hvac_mode_sent = None
+            # A device holding a mode the room now wants other than the one
+            # its run of writes carried has not left that run's mode on its
+            # own: the room took the mode back. The run ends, and the next
+            # write of the earlier mode goes out as a new request.
+            if (
+                _new_hvac_mode is not None
+                and _new_hvac_mode == _reported_hvac_mode
+                and _mode_trv.mode_write_run_mode is not None
+                and _mode_trv.mode_write_run_mode != _new_hvac_mode
+            ):
+                _mode_trv.mode_write_run_mode = None
+                _mode_trv.mode_write_run = 0
             # An open window or door switches the device off whatever was
             # switched on it meanwhile.
             if (
@@ -3414,41 +3566,38 @@ async def control_trv(
                 # waits for the channel's write budget, so a device that
                 # refuses it or stays off it is not written on every cycle. A
                 # different mode goes out at once, a switch to OFF included,
-                # and so does a mode the device took and left again, except on
-                # a HomematicIP head. The OFF of an open window or door is
-                # repeated at the normal pace on a HomematicIP head too, so the
-                # head does not heat into the open window for the head's whole
-                # interval.
-                _mode_last_write = _mode_trv.last_write_monotonic.get("mode")
+                # and so does a mode the device took and left again, once,
+                # on a HomematicIP head only the OFF of an open window, door
+                # or no call for heat while the head has not been seen taking
+                # it or its report shows it able to heat: a device that keeps
+                # leaving it is written it again at a slowing pace (see
+                # _mode_write_wait_remaining).
                 if _released_during_cycle(self, entity_id):
                     return True
-                if not _consume_budget(
+                _mode_wait = _mode_write_wait_remaining(
                     self,
-                    entity_id,
-                    "mode",
-                    bypass=not _mode_write_repeats(_mode_trv, _new_hvac_mode)
-                    or (
-                        trv_desired.suppression is not None
-                        and (
-                            _mode_last_write is None
-                            or _budget_open(
-                                _mode_last_write,
-                                self.clock.monotonic(),
-                                MIN_WRITE_INTERVAL_S,
-                            )
-                        )
+                    _mode_trv,
+                    _new_hvac_mode,
+                    suppressed=trv_desired.suppression is not None
+                    and _suppression_off_keeps_normal_pace(
+                        self, _mode_trv, _new_hvac_mode, _live_trv
                     ),
-                ):
-                    _schedule_budget_retry(
-                        self,
+                )
+                # The wait is the one admission decision: a write it admits
+                # is counted into its run and stamps the mode channel, and
+                # one it holds back leaves both as they are.
+                if _mode_wait > 0:
+                    _LOGGER.debug(
+                        "better_thermostat %s: mode write of %s to %s waits %.0fs",
+                        self.device_name,
+                        _new_hvac_mode,
                         entity_id,
-                        MIN_WRITE_INTERVAL_S
-                        - (self.clock.monotonic() - _mode_last_write)
-                        if trv_desired.suppression is not None
-                        and _mode_last_write is not None
-                        else _budget_remaining(self, entity_id, "mode"),
+                        _mode_wait,
                     )
+                    _schedule_budget_retry(self, entity_id, _mode_wait)
                 else:
+                    _count_mode_write(self, _mode_trv, _new_hvac_mode)
+                    _consume_budget(self, entity_id, "mode", bypass=True)
                     _LOGGER.debug(
                         "better_thermostat %s: TO TRV set_hvac_mode: %s from: %s to: %s",
                         self.device_name,
@@ -4194,6 +4343,8 @@ async def check_target_temperature(
                         _expected_setpoint(),
                         _awaited_write_id,
                         answering=_awaited_setpoint,
+                        superseded_until=self.clock.monotonic()
+                        + SUPERSEDED_SETPOINT_ECHO_SECONDS,
                     )
                     if trv.last_setpoint_write_id == _awaited_write_id:
                         clear_unapplied_setpoint(self, entity_id)
