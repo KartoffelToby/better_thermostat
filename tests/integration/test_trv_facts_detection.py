@@ -83,7 +83,7 @@ EXPECTED_FACTS: dict[DeviceProfile, TrvFacts] = {
     ZHA_VALVE_QUIRK_TRV: OFFSET_AND_VALVE,
     SHELLY_BLU_VALVE_TRV: TrvFacts(valve_write=True, valve_only=True),
     SHELLY_BLU_Z2M_TRV: TrvFacts(
-        valve_write=True, valve_only=True, offers_off_mode=True
+        offset_write=True, valve_write=True, valve_only=True, offers_off_mode=True
     ),
     SHELLY_BLU_THERMOSTAT_TRV: TrvFacts(),
 }

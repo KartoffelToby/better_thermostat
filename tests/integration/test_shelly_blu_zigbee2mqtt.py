@@ -15,6 +15,11 @@ from custom_components.better_thermostat.config_flow import (
     _detected_channels_and_facts,
     _TrvDraft,
 )
+from custom_components.better_thermostat.model_fixes import default
+from custom_components.better_thermostat.model_fixes.model_quirks import (
+    engage_valve_control,
+    valve_control_released,
+)
 from custom_components.better_thermostat.utils.const import (
     CONF_CALIBRATION,
     CONF_CALIBRATION_MODE,
@@ -101,11 +106,13 @@ async def test_the_adapter_sends_a_valve_driven_trv_no_thermostat_command(
 ):
     """Callers outside the control cycle cannot end manual mode either."""
     bt = await _heat(hass, fake_trv)
+    fake_trv.offset_number.set_value_calls.clear()
 
     await mqtt.set_hvac_mode(bt, TRV_ID, HVACMode.HEAT)
     await mqtt.set_temperature(bt, TRV_ID, 21.0)
     assert await mqtt.set_calibration_offset(bt, TRV_ID, 2.0) is False
 
+    assert fake_trv.offset_number.set_value_calls == []
     assert fake_trv.set_hvac_mode_calls == []
     assert fake_trv.set_temperature_calls == []
     assert fake_trv.manual_mode_switch.is_on
@@ -158,6 +165,29 @@ async def test_a_disabled_switch_is_reported_once_and_the_valve_still_written(
 
     assert fake_trv.valve_number.native_value == 45
     assert caplog.text.count("no enabled manual mode switch") == 1
+
+
+async def test_a_trv_gone_from_the_registry_has_no_manual_mode_to_leave(hass, fake_trv):
+    """Without a registry entry there is no device to find the switch on."""
+    bt = await _heat(hass, fake_trv)
+    fake_trv.manual_mode_switch.report(is_on=False)
+    assert valve_control_released(bt, TRV_ID)
+
+    er.async_get(hass).async_remove(TRV_ID)
+
+    assert not valve_control_released(bt, TRV_ID)
+
+
+async def test_a_model_without_the_quirk_is_never_switched(hass, fake_trv):
+    """Only a model that leaves valve control is put back into it."""
+    bt = await _heat(hass, fake_trv)
+    fake_trv.manual_mode_switch.report(is_on=False)
+    bt.real_trvs[TRV_ID].model_quirks = default
+
+    await engage_valve_control(bt, TRV_ID)
+
+    assert not fake_trv.manual_mode_switch.is_on
+    assert not valve_control_released(bt, TRV_ID)
 
 
 async def test_setpoint_control_leaves_manual_mode_alone(hass, fake_trv):

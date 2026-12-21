@@ -627,6 +627,7 @@ SHELLY_BLU_Z2M_TRV = DeviceProfile(
     hvac_modes=(HVACMode.OFF, HVACMode.AUTO, HVACMode.HEAT),
     min_temp=4.0,
     target_temperature_step=0.1,
+    offset_channel=OffsetChannel.NUMBER_ENTITY,
     valve_channel=ValveChannel.NUMBER_ENTITY,
     manual_mode_switch=True,
 )
