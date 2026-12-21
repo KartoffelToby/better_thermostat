@@ -1597,7 +1597,11 @@ async def trigger_trv_change(
 
     if (_main_change is True or _range_changed) and request_cycle:
         self.async_write_ha_state()
-        return request_control_cycle(self, origin=event.context)
+        # The cycle answers the move, which under BT's own context is the
+        # device's and names no cause.
+        return request_control_cycle(
+            self, origin=_report_origin(self, report_context or event.context)
+        )
 
     self.async_write_ha_state()
     return

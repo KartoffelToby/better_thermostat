@@ -15,7 +15,7 @@ from unittest.mock import ANY, AsyncMock, MagicMock, PropertyMock, patch
 
 from homeassistant.components.climate.const import HVACAction, HVACMode
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfTemperature
-from homeassistant.core import State
+from homeassistant.core import Context, State
 from homeassistant.util import dt as dt_util
 from homeassistant.util.async_ import create_eager_task
 import pytest
@@ -479,6 +479,28 @@ class TestTriggerTrvChangeGuards:
             await trigger_trv_change(mock_bt, event)
         assert mock_bt.heat_target_temperature == 23.0
         mock_bt.control_queue_task.put_nowait.assert_called()
+
+    @pytest.mark.asyncio
+    async def test_a_turn_under_a_cycles_context_names_no_cause(self, mock_bt):
+        """A turn reported under a cycle's context is the device's, not the cycle's cause."""
+        mock_bt.command_contexts.note_origin(Context(user_id="a-user"))
+        cycle = mock_bt.command_contexts.open()
+        new_state = _make_state(attributes={"temperature": 23.0})
+        mock_bt.hass.states.get.return_value = new_state
+        event = _make_event(mock_bt, new_state=new_state)
+        event.context = cycle
+        with (
+            patch(
+                "custom_components.better_thermostat.events.trv.convert_inbound_states",
+                return_value=HVACMode.HEAT,
+            ),
+            patch(
+                "custom_components.better_thermostat.events.trv.request_control_cycle"
+            ) as request,
+        ):
+            await trigger_trv_change(mock_bt, event)
+        assert mock_bt.heat_target_temperature == 23.0
+        request.assert_called_once_with(mock_bt, origin=None)
 
     @pytest.mark.asyncio
     async def test_reads_a_mode_switch_under_its_own_context(self, mock_bt):

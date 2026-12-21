@@ -135,6 +135,7 @@ from custom_components.better_thermostat.utils.helpers import (
     device_released,
     dual_role_entity_id,
     get_current_set_temperatures,
+    is_own_context,
     last_sent_cooler_temperature,
     matches_any_setpoint,
     mode_remap,
@@ -1947,8 +1948,15 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
             # repeats the turn's values does not take the cycle from the
             # turn's cause. A cycle only the last report asks for, with a
             # new reading or a device switched on, answers that report.
+            # A turn reported under BT's own context is the device's and
+            # names no cause.
             request_control_cycle(
-                self, origin=report_context if inputs_moved else last_report_context
+                self,
+                origin=(
+                    (None if is_own_context(self, report_context) else report_context)
+                    if inputs_moved
+                    else last_report_context
+                ),
             )
 
 
