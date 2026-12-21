@@ -222,7 +222,6 @@ async def set_temperature(
 
 async def set_valve(self: AdapterHost, entity_id: str, valve: float) -> None:
     """Evohome zones expose no writable valve state."""
-    return None
 
 
 async def set_calibration_offset(
