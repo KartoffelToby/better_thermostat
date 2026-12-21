@@ -151,6 +151,7 @@
       "trv_not_found": "Home Assistant не познава {trv}. Изберете съществуващ термостат.",
       "trv_is_better_thermostat": "{trv} е Better Thermostat. Изберете реален термостат.",
       "trv_no_target_temperature": "{trv} не приема зададена температура. Изберете термостат, който приема.",
+      "ramses_requires_heating_zone": "RAMSES RF обектът {trv} не е отоплителна зона на Evohome. Системният контролер на Evohome и вентилационните обекти не могат да се използват като термостати. Изберете climate обект на отделна отоплителна зона.",
       "cooler_is_better_thermostat": "{cooler} е Better Thermostat. Изберете реално охлаждащо устройство.",
       "cooler_no_target_temperature": "{cooler} не приема зададена температура. Изберете охлаждащо устройство, което приема.",
       "valve_only_calibration_mode": "Директното управление на вентила на това устройство изисква регулатор, който дава позиция на вентила. Изберете AI базирано на времето, MPC, MPC v2, PID или TPI.",
@@ -252,6 +253,7 @@
       "trv_not_found": "Home Assistant не познава {trv}. Изберете съществуващ термостат.",
       "trv_is_better_thermostat": "{trv} е Better Thermostat. Изберете реален термостат.",
       "trv_no_target_temperature": "{trv} не приема зададена температура. Изберете термостат, който приема.",
+      "ramses_requires_heating_zone": "RAMSES RF обектът {trv} не е отоплителна зона на Evohome. Системният контролер на Evohome и вентилационните обекти не могат да се използват като термостати. Изберете climate обект на отделна отоплителна зона.",
       "cooler_is_better_thermostat": "{cooler} е Better Thermostat. Изберете реално охлаждащо устройство.",
       "cooler_no_target_temperature": "{cooler} не приема зададена температура. Изберете охлаждащо устройство, което приема.",
       "valve_only_calibration_mode": "Директното управление на вентила на това устройство изисква регулатор, който дава позиция на вентила. Изберете AI базирано на времето, MPC, MPC v2, PID или TPI.",
@@ -653,10 +655,10 @@
           "degraded_mode_resolved": "излезе от ограничен режим, защото всички сензори са достъпни",
           "door_open": "изключи се, защото беше отворена врата",
           "door_close": "възобнови отоплението, защото вратата беше затворена",
-          "target_changed": "changed the target temperature",
-          "cooling_target_changed": "changed the cooling target",
-          "mode_changed": "switched the mode",
-          "preset_changed": "changed the preset"
+          "target_changed": "промени зададената температура",
+          "cooling_target_changed": "промени зададената температура за охлаждане",
+          "mode_changed": "смени режима",
+          "preset_changed": "смени предварителния режим"
         }
       },
       "external_temp_ema": {
@@ -705,116 +707,116 @@
         "name": "PID грешка"
       },
       "target_change": {
-        "name": "Last target change",
+        "name": "Последна промяна на зададената температура",
         "state": {
-          "set_temperature": "Target set",
-          "set_hvac_mode": "Mode set",
-          "preset": "Preset",
-          "preset_temperature": "Preset temperature",
-          "trv": "Thermostat valve",
-          "cooler": "Cooler",
-          "range": "Device range",
+          "set_temperature": "Зададена температура",
+          "set_hvac_mode": "Зададен режим",
+          "preset": "Предварителен режим",
+          "preset_temperature": "Температура на предварителния режим",
+          "trv": "Термостатичен вентил",
+          "cooler": "Охлаждащо устройство",
+          "range": "Диапазон на устройството",
           "other": "Better Thermostat"
         },
         "state_attributes": {
           "actor": {
-            "name": "Changed by",
+            "name": "Променено от",
             "state": {
-              "user": "User",
-              "automation": "Automation",
-              "service": "Service call",
-              "device": "Device",
+              "user": "Потребител",
+              "automation": "Автоматизация",
+              "service": "Извикване на услуга",
+              "device": "Устройство",
               "better_thermostat": "Better Thermostat"
             }
           },
           "changed_at": {
-            "name": "Changed at"
+            "name": "Променено в"
           },
           "heat_target_before": {
-            "name": "Heating target before"
+            "name": "Предишна зададена температура за отопление"
           },
           "heat_target_after": {
-            "name": "Heating target after"
+            "name": "Нова зададена температура за отопление"
           },
           "cool_target_before": {
-            "name": "Cooling target before"
+            "name": "Предишна зададена температура за охлаждане"
           },
           "cool_target_after": {
-            "name": "Cooling target after"
+            "name": "Нова зададена температура за охлаждане"
           },
           "source_entity_id": {
-            "name": "Source device"
+            "name": "Устройство източник"
           },
           "user_id": {
-            "name": "User ID"
+            "name": "Идентификатор на потребителя"
           },
           "context_id": {
-            "name": "Context ID"
+            "name": "Идентификатор на контекста"
           },
           "temperature_unit": {
-            "name": "Temperature unit"
+            "name": "Температурна единица"
           }
         }
       },
       "mode_change": {
-        "name": "Last mode change",
+        "name": "Последна смяна на режима",
         "state": {
-          "set_temperature": "Target set",
-          "set_hvac_mode": "Mode set",
-          "preset": "Preset",
-          "preset_temperature": "Preset temperature",
-          "trv": "Thermostat valve",
-          "cooler": "Cooler",
-          "range": "Device range",
+          "set_temperature": "Зададена температура",
+          "set_hvac_mode": "Зададен режим",
+          "preset": "Предварителен режим",
+          "preset_temperature": "Температура на предварителния режим",
+          "trv": "Термостатичен вентил",
+          "cooler": "Охлаждащо устройство",
+          "range": "Диапазон на устройството",
           "other": "Better Thermostat"
         },
         "state_attributes": {
           "actor": {
-            "name": "Changed by",
+            "name": "Променено от",
             "state": {
-              "user": "User",
-              "automation": "Automation",
-              "service": "Service call",
-              "device": "Device",
+              "user": "Потребител",
+              "automation": "Автоматизация",
+              "service": "Извикване на услуга",
+              "device": "Устройство",
               "better_thermostat": "Better Thermostat"
             }
           },
           "changed_at": {
-            "name": "Changed at"
+            "name": "Променено в"
           },
           "hvac_mode_before": {
-            "name": "Mode before"
+            "name": "Предишен режим"
           },
           "hvac_mode_after": {
-            "name": "Mode after"
+            "name": "Нов режим"
           },
           "preset_before": {
-            "name": "Preset before"
+            "name": "Предишен предварителен режим"
           },
           "preset_after": {
-            "name": "Preset after"
+            "name": "Нов предварителен режим"
           },
           "source_entity_id": {
-            "name": "Source device"
+            "name": "Устройство източник"
           },
           "user_id": {
-            "name": "User ID"
+            "name": "Идентификатор на потребителя"
           },
           "context_id": {
-            "name": "Context ID"
+            "name": "Идентификатор на контекста"
           }
         }
       },
       "trv_status": {
-        "name": "TRV status",
+        "name": "Състояние на TRV",
         "state": {
-          "offline": "Offline",
-          "write_failing": "Writes failing",
-          "setpoint_not_applied": "Setpoint not applied",
-          "valve_refused": "Valve position refused",
-          "offset_at_limit": "Offset at limit",
-          "initializing": "Initializing",
-          "released": "Released",
+          "offline": "Офлайн",
+          "write_failing": "Неуспешен запис",
+          "setpoint_not_applied": "Зададената температура не е приета",
+          "valve_refused": "Позицията на вентила е отхвърлена",
+          "offset_at_limit": "Отместването е на границата",
+          "initializing": "Инициализиране",
+          "released": "Освободен",
           "ok": "OK"
         },
         "state_attributes": {
@@ -849,6 +851,24 @@
     }
   },
   "exceptions": {
+    "ramses_invalid_zone": {
+      "message": "{entity} не е отоплителна зона на RAMSES RF."
+    },
+    "ramses_missing_zone_config": {
+      "message": "RAMSES RF зоната {entity} няма конфигурация на зоната."
+    },
+    "ramses_invalid_zone_bounds": {
+      "message": "RAMSES RF зоната {entity} има невалидни температурни граници."
+    },
+    "ramses_service_unavailable": {
+      "message": "Действието set_zone_mode на RAMSES RF не е достъпно."
+    },
+    "ramses_unsupported_hvac_mode": {
+      "message": "RAMSES RF зоната {entity} не поддържа HVAC режима {mode}."
+    },
+    "ramses_invalid_setpoint": {
+      "message": "RAMSES RF зоната {entity} има невалидна зададена температура {temperature}."
+    },
     "unsupported_hvac_mode": {
       "message": "{device_name} не поддържа HVAC режима {mode}. Поддържани режими: {modes}."
     },

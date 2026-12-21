@@ -151,6 +151,7 @@
       "trv_not_found": "Home Assistant 找不到 {trv}。请选择一个存在的温控器。",
       "trv_is_better_thermostat": "{trv} 是一个 Better Thermostat。请改选真实温控器。",
       "trv_no_target_temperature": "{trv} 不接受目标温度。请选择一个接受目标温度的温控器。",
+      "ramses_requires_heating_zone": "RAMSES RF 实体 {trv} 不是 Evohome 供暖区域。Evohome 系统控制器和通风实体不能用作温控器。请选择单个供暖区域的 climate 实体。",
       "cooler_is_better_thermostat": "{cooler} 是一个 Better Thermostat。请改选真实制冷设备。",
       "cooler_no_target_temperature": "{cooler} 不接受目标温度。请选择一个接受目标温度的制冷设备。",
       "valve_only_calibration_mode": "此设备上的直接阀门控制需要能产生阀门位置的控制器。请选择 AI 基于时间、MPC、MPC v2、PID 或 TPI。",
@@ -252,6 +253,7 @@
       "trv_not_found": "Home Assistant 找不到 {trv}。请选择一个存在的温控器。",
       "trv_is_better_thermostat": "{trv} 是一个 Better Thermostat。请改选真实温控器。",
       "trv_no_target_temperature": "{trv} 不接受目标温度。请选择一个接受目标温度的温控器。",
+      "ramses_requires_heating_zone": "RAMSES RF 实体 {trv} 不是 Evohome 供暖区域。Evohome 系统控制器和通风实体不能用作温控器。请选择单个供暖区域的 climate 实体。",
       "cooler_is_better_thermostat": "{cooler} 是一个 Better Thermostat。请改选真实制冷设备。",
       "cooler_no_target_temperature": "{cooler} 不接受目标温度。请选择一个接受目标温度的制冷设备。",
       "valve_only_calibration_mode": "此设备上的直接阀门控制需要能产生阀门位置的控制器。请选择 AI 基于时间、MPC、MPC v2、PID 或 TPI。",
@@ -653,10 +655,10 @@
           "degraded_mode_resolved": "因所有传感器可用而退出降级模式",
           "door_open": "因门打开而关闭",
           "door_close": "因门关闭而恢复供暖",
-          "target_changed": "changed the target temperature",
-          "cooling_target_changed": "changed the cooling target",
-          "mode_changed": "switched the mode",
-          "preset_changed": "changed the preset"
+          "target_changed": "更改了目标温度",
+          "cooling_target_changed": "更改了制冷目标",
+          "mode_changed": "切换了模式",
+          "preset_changed": "更改了预设"
         }
       },
       "external_temp_ema": {
@@ -705,116 +707,116 @@
         "name": "PID 误差"
       },
       "target_change": {
-        "name": "Last target change",
+        "name": "上次目标更改",
         "state": {
-          "set_temperature": "Target set",
-          "set_hvac_mode": "Mode set",
-          "preset": "Preset",
-          "preset_temperature": "Preset temperature",
-          "trv": "Thermostat valve",
-          "cooler": "Cooler",
-          "range": "Device range",
+          "set_temperature": "已设置目标",
+          "set_hvac_mode": "已设置模式",
+          "preset": "预设",
+          "preset_temperature": "预设温度",
+          "trv": "温控阀",
+          "cooler": "制冷设备",
+          "range": "设备范围",
           "other": "Better Thermostat"
         },
         "state_attributes": {
           "actor": {
-            "name": "Changed by",
+            "name": "更改者",
             "state": {
-              "user": "User",
-              "automation": "Automation",
-              "service": "Service call",
-              "device": "Device",
+              "user": "用户",
+              "automation": "自动化",
+              "service": "服务调用",
+              "device": "设备",
               "better_thermostat": "Better Thermostat"
             }
           },
           "changed_at": {
-            "name": "Changed at"
+            "name": "更改时间"
           },
           "heat_target_before": {
-            "name": "Heating target before"
+            "name": "更改前的供暖目标"
           },
           "heat_target_after": {
-            "name": "Heating target after"
+            "name": "更改后的供暖目标"
           },
           "cool_target_before": {
-            "name": "Cooling target before"
+            "name": "更改前的制冷目标"
           },
           "cool_target_after": {
-            "name": "Cooling target after"
+            "name": "更改后的制冷目标"
           },
           "source_entity_id": {
-            "name": "Source device"
+            "name": "来源设备"
           },
           "user_id": {
-            "name": "User ID"
+            "name": "用户 ID"
           },
           "context_id": {
-            "name": "Context ID"
+            "name": "上下文 ID"
           },
           "temperature_unit": {
-            "name": "Temperature unit"
+            "name": "温度单位"
           }
         }
       },
       "mode_change": {
-        "name": "Last mode change",
+        "name": "上次模式更改",
         "state": {
-          "set_temperature": "Target set",
-          "set_hvac_mode": "Mode set",
-          "preset": "Preset",
-          "preset_temperature": "Preset temperature",
-          "trv": "Thermostat valve",
-          "cooler": "Cooler",
-          "range": "Device range",
+          "set_temperature": "已设置目标",
+          "set_hvac_mode": "已设置模式",
+          "preset": "预设",
+          "preset_temperature": "预设温度",
+          "trv": "温控阀",
+          "cooler": "制冷设备",
+          "range": "设备范围",
           "other": "Better Thermostat"
         },
         "state_attributes": {
           "actor": {
-            "name": "Changed by",
+            "name": "更改者",
             "state": {
-              "user": "User",
-              "automation": "Automation",
-              "service": "Service call",
-              "device": "Device",
+              "user": "用户",
+              "automation": "自动化",
+              "service": "服务调用",
+              "device": "设备",
               "better_thermostat": "Better Thermostat"
             }
           },
           "changed_at": {
-            "name": "Changed at"
+            "name": "更改时间"
           },
           "hvac_mode_before": {
-            "name": "Mode before"
+            "name": "更改前的模式"
           },
           "hvac_mode_after": {
-            "name": "Mode after"
+            "name": "更改后的模式"
           },
           "preset_before": {
-            "name": "Preset before"
+            "name": "更改前的预设"
           },
           "preset_after": {
-            "name": "Preset after"
+            "name": "更改后的预设"
           },
           "source_entity_id": {
-            "name": "Source device"
+            "name": "来源设备"
           },
           "user_id": {
-            "name": "User ID"
+            "name": "用户 ID"
           },
           "context_id": {
-            "name": "Context ID"
+            "name": "上下文 ID"
           }
         }
       },
       "trv_status": {
-        "name": "TRV status",
+        "name": "TRV 状态",
         "state": {
-          "offline": "Offline",
-          "write_failing": "Writes failing",
-          "setpoint_not_applied": "Setpoint not applied",
-          "valve_refused": "Valve position refused",
-          "offset_at_limit": "Offset at limit",
-          "initializing": "Initializing",
-          "released": "Released",
+          "offline": "离线",
+          "write_failing": "写入失败",
+          "setpoint_not_applied": "设定点未生效",
+          "valve_refused": "阀门位置被拒绝",
+          "offset_at_limit": "偏移达到极限",
+          "initializing": "正在初始化",
+          "released": "已释放",
           "ok": "OK"
         },
         "state_attributes": {
@@ -849,6 +851,24 @@
     }
   },
   "exceptions": {
+    "ramses_invalid_zone": {
+      "message": "{entity} 不是 RAMSES RF 供暖区域。"
+    },
+    "ramses_missing_zone_config": {
+      "message": "RAMSES RF 区域 {entity} 没有区域配置。"
+    },
+    "ramses_invalid_zone_bounds": {
+      "message": "RAMSES RF 区域 {entity} 的温度范围无效。"
+    },
+    "ramses_service_unavailable": {
+      "message": "RAMSES RF 的 set_zone_mode 动作不可用。"
+    },
+    "ramses_unsupported_hvac_mode": {
+      "message": "RAMSES RF 区域 {entity} 不支持 HVAC 模式 {mode}。"
+    },
+    "ramses_invalid_setpoint": {
+      "message": "RAMSES RF 区域 {entity} 的设定点 {temperature} 无效。"
+    },
     "unsupported_hvac_mode": {
       "message": "{device_name} 不支持 HVAC 模式 {mode}。支持的模式：{modes}。"
     },
