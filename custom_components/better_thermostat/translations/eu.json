@@ -151,6 +151,7 @@
       "trv_not_found": "Home Assistantek ez du {trv} ezagutzen. Hautatu existitzen den termostato bat.",
       "trv_is_better_thermostat": "{trv} Better Thermostat bat da. Hautatu benetako termostato bat horren ordez.",
       "trv_no_target_temperature": "{trv} gailuak ez du helburu-tenperaturarik onartzen. Hautatu onartzen duen termostato bat.",
+      "ramses_requires_heating_zone": "RAMSES RF {trv} entitatea ez da Evohome berokuntza-gune bat. Evohome sistemaren kontrolagailua eta aireztapen-entitateak ezin dira termostato gisa erabili. Hautatu berokuntza-gune bakar baten climate entitatea.",
       "cooler_is_better_thermostat": "{cooler} Better Thermostat bat da. Hautatu benetako hozte-gailu bat horren ordez.",
       "cooler_no_target_temperature": "{cooler} gailuak ez du helburu-tenperaturarik onartzen. Hautatu onartzen duen hozte-gailu bat.",
       "valve_only_calibration_mode": "Gailu honetan balbula zuzenean kontrolatzeko, balbula-posizio bat sortzen duen kontrolagailu bat behar da. Aukeratu (AA) Denboran oinarritua, MPC, MPC v2, PID edo TPI.",
@@ -252,6 +253,7 @@
       "trv_not_found": "Home Assistantek ez du {trv} ezagutzen. Hautatu existitzen den termostato bat.",
       "trv_is_better_thermostat": "{trv} Better Thermostat bat da. Hautatu benetako termostato bat horren ordez.",
       "trv_no_target_temperature": "{trv} gailuak ez du helburu-tenperaturarik onartzen. Hautatu onartzen duen termostato bat.",
+      "ramses_requires_heating_zone": "RAMSES RF {trv} entitatea ez da Evohome berokuntza-gune bat. Evohome sistemaren kontrolagailua eta aireztapen-entitateak ezin dira termostato gisa erabili. Hautatu berokuntza-gune bakar baten climate entitatea.",
       "cooler_is_better_thermostat": "{cooler} Better Thermostat bat da. Hautatu benetako hozte-gailu bat horren ordez.",
       "cooler_no_target_temperature": "{cooler} gailuak ez du helburu-tenperaturarik onartzen. Hautatu onartzen duen hozte-gailu bat.",
       "valve_only_calibration_mode": "Gailu honetan balbula zuzenean kontrolatzeko, balbula-posizio bat sortzen duen kontrolagailu bat behar da. Aukeratu (AA) Denboran oinarritua, MPC, MPC v2, PID edo TPI.",
@@ -849,6 +851,24 @@
     }
   },
   "exceptions": {
+    "ramses_invalid_zone": {
+      "message": "{entity} ez da RAMSES RF berokuntza-gune bat."
+    },
+    "ramses_missing_zone_config": {
+      "message": "RAMSES RF {entity} guneak ez du gune-konfiguraziorik."
+    },
+    "ramses_invalid_zone_bounds": {
+      "message": "RAMSES RF {entity} guneak tenperatura-muga baliogabeak ditu."
+    },
+    "ramses_service_unavailable": {
+      "message": "RAMSES RF set_zone_mode ekintza ez dago erabilgarri."
+    },
+    "ramses_unsupported_hvac_mode": {
+      "message": "RAMSES RF {entity} guneak ez du {mode} HVAC modua onartzen."
+    },
+    "ramses_invalid_setpoint": {
+      "message": "RAMSES RF {entity} guneak kontsigna baliogabea du: {temperature}."
+    },
     "unsupported_hvac_mode": {
       "message": "{device_name} gailuak ez du {mode} HVAC modua onartzen. Onartutako moduak: {modes}."
     },
