@@ -1991,7 +1991,7 @@ def _turn_hidden_by_later_report(
     """
     if state is not None and state.state == HVACMode.OFF:
         return True
-    if trv.wake_up_setpoint is not None and trv.wake_up_setpoint == (
+    if trv.shows_wake_up_setpoint(
         read_setpoint_celsius(
             self, state, TRV_SETPOINT_KEYS, "read_reports_held_during_cycle()"
         )

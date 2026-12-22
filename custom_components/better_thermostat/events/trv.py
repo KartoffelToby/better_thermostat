@@ -176,7 +176,9 @@ def _hold_report(
     Any report that moves the setpoint of a device that is on is kept as
     the held turn, for the end of the cycle to read when a later report
     switches the device off, brings it back or shows the setpoint it woke
-    with, which is no turn itself. A report ``copied`` from a
+    with, which is no turn itself. Neither is a setpoint a confirmation
+    replaced: its deadline can pass before the end of the cycle, so it is
+    judged when the report arrives. A report ``copied`` from a
     neighbour's write is no turn, and the end of the cycle could no longer
     tell once the neighbour has moved on.
 
@@ -187,6 +189,7 @@ def _hold_report(
     unread = trv.unread_report
     only_held_states = held_state and (unread is None or unread.held_state)
     previous_setpoint = _held_setpoint(self, old_state)
+    reported_setpoint = _held_setpoint(self, new_state)
     returned = previous_setpoint is None
     moved_after_return = _held_setpoint(
         self, unread.state_before if unread is not None else None
@@ -217,8 +220,9 @@ def _hold_report(
         and _reports_on(old_state)
         and _reports_on(new_state)
         and previous_setpoint is not None
-        and _held_setpoint(self, new_state)
-        not in (None, previous_setpoint, trv.wake_up_setpoint)
+        and reported_setpoint not in (None, previous_setpoint)
+        and not trv.shows_wake_up_setpoint(reported_setpoint)
+        and not _shows_superseded_setpoint(self, trv, reported_setpoint)
     ):
         trv.held_turn = (old_state, new_state)
     trv.unread_report = replace(unread, held_state=only_held_states)
@@ -515,6 +519,21 @@ def _reports_on(state: State) -> bool:
 def _held_setpoint(self: BetterThermostat, state: State | None) -> float | None:
     """Return the setpoint a held report's state carries, or None."""
     return read_setpoint_celsius(self, state, TRV_SETPOINT_KEYS, "_hold_report()")
+
+
+def _shows_superseded_setpoint(
+    self: BetterThermostat, trv: Trv, setpoint: float | None
+) -> bool:
+    """Return whether a reported setpoint is one a confirmation replaced lately."""
+    if setpoint is None:
+        return False
+    window = setpoint_echo_window(
+        normalize_step(trv.target_temp_step or self.bt_target_temperature_step)
+    )
+    return any(
+        abs(setpoint - superseded) < window
+        for superseded in trv.superseded_setpoint_values(self.clock.monotonic())
+    )
 
 
 def _adopt_reported_range(

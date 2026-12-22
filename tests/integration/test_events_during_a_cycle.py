@@ -40,6 +40,7 @@ from custom_components.better_thermostat.trv import (
     WAKE_UP_DEFAULT_SECONDS,
     WAKE_UP_DEFAULT_SETPOINT,
     WAKE_UP_SETPOINT_SECONDS,
+    SupersededSetpoint,
 )
 from custom_components.better_thermostat.utils import controlling
 from custom_components.better_thermostat.utils.controlling import (
@@ -1512,30 +1513,61 @@ async def test_a_wake_up_maximum_held_by_a_later_cycle_is_written_over(hass, hel
     assert bt.heat_target_temperature == pytest.approx(19.0)
 
 
-@pytest.mark.parametrize("woke_with", [WAKE_UP_MAXIMUM, WAKE_UP_DEFAULT_SETPOINT])
-async def test_a_turn_before_a_held_wake_up_report_is_adopted(hass, woke_with):
-    """A head turned during a cycle and then waking up keeps the turn."""
+@pytest.mark.parametrize(
+    ("reports", "superseded", "target"),
+    [
+        ([(0.0, 22.0), (0.0, WAKE_UP_MAXIMUM)], None, 22.0),
+        ([(0.0, 22.0), (0.0, WAKE_UP_DEFAULT_SETPOINT)], None, 22.0),
+        (
+            [
+                (0.0, 22.0),
+                (0.0, WAKE_UP_DEFAULT_SETPOINT),
+                (WAKE_UP_DEFAULT_SECONDS, WAKE_UP_DEFAULT_SETPOINT + 0.1),
+            ],
+            None,
+            22.0,
+        ),
+        ([(0.0, 22.0), (0.0, WAKE_UP_DEFAULT_SETPOINT)], 22.0, 19.0),
+    ],
+    ids=["maximum", "default", "default_reported_again_late", "a_late_echo"],
+)
+async def test_a_held_wake_up_report_hides_a_turn_but_no_echo(
+    hass, reports, superseded, target
+):
+    """A head turned during a cycle and then waking up keeps the turn.
+
+    A setpoint the head held before a confirmed write is no turn, also when
+    the cycle ends after the time such a report is expected in.
+    """
     bt, (waking, other) = await _start_with_window(hass, WAKING_PAIR)
-    with patch(WRITE_BUDGET, 0.0):
+    clock = _ShiftedClock(bt)
+    with patch.object(bt.clock, "monotonic", clock), patch(WRITE_BUDGET, 0.0):
         await _reopen_after_window(hass, bt, [waking, other])
         trv = bt.real_trvs[waking.entity_id]
         async with holding_next_write(other, "async_set_temperature") as held:
             command = hass.async_create_task(_command(hass, temperature=19.0))
             await held.wait_reached(hass)
             assert await poll_until(hass, lambda: trv.target_temperature_received)
-            for setpoint in (22.0, woke_with):
+            if superseded is not None:
+                trv.superseded_setpoints.append(
+                    SupersededSetpoint(superseded, clock() + 10.0)
+                )
+            for elapsed, setpoint in reports:
+                clock.ahead_by += elapsed
                 _operate(waking, temperature=setpoint)
                 await poll_until(hass, lambda: not bt._owned_tasks, timeout_seconds=0.5)
-            assert trv.held_turn is not None
+            assert trv.unread_report is not None
             assert bt.ignore_states, "the reports have to land inside the cycle"
+            clock.ahead_by += 11.0
             held.release()
             await command
+        woke_with = reports[-1][1]
         assert await wait_for(
             hass, lambda: waking.native_target_temperature != woke_with
         )
         await _handled(hass, bt)
         await _settle(hass, bt)
-    assert bt.heat_target_temperature == pytest.approx(22.0)
+    assert bt.heat_target_temperature == pytest.approx(target)
     assert waking.native_target_temperature != pytest.approx(woke_with)
 
 

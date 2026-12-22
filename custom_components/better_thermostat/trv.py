@@ -697,11 +697,28 @@ class Trv:
             return
         if self.woken_at is not None and now < self.woken_at + window:
             self.wake_up_setpoint = reported
-        elif (
-            self.wake_up_setpoint is not None
-            and abs(reported - self.wake_up_setpoint) > WAKE_UP_DEFAULT_TOLERANCE
-        ):
+        elif not self.shows_wake_up_setpoint(reported):
             self.wake_up_setpoint = None
+
+    def shows_wake_up_setpoint(self, value: float | None) -> bool:
+        """Return whether ``value`` is the setpoint the device woke with.
+
+        Parameters
+        ----------
+        value : float | None
+            the setpoint in °C the device reports, or None when it reports none
+
+        Returns
+        -------
+        bool
+            True when the device holds a setpoint it woke with and ``value``
+            is that setpoint
+        """
+        return (
+            value is not None
+            and self.wake_up_setpoint is not None
+            and abs(value - self.wake_up_setpoint) <= WAKE_UP_DEFAULT_TOLERANCE
+        )
 
     def holds_superseded_setpoint(
         self, value: float, window: float, now: float
