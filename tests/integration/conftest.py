@@ -573,6 +573,8 @@ class SimulatedValveNumber(_SimulatedNumber):
         super().__init__(profile, "valve_position")
         if profile.valve_unique_id is not None:
             self._attr_unique_id = profile.valve_unique_id
+        if profile.valve_name is not None:
+            self._attr_name = profile.valve_name
         self._attr_native_value = 0.0
 
 

@@ -17,6 +17,7 @@ Because Better Thermostat talks through Home Assistant entities rather than dire
 | **Homematic(IP) Local / OpenCCU** | ✅ All TRVs | ✅ Yes (via `select.*_temperature_offset` once un-ignored) | ❌ Not writable | Un-ignore `TEMPERATURE_OFFSET` in OpenCCU ([instructions](/configuration/#homematicip--openccu-enabling-offset-based-calibration)) and keep the **HomematicIP** 10-minute duty-cycle option enabled. |
 | **Z-Wave JS** | ✅ All TRVs | ✅ When exposed as a `number` entity (including `0.1 °C` / `0.01 °C` config parameters once enabled) | ✅ **Eurotronic Spirit Z / Aeotec `ZWA021`**, Eurotronic `STELLA Z` | On `ZWA021`, Better Thermostat supports parameter 8 local offsets and engages *Manufacturer Specific* mode when `Direct Valve Based` is chosen. |
 | **tado° / deCONZ / Matter / Generic `climate`** | ✅ All TRVs | ✅ tado°, deCONZ, and any device exposing an offset entity | ❌ Usually not exposed | Works out of the box (Matter remote-sensing bindings automatically select `No Calibration`). |
+| **ESPHome** | ✅ All climate entities | ✅ Where your configuration publishes an offset `number` | ✅ Where your configuration publishes a valve position `number` | One climate entity and one valve number per device, see [ESPHome](#esphome-direct-valve-control). |
 | **Ramses RF** | ✅ Heating Zones| ❌ Not supported | ❌ Not exposed | See [RAMSES RF](#ramses-rf) section for details |
 
 ---
@@ -158,6 +159,19 @@ The Gen1 TRV, paired over Wi-Fi with Home Assistant's native **Shelly** integrat
 - Setting a temperature on the TRV itself, in the Shelly app or through its `climate` entity switches the Gen1's own control back on, and a Shelly schedule can do the same. Better Thermostat notices the valve leaving its commanded position and writes the position again, which switches the Gen1's control off again. Turn off Shelly schedules on a TRV that Better Thermostat drives.
 - Steps 3 and 4 of the BLU TRV rules above apply unchanged, including the `25 %` emergency opening on total sensor loss.
 - To hand control back to the Gen1, set **`Calibration type`** to **`Target Temperature Based`**. The next setpoint Better Thermostat writes switches the Gen1's own control back on.
+
+---
+
+## ESPHome (direct valve control)
+
+An ESPHome climate entity gets **`Direct Valve Based`** calibration when its device also has a `number` that sets the valve opening. Your ESPHome configuration has to meet these conditions:
+
+- **Name:** the number has an English name containing `valve` and ending in `position`, `opening` or `degree`, for example `Valve position`. A number after it (`Valve position 1`) or `percent` is fine. A name with a word such as `min`, `max`, `limit`, `default` or `closing` counts as a setting and is never written.
+- **Unit:** `%` or none. Better Thermostat scales its `0–100 %` onto the `min_value` and `max_value` of the number, where the lowest value is the closed valve.
+- **One zone per device:** the device has exactly one climate entity and one such number, disabled entities included. With several of either, Better Thermostat cannot tell which valve belongs to which zone and controls the target temperature instead. If `Direct Valve Based` was already selected, the log names the entities. For several zones on one ESP, such as underfloor heating, declare a [sub-device](https://esphome.io/components/esphome/#sub-devices) per zone and assign the climate entity and the valve number of the zone to it. This also keeps the offset numbers of the zones apart.
+- **One controller per valve:** the node must not move the valve on its own while Better Thermostat does. Better Thermostat keeps sending the target temperature and the mode to the climate entity, so a `bang_bang` or `pid` climate that drives the same valve would work against it.
+
+Reload Better Thermostat after changing the entities of the node.
 
 ---
 
