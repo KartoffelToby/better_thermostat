@@ -273,7 +273,10 @@ async def test_a_refused_switch_on_leaves_both_devices_to_switch_the_room_off(ha
             hass, lambda: bt.real_trvs[ac.entity_id].system_mode_received
         )
         with patch.object(
-            controlling, "write_hvac_mode", side_effect=refuse_the_air_conditioner
+            controlling,
+            "write_hvac_mode",
+            autospec=True,
+            side_effect=refuse_the_air_conditioner,
         ):
             await report_mode(hass, [ac], HVACMode.OFF)
             assert await wait_for(hass, refused.is_set)
