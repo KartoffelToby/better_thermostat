@@ -51,6 +51,7 @@ from . import (
 )
 from .adapters.base import DeviceChannels, holds_reserved_value
 from .adapters.delegate import load_adapter
+from .adapters.ramses_cc import is_heating_zone
 from .adapters.types import TrvAdapter
 from .model_fixes.model_quirks import (
     get_model_quirks_name,
@@ -873,11 +874,11 @@ def _build_advanced_fields(
                 default=get_bool(CONF_NO_OFF_SYSTEM_MODE, False),
             )
         ] = bool
-    ordered[
-        vol.Optional(
-            CONF_HEAT_AUTO_SWAPPED, default=get_bool(CONF_HEAT_AUTO_SWAPPED, False)
-        )
-    ] = bool
+        ordered[
+            vol.Optional(
+                CONF_HEAT_AUTO_SWAPPED, default=get_bool(CONF_HEAT_AUTO_SWAPPED, False)
+            )
+        ] = bool
     ordered[
         vol.Optional(
             CONF_VALVE_MAINTENANCE, default=get_bool(CONF_VALVE_MAINTENANCE, False)
@@ -920,7 +921,9 @@ def _normalize_advanced_submission(
         CONF_NO_OFF_SYSTEM_MODE: (
             False if ramses else _as_bool(data.get(CONF_NO_OFF_SYSTEM_MODE), False)
         ),
-        CONF_HEAT_AUTO_SWAPPED: _as_bool(data.get(CONF_HEAT_AUTO_SWAPPED), False),
+        CONF_HEAT_AUTO_SWAPPED: (
+            False if ramses else _as_bool(data.get(CONF_HEAT_AUTO_SWAPPED), False)
+        ),
         CONF_VALVE_MAINTENANCE: _as_bool(data.get(CONF_VALVE_MAINTENANCE), False),
         CONF_CHILD_LOCK: _as_bool(data.get(CONF_CHILD_LOCK), False),
         CONF_HOMEMATICIP: _as_bool(data.get(CONF_HOMEMATICIP), homematic),
@@ -1836,7 +1839,7 @@ def _unusable_climate_error(
             and registry_entry.platform == "ramses_cc"
             and state is not None
             and state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN)
-            and state.attributes.get("zone_index") is None
+            and not is_heating_zone(state)
         ):
             return "ramses_requires_heating_zone", {placeholder: entity_id}
         if (

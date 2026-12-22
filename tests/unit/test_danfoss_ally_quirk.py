@@ -24,8 +24,10 @@ from custom_components.better_thermostat.model_fixes.types import (
     ModelQuirks,
 )
 from custom_components.better_thermostat.utils.entry_schema import TrvAdvanced
+from custom_components.better_thermostat.utils.write_log import log_quirk_write
 from tests.factories import (
     ThermostatStandIn,
+    logged_writes,
     make_entity_registry,
     make_registry_entry,
     trv_record,
@@ -440,6 +442,31 @@ class TestTheRoomTemperatureReachesTheInput:
             is False
         )
         mock_self.hass.services.async_call.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_the_write_log_holds_what_was_commanded_and_refused(
+        self, monkeypatch
+    ):
+        """The outcome is kept, with the temperature as the TRV is given it."""
+        mock_self = _make_self(monkeypatch)
+        mock_self.hass.services.async_call.side_effect = [
+            HomeAssistantError("out of reach"),
+            None,
+        ]
+        trv = mock_self.real_trvs[ENTITY]
+
+        for _ in range(2):
+            await log_quirk_write(
+                trv.write_log,
+                "external_temperature",
+                20.123,
+                ally.maybe_set_external_temperature(mock_self, ENTITY, 20.123),
+            )
+
+        assert logged_writes(trv, "external_temperature") == [
+            ("failed", 20.12),
+            ("sent", 20.12),
+        ]
 
     @pytest.mark.asyncio
     async def test_a_refused_write_is_retried_on_the_next_reading(self, monkeypatch):

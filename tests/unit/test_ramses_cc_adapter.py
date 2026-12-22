@@ -15,7 +15,7 @@ import pytest
 from custom_components.better_thermostat.adapters import ramses_cc
 from custom_components.better_thermostat.adapters.types import AdapterHost, TrvAdapter
 from custom_components.better_thermostat.utils.retry import WriteWithheldError
-from tests.factories import make_entity_registry, make_registry_entry
+from tests.factories import make_entity_registry, make_registry_entry, trv_record
 
 ENTITY_ID = "climate.controller_42_012345_foo"
 ZONE_ATTRS = {"zone_index": 0, "config": {"min_temp": 5, "max_temp": 35}}
@@ -31,7 +31,14 @@ def adapter_env() -> Iterator[tuple[AdapterHost, MagicMock, MagicMock]]:
     registry = make_entity_registry(
         make_registry_entry(ENTITY_ID, platform="ramses_cc")
     )
-    host = cast(AdapterHost, SimpleNamespace(hass=hass, context=Context()))
+    host = cast(
+        AdapterHost,
+        SimpleNamespace(
+            hass=hass,
+            context=Context(),
+            real_trvs={ENTITY_ID: trv_record(entity_id=ENTITY_ID)},
+        ),
+    )
 
     with patch.object(ramses_cc.er, "async_get", return_value=registry):
         yield host, hass, registry
@@ -102,6 +109,18 @@ async def test_invalid_zone_metadata_rejected(adapter_env, attrs):
     with pytest.raises(HomeAssistantError):
         await ramses_cc.set_temperature(host, ENTITY_ID, 18.0)
     hass.services.async_call.assert_not_awaited()
+
+
+async def test_a_zone_that_names_its_index_zone_idx_is_written(adapter_env):
+    """RAMSES RF up to 0.59.3 publishes the zone index as ``zone_idx``."""
+    host, hass, _ = adapter_env
+    hass.states.get.return_value = State(
+        ENTITY_ID, "heat", {"zone_idx": "00", "config": ZONE_ATTRS["config"]}
+    )
+
+    await ramses_cc.set_temperature(host, ENTITY_ID, 18.0)
+
+    hass.services.async_call.assert_awaited_once()
 
 
 @pytest.mark.parametrize("bounds", [(10, 5), (5, math.inf), ("bad", 35)])

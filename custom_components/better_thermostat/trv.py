@@ -21,6 +21,7 @@ from homeassistant.core import Context, State
 
 from custom_components.better_thermostat.core.calibrator import CalibratorHealth
 from custom_components.better_thermostat.core.offset_limit import OffsetAtLimit
+from custom_components.better_thermostat.core.write_log import TrvWriteLog
 from custom_components.better_thermostat.model_fixes.model_quirks import (
     quirk_writes_valve,
 )
@@ -343,6 +344,10 @@ class Trv:
     # errors and carries a repair issue.
     setpoint_unapplied_reported: bool = False
     last_hvac_mode: str | None = None
+    # Whether the heating channel wants the device off, whatever the device
+    # reports. ``last_hvac_mode`` cannot tell: it also holds the mode the
+    # device was read in at startup or after a refused write.
+    rested: bool = False
     # The mode the last mode write sent, until the device is seen holding
     # it. Writing that mode again waits for the mode channel's write budget;
     # a different mode, or one the device took and left again, goes out at
@@ -446,6 +451,12 @@ class Trv:
     # chain, which runs under the room's control lock, until the outage ends.
     unreachable_write_channels: dict[WritePath, WriteOutage] = field(
         default_factory=dict
+    )
+
+    # What was written to the TRV and what it answered; the entity hands in
+    # the log it keeps across restarts.
+    write_log: TrvWriteLog = field(
+        default_factory=TrvWriteLog, repr=False, compare=False
     )
 
     # -- Calibration results -----------------------------------------------
