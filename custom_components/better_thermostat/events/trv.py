@@ -60,6 +60,7 @@ from custom_components.better_thermostat.utils.helpers import (
     dual_role_entity_id,
     group_all_members_off,
     is_own_context,
+    is_switchbot_matter_trv,
     mode_remap,
     normalize_step,
     published_in_whole_fahrenheit,
@@ -175,7 +176,10 @@ def _hold_report(
     has cached the device as on by then, and reads the move as a press.
     Any report that moves the setpoint of a device that is on is kept as
     the held turn, for the end of the cycle to read when a later report
-    switches the device off or brings it back. A report ``copied`` from a
+    switches the device off, brings it back or shows the setpoint it woke
+    with, which is no turn itself. Neither is a setpoint a confirmation
+    replaced: its deadline can pass before the end of the cycle, so it is
+    judged when the report arrives and kept as the held echo. A report ``copied`` from a
     neighbour's write is no turn, and the end of the cycle could no longer
     tell once the neighbour has moved on.
 
@@ -186,6 +190,10 @@ def _hold_report(
     unread = trv.unread_report
     only_held_states = held_state and (unread is None or unread.held_state)
     previous_setpoint = _held_setpoint(self, old_state)
+    reported_setpoint = _held_setpoint(self, new_state)
+    shows_superseded = reported_setpoint is not None and _shows_superseded_setpoint(
+        self, trv, reported_setpoint
+    )
     returned = previous_setpoint is None
     moved_after_return = _held_setpoint(
         self, unread.state_before if unread is not None else None
@@ -216,10 +224,61 @@ def _hold_report(
         and _reports_on(old_state)
         and _reports_on(new_state)
         and previous_setpoint is not None
-        and _held_setpoint(self, new_state) not in (None, previous_setpoint)
+        and reported_setpoint is not None
+        and reported_setpoint != previous_setpoint
+        and not trv.shows_wake_up_setpoint(reported_setpoint)
+        and not shows_superseded
     ):
         trv.held_turn = (old_state, new_state)
+    trv.held_echo = reported_setpoint if shows_superseded else None
     trv.unread_report = replace(unread, held_state=only_held_states)
+
+
+def _note_wake_up(
+    self: BetterThermostat, trv: Trv, entity_id: str, old_state: State, new_state: State
+) -> None:
+    """Note what a report says about a TRV Better Thermostat just switched on.
+
+    Some TRVs report their maximum of their own accord some seconds after they
+    were switched on, and SwitchBot TRVs under Matter report 26 °C. The report is judged when it arrives, because
+    a control cycle can hold it past the end of the wake-up window. A device
+    that shows the switch late, a sleeping one for example, wakes up from then.
+    A device the cooling channel took over no longer wakes up to heat.
+    """
+    now = self.clock.monotonic()
+    # A switch the device did not answer is on record as withdrawn and can
+    # still land.
+    withdrawn = trv.withdrawn_hvac_mode
+    switch_outstanding = trv.system_mode_received is False or (
+        withdrawn is not None and now < withdrawn.until
+    )
+    if (
+        trv.woken_at is not None
+        and switch_outstanding
+        and old_state.state == HVACMode.OFF
+        and _reports_on(new_state)
+    ):
+        trv.woken_at = now
+    if not _reports_on(new_state):
+        return
+    if cooling_owns_dual_role_report(self, entity_id, new_state.state):
+        trv.woken_at = None
+        trv.wake_up_setpoint = None
+        return
+    reported = read_setpoint_celsius(
+        self, new_state, TRV_SETPOINT_KEYS, "_note_wake_up()"
+    )
+    if reported is not None:
+        # The maximum as the device publishes it, converted as its setpoint is.
+        # ``trv.max_temp`` bounds what is written and lies inward of it on a
+        # Fahrenheit system.
+        maximum = attr_to_celsius(self, new_state, "max_temp", None, "_note_wake_up()")
+        trv.note_wake_up_setpoint(
+            reported,
+            trv.max_temp if maximum is None else maximum,
+            now,
+            switchbot=is_switchbot_matter_trv(self.hass, entity_id),
+        )
 
 
 def sibling_setpoint_writes(
@@ -394,6 +453,7 @@ def reports_written_setpoint(
     last command, the setpoint the device last confirmed, or a write since,
     of the same values of the room's other TRVs, of a setpoint a confirmation
     on this TRV replaced within the last ``SUPERSEDED_SETPOINT_ECHO_SECONDS``,
+    of the setpoint the device woke with,
     and on the device that also serves as the cooler, of the cooling
     channel's writes as the device holds them.
 
@@ -474,6 +534,19 @@ def _reports_on(state: State) -> bool:
 def _held_setpoint(self: BetterThermostat, state: State | None) -> float | None:
     """Return the setpoint a held report's state carries, or None."""
     return read_setpoint_celsius(self, state, TRV_SETPOINT_KEYS, "_hold_report()")
+
+
+def _shows_superseded_setpoint(
+    self: BetterThermostat, trv: Trv, setpoint: float
+) -> bool:
+    """Return whether a reported setpoint is one a confirmation replaced lately."""
+    window = setpoint_echo_window(
+        normalize_step(trv.target_temp_step or self.bt_target_temperature_step)
+    )
+    return any(
+        abs(setpoint - superseded) < window
+        for superseded in trv.superseded_setpoint_values(self.clock.monotonic())
+    )
 
 
 def _adopt_reported_range(
@@ -576,6 +649,10 @@ def hand_over_trv(self: BetterThermostat, entity_id: str, trv: Trv) -> bool:
     trv.copied_setpoint = read_setpoint_celsius(
         self, state, TRV_SETPOINT_KEYS, "hand_over_trv()"
     )
+    # A device that left the setpoint it woke with while it was the user's
+    # can be turned back to it.
+    if not trv.shows_wake_up_setpoint(trv.copied_setpoint):
+        trv.wake_up_setpoint = None
     heating_range_before = trv.heating_range
     return (
         _adopt_reported_range(self, entity_id, trv, state)
@@ -971,6 +1048,9 @@ async def trigger_trv_change(
             self.bt_max_temp,
             self.heat_target_temperature,
         )
+    # A report the end of a cycle reads was noted when it arrived.
+    if prior_hvac_mode is None and not device_released(self, entity_id):
+        _note_wake_up(self, trv, entity_id, old_state, new_state)
     # The state Home Assistant holds is the device's newest report, so a
     # COOL there follows any withdrawn mode on record.
     end_withdrawn_mode_on_cool_report(self, entity_id, _org_trv_state)

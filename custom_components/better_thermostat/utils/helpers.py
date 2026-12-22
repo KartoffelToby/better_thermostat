@@ -548,6 +548,37 @@ def on_other_matter_endpoint(
     return bool(endpoint and other_endpoint and endpoint != other_endpoint)
 
 
+def is_switchbot_matter_trv(hass: HomeAssistant, trv_entity_id: str) -> bool:
+    """Whether a TRV is a SwitchBot device paired over Matter.
+
+    A SwitchBot radiator thermostat reaches Matter through a SwitchBot hub.
+    Home Assistant registers a bridged Matter device without a model id, so
+    no quirk module can be named after its product id, and the device is known
+    by its manufacturer.
+
+    Parameters
+    ----------
+    hass : HomeAssistant
+        The Home Assistant instance whose registries are searched.
+    trv_entity_id : str
+        The climate entity of the TRV.
+
+    Returns
+    -------
+    bool
+        True when the entity belongs to the Matter integration and its device
+        names SwitchBot as the manufacturer.
+    """
+    entry = er.async_get(hass).async_get(trv_entity_id)
+    if entry is None or entry.platform != "matter" or entry.device_id is None:
+        return False
+    device = dr.async_get(hass).async_get(entry.device_id)
+    return (
+        isinstance(device, dr.DeviceEntry)
+        and (device.manufacturer or "").strip().casefold() == "switchbot"
+    )
+
+
 def remote_sensing_entity(hass: HomeAssistant, trv_entity_id: str) -> str | None:
     """Return the remote-sensing binary sensor of a TRV's device, if it has one.
 

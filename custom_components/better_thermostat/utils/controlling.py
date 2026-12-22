@@ -1876,8 +1876,10 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
         )
         acted_on_before = _held_report_control_inputs(self, trv)
         turn_hidden = held_turn is not None and _turn_hidden_by_later_report(
-            self, previous, state
+            self, trv, previous, state
         )
+        woke_with = trv.wake_up_setpoint
+        echo = trv.held_echo
         shows_held_turn = not turn_hidden and _state_shows_held_turn(
             self, held_turn, state
         )
@@ -1910,6 +1912,10 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
                     handovers=handovers,
                     report_context=turned_to.context,
                 )
+                # Adopting the turn forgets the setpoint the device woke with
+                # and the held echo, one of which the state read next can show.
+                trv.wake_up_setpoint = woke_with
+                trv.held_echo = echo
             await trigger_trv_change(
                 self,
                 held_report,
@@ -1958,6 +1964,10 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
             if (inputs_moved or locked_device_moved) and is_own_context(self, origin):
                 origin = None
             request_control_cycle(self, origin=origin)
+    for trv in self.real_trvs.values():
+        # A report held while these were read brought its own.
+        if trv.unread_report is None:
+            trv.held_echo = None
 
 
 def _state_shows_held_turn(
@@ -1981,16 +1991,25 @@ def _state_shows_held_turn(
 
 
 def _turn_hidden_by_later_report(
-    self: BetterThermostat, previous: State | None, state: State | None
+    self: BetterThermostat, trv: Trv, previous: State | None, state: State | None
 ) -> bool:
     """Return whether the state read at cycle end hides a turn held before it.
 
     A device switched off after the turn reports a mode that refuses any
     setpoint, and a device that came back inside the cycle is judged against
-    the state it came back from, which carries no setpoint. Either way the
+    the state it came back from, which carries no setpoint. A device that
+    woke up after the turn shows the setpoint it wakes with instead, and one
+    that sent a late echo shows a setpoint it held before. In each case the
     state read at the end of the cycle no longer shows the turn as one.
     """
     if state is not None and state.state == HVACMode.OFF:
+        return True
+    shown = read_setpoint_celsius(
+        self, state, TRV_SETPOINT_KEYS, "read_reports_held_during_cycle()"
+    )
+    if trv.shows_wake_up_setpoint(shown):
+        return True
+    if shown is not None and shown == trv.held_echo:
         return True
     return (
         read_setpoint_celsius(
@@ -3624,11 +3643,15 @@ async def control_trv(
                     self.real_trvs[entity_id].last_hvac_mode_sent = _new_hvac_mode
                     self.real_trvs[entity_id].announce_command_moved()
                     self.real_trvs[entity_id].withdrawn_hvac_mode = None
-                    if (
+                    _switches_on = (
                         _reported_hvac_mode == HVACMode.OFF
                         and _new_hvac_mode != HVACMode.OFF
-                    ):
+                    )
+                    if _switches_on:
                         self.real_trvs[entity_id].switched_on_during_cycle = True
+                        self.real_trvs[entity_id].woken_at = self.clock.monotonic()
+                    elif _new_hvac_mode == HVACMode.OFF:
+                        self.real_trvs[entity_id].woken_at = None
                     _mode_refused = False
                     _mode_unanswered = False
                     try:
@@ -3640,6 +3663,14 @@ async def control_trv(
                         _mode_unanswered = True
                     if _mode_refused and not _mode_unanswered:
                         self.real_trvs[entity_id].switched_on_during_cycle = False
+                        # A refused correction leaves a device woken before it on.
+                        if _switches_on:
+                            self.real_trvs[entity_id].woken_at = None
+                    elif (
+                        _switches_on and self.real_trvs[entity_id].woken_at is not None
+                    ):
+                        # The call can take most of the window itself.
+                        self.real_trvs[entity_id].woken_at = self.clock.monotonic()
                     # A refused mode is written again by a later cycle that
                     # still finds the device in its old mode, once the mode
                     # channel's write budget lets it. Until it goes through, the
