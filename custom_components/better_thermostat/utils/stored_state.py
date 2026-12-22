@@ -115,6 +115,10 @@ StoredFilterState = TypedDict(  # noqa: UP013
     },
 )
 
+StoredFlowReference = TypedDict(  # noqa: UP013
+    "StoredFlowReference", {"mean": float | None, "observed_seconds": float | None}
+)
+
 StoredRuntimeState = TypedDict(  # noqa: UP013
     "StoredRuntimeState",
     {
@@ -125,5 +129,6 @@ StoredRuntimeState = TypedDict(  # noqa: UP013
         "tpi": dict[str, StoredTpiState],
         "thermal": StoredThermalStats,
         "filters": StoredFilterState,
+        "flow_reference": StoredFlowReference,
     },
 )

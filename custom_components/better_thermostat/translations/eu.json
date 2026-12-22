@@ -38,6 +38,7 @@
               "window_sensors": "Leihoko sentsorea",
               "door_sensors": "Ateko sentsorea",
               "outdoor_sensor": "Kanpoko tenperatura-sentsorea",
+              "flow_temperature_sensor": "Bulkada-tenperaturaren sentsorea",
               "weather": "Kanpoko tenperatura lortzeko eguraldi-entitatea"
             },
             "data_description": {
@@ -45,6 +46,7 @@
               "window_sensors": "Aukerakoa. Leiho bat irekita dagoela adierazten duen sentsore edo talde bat; hala adierazten duen bitartean, berotzea pausatu egiten da.",
               "door_sensors": "Aukerakoa. Leihoko sentsorearen antzera funtzionatzen du, bere atzerapenekin.",
               "outdoor_sensor": "Aukerakoa. Kanpoko atalaserako kanpoko tenperatura ematen du, eta eguraldi-entitatearen gainetik lehentasuna du.",
+              "flow_temperature_sensor": "Aukerakoa. MPC v2 kalibrazio moduak bakarrik erabiltzen du. Erradiadoreetara doan berokuntzako uraren tenperatura, tenperatura hori aldatzen den instalazioetarako. Bulkada-tenperatura konstantea bada, ez du eraginik.",
               "weather": "Aukerakoa. Kanpoko tenperatura ematen du kanpoko sentsorerik hautatuta ez dagoenean."
             }
           }
@@ -75,6 +77,7 @@
           "door_off_delay": "Atea irekitzean termostatoa itzali aurreko atzerapena",
           "door_off_delay_after": "Atea ixtean termostatoa piztu aurreko atzerapena",
           "outdoor_sensor": "Kanpoko tenperatura-sentsorea",
+          "flow_temperature_sensor": "Bulkada-tenperaturaren sentsorea",
           "weather": "Kanpoko tenperatura lortzeko eguraldi-entitatea",
           "availability_guard": "Erabilgarritasun-babesa",
           "availability_guard_grace_seconds": "Grazia-epea erabilgarritasun-babesa aktibatu ondoren",
@@ -99,6 +102,7 @@
           "door_off_delay": "Ate batek zenbat denbora egon behar duen irekita berotzea pausatu aurretik.",
           "door_off_delay_after": "Ate guztiek zenbat denbora egon behar duten itxita berotzeari berriro ekin aurretik.",
           "outdoor_sensor": "Aukerakoa. Kanpoko atalaserako kanpoko tenperatura ematen du, eta eguraldi-entitatearen gainetik lehentasuna du.",
+          "flow_temperature_sensor": "Aukerakoa. MPC v2 kalibrazio moduak bakarrik erabiltzen du. Erradiadoreetara doan berokuntzako uraren tenperatura, tenperatura hori aldatzen den instalazioetarako. Bulkada-tenperatura konstantea bada, ez du eraginik.",
           "weather": "Aukerakoa. Kanpoko tenperatura ematen du kanpoko sentsorerik hautatuta ez dagoenean.",
           "availability_guard": "Aukerakoa. Termostatoek elikadura duten bitartean aktibatuta dagoen sentsore bitar, etengailu edo input boolean bat. Desaktibatuta dagoen bitartean, erabilgarri ez dagoen termostato batek ez du ez abisurik ez konponketarik sortzen.",
           "availability_guard_grace_seconds": "Erabilgarritasun-babesa aktibatu ondoren, termostato bat zenbat denboran egon daitekeen erabilgarri gabe, jakinarazi aurretik.",
@@ -182,6 +186,7 @@
           "door_off_delay": "Atea irekitzean termostatoa itzali aurreko atzerapena",
           "door_off_delay_after": "Atea ixtean termostatoa piztu aurreko atzerapena",
           "outdoor_sensor": "Kanpoko tenperatura-sentsorea",
+          "flow_temperature_sensor": "Bulkada-tenperaturaren sentsorea",
           "weather": "Kanpoko tenperatura lortzeko eguraldi-entitatea",
           "availability_guard": "Erabilgarritasun-babesa",
           "availability_guard_grace_seconds": "Grazia-epea erabilgarritasun-babesa aktibatu ondoren",
@@ -206,6 +211,7 @@
           "door_off_delay": "Ate batek zenbat denbora egon behar duen irekita berotzea pausatu aurretik.",
           "door_off_delay_after": "Ate guztiek zenbat denbora egon behar duten itxita berotzeari berriro ekin aurretik.",
           "outdoor_sensor": "Aukerakoa. Kanpoko atalaserako kanpoko tenperatura ematen du, eta eguraldi-entitatearen gainetik lehentasuna du.",
+          "flow_temperature_sensor": "Aukerakoa. MPC v2 kalibrazio moduak bakarrik erabiltzen du. Erradiadoreetara doan berokuntzako uraren tenperatura, tenperatura hori aldatzen den instalazioetarako. Bulkada-tenperatura konstantea bada, ez du eraginik.",
           "weather": "Aukerakoa. Kanpoko tenperatura ematen du kanpoko sentsorerik hautatuta ez dagoenean.",
           "availability_guard": "Aukerakoa. Termostatoek elikadura duten bitartean aktibatuta dagoen sentsore bitar, etengailu edo input boolean bat. Desaktibatuta dagoen bitartean, erabilgarri ez dagoen termostato batek ez du ez abisurik ez konponketarik sortzen.",
           "availability_guard_grace_seconds": "Erabilgarritasun-babesa aktibatu ondoren, termostato bat zenbat denboran egon daitekeen erabilgarri gabe, jakinarazi aurretik.",

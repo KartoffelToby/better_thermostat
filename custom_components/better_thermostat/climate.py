@@ -183,6 +183,7 @@ from .utils.const import (
     CONF_DOOR_OFF_DELAY,
     CONF_DOOR_OFF_DELAY_AFTER,
     CONF_DOOR_SENSORS,
+    CONF_FLOW_TEMPERATURE_SENSOR,
     CONF_HUMIDITY_SENSOR,
     CONF_MODEL,
     CONF_NO_OFF_SYSTEM_MODE,
@@ -1005,6 +1006,7 @@ def _configured_bt_config(settings: BtSettings, unit: UnitOfTemperature) -> BtCo
         ),
         weather_entity_id=settings.get(CONF_WEATHER) or None,
         outdoor_sensor_entity_id=settings.get(CONF_OUTDOOR_SENSOR) or None,
+        flow_sensor_entity_id=settings.get(CONF_FLOW_TEMPERATURE_SENSOR) or None,
         off_temperature=_configured_off_temperature(
             settings.get(CONF_OFF_TEMPERATURE), name, unit
         ),
@@ -1250,6 +1252,11 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
     def outdoor_sensor_entity_id(self) -> str | None:
         """Return the outdoor sensor entity id."""
         return self.config.outdoor_sensor_entity_id
+
+    @property
+    def flow_sensor_entity_id(self) -> str | None:
+        """Return the flow temperature sensor entity id."""
+        return self.config.flow_sensor_entity_id
 
     @property
     def off_temperature(self) -> float | None:
@@ -3927,12 +3934,15 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         )
 
         # The battery scan below reads all_entities, so every configured
-        # device has to be registered before it runs. The cooler and the
-        # outdoor sensor are the two that no earlier init step registers.
+        # device has to be registered before it runs. The cooler, the outdoor
+        # sensor and the flow sensor are the ones no earlier init step
+        # registers.
         if self.cooler_entity_id is not None:
             self.all_entities[self.cooler_entity_id] = None
         if self.outdoor_sensor_entity_id is not None:
             self.all_entities[self.outdoor_sensor_entity_id] = None
+        if self.flow_sensor_entity_id is not None:
+            self.all_entities[self.flow_sensor_entity_id] = None
 
         # try to find battery entities for all related entities
         for entity in self.all_entities:

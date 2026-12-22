@@ -18,6 +18,9 @@ from pathlib import Path
 from homeassistant.helpers.json import prepare_save_json
 import pytest
 
+from custom_components.better_thermostat.utils.calibration.flow_reference import (
+    FlowReference,
+)
 from custom_components.better_thermostat.utils.calibration.mpc import (
     MpcState,
     TrvProfile,
@@ -39,6 +42,7 @@ from custom_components.better_thermostat.utils.state_manager import (
     _deserialize,
     _serialize,
     write_filters,
+    write_flow_reference,
     write_mpc_state,
     write_mpc_v2_state,
     write_pid_state,
@@ -47,6 +51,7 @@ from custom_components.better_thermostat.utils.state_manager import (
 )
 from custom_components.better_thermostat.utils.stored_state import (
     StoredFilterState,
+    StoredFlowReference,
     StoredMpcState,
     StoredMpcV2State,
     StoredPidState,
@@ -175,6 +180,7 @@ def _populated_state() -> RuntimeState:
             temperature_slope=0.0021,
             room_temperature_ema_recorded_at=1700000016.0,
         ),
+        flow_reference=FlowReference(mean=48.5, observed_seconds=259200.0),
     )
 
 
@@ -290,6 +296,7 @@ _WRITERS: list[tuple[Callable[[], Mapping[str, object]], type]] = [
     (lambda: write_tpi_state(TpiState()), StoredTpiState),
     (lambda: write_thermal(ThermalStats()), StoredThermalStats),
     (lambda: write_filters(FilterState()), StoredFilterState),
+    (lambda: write_flow_reference(FlowReference()), StoredFlowReference),
     (lambda: _serialize(RuntimeState()), StoredRuntimeState),
 ]
 

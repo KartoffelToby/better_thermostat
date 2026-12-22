@@ -205,6 +205,27 @@ def _get_current_outdoor_temperature(self: BetterThermostat) -> float | None:
     return None
 
 
+def _modelled_flow_temperature(self: BetterThermostat) -> float | None:
+    """Take the flow sensor's reading in and return what MPC v2 models for it.
+
+    ``None`` without a flow sensor.
+    """
+    if self.flow_sensor_entity_id is None:
+        return None
+    state = self.hass.states.get(self.flow_sensor_entity_id)
+    reading = (
+        convert_to_float_celsius(
+            state.state,
+            self.device_name,
+            "_modelled_flow_temperature()",
+            unit_of_measurement=state.attributes.get("unit_of_measurement"),
+        )
+        if state
+        else None
+    )
+    return self.state_mgr.flow_reference.update(reading, self.clock.now().timestamp())
+
+
 def _get_solar_context(self: BetterThermostat) -> tuple[bool, float]:
     """Daylight flag plus current solar intensity (0.0 below the horizon)."""
     is_day = True
@@ -647,6 +668,7 @@ def _compute_mpc_v2_balance(
                     bt_name=self.device_name,
                     entity_id=entity_id,
                     outdoor_temperature=outdoor_temperature,
+                    flow_temperature=_modelled_flow_temperature(self),
                     max_opening_percent=max_opening_percent,
                     applied_valve_percent=controller_applied_percent,
                     closure_refused=bool(

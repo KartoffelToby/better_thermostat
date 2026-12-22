@@ -38,6 +38,7 @@
               "window_sensors": "窗户传感器",
               "door_sensors": "门传感器",
               "outdoor_sensor": "室外温度传感器",
+              "flow_temperature_sensor": "供水温度传感器",
               "weather": "用于获取室外温度的天气实体"
             },
             "data_description": {
@@ -45,6 +46,7 @@
               "window_sensors": "可选。报告窗户打开的传感器或组；打开期间供暖会暂停。",
               "door_sensors": "可选。工作方式类似窗户传感器，但有自己的延迟设置。",
               "outdoor_sensor": "可选。为室外温度阈值提供室外温度，并优先于天气实体。",
+              "flow_temperature_sensor": "可选。仅由 MPC v2 校准模式使用。流向散热器的供暖热水温度，适用于供水温度会变化的供暖系统。供水温度恒定时不起作用。",
               "weather": "可选。未选择室外传感器时，由它提供室外温度。"
             }
           }
@@ -75,6 +77,7 @@
           "door_off_delay": "门打开后温控器关闭前的延迟",
           "door_off_delay_after": "门关闭后温控器开启前的延迟",
           "outdoor_sensor": "室外温度传感器",
+          "flow_temperature_sensor": "供水温度传感器",
           "weather": "用于获取室外温度的天气实体",
           "availability_guard": "可用性守护",
           "availability_guard_grace_seconds": "可用性守护开启后的宽限期",
@@ -99,6 +102,7 @@
           "door_off_delay": "门需要保持打开多久后供暖才暂停。",
           "door_off_delay_after": "所有门需要保持关闭多久后供暖才恢复。",
           "outdoor_sensor": "可选。为室外温度阈值提供室外温度，并优先于天气实体。",
+          "flow_temperature_sensor": "可选。仅由 MPC v2 校准模式使用。流向散热器的供暖热水温度，适用于供水温度会变化的供暖系统。供水温度恒定时不起作用。",
           "weather": "可选。未选择室外传感器时，由它提供室外温度。",
           "availability_guard": "可选。一个 binary sensor、switch 或 input boolean，温控器有电时为开启。它关闭时，不可用的温控器不会产生警告或修复提示。",
           "availability_guard_grace_seconds": "可用性守护开启后，温控器可保持不可用多久才被报告。",
@@ -182,6 +186,7 @@
           "door_off_delay": "门打开后温控器关闭的延迟",
           "door_off_delay_after": "门关闭后温控器开启的延迟",
           "outdoor_sensor": "室外温度传感器",
+          "flow_temperature_sensor": "供水温度传感器",
           "weather": "用于获取室外温度的天气实体",
           "availability_guard": "可用性守护",
           "availability_guard_grace_seconds": "可用性守护开启后的宽限期",
@@ -206,6 +211,7 @@
           "door_off_delay": "门需要保持打开多久后供暖才暂停。",
           "door_off_delay_after": "所有门需要保持关闭多久后供暖才恢复。",
           "outdoor_sensor": "可选。为室外温度阈值提供室外温度，并优先于天气实体。",
+          "flow_temperature_sensor": "可选。仅由 MPC v2 校准模式使用。流向散热器的供暖热水温度，适用于供水温度会变化的供暖系统。供水温度恒定时不起作用。",
           "weather": "可选。未选择室外传感器时，由它提供室外温度。",
           "availability_guard": "可选。一个 binary sensor、switch 或 input boolean，温控器有电时为开启。它关闭时，不可用的温控器不会产生警告或修复提示。",
           "availability_guard_grace_seconds": "可用性守护开启后，温控器可保持不可用多久才被报告。",

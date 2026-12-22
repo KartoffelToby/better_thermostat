@@ -7,6 +7,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.components.climate.const import HVACMode
+from homeassistant.core import State
 import pytest
 
 from custom_components.better_thermostat.calibration import (
@@ -83,6 +84,7 @@ def _make_bt(preset: StoredChoice = MpcV2PlantPreset.AUTO) -> Any:
         heating_power=0.04,
         heat_loss_rate=0.02,
         outdoor_sensor_entity_id=None,
+        flow_sensor_entity_id=None,
         weather_entity_id=None,
         hass=None,
         unique_id=None,
@@ -144,11 +146,49 @@ def test_the_controller_models_the_default_flow_temperature(
     assert controller.plant_fine.params.T_water == DEFAULT_FLOW_TEMPERATURE
 
 
+def _with_flow_sensor(bt: Any, state: State | None) -> None:
+    """Give ``bt`` a flow sensor whose state is ``state``."""
+    bt.flow_sensor_entity_id = "sensor.flow"
+    bt.hass = SimpleNamespace(states=SimpleNamespace(get=lambda _entity_id: state))
+
+
+@pytest.mark.parametrize(
+    ("state", "unit"), [("51", "°C"), ("123.8", "°F")], ids=["celsius", "fahrenheit"]
+)
+def test_a_running_controller_follows_the_flow_sensor(state: str, unit: str) -> None:
+    """A new reading reaches both plant models without a rebuild."""
+    bt = _make_bt()
+    _compute_mpc_v2_balance(bt, "climate.x")
+    controller = _live_controller(bt)
+    bt.state_mgr.flow_reference.mean = 41.0
+    _with_flow_sensor(bt, State("sensor.flow", state, {"unit_of_measurement": unit}))
+
+    _compute_mpc_v2_balance(bt, "climate.x")
+
+    assert _live_controller(bt) is controller
+    assert controller.plant_coarse.params.T_water == pytest.approx(87.0)
+    assert controller.plant_fine.params.T_water == pytest.approx(87.0)
+
+
+@pytest.mark.parametrize(
+    "state", [None, State("sensor.flow", "unavailable")], ids=["missing", "unavailable"]
+)
+def test_a_flow_sensor_without_a_number_leaves_the_default(state: State | None) -> None:
+    bt = _make_bt()
+    bt.state_mgr.flow_reference.mean = 41.0
+    _with_flow_sensor(bt, state)
+
+    out, _ = _compute_mpc_v2_balance(bt, "climate.x")
+
+    assert out is not None
+    controller = _live_controller(bt)
+    assert controller.plant_coarse.params.T_water == DEFAULT_FLOW_TEMPERATURE
+
+
 def test_a_flow_temperature_change_never_rebuilds_a_running_controller() -> None:
     """The flow temperature is no part of the plant signature.
 
-    A new flow temperature arrives with the entry reload an options change
-    triggers, never on a running controller.
+    A flow sensor moves it on the running controller.
     """
     assert _plant_signature_of(
         MpcV2Params(plant=PlantParams(T_water=40.0))

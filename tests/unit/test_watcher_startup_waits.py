@@ -23,6 +23,7 @@ def _thermostat_with_nothing_available() -> ThermostatStandIn:
     bt.door_sensor_entity_id = None
     bt.humidity_sensor_entity_id = None
     bt.outdoor_sensor_entity_id = None
+    bt.flow_sensor_entity_id = None
     bt.weather_entity_id = None
     bt.cooler_entity_id = None
     bt.real_trvs = {"climate.trv_1": trv_record(entity_id="climate.trv_1")}

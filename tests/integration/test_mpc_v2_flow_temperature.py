@@ -1,7 +1,8 @@
-"""MPC v2 models the room with a fixed flow temperature.
+"""MPC v2 models the room with the flow temperature a sensor reports.
 
-The settings form offers no flow temperature. An entry that stores one runs
-on the default all the same, and the next save of the options drops it.
+The settings form offers a sensor and no fixed flow temperature. An entry that
+stores a fixed one runs on the default all the same, and the next save of the
+options drops it.
 """
 
 from dataclasses import replace
@@ -14,6 +15,7 @@ from custom_components.better_thermostat.utils.calibration.plant_preset import (
     DEFAULT_FLOW_TEMPERATURE,
 )
 from custom_components.better_thermostat.utils.const import (
+    CONF_FLOW_TEMPERATURE_SENSOR,
     CONF_TEMPERATURE_SENSOR,
     CONF_THERMOSTAT,
     CalibrationMode,
@@ -36,6 +38,7 @@ from .conftest import (
 from .device_profiles import GENERIC_HEAT_TRV, VALVE_TRV
 from .setup_mode import open_full_user_form
 
+FLOW_ID = "sensor.flow_temperature"
 STORED_KEY = "mpc_v2_flow_temperature"
 
 MPC_V2_VALVE_TRV = replace(
@@ -117,3 +120,32 @@ async def test_a_stored_flow_temperature_is_ignored_and_dropped(hass, fake_trv):
         STORED_KEY not in bundle["advanced"]
         for bundle in entry.options[CONF_THERMOSTAT]
     )
+
+
+@pytest.mark.parametrize("fake_trv", [MPC_V2_VALVE_TRV], indirect=True)
+async def test_a_flow_sensor_moves_the_running_controller(hass, fake_trv):
+    """Colder water than usual reaches the controller as a colder source."""
+    set_room_sensor(hass, 17.0)
+    hass.states.async_set(FLOW_ID, "50", {"unit_of_measurement": "°C"})
+    template = make_entry(fake_trv.profile)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=18,
+        data={**template.data, CONF_FLOW_TEMPERATURE_SENSOR: FLOW_ID},
+        title=template.title,
+    )
+    await setup_entry(hass, entry)
+    bt = await wait_for_startup(hass, entry)
+    await _live_controllers(hass, bt, 24.0)
+    assert bt.state_mgr.flow_reference.mean == 50.0
+
+    # A restart smooths from its first reading, so the colder water counts
+    # in full right away.
+    bt.state_mgr.flow_reference._smoothed = None
+    hass.states.async_set(FLOW_ID, "35", {"unit_of_measurement": "°C"})
+    live = await _live_controllers(hass, bt, 24.5)
+
+    # 14 K over the room instead of 29 K.
+    assert min(
+        state.controller.plant_coarse.params.T_water for state in live.values()
+    ) == pytest.approx(21.0 + 14.0 / 29.0 * 44.0, abs=0.5)

@@ -56,6 +56,7 @@ def _startup_bt():
     mock.door_sensor_entity_id = None
     mock.cooler_entity_id = None
     mock.outdoor_sensor_entity_id = None
+    mock.flow_sensor_entity_id = None
     mock.weather_entity_id = None
     mock.unavailable_sensors = list[str]()
     # Real containers, not MagicMock attributes: the battery path reads both

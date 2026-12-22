@@ -38,6 +38,7 @@
               "window_sensors": "Fenstersensor(en)",
               "door_sensors": "Türsensor(en)",
               "outdoor_sensor": "Außentemperatursensor",
+              "flow_temperature_sensor": "Vorlauftemperatursensor",
               "weather": "Die Wetter-Entität für die Außentemperatur."
             },
             "data_description": {
@@ -45,6 +46,7 @@
               "window_sensors": "Optional. Ein Sensor oder eine Gruppe, die ein offenes Fenster meldet; solange sie das tut, pausiert die Heizung.",
               "door_sensors": "Optional. Funktioniert wie der Fenstersensor, mit eigenen Verzögerungen.",
               "outdoor_sensor": "Optional. Liefert die Außentemperatur für die Außenschwelle und hat Vorrang vor der Wetter-Entität.",
+              "flow_temperature_sensor": "Optional. Wird nur vom Kalibrierungsmodus MPC v2 verwendet. Die Temperatur des Heizwassers auf dem Weg zu den Heizkörpern, für Heizungen mit wechselnder Vorlauftemperatur. Bei gleichbleibender Vorlauftemperatur hat er keine Wirkung.",
               "weather": "Optional. Liefert die Außentemperatur, wenn kein Außensensor gewählt ist."
             }
           }
@@ -75,6 +77,7 @@
           "door_off_delay": "Wartezeit, bevor das Thermostat bei geöffneter Tür abgeschaltet wird.",
           "door_off_delay_after": "Wartezeit, bevor das Thermostat bei geschlossener Tür angeschaltet wird.",
           "outdoor_sensor": "Außentemperatursensor",
+          "flow_temperature_sensor": "Vorlauftemperatursensor",
           "weather": "Die Wetter-Entität für die Außentemperatur.",
           "availability_guard": "Verfügbarkeitswächter",
           "availability_guard_grace_seconds": "Karenzzeit nach dem Einschalten des Verfügbarkeitswächters",
@@ -99,6 +102,7 @@
           "door_off_delay": "Wie lange eine Tür offen sein muss, bevor die Heizung pausiert.",
           "door_off_delay_after": "Wie lange alle Türen geschlossen sein müssen, bevor die Heizung weiterläuft.",
           "outdoor_sensor": "Optional. Liefert die Außentemperatur für die Außenschwelle und hat Vorrang vor der Wetter-Entität.",
+          "flow_temperature_sensor": "Optional. Wird nur vom Kalibrierungsmodus MPC v2 verwendet. Die Temperatur des Heizwassers auf dem Weg zu den Heizkörpern, für Heizungen mit wechselnder Vorlauftemperatur. Bei gleichbleibender Vorlauftemperatur hat er keine Wirkung.",
           "weather": "Optional. Liefert die Außentemperatur, wenn kein Außensensor gewählt ist.",
           "availability_guard": "Optional. Ein Binärsensor, Schalter oder Eingabe-Boolean, der an ist, solange die Thermostate Strom haben. Solange er aus ist, löst ein nicht verfügbares Thermostat weder eine Warnung noch eine Reparaturmeldung aus.",
           "availability_guard_grace_seconds": "Wie lange ein Thermostat nach dem Einschalten des Verfügbarkeitswächters nicht verfügbar sein darf, bevor es gemeldet wird.",
@@ -182,6 +186,7 @@
           "door_off_delay": "Wartezeit, bevor das Thermostat bei geöffneter Tür abgeschaltet wird.",
           "door_off_delay_after": "Wartezeit, bevor das Thermostat bei geschlossener Tür angeschaltet wird.",
           "outdoor_sensor": "Außentemperatursensor",
+          "flow_temperature_sensor": "Vorlauftemperatursensor",
           "weather": "Die Wetter-Entität für die Außentemperatur.",
           "availability_guard": "Verfügbarkeitswächter",
           "availability_guard_grace_seconds": "Karenzzeit nach dem Einschalten des Verfügbarkeitswächters",
@@ -206,6 +211,7 @@
           "door_off_delay": "Wie lange eine Tür offen sein muss, bevor die Heizung pausiert.",
           "door_off_delay_after": "Wie lange alle Türen geschlossen sein müssen, bevor die Heizung weiterläuft.",
           "outdoor_sensor": "Optional. Liefert die Außentemperatur für die Außenschwelle und hat Vorrang vor der Wetter-Entität.",
+          "flow_temperature_sensor": "Optional. Wird nur vom Kalibrierungsmodus MPC v2 verwendet. Die Temperatur des Heizwassers auf dem Weg zu den Heizkörpern, für Heizungen mit wechselnder Vorlauftemperatur. Bei gleichbleibender Vorlauftemperatur hat er keine Wirkung.",
           "weather": "Optional. Liefert die Außentemperatur, wenn kein Außensensor gewählt ist.",
           "availability_guard": "Optional. Ein Binärsensor, Schalter oder Eingabe-Boolean, der an ist, solange die Thermostate Strom haben. Solange er aus ist, löst ein nicht verfügbares Thermostat weder eine Warnung noch eine Reparaturmeldung aus.",
           "availability_guard_grace_seconds": "Wie lange ein Thermostat nach dem Einschalten des Verfügbarkeitswächters nicht verfügbar sein darf, bevor es gemeldet wird.",

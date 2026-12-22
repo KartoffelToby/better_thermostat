@@ -55,6 +55,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
 
+from .calibration.flow_reference import FlowReference
 from .calibration.mpc import MpcState, TrvProfile
 from .calibration.mpc_v2 import (
     MpcV2Params,
@@ -75,6 +76,7 @@ from .const import (
 )
 from .stored_state import (
     StoredFilterState,
+    StoredFlowReference,
     StoredMpcState,
     StoredMpcV2State,
     StoredPidState,
@@ -183,14 +185,17 @@ class RuntimeState:
     tpi: dict[str, TpiState] = field(default_factory=dict)
     thermal: ThermalStats = field(default_factory=ThermalStats)
     filters: FilterState = field(default_factory=FilterState)
+    flow_reference: FlowReference = field(default_factory=FlowReference)
     # Learned preset temperatures are user input and live in the preset
     # number entities (RestoreEntity is correct for genuine UI state);
     # they are deliberately not duplicated here.
 
 
 # The sections of the store: one per controller, keyed by state key, and the
-# two unkeyed sections of entity-held values.
-type StoreSection = Literal["mpc", "mpc_v2", "pid", "tpi", "thermal", "filters"]
+# unkeyed sections, whose values belong to the whole thermostat.
+type StoreSection = Literal[
+    "mpc", "mpc_v2", "pid", "tpi", "thermal", "filters", "flow_reference"
+]
 
 # Serialization helpers
 
@@ -355,6 +360,11 @@ def write_filters(filters: FilterState) -> StoredFilterState:
     }
 
 
+def write_flow_reference(reference: FlowReference) -> StoredFlowReference:
+    """Return the stored form of the running mean of the flow temperature."""
+    return {"mean": reference.mean, "observed_seconds": reference.observed_seconds}
+
+
 def _is_pid_loop_key(key: str) -> bool:
     """Return whether ``key`` is the key of a TRV's PID loop entry."""
     parsed = StateKey.parse(key)
@@ -378,6 +388,7 @@ def _serialize(state: RuntimeState) -> StoredRuntimeState:
         "tpi": {key: write_tpi_state(tpi) for key, tpi in state.tpi.items()},
         "thermal": write_thermal(state.thermal),
         "filters": write_filters(state.filters),
+        "flow_reference": write_flow_reference(state.flow_reference),
     }
 
 
@@ -1103,6 +1114,12 @@ def _deserialize(
         ),
     )
 
+    flow_raw = _stored_section(raw, "flow_reference", poisoned)
+    state.flow_reference = FlowReference.from_stored(
+        _stored_optional_number(flow_raw, "flow_reference", "mean"),
+        _stored_optional_number(flow_raw, "flow_reference", "observed_seconds"),
+    )
+
     # A legacy "presets" section is ignored: preset temperatures are UI
     # state owned by the preset number entities.
 
@@ -1507,6 +1524,11 @@ class StateManager:
     def filters(self) -> FilterState:
         """Return the persisted runtime filter state."""
         return self._state.filters
+
+    @property
+    def flow_reference(self) -> FlowReference:
+        """Return the running mean of the flow temperature."""
+        return self._state.flow_reference
 
     def record_filters(self, filters: FilterState) -> None:
         """Record the entity-held filter state before a save.

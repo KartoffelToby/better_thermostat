@@ -186,16 +186,17 @@ MPC v2 is an experimental predictive controller. It estimates the room's state w
 - **Diagnostic entities:** Enable the 4 opt-in sensors (`MPC v2 Virtual Temperature`, `MPC v2 Coupling`, `MPC v2 Disturbance`, `MPC v2 Room Time Constant`) on the device page if you want to inspect the live model ([Entities & attributes](/setup/entities/)).
 - **Best for:** Rooms with **`Direct Valve Based`** TRVs (Sonoff TRVZB, Shelly BLU TRV, Eurotronic Spirit) where you want tight comfort with minimal overshoot. *(On `Offset Based` or `Target Temperature Based` TRVs, its fine 1–2 % valve adjustments get rounded by the TRV's `0.5 °C` setpoint grid—use `TPI Controller` or `(AI) Time Based` there instead.)*
 
-#### Why MPC v2 does not use the flow temperature
+#### How MPC v2 uses the flow temperature
 
-Users with heat pumps or weather-compensated boilers often ask why MPC v2 has no setting or sensor input for radiator flow (supply) temperature.
+Without a sensor, MPC v2 models a heat source at a constant `65 °C`. That works for a heat pump at `35 °C` too, because the valve opening a room needs depends on **how the radiator size relates to the flow temperature**: `35 °C` water in oversized radiators needs almost the same valve opening as `65 °C` water in small ones.
 
-Internally, MPC v2 models a reference `65 °C` heat source because **what determines the required valve opening is the ratio between flow temperature and radiator surface area**: a heat pump running `35 °C` water through oversized low-temperature radiators (or underfloor loops) needs almost the same steady valve percentage as a `65 °C` gas boiler feeding smaller classic radiators.
+What the fixed model cannot see is a flow temperature that *changes*: a heating curve, a night setback, a district heating limiter. For that, select a **[`Flow temperature sensor`](/configuration/#flow-temperature-sensor-optional)**.
 
-In Better Thermostat's 40-scenario thermal benchmark (`S29`, `S33`, `S39`, `S40`):
-- Feeding a lower flow temperature *without* knowing the exact physical radiator wattage made MPC v2 worse on heat pumps: on the two heating-curve scenarios (`S39`, `S40`) the room overshot its target further (`0.53 K` vs `0.42 K`) and the valve travelled about `30 %` more. The figures are in [Design decisions](/internals/design-decisions/).
-- Even with a live flow-temperature sensor and matched radiator sizing (measured on the `Medium` room model), accuracy improved by just `0.016 °C`—far smaller than a room thermometer's own accuracy—while MPC v2's disturbance observer absorbs gradual heating-curve shifts automatically.
-- If your boiler temporarily stops heating radiators altogether (for example during a 45-minute domestic hot water cycle), use the **[Pause Learning switch](/setup/pause-learning/)** so no algorithm misinterprets cold pipes as room heat loss.
+- **Only changes count.** Better Thermostat compares each reading with the average of the last three days. Water at the average is the `65 °C` source, colder or warmer water moves the model in proportion. You never enter a radiator size, and a constant flow temperature changes nothing.
+- **Burner cycles are filtered out.** Readings are smoothed over about half an hour, so the valve does not follow a burner that switches on and off every few minutes.
+- **What it brings:** In the benchmark's two heat pump weeks with a heating curve (`S39`, `S40`), the score rises from `0.893` to `0.921` and from `0.886` to `0.915`. The figures are in [Design decisions](/internals/design-decisions/).
+- **There is no field for a fixed flow temperature.** Entered without the matching radiator size, it made MPC v2 worse on heat pumps.
+- If your boiler stops heating the radiators for a while (for example during a 45-minute hot water cycle), use the **[Pause Learning switch](/setup/pause-learning/)** so no algorithm misinterprets cold pipes as room heat loss.
 
 ---
 
