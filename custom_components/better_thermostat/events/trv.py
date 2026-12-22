@@ -220,7 +220,8 @@ def _hold_report(
         and _reports_on(old_state)
         and _reports_on(new_state)
         and previous_setpoint is not None
-        and reported_setpoint not in (None, previous_setpoint)
+        and reported_setpoint is not None
+        and reported_setpoint != previous_setpoint
         and not trv.shows_wake_up_setpoint(reported_setpoint)
         and not _shows_superseded_setpoint(self, trv, reported_setpoint)
     ):
@@ -522,11 +523,9 @@ def _held_setpoint(self: BetterThermostat, state: State | None) -> float | None:
 
 
 def _shows_superseded_setpoint(
-    self: BetterThermostat, trv: Trv, setpoint: float | None
+    self: BetterThermostat, trv: Trv, setpoint: float
 ) -> bool:
     """Return whether a reported setpoint is one a confirmation replaced lately."""
-    if setpoint is None:
-        return False
     window = setpoint_echo_window(
         normalize_step(trv.target_temp_step or self.bt_target_temperature_step)
     )
