@@ -250,7 +250,7 @@ class _Channel:
             self.in_burst = True
             self.burst_start = remembered[max(0, recent[0] - ENTRIES_BEFORE_BURST) :]
 
-    def export(self) -> dict[str, Json]:
+    def export(self, *, for_restart: bool) -> dict[str, Json]:
         """Return the channel as JSON-ready values."""
         exported: dict[str, Json] = {
             "days": {
@@ -266,6 +266,8 @@ class _Channel:
         if self.burst_start:
             exported["burst_start"] = [entry.export() for entry in self.burst_start]
             exported["in_burst"] = self.in_burst
+        if for_restart and self.pushed_out:
+            exported["pushed_out"] = [entry.export() for entry in self.pushed_out]
         return exported
 
 
@@ -311,10 +313,9 @@ class TrvWriteLog:
         """Log how a write begun with :meth:`begin` ended, and count it.
 
         The writer has counted its attempts on ``entry`` by then. A write
-        that returned after :meth:`nothing_sent` is discarded.
+        taken back by :meth:`nothing_sent` stays out, however it ended.
         """
-        if entry.sent_nothing and event is WriteEvent.SENT:
-            self.discard(channel, entry)
+        if entry.sent_nothing:
             return
         entry.event = event
         entry.error = error
@@ -353,14 +354,16 @@ class TrvWriteLog:
         return write
 
     def nothing_sent(self, channel: LoggedChannel) -> None:
-        """Say that the write under way returns without sending a command.
+        """Take back the write under way, which sends no command itself.
 
         For an adapter or a quirk that answers a write as handled because
-        the TRV needs no command for it.
+        the TRV needs no command for it, or that logs the commands it sends
+        for it as writes of their own.
         """
         write = self._under_way(channel)
         if write is not None:
             write.sent_nothing = True
+            self.discard(channel, write)
 
     def went_out_as(self, channel: LoggedChannel, value: LoggedValue) -> None:
         """Name the value the write under way is about to send.
@@ -427,10 +430,14 @@ class TrvWriteLog:
             return
         self._changed()
 
-    def export(self) -> dict[str, Json]:
-        """Return the log as JSON-ready values, keyed by channel."""
+    def export(self, *, for_restart: bool = False) -> dict[str, Json]:
+        """Return the log as JSON-ready values, keyed by channel.
+
+        ``for_restart`` adds what only :meth:`restore` needs, the entries
+        remembered for a burst that is still building up.
+        """
         return {
-            channel: log.export()
+            channel: log.export(for_restart=for_restart)
             for channel, log in self._channels.items()
             if log.entries or log.days
         }
@@ -449,6 +456,7 @@ class TrvWriteLog:
                 continue
             log = self._channels.setdefault(channel, _Channel())
             log.entries[:0] = _read_entries(exported.get("entries"))
+            log.pushed_out[:0] = _read_entries(exported.get("pushed_out"))
             if not log.burst_start:
                 log.burst_start = _read_entries(exported.get("burst_start"))
                 log.in_burst = exported.get("in_burst") is True

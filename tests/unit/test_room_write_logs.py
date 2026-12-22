@@ -11,7 +11,11 @@ import pytest
 from pytest_homeassistant.common import async_fire_time_changed
 
 from custom_components.better_thermostat.core.recorder import Json
-from custom_components.better_thermostat.core.write_log import TrvWriteLog, WriteEvent
+from custom_components.better_thermostat.core.write_log import (
+    ENTRIES_PER_CHANNEL,
+    TrvWriteLog,
+    WriteEvent,
+)
 from custom_components.better_thermostat.utils.write_log import (
     SAVE_DELAY_SECONDS,
     RoomWriteLogs,
@@ -53,6 +57,16 @@ async def test_a_closed_log_is_read_by_the_next_start(hass, hass_storage):
     _write(logs, 21.0)
     await logs.close()
     assert _values(await _loaded(hass)) == [21.0]
+
+
+async def test_the_run_up_of_a_burst_is_stored(hass, hass_storage):
+    logs = await _loaded(hass)
+    for value in range(ENTRIES_PER_CHANNEL + 1):
+        _write(logs, value)
+    await logs.close()
+    stored = hass_storage[KEY]["data"][TRV]["temperature"]
+    assert [entry["value"] for entry in stored["pushed_out"]] == [0]
+    assert "pushed_out" not in repr(logs.export())
 
 
 async def test_a_running_log_is_saved_without_being_put_off(hass, hass_storage):

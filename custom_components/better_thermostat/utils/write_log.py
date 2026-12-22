@@ -107,7 +107,10 @@ class RoomWriteLogs:
         self._save_scheduled = False
         self._unsaved = False
         self._handed_over = True
-        return self.export()
+        return {
+            entity_id: log.export(for_restart=True)
+            for entity_id, log in self._logs.items()
+        }
 
     async def close(self) -> None:
         """Save what is left and write nothing afterwards.

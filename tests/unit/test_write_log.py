@@ -103,6 +103,30 @@ class TestWrites:
         log.finish("hvac_mode", entry, WriteEvent.SENT)
         assert log.export() == {}
 
+    @pytest.mark.parametrize("event", [WriteEvent.FAILED, WriteEvent.CANCELLED])
+    def test_a_write_taken_back_stays_out_however_it_ends(self, event):
+        """The command it sent is logged as a write of its own."""
+        log = TrvWriteLog()
+        outer = log.begin("valve override", 5, NOW)
+        log.nothing_sent("valve override")
+        _write(log, 50, channel="valve override", event=WriteEvent.CANCELLED)
+        log.finish("valve override", outer, event, error="DeviceCallTimeoutError")
+        channel = _channel(log, "valve override")
+        assert [entry["value"] for entry in channel["entries"]] == [50]
+        assert channel["days"]["2026-12-22"]["writes"] == 1
+
+    def test_a_write_taken_back_does_not_count_towards_a_burst(self):
+        log = TrvWriteLog()
+        for index in range(BURST_BEGINS_AT - 2):
+            _write(log, index, channel="valve override")
+        log.begin("valve override", 5, NOW)
+        log.nothing_sent("valve override")
+        _write(log, 50, channel="valve override")
+        assert "burst_start" not in _channel(log, "valve override")
+        _write(log, 5, channel="valve override")
+        kept = _channel(log, "valve override")["burst_start"]
+        assert {entry["event"] for entry in kept} == {"sent"}
+
     def test_a_write_is_logged_with_the_value_commanded(self):
         log = TrvWriteLog()
         entry = log.begin("offset", 0.73, NOW)
@@ -294,6 +318,21 @@ class TestBursts:
         assert [e["value"] for e in kept[:4]] == [21.0, 25.0, 26.0, 27.0]
         assert sum(e["event"] == "sent" for e in kept) == BURST_BEGINS_AT
         assert len(channel["entries"]) == ENTRIES_PER_CHANNEL
+
+    def test_a_loop_is_seen_across_a_restart(self):
+        """The writes the reports pushed out before it still count."""
+        log = TrvWriteLog()
+        for index in range(BURST_BEGINS_AT):
+            if index == BURST_BEGINS_AT - 1:
+                assert "pushed_out" not in _channel(log)
+                stored = json.loads(json.dumps(log.export(for_restart=True)))
+                log = TrvWriteLog()
+                log.restore(stored)
+            at = NOW + timedelta(minutes=index)
+            _write(log, 21.0 + index % 2, at)
+            for report in range(10):
+                _report(log, 25.0 + report, at + timedelta(seconds=1 + report))
+        assert _channel(log)["burst_start"][0]["first_at"] == NOW.isoformat()
 
     def test_what_is_remembered_for_a_burst_is_bounded(self):
         log = TrvWriteLog()
