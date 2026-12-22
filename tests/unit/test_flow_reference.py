@@ -26,7 +26,7 @@ def _run(reference, flow, duration_seconds, start=START):
 
 @pytest.mark.parametrize("flow", [30.0, 35.0, 52.0, 65.0, 80.0])
 def test_a_constant_flow_temperature_is_the_default_source(flow):
-    """The radiators are sized for the water they always get."""
+    """A heating system that runs one flow temperature needs no sensor."""
     modelled = _run(FlowReference(), lambda _s: flow, DAY_S)
 
     assert modelled == pytest.approx([DEFAULT_FLOW_TEMPERATURE] * len(modelled))
@@ -49,7 +49,7 @@ def test_the_modelled_temperature_stays_bounded(flow, ratio):
 
 
 def test_a_cycling_burner_barely_moves_the_modelled_temperature():
-    """A 20 K swing every 20 min reaches the model as a few kelvin."""
+    """The valve must not follow a burner that switches on and off."""
     modelled = _run(
         FlowReference(), lambda s: 60.0 if s % 1200.0 < 600.0 else 40.0, 2 * DAY_S
     )[-48:]
