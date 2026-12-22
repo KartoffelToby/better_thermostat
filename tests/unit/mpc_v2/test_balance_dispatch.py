@@ -196,18 +196,25 @@ async def test_a_renamed_flow_sensor_keeps_its_mean_and_another_one_does_not(
     registry = er.async_get(hass)
     first = registry.async_get_or_create("sensor", "test", "first")
     second = registry.async_get_or_create("sensor", "test", "second")
-    hass.states.async_set(second.entity_id, "60", {"unit_of_measurement": "°C"})
+    celsius = {"unit_of_measurement": "°C"}
+    hass.states.async_set(first.entity_id, "40", celsius)
+    hass.states.async_set(second.entity_id, "60", celsius)
     bt = _make_bt()
     bt.hass = hass
     bt.flow_sensor_entity_id = first.entity_id
     _compute_mpc_v2_balance(bt, "climate.x")
-    bt.state_mgr.flow_reference.mean = 40.0
+    bt.state_mgr.flow_reference.mean = 45.0
 
+    hass.states.async_remove(first.entity_id)
     registry.async_update_entity(first.entity_id, new_entity_id="sensor.renamed")
-    hass.states.async_set("sensor.renamed", "40", {"unit_of_measurement": "°C"})
+    hass.states.async_set("sensor.renamed", "40", celsius)
+    # Until its reload the thermostat still reads the old entity id.
+    _compute_mpc_v2_balance(bt, "climate.x")
+    assert bt.state_mgr.flow_reference.mean == 45.0
+
     bt.flow_sensor_entity_id = "sensor.renamed"
     _compute_mpc_v2_balance(bt, "climate.x")
-    assert bt.state_mgr.flow_reference.mean == 40.0
+    assert bt.state_mgr.flow_reference.mean == 45.0
 
     bt.flow_sensor_entity_id = second.entity_id
     _compute_mpc_v2_balance(bt, "climate.x")

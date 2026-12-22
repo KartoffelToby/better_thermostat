@@ -224,12 +224,15 @@ def _modelled_flow_temperature(self: BetterThermostat) -> float | None:
         if state
         else None
     )
-    # The registry id outlives a rename of the entity.
-    registered = er.async_get(self.hass).async_get(self.flow_sensor_entity_id)
     reference = self.state_mgr.flow_reference
-    reference.read_from(
-        self.flow_sensor_entity_id if registered is None else registered.id
-    )
+    if reading is not None:
+        # The registry id outlives a rename of the entity. Until the reload
+        # that follows a rename, the old entity id is neither registered nor
+        # has a state, which says nothing about the sensor.
+        registered = er.async_get(self.hass).async_get(self.flow_sensor_entity_id)
+        reference.read_from(
+            self.flow_sensor_entity_id if registered is None else registered.id
+        )
     return reference.update(reading, self.clock.now().timestamp())
 
 

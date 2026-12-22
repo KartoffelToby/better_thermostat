@@ -80,12 +80,14 @@ size relative to the flow temperature: a 65 °C model with a boiler-sized
 radiator and a 35 °C model with a radiator about three times as large need
 the same opening at every outdoor temperature. The radiator size is unknown,
 so a reading is taken relative to its running mean with a time constant of
-three days, and water at the mean counts as the 65 °C source. A constant flow temperature is therefore 65 °C by
-construction, and a configured value would either be 65 °C too or, taken
-literally, be wrong: on S39 and S40 it scores 0.819 and 0.848, against 0.893
-and 0.886 for the default and 0.921 and 0.915 for the sensor. S29 and S33
-run at a constant flow temperature and score the same with and without the
-sensor.
+three days, and water at the mean counts as the 65 °C source. A constant flow
+temperature is therefore 65 °C by construction, and a configured value would
+either be 65 °C too or, taken literally, be wrong: on S39 and S40 it scores
+0.819 and 0.848, against 0.893 and 0.886 for the default and 0.921 and 0.915
+for the sensor. Readings below 25 °C are water standing in the pipe of a heat
+source that is off. They do not enter the mean, so they are modelled as
+colder than the source. S29 and S33 run at a constant flow temperature and
+score the same with and without the sensor.
 
 The reading passes two smoothing stages of 15 min each. With a burner that
 cycles by 20 K every 20 min, a controller that followed the raw reading moved
@@ -93,8 +95,10 @@ the valve by 10000 %/day, one behind the smoothing by 470 and one without a
 sensor by 410. A burner that cycles every 40 min still costs valve travel, 1170
 against 840 %/day. One stage of 30 min lets more of a 20 min cycle through
 (670 %/day) at the same lag. The hot water pauses in S40 cost every controller
-the same, the oracle included. To revisit, run
+the same, the oracle included. To revisit the scores, run
 `uv run python -m tests.benchmark.runner --controller mpc_v2 --controller mpc_v2+flow_sensor --controller mpc_v2+flow_temperature --per-scenario --scenario S29_heatpump_steady_state --scenario S33_ufh_asymmetric --scenario S39_heat_pump_heating_curve --scenario S40_heat_pump_hot_water`.
+The burner-cycle figures come from a separate simulation that is not part of
+the benchmark.
 
 ## Chosen constants
 
