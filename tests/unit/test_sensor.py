@@ -30,7 +30,9 @@ from custom_components.better_thermostat.sensor import (
     BetterThermostatMpcV2DisturbanceSensor,
     BetterThermostatMpcV2RoomTimeConstantSensor,
     BetterThermostatMpcV2VirtualTempSensor,
+    BetterThermostatPidDTermSensor,
     BetterThermostatPidErrorSensor,
+    BetterThermostatPidITermSensor,
     BetterThermostatPidOutputSensor,
     BetterThermostatTempSlopeSensor,
     BetterThermostatVirtualTempSensor,
@@ -660,6 +662,8 @@ class TestPidSensorState:
         [
             (BetterThermostatPidOutputSensor, "u", 42.5),
             (BetterThermostatPidErrorSensor, "e_K", -0.3),
+            (BetterThermostatPidITermSensor, "i", 12.5),
+            (BetterThermostatPidDTermSensor, "d", -4.2),
         ],
     )
     def test_reads_value_from_debug(self, sensor_class, debug_key, value):
@@ -685,13 +689,54 @@ class TestPidSensorState:
 
     @pytest.mark.parametrize(
         "sensor_class",
-        [BetterThermostatPidOutputSensor, BetterThermostatPidErrorSensor],
+        [
+            BetterThermostatPidOutputSensor,
+            BetterThermostatPidErrorSensor,
+            BetterThermostatPidITermSensor,
+            BetterThermostatPidDTermSensor,
+        ],
     )
     def test_unavailable_when_hvac_off(self, sensor_class):
         """PID sensors are unavailable when the thermostat is off."""
         bt = _make_bt_climate(hvac_mode="off")
         sensor = sensor_class(bt)
         assert sensor.available is False
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("sensor_class", "debug_key"),
+        [
+            (BetterThermostatPidOutputSensor, "u"),
+            (BetterThermostatPidErrorSensor, "e_K"),
+            (BetterThermostatPidITermSensor, "i"),
+            (BetterThermostatPidDTermSensor, "d"),
+        ],
+    )
+    async def test_a_cycle_that_leaves_the_thermostat_alone_is_published(
+        self, sensor_class, debug_key
+    ):
+        """The value a cycle computes is published without a climate state change."""
+        from custom_components.better_thermostat import sensor as sensor_module
+
+        bt = _make_bt_climate(real_trvs=self._make_trv_with_debug(**{debug_key: 1.0}))
+        sensor = sensor_class(bt)
+        sensor.hass = MagicMock()
+        sensor.async_write_ha_state = MagicMock()
+        connect = MagicMock()
+        with (
+            patch.object(sensor_module, "async_dispatcher_connect", connect),
+            patch.object(sensor_module, "async_track_state_change_event"),
+        ):
+            await sensor.async_added_to_hass()
+        assert sensor._attr_native_value == 1.0
+        bt.real_trvs = self._make_trv_with_debug(**{debug_key: 2.0})
+
+        (_hass, signal, on_cycle_done) = connect.call_args.args
+        on_cycle_done()
+
+        assert signal == sensor_module.CYCLE_DONE_SIGNAL.format(bt.unique_id)
+        assert sensor._attr_native_value == 2.0
+        sensor.async_write_ha_state.assert_called_once()
 
 
 # ===========================================================================
@@ -1334,6 +1379,8 @@ class TestDynamicAlgorithmSensors:
         assert {type(s) for s in added} == {
             BetterThermostatPidOutputSensor,
             BetterThermostatPidErrorSensor,
+            BetterThermostatPidITermSensor,
+            BetterThermostatPidDTermSensor,
         }
         assert set(tracked.algorithm_sensors) == {
             CalibrationMode.MPC_CALIBRATION,

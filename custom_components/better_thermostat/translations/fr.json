@@ -706,6 +706,12 @@
       "pid_error": {
         "name": "Écart PID"
       },
+      "pid_i_term": {
+        "name": "Terme intégral PID"
+      },
+      "pid_d_term": {
+        "name": "Terme dérivé PID"
+      },
       "target_change": {
         "name": "Dernier changement de consigne",
         "state": {

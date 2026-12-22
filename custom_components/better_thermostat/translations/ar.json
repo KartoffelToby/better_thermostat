@@ -706,6 +706,12 @@
       "pid_error": {
         "name": "خطأ PID"
       },
+      "pid_i_term": {
+        "name": "الحد التكاملي لـ PID"
+      },
+      "pid_d_term": {
+        "name": "الحد التفاضلي لـ PID"
+      },
       "target_change": {
         "name": "آخر تغيير للهدف",
         "state": {

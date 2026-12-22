@@ -706,6 +706,12 @@
       "pid_error": {
         "name": "Uchyb PID"
       },
+      "pid_i_term": {
+        "name": "Człon całkujący PID"
+      },
+      "pid_d_term": {
+        "name": "Człon różniczkujący PID"
+      },
       "target_change": {
         "name": "Ostatnia zmiana temperatury docelowej",
         "state": {

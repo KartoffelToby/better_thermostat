@@ -706,6 +706,12 @@
       "pid_error": {
         "name": "Errore PID"
       },
+      "pid_i_term": {
+        "name": "Termine integrale PID"
+      },
+      "pid_d_term": {
+        "name": "Termine derivativo PID"
+      },
       "target_change": {
         "name": "Ultima modifica dell'obiettivo",
         "state": {

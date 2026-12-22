@@ -706,6 +706,12 @@
       "pid_error": {
         "name": "Odchýlka PID"
       },
+      "pid_i_term": {
+        "name": "Integračná zložka PID"
+      },
+      "pid_d_term": {
+        "name": "Derivačná zložka PID"
+      },
       "target_change": {
         "name": "Posledná zmena cieľovej teploty",
         "state": {

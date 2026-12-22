@@ -706,6 +706,12 @@
       "pid_error": {
         "name": "PID errorea"
       },
+      "pid_i_term": {
+        "name": "PID gai integrala"
+      },
+      "pid_d_term": {
+        "name": "PID gai deribatua"
+      },
       "target_change": {
         "name": "Azken helburu-aldaketa",
         "state": {

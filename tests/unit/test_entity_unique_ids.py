@@ -35,7 +35,9 @@ from custom_components.better_thermostat.sensor import (
     BetterThermostatMpcV2DisturbanceSensor,
     BetterThermostatMpcV2RoomTimeConstantSensor,
     BetterThermostatMpcV2VirtualTempSensor,
+    BetterThermostatPidDTermSensor,
     BetterThermostatPidErrorSensor,
+    BetterThermostatPidITermSensor,
     BetterThermostatPidOutputSensor,
     BetterThermostatTempSlopeSensor,
     BetterThermostatVirtualTempSensor,
@@ -104,6 +106,8 @@ def _bt_climate() -> ThermostatStandIn:
         (BetterThermostatMpcV2RoomTimeConstantSensor, "bt_1_mpc_v2_room_time_constant"),
         (BetterThermostatPidOutputSensor, "bt_1_pid_output"),
         (BetterThermostatPidErrorSensor, "bt_1_pid_error"),
+        (BetterThermostatPidITermSensor, "bt_1_pid_i_term"),
+        (BetterThermostatPidDTermSensor, "bt_1_pid_d_term"),
     ],
 )
 def test_entity_unique_id_is_spelled_as_registered(entity, expected):

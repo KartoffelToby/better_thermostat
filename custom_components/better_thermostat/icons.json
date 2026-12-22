@@ -40,6 +40,12 @@
       "pid_error": {
         "default": "mdi:thermometer-alert"
       },
+      "pid_i_term": {
+        "default": "mdi:math-integral"
+      },
+      "pid_d_term": {
+        "default": "mdi:chart-line-variant"
+      },
       "target_change": {
         "default": "mdi:thermometer-check"
       },
