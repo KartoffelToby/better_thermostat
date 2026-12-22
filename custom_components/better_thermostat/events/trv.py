@@ -178,7 +178,7 @@ def _hold_report(
     switches the device off, brings it back or shows the setpoint it woke
     with, which is no turn itself. Neither is a setpoint a confirmation
     replaced: its deadline can pass before the end of the cycle, so it is
-    judged when the report arrives. A report ``copied`` from a
+    judged when the report arrives and kept as the held echo. A report ``copied`` from a
     neighbour's write is no turn, and the end of the cycle could no longer
     tell once the neighbour has moved on.
 
@@ -190,6 +190,9 @@ def _hold_report(
     only_held_states = held_state and (unread is None or unread.held_state)
     previous_setpoint = _held_setpoint(self, old_state)
     reported_setpoint = _held_setpoint(self, new_state)
+    shows_superseded = reported_setpoint is not None and _shows_superseded_setpoint(
+        self, trv, reported_setpoint
+    )
     returned = previous_setpoint is None
     moved_after_return = _held_setpoint(
         self, unread.state_before if unread is not None else None
@@ -223,9 +226,10 @@ def _hold_report(
         and reported_setpoint is not None
         and reported_setpoint != previous_setpoint
         and not trv.shows_wake_up_setpoint(reported_setpoint)
-        and not _shows_superseded_setpoint(self, trv, reported_setpoint)
+        and not shows_superseded
     ):
         trv.held_turn = (old_state, new_state)
+    trv.held_echo = reported_setpoint if shows_superseded else None
     trv.unread_report = replace(unread, held_state=only_held_states)
 
 
@@ -241,9 +245,15 @@ def _note_wake_up(
     A device the cooling channel took over no longer wakes up to heat.
     """
     now = self.clock.monotonic()
+    # A switch the device did not answer is on record as withdrawn and can
+    # still land.
+    withdrawn = trv.withdrawn_hvac_mode
+    switch_outstanding = trv.system_mode_received is False or (
+        withdrawn is not None and now < withdrawn.until
+    )
     if (
         trv.woken_at is not None
-        and trv.system_mode_received is False
+        and switch_outstanding
         and old_state.state == HVACMode.OFF
         and _reports_on(new_state)
     ):

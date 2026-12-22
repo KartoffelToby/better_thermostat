@@ -1528,8 +1528,15 @@ async def test_a_wake_up_maximum_held_by_a_later_cycle_is_written_over(hass, hel
             22.0,
         ),
         ([(0.0, 22.0), (0.0, WAKE_UP_DEFAULT_SETPOINT)], 22.0, 19.0),
+        ([(0.0, 22.0)], 22.0, 19.0),
     ],
-    ids=["maximum", "default", "default_reported_again_late", "a_late_echo"],
+    ids=[
+        "maximum",
+        "default",
+        "default_reported_again_late",
+        "a_late_echo",
+        "a_late_echo_reported_last",
+    ],
 )
 async def test_a_held_wake_up_report_hides_a_turn_but_no_echo(
     hass, reports, superseded, target
@@ -1567,8 +1574,35 @@ async def test_a_held_wake_up_report_hides_a_turn_but_no_echo(
         )
         await _handled(hass, bt)
         await _settle(hass, bt)
+    assert trv.held_echo is None
     assert bt.heat_target_temperature == pytest.approx(target)
     assert waking.native_target_temperature != pytest.approx(woke_with)
+
+
+async def test_a_fine_step_head_may_report_the_default_a_little_off(hass):
+    """The default reported again as 26.1 °C is still the one the head woke with."""
+    bt, (fake_trv,) = await _start_with_window(
+        hass,
+        replace(
+            WAKING_HEAD,
+            target_temperature_step=0.1,
+            configured_target_temperature_step="0.1",
+        ),
+    )
+    clock = _ShiftedClock(bt)
+    with patch.object(bt.clock, "monotonic", clock):
+        await _reopen_after_window(hass, bt, [fake_trv])
+        _operate(fake_trv, temperature=WAKE_UP_DEFAULT_SETPOINT)
+        await _handled(hass, bt)
+        clock.ahead_by += WAKE_UP_DEFAULT_SECONDS
+        with patch(WRITE_BUDGET, 0.0):
+            _operate(fake_trv, temperature=WAKE_UP_DEFAULT_SETPOINT + 0.1)
+            await _handled(hass, bt)
+            assert await wait_for(
+                hass, lambda: (fake_trv.native_target_temperature or 0.0) < 26.0
+            )
+            await _settle(hass, bt)
+    assert bt.heat_target_temperature == pytest.approx(18.0)
 
 
 async def test_the_wake_up_window_starts_when_the_mode_call_returns(hass):

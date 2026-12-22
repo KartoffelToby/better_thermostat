@@ -324,6 +324,11 @@ class Trv:
     # superseded setpoint for as long as the device holds it, however long the
     # write budget defers the write that replaces it.
     wake_up_setpoint: float | None = None
+    # The setpoint in °C of the last report a control cycle held off, when it
+    # was one a confirmation replaced as the report arrived. It counts as a
+    # superseded setpoint until the end of the cycle has read the report,
+    # however long the cycle runs.
+    held_echo: float | None = None
     # A setpoint in °C the device holds that no press at it put there: one BT
     # wrote to another TRV of the room that a system keeping one setpoint per
     # room copied onto this device, or the one the device held when it was
@@ -526,6 +531,7 @@ class Trv:
         then becomes the room's once it is taken back.
         """
         self.unread_report = None
+        self.held_echo = None
         self.held_turn = None
         self.temperature_moved_while_held = False
         self.switched_on_during_cycle = False
@@ -658,8 +664,9 @@ class Trv:
         Returns
         -------
         list[float]
-            the values in °C whose deadline lies after ``now``, and the
-            setpoint the device woke with while it still holds it
+            the values in °C whose deadline lies after ``now``, the
+            setpoint the device woke with while it still holds it, and the
+            one a held report carried until that report is read
         """
         values = [
             superseded.value
@@ -668,6 +675,8 @@ class Trv:
         ]
         if self.wake_up_setpoint is not None:
             values.append(self.wake_up_setpoint)
+        if self.held_echo is not None:
+            values.append(self.held_echo)
         return values
 
     def note_wake_up_setpoint(
@@ -695,9 +704,12 @@ class Trv:
         else:
             self.wake_up_setpoint = None
             return
-        if self.woken_at is not None and now < self.woken_at + window:
+        waking = self.woken_at is not None and now < self.woken_at + window
+        # Past the window, the setpoint the device woke with may still be
+        # reported a little off; the record follows what the device reports.
+        if waking or self.shows_wake_up_setpoint(reported):
             self.wake_up_setpoint = reported
-        elif not self.shows_wake_up_setpoint(reported):
+        else:
             self.wake_up_setpoint = None
 
     def shows_wake_up_setpoint(self, value: float | None) -> bool:
@@ -860,6 +872,7 @@ class Trv:
         """
         self.superseded_setpoints = []
         self.wake_up_setpoint = None
+        self.held_echo = None
 
     def remember_setpoint_held(self, value: float) -> None:
         """Record a setpoint the device holds as the one BT wants it to hold.

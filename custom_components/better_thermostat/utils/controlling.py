@@ -1955,6 +1955,10 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
             request_control_cycle(
                 self, origin=report_context if inputs_moved else last_report_context
             )
+    for trv in self.real_trvs.values():
+        # A report held while these were read brought its own.
+        if trv.unread_report is None:
+            trv.held_echo = None
 
 
 def _state_shows_held_turn(
