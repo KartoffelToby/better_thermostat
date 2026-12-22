@@ -1512,6 +1512,33 @@ async def test_a_wake_up_maximum_held_by_a_later_cycle_is_written_over(hass, hel
     assert bt.heat_target_temperature == pytest.approx(19.0)
 
 
+@pytest.mark.parametrize("woke_with", [WAKE_UP_MAXIMUM, WAKE_UP_DEFAULT_SETPOINT])
+async def test_a_turn_before_a_held_wake_up_report_is_adopted(hass, woke_with):
+    """A head turned during a cycle and then waking up keeps the turn."""
+    bt, (waking, other) = await _start_with_window(hass, WAKING_PAIR)
+    with patch(WRITE_BUDGET, 0.0):
+        await _reopen_after_window(hass, bt, [waking, other])
+        trv = bt.real_trvs[waking.entity_id]
+        async with holding_next_write(other, "async_set_temperature") as held:
+            command = hass.async_create_task(_command(hass, temperature=19.0))
+            await held.wait_reached(hass)
+            assert await poll_until(hass, lambda: trv.target_temperature_received)
+            for setpoint in (22.0, woke_with):
+                _operate(waking, temperature=setpoint)
+                await poll_until(hass, lambda: not bt._owned_tasks, timeout_seconds=0.5)
+            assert trv.held_turn is not None
+            assert bt.ignore_states, "the reports have to land inside the cycle"
+            held.release()
+            await command
+        assert await wait_for(
+            hass, lambda: waking.native_target_temperature != woke_with
+        )
+        await _handled(hass, bt)
+        await _settle(hass, bt)
+    assert bt.heat_target_temperature == pytest.approx(22.0)
+    assert waking.native_target_temperature != pytest.approx(woke_with)
+
+
 async def test_the_wake_up_window_starts_when_the_mode_call_returns(hass):
     """A slow mode call does not use up the time the head has to wake."""
     bt, (fake_trv,) = await _start_with_window(hass, WAKING_HEAD)

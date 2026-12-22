@@ -175,7 +175,8 @@ def _hold_report(
     has cached the device as on by then, and reads the move as a press.
     Any report that moves the setpoint of a device that is on is kept as
     the held turn, for the end of the cycle to read when a later report
-    switches the device off or brings it back. A report ``copied`` from a
+    switches the device off, brings it back or shows the setpoint it woke
+    with, which is no turn itself. A report ``copied`` from a
     neighbour's write is no turn, and the end of the cycle could no longer
     tell once the neighbour has moved on.
 
@@ -216,7 +217,8 @@ def _hold_report(
         and _reports_on(old_state)
         and _reports_on(new_state)
         and previous_setpoint is not None
-        and _held_setpoint(self, new_state) not in (None, previous_setpoint)
+        and _held_setpoint(self, new_state)
+        not in (None, previous_setpoint, trv.wake_up_setpoint)
     ):
         trv.held_turn = (old_state, new_state)
     trv.unread_report = replace(unread, held_state=only_held_states)

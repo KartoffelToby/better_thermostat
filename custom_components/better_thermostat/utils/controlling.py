@@ -1874,8 +1874,9 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
         )
         acted_on_before = _held_report_control_inputs(self, trv)
         turn_hidden = held_turn is not None and _turn_hidden_by_later_report(
-            self, previous, state
+            self, trv, previous, state
         )
+        woke_with = trv.wake_up_setpoint
         shows_held_turn = not turn_hidden and _state_shows_held_turn(
             self, held_turn, state
         )
@@ -1908,6 +1909,9 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
                     handovers=handovers,
                     report_context=turned_to.context,
                 )
+                # Adopting the turn forgets the setpoint the device woke with,
+                # which the state read next still shows.
+                trv.wake_up_setpoint = woke_with
             await trigger_trv_change(
                 self,
                 held_report,
@@ -1974,16 +1978,24 @@ def _state_shows_held_turn(
 
 
 def _turn_hidden_by_later_report(
-    self: BetterThermostat, previous: State | None, state: State | None
+    self: BetterThermostat, trv: Trv, previous: State | None, state: State | None
 ) -> bool:
     """Return whether the state read at cycle end hides a turn held before it.
 
     A device switched off after the turn reports a mode that refuses any
     setpoint, and a device that came back inside the cycle is judged against
-    the state it came back from, which carries no setpoint. Either way the
-    state read at the end of the cycle no longer shows the turn as one.
+    the state it came back from, which carries no setpoint. A device that
+    woke up after the turn shows the setpoint it wakes with instead. In each
+    case the state read at the end of the cycle no longer shows the turn as
+    one.
     """
     if state is not None and state.state == HVACMode.OFF:
+        return True
+    if trv.wake_up_setpoint is not None and trv.wake_up_setpoint == (
+        read_setpoint_celsius(
+            self, state, TRV_SETPOINT_KEYS, "read_reports_held_during_cycle()"
+        )
+    ):
         return True
     return (
         read_setpoint_celsius(
