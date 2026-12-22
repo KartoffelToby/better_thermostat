@@ -8,6 +8,10 @@ from homeassistant.core import State
 import pytest
 
 from custom_components.better_thermostat.events.trv import _note_wake_up
+from custom_components.better_thermostat.trv import (
+    WAKE_UP_DEFAULT_SECONDS,
+    WAKE_UP_DEFAULT_SETPOINT,
+)
 from tests.factories import DEFAULT_TRV_ID, make_bt
 
 MAXIMUM = 30.0
@@ -38,3 +42,23 @@ def test_the_cooling_channel_ends_the_wake_up(cooling: bool) -> None:
 
     assert trv.wake_up_setpoint == (None if cooling else MAXIMUM)
     assert (trv.woken_at is None) is cooling
+
+
+@pytest.mark.parametrize(
+    ("woke_with", "reported"),
+    [(WAKE_UP_DEFAULT_SETPOINT, MAXIMUM), (MAXIMUM, WAKE_UP_DEFAULT_SETPOINT)],
+    ids=["default_then_maximum", "maximum_then_default"],
+)
+def test_the_other_wake_up_setpoint_is_a_press_once_the_time_is_over(
+    woke_with: float, reported: float
+) -> None:
+    """A device awake for long that leaves the setpoint it woke with was turned."""
+    trv = make_bt().real_trvs[DEFAULT_TRV_ID]
+    trv.woken_at = 100.0
+    trv.note_wake_up_setpoint(woke_with, MAXIMUM, 101.0)
+    late = 101.0 + WAKE_UP_DEFAULT_SECONDS
+    trv.note_wake_up_setpoint(woke_with, MAXIMUM, late)
+    assert trv.superseded_setpoint_values(late) == [woke_with]
+
+    trv.note_wake_up_setpoint(reported, MAXIMUM, late)
+    assert trv.superseded_setpoint_values(late) == []
