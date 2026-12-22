@@ -60,6 +60,7 @@ from custom_components.better_thermostat.utils.helpers import (
     dual_role_entity_id,
     group_all_members_off,
     is_own_context,
+    is_switchbot_matter_trv,
     mode_remap,
     normalize_step,
     published_in_whole_fahrenheit,
@@ -238,8 +239,8 @@ def _note_wake_up(
 ) -> None:
     """Note what a report says about a TRV Better Thermostat just switched on.
 
-    Some TRVs report their maximum or 26 °C of their own accord some seconds
-    after they were switched on. The report is judged when it arrives, because
+    Some TRVs report their maximum of their own accord some seconds after they
+    were switched on, and SwitchBot TRVs under Matter report 26 °C. The report is judged when it arrives, because
     a control cycle can hold it past the end of the wake-up window. A device
     that shows the switch late, a sleeping one for example, wakes up from then.
     A device the cooling channel took over no longer wakes up to heat.
@@ -273,7 +274,10 @@ def _note_wake_up(
         # Fahrenheit system.
         maximum = attr_to_celsius(self, new_state, "max_temp", None, "_note_wake_up()")
         trv.note_wake_up_setpoint(
-            reported, trv.max_temp if maximum is None else maximum, now
+            reported,
+            trv.max_temp if maximum is None else maximum,
+            now,
+            switchbot=is_switchbot_matter_trv(self.hass, entity_id),
         )
 
 

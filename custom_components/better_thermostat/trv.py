@@ -69,11 +69,13 @@ WAKE_UP_SETPOINT_SECONDS = 30.0
 
 # SwitchBot TRVs under Matter report 26 °C of their own accord after they were
 # switched on, seen between 2 and 37 s after it (#3128). For 60 s that value
-# counts as the setpoint a TRV wakes with, like its maximum. The tolerance
-# takes in the 79 °F (26.1 °C) a Fahrenheit system shows it as.
-WAKE_UP_DEFAULT_SETPOINT = 26.0
-WAKE_UP_DEFAULT_TOLERANCE = 0.15
-WAKE_UP_DEFAULT_SECONDS = 60.0
+# counts as the setpoint such a TRV wakes with, like its maximum.
+SWITCHBOT_WAKE_UP_SETPOINT = 26.0
+SWITCHBOT_WAKE_UP_SECONDS = 60.0
+
+# How far a report may lie from the setpoint a TRV wakes with and still show
+# it. Takes in the 79 °F (26.1 °C) a Fahrenheit system shows 26 °C as.
+WAKE_UP_SETPOINT_TOLERANCE = 0.15
 
 
 @dataclass(frozen=True)
@@ -680,11 +682,12 @@ class Trv:
         return values
 
     def note_wake_up_setpoint(
-        self, reported: float, maximum: float, now: float
+        self, reported: float, maximum: float, now: float, *, switchbot: bool = False
     ) -> None:
         """Record the setpoint a device wakes with.
 
-        That is its maximum or ``WAKE_UP_DEFAULT_SETPOINT``.
+        That is its maximum, and on a SwitchBot TRV under Matter also
+        ``SWITCHBOT_WAKE_UP_SETPOINT``.
 
         Any other setpoint shows the device past the one it woke with.
 
@@ -696,9 +699,14 @@ class Trv:
             the maximum in °C the device publishes
         now : float
             the monotonic time in seconds the report arrived at
+        switchbot : bool
+            whether the device is a SwitchBot TRV under Matter
         """
-        if abs(reported - WAKE_UP_DEFAULT_SETPOINT) <= WAKE_UP_DEFAULT_TOLERANCE:
-            window = WAKE_UP_DEFAULT_SECONDS
+        if (
+            switchbot
+            and abs(reported - SWITCHBOT_WAKE_UP_SETPOINT) <= WAKE_UP_SETPOINT_TOLERANCE
+        ):
+            window = SWITCHBOT_WAKE_UP_SECONDS
         elif abs(reported - maximum) <= SETPOINT_MATCH_TOLERANCE:
             window = WAKE_UP_SETPOINT_SECONDS
         else:
@@ -729,7 +737,7 @@ class Trv:
         return (
             value is not None
             and self.wake_up_setpoint is not None
-            and abs(value - self.wake_up_setpoint) <= WAKE_UP_DEFAULT_TOLERANCE
+            and abs(value - self.wake_up_setpoint) <= WAKE_UP_SETPOINT_TOLERANCE
         )
 
     def holds_superseded_setpoint(

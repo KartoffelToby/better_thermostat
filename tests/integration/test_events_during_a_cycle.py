@@ -37,8 +37,8 @@ import pytest
 from pytest_homeassistant.common import async_fire_time_changed
 
 from custom_components.better_thermostat.trv import (
-    WAKE_UP_DEFAULT_SECONDS,
-    WAKE_UP_DEFAULT_SETPOINT,
+    SWITCHBOT_WAKE_UP_SECONDS,
+    SWITCHBOT_WAKE_UP_SETPOINT,
     WAKE_UP_SETPOINT_SECONDS,
     SupersededSetpoint,
 )
@@ -1389,22 +1389,31 @@ async def _start_with_window(hass, devices: DeviceProfile | GroupScenario):
 # A head whose maximum no calibrated setpoint of an 18 °C room reaches.
 WAKING_HEAD = replace(GENERIC_HEAT_TRV, name="waking_head", max_temp=35.0)
 WAKE_UP_MAXIMUM = WAKING_HEAD.max_temp
+IS_SWITCHBOT = "custom_components.better_thermostat.events.trv.is_switchbot_matter_trv"
 WAKING_PAIR = GroupScenario(
     name="waking_pair",
     profiles=tuple(replace(head, max_temp=35.0) for head in TWO_HEADS.profiles),
 )
 
 
+@pytest.fixture
+def switchbot_heads():
+    """Let every head pass for a SwitchBot TRV under Matter."""
+    with patch(IS_SWITCHBOT, return_value=True):
+        yield
+
+
+@pytest.mark.usefixtures("switchbot_heads")
 @pytest.mark.parametrize(
     ("elapsed", "reported", "adopted"),
     [
         (0.0, WAKE_UP_MAXIMUM, False),
         (0.0, 22.0, True),
         (WAKE_UP_SETPOINT_SECONDS + 1.0, WAKE_UP_MAXIMUM, True),
-        (2.0, WAKE_UP_DEFAULT_SETPOINT, False),
-        (37.0, WAKE_UP_DEFAULT_SETPOINT, False),
-        (2.0, WAKE_UP_DEFAULT_SETPOINT + 0.5, True),
-        (WAKE_UP_DEFAULT_SECONDS + 1.0, WAKE_UP_DEFAULT_SETPOINT, True),
+        (2.0, SWITCHBOT_WAKE_UP_SETPOINT, False),
+        (37.0, SWITCHBOT_WAKE_UP_SETPOINT, False),
+        (2.0, SWITCHBOT_WAKE_UP_SETPOINT + 0.5, True),
+        (SWITCHBOT_WAKE_UP_SECONDS + 1.0, SWITCHBOT_WAKE_UP_SETPOINT, True),
     ],
     ids=[
         "maximum_while_waking_up",
@@ -1419,7 +1428,7 @@ WAKING_PAIR = GroupScenario(
 async def test_only_a_setpoint_a_head_wakes_with_is_no_press(
     hass, elapsed, reported, adopted
 ):
-    """A head that reports its maximum or 26 °C soon after it was woken is written back.
+    """A SwitchBot head reporting its maximum or 26 °C soon after waking is written back.
 
     When a window closes, Better Thermostat switches the TRV on. Some TRVs
     report one of the two several seconds later, when the cycle has ended and
@@ -1444,6 +1453,18 @@ async def test_only_a_setpoint_a_head_wakes_with_is_no_press(
     assert bt.heat_target_temperature == pytest.approx(reported if adopted else 18.0)
 
 
+async def test_26_degrees_on_any_other_head_is_a_press(hass):
+    """Only a SwitchBot TRV under Matter wakes with 26 °C."""
+    bt, (fake_trv,) = await _start_with_window(hass, WAKING_HEAD)
+    await _reopen_after_window(hass, bt, [fake_trv])
+    with patch(WRITE_BUDGET, 0.0):
+        _operate(fake_trv, temperature=SWITCHBOT_WAKE_UP_SETPOINT)
+        await _handled(hass, bt)
+        await _settle(hass, bt)
+    assert bt.heat_target_temperature == pytest.approx(SWITCHBOT_WAKE_UP_SETPOINT)
+
+
+@pytest.mark.usefixtures("switchbot_heads")
 async def test_heads_that_wake_with_the_default_time_and_again_keep_the_target(hass):
     """Two heads report 26 °C, are written back and report it once more."""
     bt, heads = await _start_with_window(hass, WAKING_PAIR)
@@ -1454,12 +1475,12 @@ async def test_heads_that_wake_with_the_default_time_and_again_keep_the_target(h
             for elapsed in (5.0, 32.0):
                 clock.ahead_by += elapsed
                 for head in heads:
-                    _operate(head, temperature=WAKE_UP_DEFAULT_SETPOINT)
+                    _operate(head, temperature=SWITCHBOT_WAKE_UP_SETPOINT)
                 await _handled(hass, bt)
                 assert await wait_for(
                     hass,
                     lambda: all(
-                        head.native_target_temperature != WAKE_UP_DEFAULT_SETPOINT
+                        head.native_target_temperature != SWITCHBOT_WAKE_UP_SETPOINT
                         for head in heads
                     ),
                 )
@@ -1513,21 +1534,22 @@ async def test_a_wake_up_maximum_held_by_a_later_cycle_is_written_over(hass, hel
     assert bt.heat_target_temperature == pytest.approx(19.0)
 
 
+@pytest.mark.usefixtures("switchbot_heads")
 @pytest.mark.parametrize(
     ("reports", "superseded", "target"),
     [
         ([(0.0, 22.0), (0.0, WAKE_UP_MAXIMUM)], None, 22.0),
-        ([(0.0, 22.0), (0.0, WAKE_UP_DEFAULT_SETPOINT)], None, 22.0),
+        ([(0.0, 22.0), (0.0, SWITCHBOT_WAKE_UP_SETPOINT)], None, 22.0),
         (
             [
                 (0.0, 22.0),
-                (0.0, WAKE_UP_DEFAULT_SETPOINT),
-                (WAKE_UP_DEFAULT_SECONDS, WAKE_UP_DEFAULT_SETPOINT + 0.1),
+                (0.0, SWITCHBOT_WAKE_UP_SETPOINT),
+                (SWITCHBOT_WAKE_UP_SECONDS, SWITCHBOT_WAKE_UP_SETPOINT + 0.1),
             ],
             None,
             22.0,
         ),
-        ([(0.0, 22.0), (0.0, WAKE_UP_DEFAULT_SETPOINT)], 22.0, 19.0),
+        ([(0.0, 22.0), (0.0, SWITCHBOT_WAKE_UP_SETPOINT)], 22.0, 19.0),
         ([(0.0, 22.0)], 22.0, 19.0),
     ],
     ids=[
@@ -1579,6 +1601,7 @@ async def test_a_held_wake_up_report_hides_a_turn_but_no_echo(
     assert waking.native_target_temperature != pytest.approx(woke_with)
 
 
+@pytest.mark.usefixtures("switchbot_heads")
 async def test_a_fine_step_head_may_report_the_default_a_little_off(hass):
     """The default reported again as 26.1 °C is still the one the head woke with."""
     bt, (fake_trv,) = await _start_with_window(
@@ -1592,11 +1615,11 @@ async def test_a_fine_step_head_may_report_the_default_a_little_off(hass):
     clock = _ShiftedClock(bt)
     with patch.object(bt.clock, "monotonic", clock):
         await _reopen_after_window(hass, bt, [fake_trv])
-        _operate(fake_trv, temperature=WAKE_UP_DEFAULT_SETPOINT)
+        _operate(fake_trv, temperature=SWITCHBOT_WAKE_UP_SETPOINT)
         await _handled(hass, bt)
-        clock.ahead_by += WAKE_UP_DEFAULT_SECONDS
+        clock.ahead_by += SWITCHBOT_WAKE_UP_SECONDS
         with patch(WRITE_BUDGET, 0.0):
-            _operate(fake_trv, temperature=WAKE_UP_DEFAULT_SETPOINT + 0.1)
+            _operate(fake_trv, temperature=SWITCHBOT_WAKE_UP_SETPOINT + 0.1)
             await _handled(hass, bt)
             assert await wait_for(
                 hass, lambda: (fake_trv.native_target_temperature or 0.0) < 26.0
@@ -1663,7 +1686,8 @@ async def test_a_mode_correction_starts_no_wake_up_window(hass):
     assert bt.heat_target_temperature == pytest.approx(WAKE_UP_MAXIMUM)
 
 
-@pytest.mark.parametrize("woke_with", [WAKE_UP_MAXIMUM, WAKE_UP_DEFAULT_SETPOINT])
+@pytest.mark.usefixtures("switchbot_heads")
+@pytest.mark.parametrize("woke_with", [WAKE_UP_MAXIMUM, SWITCHBOT_WAKE_UP_SETPOINT])
 async def test_a_wake_up_setpoint_is_known_on_a_fahrenheit_system(hass, woke_with):
     """The head publishes its maximum and 26 °C in whole degrees Fahrenheit.
 

@@ -5,14 +5,17 @@ from unittest.mock import MagicMock, patch
 from homeassistant.components.climate.const import HVACMode
 from homeassistant.const import UnitOfTemperature
 from homeassistant.core import State
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 import pytest
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.better_thermostat.events.trv import _note_wake_up
 from custom_components.better_thermostat.trv import (
-    WAKE_UP_DEFAULT_SECONDS,
-    WAKE_UP_DEFAULT_SETPOINT,
+    SWITCHBOT_WAKE_UP_SECONDS,
+    SWITCHBOT_WAKE_UP_SETPOINT,
     WithdrawnHvacMode,
 )
+from custom_components.better_thermostat.utils.helpers import is_switchbot_matter_trv
 from tests.factories import DEFAULT_TRV_ID, make_bt
 
 MAXIMUM = 30.0
@@ -47,7 +50,7 @@ def test_the_cooling_channel_ends_the_wake_up(cooling: bool) -> None:
 
 @pytest.mark.parametrize(
     ("woke_with", "reported"),
-    [(WAKE_UP_DEFAULT_SETPOINT, MAXIMUM), (MAXIMUM, WAKE_UP_DEFAULT_SETPOINT)],
+    [(SWITCHBOT_WAKE_UP_SETPOINT, MAXIMUM), (MAXIMUM, SWITCHBOT_WAKE_UP_SETPOINT)],
     ids=["default_then_maximum", "maximum_then_default"],
 )
 def test_the_other_wake_up_setpoint_is_a_press_once_the_time_is_over(
@@ -56,12 +59,12 @@ def test_the_other_wake_up_setpoint_is_a_press_once_the_time_is_over(
     """A device awake for long that leaves the setpoint it woke with was turned."""
     trv = make_bt().real_trvs[DEFAULT_TRV_ID]
     trv.woken_at = 100.0
-    trv.note_wake_up_setpoint(woke_with, MAXIMUM, 101.0)
-    late = 101.0 + WAKE_UP_DEFAULT_SECONDS
-    trv.note_wake_up_setpoint(woke_with, MAXIMUM, late)
+    trv.note_wake_up_setpoint(woke_with, MAXIMUM, 101.0, switchbot=True)
+    late = 101.0 + SWITCHBOT_WAKE_UP_SECONDS
+    trv.note_wake_up_setpoint(woke_with, MAXIMUM, late, switchbot=True)
     assert trv.superseded_setpoint_values(late) == [woke_with]
 
-    trv.note_wake_up_setpoint(reported, MAXIMUM, late)
+    trv.note_wake_up_setpoint(reported, MAXIMUM, late, switchbot=True)
     assert trv.superseded_setpoint_values(late) == []
 
 
@@ -89,3 +92,37 @@ def test_a_switch_that_did_not_answer_wakes_the_device_when_it_lands(
 
     assert trv.woken_at is not None
     assert (trv.woken_at > sent_at) is lands_in_time
+
+
+@pytest.mark.parametrize(
+    ("platform", "manufacturer", "expected"),
+    [
+        ("matter", "SwitchBot", True),
+        ("matter", "switchbot ", True),
+        ("matter", "Eve Systems", False),
+        ("matter", None, False),
+        ("switchbot", "SwitchBot", False),
+    ],
+)
+async def test_a_switchbot_trv_is_known_by_its_manufacturer_under_matter(
+    hass, platform: str, manufacturer: str | None, expected: bool
+) -> None:
+    """The bridged device carries no model id, so the registries tell."""
+    entry = MockConfigEntry(domain=platform)
+    entry.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={(platform, "trv")},
+        manufacturer=manufacturer,
+    )
+    trv = er.async_get(hass).async_get_or_create(
+        "climate", platform, "trv", config_entry=entry, device_id=device.id
+    )
+    assert is_switchbot_matter_trv(hass, trv.entity_id) is expected
+
+
+async def test_a_trv_without_a_device_is_no_switchbot_trv(hass) -> None:
+    """Neither an unregistered entity nor one without a device names a maker."""
+    trv = er.async_get(hass).async_get_or_create("climate", "matter", "trv")
+    assert not is_switchbot_matter_trv(hass, trv.entity_id)
+    assert not is_switchbot_matter_trv(hass, "climate.unregistered")
