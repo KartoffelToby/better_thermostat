@@ -1878,6 +1878,7 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
             self, trv, previous, state
         )
         woke_with = trv.wake_up_setpoint
+        echo = trv.held_echo
         shows_held_turn = not turn_hidden and _state_shows_held_turn(
             self, held_turn, state
         )
@@ -1910,9 +1911,10 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
                     handovers=handovers,
                     report_context=turned_to.context,
                 )
-                # Adopting the turn forgets the setpoint the device woke with,
-                # which the state read next still shows.
+                # Adopting the turn forgets the setpoint the device woke with
+                # and the held echo, one of which the state read next can show.
                 trv.wake_up_setpoint = woke_with
+                trv.held_echo = echo
             await trigger_trv_change(
                 self,
                 held_report,
@@ -1995,17 +1997,18 @@ def _turn_hidden_by_later_report(
     A device switched off after the turn reports a mode that refuses any
     setpoint, and a device that came back inside the cycle is judged against
     the state it came back from, which carries no setpoint. A device that
-    woke up after the turn shows the setpoint it wakes with instead. In each
-    case the state read at the end of the cycle no longer shows the turn as
-    one.
+    woke up after the turn shows the setpoint it wakes with instead, and one
+    that sent a late echo shows a setpoint it held before. In each case the
+    state read at the end of the cycle no longer shows the turn as one.
     """
     if state is not None and state.state == HVACMode.OFF:
         return True
-    if trv.shows_wake_up_setpoint(
-        read_setpoint_celsius(
-            self, state, TRV_SETPOINT_KEYS, "read_reports_held_during_cycle()"
-        )
-    ):
+    shown = read_setpoint_celsius(
+        self, state, TRV_SETPOINT_KEYS, "read_reports_held_during_cycle()"
+    )
+    if trv.shows_wake_up_setpoint(shown):
+        return True
+    if shown is not None and shown == trv.held_echo:
         return True
     return (
         read_setpoint_celsius(

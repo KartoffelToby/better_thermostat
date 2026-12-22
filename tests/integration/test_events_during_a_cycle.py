@@ -1551,6 +1551,7 @@ async def test_a_wake_up_maximum_held_by_a_later_cycle_is_written_over(hass, hel
         ),
         ([(0.0, 22.0), (0.0, SWITCHBOT_WAKE_UP_SETPOINT)], 22.0, 19.0),
         ([(0.0, 22.0)], 22.0, 19.0),
+        ([(0.0, 22.0), (0.0, 23.0)], 23.0, 22.0),
     ],
     ids=[
         "maximum",
@@ -1558,12 +1559,13 @@ async def test_a_wake_up_maximum_held_by_a_later_cycle_is_written_over(hass, hel
         "default_reported_again_late",
         "a_late_echo",
         "a_late_echo_reported_last",
+        "a_turn_before_a_late_echo",
     ],
 )
 async def test_a_held_wake_up_report_hides_a_turn_but_no_echo(
     hass, reports, superseded, target
 ):
-    """A head turned during a cycle and then waking up keeps the turn.
+    """A turn during a cycle holds against a wake-up report or an echo after it.
 
     A setpoint the head held before a confirmed write is no turn, also when
     the cycle ends after the time such a report is expected in.
