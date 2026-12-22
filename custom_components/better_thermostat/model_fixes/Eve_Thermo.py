@@ -48,7 +48,9 @@ _HOMEKIT_INTEGRATION: Final = "homekit_controller"
 _FALSE_READING_CELSIUS: Final = 40.0
 
 # How far a reading may sit from that value and still be it, in degrees
-# Celsius: the conversion from a Fahrenheit system leaves a rounding error.
+# Celsius. Home Assistant publishes tenths of a degree Celsius or whole degrees
+# Fahrenheit, so 40.0 °C and 104 °F are the only published readings this near;
+# the margin takes up the floating-point error of the conversion.
 _FALSE_READING_TOLERANCE_KELVIN: Final = 0.05
 
 
