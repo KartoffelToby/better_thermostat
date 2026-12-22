@@ -161,6 +161,46 @@ class TestOverrideSetValve:
             ("sent" if taken else "failed", 5),
         ]
 
+    @pytest.mark.parametrize("bump_taken", [True, False])
+    @pytest.mark.asyncio
+    async def test_a_target_sent_right_after_the_bump_leaves_the_bump_in_the_log(
+        self, monkeypatch, bump_taken
+    ):
+        """The bump was refused in part, or no deferred write could start."""
+        mock_self = _trvzb_with_numbers(
+            monkeypatch,
+            [_registry_entry(VALVE_OPENING), _registry_entry(VALVE_CLOSING)],
+        )
+        mock_self.is_removed = False
+        trv_state = mock_self.real_trvs[ENTITY]
+        trv_state.last_valve_percent = 40
+
+        def _no_task(coro, **_kwargs):
+            coro.close()
+
+        mock_self.task_manager = MagicMock()
+        mock_self.task_manager.create_task = _no_task
+        mock_self.hass.services.async_call = AsyncMock(
+            side_effect=[
+                None,
+                None if bump_taken else HomeAssistantError("asleep"),
+                None,
+                None,
+            ]
+        )
+
+        assert await log_quirk_write(
+            trv_state.write_log,
+            "valve override",
+            5,
+            quirk.override_set_valve(mock_self, ENTITY, 5),
+        )
+
+        assert logged_writes(trv_state, "valve override") == [
+            ("sent" if bump_taken else "failed", 50),
+            ("sent", 5),
+        ]
+
     @pytest.mark.asyncio
     async def test_a_position_taken_in_part_is_logged_as_failed(self, monkeypatch):
         """The opening degree went out, the closing degree was refused."""

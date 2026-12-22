@@ -53,6 +53,9 @@ BURST_BEGINS_AT: Final = 30
 BURST_ENDS_BELOW: Final = 15
 # How many entries before the window a burst began in are kept with it.
 ENTRIES_BEFORE_BURST: Final = 5
+# How many reports in a row are remembered for a burst once newer entries have
+# pushed them out of the channel's own.
+REPORTS_REMEMBERED: Final = 3
 
 
 class WriteEvent(StrEnum):
@@ -160,6 +163,9 @@ class _Channel:
     days: dict[str, DayCount] = field(default_factory=dict)
     burst_start: list[LogEntry] = field(default_factory=list)
     in_burst: bool = False
+    # Entries the channel no longer keeps, for a burst still building up: a
+    # TRV that reports a lot between the writes would push out its start.
+    pushed_out: list[LogEntry] = field(default_factory=list)
 
     def last_write(self) -> LogEntry | None:
         """Return the latest write, whatever its outcome."""
@@ -193,11 +199,35 @@ class _Channel:
         every report is compared with it.
         """
         write = self.last_write()
+        dropped = self.entries[:-ENTRIES_PER_CHANNEL]
         del self.entries[:-ENTRIES_PER_CHANNEL]
         if write is not None and all(entry is not write for entry in self.entries):
+            dropped = [entry for entry in dropped if entry is not write]
+            dropped.append(self.entries[0])
             self.entries[0] = write
+        self._remember(dropped)
         for day in sorted(self.days)[:-DAYS_KEPT]:
             del self.days[day]
+
+    def _remember(self, dropped: list[LogEntry]) -> None:
+        """Remember the writes a burst can begin with, and a few reports each."""
+        for entry in dropped:
+            latest = self.pushed_out[-REPORTS_REMEMBERED:]
+            if (
+                entry.event is WriteEvent.REPORTED
+                and len(latest) == REPORTS_REMEMBERED
+                and all(kept.event is WriteEvent.REPORTED for kept in latest)
+            ):
+                continue
+            self.pushed_out.append(entry)
+        writes = [
+            index
+            for index, entry in enumerate(self.pushed_out)
+            if entry.event is not WriteEvent.REPORTED
+        ]
+        most = BURST_BEGINS_AT + ENTRIES_BEFORE_BURST
+        if len(writes) > most:
+            del self.pushed_out[: writes[-most]]
 
     def watch_for_burst(self, now: datetime) -> None:
         """Keep the window a burst begins in, and the entries before it.
@@ -206,16 +236,19 @@ class _Channel:
         ones can precede it, so the whole window is kept.
         """
         window_start = now - BURST_WINDOW
+        remembered = sorted(
+            [*self.pushed_out, *self.entries], key=lambda entry: entry.first_at
+        )
         recent = [
             index
-            for index, entry in enumerate(self.entries)
+            for index, entry in enumerate(remembered)
             if entry.event is not WriteEvent.REPORTED and entry.first_at >= window_start
         ]
         if self.in_burst:
             self.in_burst = len(recent) >= BURST_ENDS_BELOW
         elif len(recent) >= BURST_BEGINS_AT:
             self.in_burst = True
-            self.burst_start = self.entries[max(0, recent[0] - ENTRIES_BEFORE_BURST) :]
+            self.burst_start = remembered[max(0, recent[0] - ENTRIES_BEFORE_BURST) :]
 
     def export(self) -> dict[str, Json]:
         """Return the channel as JSON-ready values."""

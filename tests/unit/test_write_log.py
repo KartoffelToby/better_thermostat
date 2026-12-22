@@ -13,6 +13,7 @@ from custom_components.better_thermostat.core.write_log import (
     DAYS_KEPT,
     ENTRIES_BEFORE_BURST,
     ENTRIES_PER_CHANNEL,
+    REPORTS_REMEMBERED,
     TrvWriteLog,
     WriteEvent,
 )
@@ -278,6 +279,32 @@ class TestBursts:
         kept = [e["first_at"] for e in _channel(log, "hvac_mode")["burst_start"]]
         assert kept[0] == NOW.isoformat()
         assert loop.isoformat() in kept
+
+    @pytest.mark.parametrize("reports", [3, 40])
+    def test_reports_between_the_writes_do_not_hide_a_loop(self, reports):
+        log = TrvWriteLog()
+        for index in range(BURST_BEGINS_AT):
+            at = NOW + timedelta(minutes=index)
+            _write(log, 21.0 + index % 2, at)
+            for report in range(reports):
+                _report(log, 25.0 + report, at + timedelta(seconds=1 + report))
+        channel = _channel(log)
+        kept = channel["burst_start"]
+        assert kept[0]["first_at"] == NOW.isoformat()
+        assert [e["value"] for e in kept[:4]] == [21.0, 25.0, 26.0, 27.0]
+        assert sum(e["event"] == "sent" for e in kept) == BURST_BEGINS_AT
+        assert len(channel["entries"]) == ENTRIES_PER_CHANNEL
+
+    def test_what_is_remembered_for_a_burst_is_bounded(self):
+        log = TrvWriteLog()
+        for index in range(500):
+            at = NOW + timedelta(minutes=5 * index)
+            _write(log, index, at)
+            for report in range(10):
+                _report(log, 1000 + report, at + timedelta(seconds=report))
+        remembered = log._channels["temperature"].pushed_out
+        most = BURST_BEGINS_AT + ENTRIES_BEFORE_BURST
+        assert len(remembered) <= most * (1 + REPORTS_REMEMBERED)
 
     def test_a_steady_channel_has_no_burst(self):
         log = TrvWriteLog()

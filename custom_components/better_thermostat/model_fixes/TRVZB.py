@@ -492,6 +492,18 @@ async def maybe_set_sonoff_valve_percent(
         return False
 
 
+async def _logged_valve_percent(
+    self: ModelFixHost, entity_id: str, percent: int
+) -> bool:
+    """Write a valve position and log it as a write of its own."""
+    return await log_quirk_write(
+        self.real_trvs[entity_id].write_log,
+        "valve override",
+        percent,
+        maybe_set_sonoff_valve_percent(self, entity_id, percent),
+    )
+
+
 async def override_set_valve(self: ModelFixHost, entity_id: str, percent: int) -> bool:
     """Override valve setting for TRVZB via number.* entity.
 
@@ -538,13 +550,12 @@ async def override_set_valve(self: ModelFixHost, entity_id: str, percent: int) -
             and not bump_pending
         ):
             # If we can't "bump open", fall back to direct set.
-            ok_bump = await maybe_set_sonoff_valve_percent(
-                self, entity_id, bump_percent
-            )
+            # Two positions go out for the one requested, each with an outcome
+            # of its own, so each is logged here and not by the caller.
+            trv_state.write_log.nothing_sent("valve override")
+            ok_bump = await _logged_valve_percent(self, entity_id, bump_percent)
             if not ok_bump:
-                ok = await maybe_set_sonoff_valve_percent(
-                    self, entity_id, target_percent
-                )
+                ok = await _logged_valve_percent(self, entity_id, target_percent)
                 return ok
 
             seq = trv_state.extra.get("_trvzb_valve_bump_seq", 0) + 1
@@ -567,12 +578,7 @@ async def override_set_valve(self: ModelFixHost, entity_id: str, percent: int) -
                     due = _still_current()
                     if due is None or device_released(self, entity_id):
                         return
-                    if await log_quirk_write(
-                        due.write_log,
-                        "valve override",
-                        target_percent,
-                        maybe_set_sonoff_valve_percent(self, entity_id, target_percent),
-                    ):
+                    if await _logged_valve_percent(self, entity_id, target_percent):
                         return
                     reason = "the device did not take it"
                 except asyncio.CancelledError:
@@ -605,9 +611,7 @@ async def override_set_valve(self: ModelFixHost, entity_id: str, percent: int) -
                 # The thermostat is being removed and starts no deferred
                 # work. The bump has opened the valve already, so the target
                 # goes out now rather than leaving it open.
-                ok = await maybe_set_sonoff_valve_percent(
-                    self, entity_id, target_percent
-                )
+                ok = await _logged_valve_percent(self, entity_id, target_percent)
                 return ok
             trv_state.extra["_trvzb_valve_bump_task"] = bump_task
             return True
