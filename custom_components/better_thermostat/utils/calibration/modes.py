@@ -6,10 +6,11 @@ from enum import StrEnum
 
 
 class CalibrationOutput(StrEnum):
-    """What BT writes to a TRV to calibrate it: setpoint, offset or valve."""
+    """What BT writes to a TRV to calibrate it: setpoint, offset, both or valve."""
 
     TARGET_TEMP_BASED = "target_temp_based"
     LOCAL_BASED = "local_calibration_based"
+    HYBRID = "hybrid"
     DIRECT_VALVE_BASED = "direct_valve_based"
 
 

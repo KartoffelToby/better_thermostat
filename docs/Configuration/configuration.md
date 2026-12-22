@@ -126,6 +126,7 @@ Screen 2 configures how Better Thermostat drives **each individual physical TRV*
 #### `Calibration type` *(Required)*
 - **`Direct Valve Based`:** Writes `0–100 %` directly to the valve motor (offered when your TRV exposes a writable valve opening or built-in model control, e.g. Sonoff `TRVZB`, Shelly BLU TRV, Eurotronic Spirit). The valve opening comes from the calibration mode (`(AI) Time Based`, `MPC Predictive`, `MPC v2`, `TPI Controller`, and `PID Controller` compute one and close the valve to `0 %` while the TRV is off; the other modes fall back to sending a target temperature on standard TRVs).
 - **`Offset Based`:** Adjusts the TRV's local temperature calibration entity (`number.*` or `select.*`, such as HomematicIP steps). Keeps the TRV's physical screen showing your true room target, but can hit firmware limits (`±2.5–5 °C`) behind curtains or covers.
+- **`Hybrid`:** Uses the offset up to the TRV's limit, then shifts the target temperature by whatever difference remains. Offered when the TRV has a writable temperature offset. Without a working offset, it uses the target temperature instead.
 - **`Target Temperature Based`:** Shifts the setpoint sent to the TRV. Works universally on every Home Assistant `climate` TRV that exposes a target temperature or range, and never hits narrow offset caps.
 
 #### `Calibration mode` *(Required)*

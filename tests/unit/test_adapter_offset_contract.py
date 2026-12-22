@@ -1174,3 +1174,64 @@ class TestOnlyAnOffsetTrvWaitsForItsCalibrationEntity:
         finding.assert_not_awaited()
         waiting.assert_not_awaited()
         assert "no local calibration entity found" not in caplog.text
+
+    @pytest.mark.parametrize("adapter", ENTITY_ADAPTERS)
+    @pytest.mark.asyncio
+    async def test_a_hybrid_trv_waits_for_its_calibration_entity(self, adapter):
+        """Hybrid writes the offset, so it waits for the entity like offset calibration."""
+        mock_self = _mock_self(calibration_entity=None)
+        mock_self.real_trvs[ENTITY_ID].calibration = CalibrationOutput.HYBRID
+        waiting = AsyncMock()
+
+        with (
+            patch(_FIND_VALVE, AsyncMock(return_value=None)),
+            patch(_FIND_CALIBRATION, AsyncMock(return_value=CALIBRATION_ENTITY)),
+            patch(_WAIT_FOR_CALIBRATION, waiting),
+        ):
+            await adapter.init(mock_self, ENTITY_ID)
+
+        waiting.assert_awaited_once_with(mock_self, ENTITY_ID, CALIBRATION_ENTITY)
+
+    @pytest.mark.parametrize("adapter", ENTITY_ADAPTERS)
+    @pytest.mark.asyncio
+    async def test_hybrid_without_an_entity_falls_back_without_a_warning(
+        self, adapter, caplog
+    ):
+        """No calibration entity: hybrid says so at info and does not wait."""
+        mock_self = _mock_self(calibration_entity=None)
+        mock_self.real_trvs[ENTITY_ID].calibration = CalibrationOutput.HYBRID
+        waiting = AsyncMock()
+
+        with (
+            caplog.at_level(logging.INFO),
+            patch(_FIND_VALVE, AsyncMock(return_value=None)),
+            patch(_FIND_CALIBRATION, AsyncMock(return_value=None)),
+            patch(_WAIT_FOR_CALIBRATION, waiting),
+        ):
+            await adapter.init(mock_self, ENTITY_ID)
+
+        waiting.assert_not_awaited()
+        assert "uses the target temperature" in caplog.text
+        assert not any(record.levelno >= logging.WARNING for record in caplog.records)
+
+    @pytest.mark.parametrize("adapter", SERVICE_ADAPTERS)
+    @pytest.mark.asyncio
+    async def test_hybrid_on_a_service_offset_does_not_ask_for_an_entity(
+        self, adapter, caplog
+    ):
+        """An offset written by a service call needs no calibration entity."""
+        mock_self = _mock_self(calibration_entity=None)
+        trv = mock_self.real_trvs[ENTITY_ID]
+        trv.calibration = CalibrationOutput.HYBRID
+        trv.adapter = adapter
+        waiting = AsyncMock()
+
+        with (
+            caplog.at_level(logging.INFO),
+            patch(_FIND_CALIBRATION, AsyncMock(return_value=None)),
+            patch(_WAIT_FOR_CALIBRATION, waiting),
+        ):
+            await generic.discover_calibration_entity(mock_self, ENTITY_ID)
+
+        waiting.assert_not_awaited()
+        assert "uses the target temperature" not in caplog.text

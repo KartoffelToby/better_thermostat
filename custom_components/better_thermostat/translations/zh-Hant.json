@@ -129,7 +129,7 @@
           "child_lock": "在 TRV 有童鎖的機型上鎖定其按鍵，因此在 TRV 本身所做的變更會被忽略。",
           "homematicip": "降低指令傳送頻率，讓 HomematicIP 裝置維持在其工作週期內。",
           "valve_maintenance": "不時開關閥門，避免卡死。適用於沒有自身維護程序的 TRV。",
-          "calibration": "校準如何套用到 TRV\n***基於目標溫度***：將校準套用到目標溫度。\n***基於偏移***：將校準套用到溫度偏移。僅在 TRV 有可寫入的溫度偏移時提供。\n***基於閥門直接控制***：直接設定閥門開度。僅在 TRV 有可寫入的閥門位置，或 Better Thermostat 為其型號提供閥門控制時提供。不產生閥門開度的校準模式會改為傳送目標溫度。",
+          "calibration": "校準如何套用到 TRV\n***基於目標溫度***：將校準套用到目標溫度。\n***基於偏移***：將校準套用到溫度偏移。僅在 TRV 有可寫入的溫度偏移時提供。\n***混合***：在 TRV 允許的範圍內盡量使用溫度偏移，使顯示溫度盡可能接近室溫，並把超出該範圍的溫差轉移到目標溫度上。僅在 TRV 有可寫入的溫度偏移時提供。如果沒有可用的偏移，則改用目標溫度。\n***基於閥門直接控制***：直接設定閥門開度。僅在 TRV 有可寫入的閥門位置，或 Better Thermostat 為其型號提供閥門控制時提供。不產生閥門開度的校準模式會改為傳送目標溫度。",
           "calibration_mode": "校準如何計算\n***(AI) 基於時間（預設）***：隨時間學習你房間的加熱功率，並據此推算校準。\n***僅外部感測器偏移***：用你的外部溫度感測器校正 TRV 的內部感測器。其上不再執行控制器。\n***MPC 預測（Beta）***：預測室溫並據此計算閥門開度。會學習房間的熱行為。\n***(AI) MPC v2（QP + Kalman，實驗性）***：以 Kalman 濾波器估計房間狀態，並以模型預測控制器計算閥門開度。MPC v2 房間大小設定決定房間模型：中等房間的模型（自動），或所選房間大小的模型（小、中、大）。\n***積極***：房間加熱時為校準加上加成，並跳過容差延遲，讓 TRV 更早開始加熱。房間升溫慢時很有用。\n***TPI 控制器***：依溫差計算加熱工作週期。\n***PID 控制器***：依溫度誤差，以比例、積分與微分項計算閥門開度。\n***無校準***：將目標溫度原樣傳送給 TRV，不做任何修正。",
           "no_off_system_mode": "啟用此選項後，Better Thermostat 會以最低溫度代替「關閉」傳送給 TRV。轉到最低溫度的 TRV 視為已關閉：一旦房間內每個 TRV 都關閉，房間就會關閉；把旋鈕往上轉則會重新開啟。窗戶或門開啟時的轉動也會計入；此時暖氣會等到所有窗戶與門都關閉。沒有「關閉」模式的 TRV，即使不啟用此選項也會收到最低溫度。若某個 TRV 的「關閉」模式無法運作，或某個沒有「關閉」模式的 TRV 希望用旋鈕開關 Better Thermostat，請為它啟用此選項。",
           "mpc_v2_plant_preset": "僅由 MPC v2 校準模式使用。\n***自動***：使用中等房間的房間模型，並適應模型未涵蓋的得熱與熱損失，例如日照或開啟的門。不會從房間資料學習房間模型。\n***小、中或大房間***：使用該房間大小對應的固定房間模型，不從房間資料學習。",
@@ -237,7 +237,7 @@
           "child_lock": "在 TRV 有童鎖的機型上鎖定其按鍵，因此在 TRV 本身所做的變更會被忽略。",
           "homematicip": "降低指令傳送頻率，讓 HomematicIP 裝置維持在其工作週期內。",
           "valve_maintenance": "不時開關閥門，避免卡死。適用於沒有自身維護程序的 TRV。",
-          "calibration": "校準如何套用到 TRV\n***基於目標溫度***：將校準套用到目標溫度。\n***基於偏移***：將校準套用到溫度偏移。僅在 TRV 有可寫入的溫度偏移時提供。\n***基於閥門直接控制***：直接設定閥門開度。僅在 TRV 有可寫入的閥門位置，或 Better Thermostat 為其型號提供閥門控制時提供。不產生閥門開度的校準模式會改為傳送目標溫度。",
+          "calibration": "校準如何套用到 TRV\n***基於目標溫度***：將校準套用到目標溫度。\n***基於偏移***：將校準套用到溫度偏移。僅在 TRV 有可寫入的溫度偏移時提供。\n***混合***：在 TRV 允許的範圍內盡量使用溫度偏移，使顯示溫度盡可能接近室溫，並把超出該範圍的溫差轉移到目標溫度上。僅在 TRV 有可寫入的溫度偏移時提供。如果沒有可用的偏移，則改用目標溫度。\n***基於閥門直接控制***：直接設定閥門開度。僅在 TRV 有可寫入的閥門位置，或 Better Thermostat 為其型號提供閥門控制時提供。不產生閥門開度的校準模式會改為傳送目標溫度。",
           "calibration_mode": "校準如何計算\n***(AI) 基於時間（預設）***：隨時間學習你房間的加熱功率，並據此推算校準。\n***僅外部感測器偏移***：用你的外部溫度感測器校正 TRV 的內部感測器。其上不再執行控制器。\n***MPC 預測（Beta）***：預測室溫並據此計算閥門開度。會學習房間的熱行為。\n***(AI) MPC v2（QP + Kalman，實驗性）***：以 Kalman 濾波器估計房間狀態，並以模型預測控制器計算閥門開度。MPC v2 房間大小設定決定房間模型：中等房間的模型（自動），或所選房間大小的模型（小、中、大）。\n***積極***：房間加熱時為校準加上加成，並跳過容差延遲，讓 TRV 更早開始加熱。房間升溫慢時很有用。\n***TPI 控制器***：依溫差計算加熱工作週期。\n***PID 控制器***：依溫度誤差，以比例、積分與微分項計算閥門開度。\n***無校準***：將目標溫度原樣傳送給 TRV，不做任何修正。",
           "no_off_system_mode": "啟用此選項後，Better Thermostat 會以最低溫度代替「關閉」傳送給 TRV。轉到最低溫度的 TRV 視為已關閉：一旦房間內每個 TRV 都關閉，房間就會關閉；把旋鈕往上轉則會重新開啟。窗戶或門開啟時的轉動也會計入；此時暖氣會等到所有窗戶與門都關閉。沒有「關閉」模式的 TRV，即使不啟用此選項也會收到最低溫度。若某個 TRV 的「關閉」模式無法運作，或某個沒有「關閉」模式的 TRV 希望用旋鈕開關 Better Thermostat，請為它啟用此選項。",
           "mpc_v2_plant_preset": "僅由 MPC v2 校準模式使用。\n***自動***：使用中等房間的房間模型，並適應模型未涵蓋的得熱與熱損失，例如日照或開啟的門。不會從房間資料學習房間模型。\n***小、中或大房間***：使用該房間大小對應的固定房間模型，不從房間資料學習。",
@@ -300,6 +300,10 @@
     "calibration_offset_at_limit": {
       "title": "BT：{name} - {entity} 的校準偏移一直停在極限值",
       "description": "Better Thermostat 寫入 {entity} 的校準偏移，已在溫控器可接受範圍的極限停留 {minutes} 分鐘。基於偏移的校準會把室溫與溫控器自身讀值之間的差距加到偏移上，因此一直停在極限的偏移已沒有可用的修正量。\n\n常見原因：\n- 溫控器接受偏移但不套用，因此其讀值從未變動。部分 Matter 溫控器會這樣。\n- 溫控器只在比公布範圍更窄的區間內套用偏移。\n- 溫控器自身讀值與室溫的差距超出其偏移範圍可及之處，例如它就裝在暖氣片正上方。\n\n請將此溫控器切換為 **基於目標溫度** 的校準類型（設定 → 裝置與服務 → Better Thermostat → 設定）；它不依賴偏移。當偏移離開極限，或溫控器不再使用基於偏移的校準後，此問題會自行解除。"
+    },
+    "hybrid_compensation_at_limit": {
+      "title": "BT: {name} - hybrid calibration of {entity} cannot close the temperature gap",
+      "description": "Hybrid calibration writes the offset of {entity} up to the limit of its range and shifts the target temperature by the difference that remains. That shift has stayed outside the target temperatures the thermostat accepts for {minutes} minutes, so part of the gap between the room and the thermostat's own reading is still uncorrected.\n\nThe thermostat's target range is narrower than the remaining difference. This issue clears itself once the combined correction fits inside the target range again."
     }
   },
   "services": {
@@ -465,7 +469,8 @@
       "options": {
         "direct_valve_based": "基於閥門直接控制",
         "target_temp_based": "基於目標溫度",
-        "local_calibration_based": "基於偏移"
+        "local_calibration_based": "基於偏移",
+        "hybrid": "混合"
       }
     },
     "mpc_v2_plant_preset": {

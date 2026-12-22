@@ -277,7 +277,7 @@ note = "It is what BT writes when the calibration output is the offset; naming t
 [[term]]
 name = "calibration_output"
 zone = "A"
-definition = "What BT writes to a TRV to calibrate it: the setpoint, the local offset or the valve opening."
+definition = "What BT writes to a TRV to calibrate it: the setpoint, the local offset, both (hybrid), or the valve opening."
 rejected = ["calibration_type"]
 note = "Named for what it writes, not how the value is computed; that is `calibration_mode`. The stored values (`target_temp_based`, …) stay, so a rollback to 1.9.3 still reads them."
 

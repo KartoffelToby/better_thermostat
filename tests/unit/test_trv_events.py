@@ -999,6 +999,7 @@ class TestInternalTemperatureChange:
         ("calibration", "reads_offset"),
         [
             (CalibrationOutput.LOCAL_BASED, True),
+            (CalibrationOutput.HYBRID, True),
             (CalibrationOutput.TARGET_TEMP_BASED, False),
             (CalibrationOutput.DIRECT_VALVE_BASED, False),
         ],
@@ -1047,6 +1048,7 @@ class TestInternalTemperatureChange:
         ("calibration", "taken"),
         [
             (CalibrationOutput.LOCAL_BASED, True),
+            (CalibrationOutput.HYBRID, True),
             (CalibrationOutput.TARGET_TEMP_BASED, False),
             (CalibrationOutput.DIRECT_VALVE_BASED, False),
             (None, False),

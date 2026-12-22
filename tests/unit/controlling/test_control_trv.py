@@ -4214,6 +4214,29 @@ class TestOffsetWriteGate:
     """The offset channel re-asserts what the device did not take."""
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("system_mode", [HVACMode.HEAT, HVACMode.OFF])
+    async def test_hybrid_follows_its_own_limit_instead_of_the_offset_repair(
+        self, system_mode
+    ):
+        """Hybrid clears the offset-at-limit repair and follows the setpoint one.
+
+        An off room has no shift to judge, so the setpoint run ends as well.
+        """
+        mock_self = _make_offset_self()
+        trv = mock_self.real_trvs["climate.trv1"]
+        trv.calibration = CalibrationOutput.HYBRID
+        trv.advanced = {**trv.advanced, "calibration": CalibrationOutput.HYBRID}
+        await _run_offset_cycle(
+            mock_self,
+            desired_offset=-5.0,
+            reported_offset=-5.0,
+            system_mode=system_mode,
+        )
+
+        assert not trv.calibration_offset_at_limit_reported
+        assert trv.hybrid_compensation_at_limit is None
+
+    @pytest.mark.asyncio
     async def test_a_disabled_calibration_entity_is_not_pursued_until_enabled(self):
         """A calibration entity disabled in Home Assistant is no offset channel.
 

@@ -11,6 +11,7 @@ Not sure which options to pick on **Screen 2** of Better Thermostat's setup? Use
 |---|---|---|
 | TRV exposes a writable valve opening (`0–100 %`) — e.g. **Sonoff TRVZB**, **Shelly BLU TRV**, **Eurotronic Spirit** | **`Direct Valve Based`** | Highest precision; Better Thermostat positions the valve motor directly without fighting internal TRV firmware. |
 | Radiator stands in the open **and** TRV exposes a wide local calibration offset (e.g. via Zigbee2MQTT) | **`Offset Based`** | Keeps the TRV's physical screen showing your real room target (e.g. `21.0 °C`) while shifting its thermometer reading. |
+| Radiator sits **behind curtains, a sofa, or a cover**, **or** TRV limits offsets to `±2.5–5 °C` (e.g. Saswell `SEA801`/`802`) | **`Hybrid`** | Keeps the offset at the TRV's limit so the display stays close to the room, and shifts the target temperature by the remainder. |
 | Radiator sits **behind curtains, a sofa, or a cover**, **or** TRV limits offsets to `±2.5–5 °C` (e.g. Saswell `SEA801`/`802`), **or** you use **ZHA / tado°** | **`Target Temperature Based`** | Never hits narrow firmware offset walls. *(Seeing `26–30 °C` temporarily on the TRV screen while heating is completely normal!)* |
 
 ---
@@ -37,6 +38,6 @@ Not sure which options to pick on **Screen 2** of Better Thermostat's setup? Use
 | Problem you notice | What to change |
 |---|---|
 | **Room overshoots target by `1–2 °C`** | Switch `Calibration mode` to **`TPI Controller`**, keep `Tolerance` at **`0.2–0.3 °C`**, lower **`Valve Max Opening`** (e.g. to `60–75 %`) on `Direct Valve Based` TRVs if the radiator is oversized, and check that your central boiler isn't cutting flow on a separate timer ([Central heating](/deep-explanations/central-heating-thermostat/)). |
-| **Radiator stops heating `1–3 °C` below target** | If using `Offset Based`, your TRV likely hit its firmware offset limit (`±2.5 °C` or `±5 °C`)—switch `Calibration type` to **`Target Temperature Based`**. Also check `max_heat_setpoint_limit` in Zigbee2MQTT ([Target temperature not taken](/faq/setpoint-not-applied/)). |
+| **Radiator stops heating `1–3 °C` below target** | If using `Offset Based`, your TRV likely hit its firmware offset limit (`±2.5 °C` or `±5 °C`)—switch `Calibration type` to **`Hybrid`** or **`Target Temperature Based`**. Also check `max_heat_setpoint_limit` in Zigbee2MQTT ([Target temperature not taken](/faq/setpoint-not-applied/)). |
 | **Room warms up far too slowly** | If using `(AI) Time Based`, run `better_thermostat.reset_heating_power` in case it learned during a low-flow period, or switch to **`Aggressive`** (with `Overheating protection?` **On**). On valve-only devices using `Direct Valve Based` (e.g. Shelly BLU TRV), `Aggressive` is not compatible—stay on a valve-computing mode such as **`(AI) Time Based`** instead. |
 | **Valve motor adjusts too often / batteries drain quickly** | Raise `Tolerance` from `0.0` to **`0.3–0.4 °C`** and switch from `MPC Predictive` to **`PID Controller`** (on a `0.1 °C` room sensor) or **`TPI Controller`** (on a `0.5 °C` one). |

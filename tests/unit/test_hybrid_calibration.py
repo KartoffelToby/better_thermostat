@@ -1,0 +1,599 @@
+"""Hybrid calibration: offset first, target shift only for the overflow.
+
+The offset is what local calibration would write, held inside the TRV's
+range. The setpoint is the room target shifted by the part of that offset
+the range could not hold, so the two together correct the same amount as
+the unlimited offset and the shift never counts the offset again. A TRV
+with no working offset channel is calibrated by its target temperature.
+"""
+
+from __future__ import annotations
+
+import logging
+from unittest.mock import patch
+
+from homeassistant.components.climate.const import HVACMode
+from homeassistant.const import UnitOfTemperature
+import pytest
+
+from custom_components.better_thermostat.adapters.base import DeviceChannels
+from custom_components.better_thermostat.calibration import calculate_hybrid_calibration
+from custom_components.better_thermostat.config_flow import _build_advanced_fields
+from custom_components.better_thermostat.core.hybrid import split_hybrid_compensation
+from custom_components.better_thermostat.core.offset_limit import (
+    CALIBRATION_OFFSET_AT_LIMIT_WINDOW_SECONDS,
+)
+from custom_components.better_thermostat.events.trv import convert_outbound_states
+from custom_components.better_thermostat.utils.const import (
+    CONF_CALIBRATION,
+    CalibrationMode,
+    CalibrationOutput,
+)
+from custom_components.better_thermostat.utils.watcher import (
+    follow_calibration_offset_at_limit,
+    follow_hybrid_compensation_at_limit,
+)
+from tests.factories import DEFAULT_TRV_ID, make_bt
+
+_DISABLED = (
+    "custom_components.better_thermostat.calibration.calibration_entity_disabled"
+)
+_WATCHER = "custom_components.better_thermostat.utils.watcher"
+_ROOM = 19.5
+_TARGET = 21.0
+_LOW = -5.0
+_HIGH = 5.0
+_STEP = 0.5
+
+
+def _selector_options(fields, key: str) -> list[str]:
+    """Return the values a built select field offers."""
+    selector = next(fields[marker] for marker in fields if marker == key)
+    return list(selector.config["options"])
+
+
+def _fields(channels: DeviceChannels):
+    """Advanced fields for a TRV with ``channels``."""
+    return _build_advanced_fields(
+        sources=({},),
+        default_calibration=CalibrationOutput.LOCAL_BASED,
+        homematic=False,
+        has_auto=False,
+        channels=channels,
+        system_unit=UnitOfTemperature.CELSIUS,
+    )
+
+
+def _thermostat(**overrides):
+    """A thermostat on external-sensor calibration with a ±5 offset."""
+    bt = make_bt(room_temperature=_ROOM, heat_target_temperature=_TARGET)
+    bt.hass = bt.hass if getattr(bt, "hass", None) is not None else None
+    trv = bt.real_trvs[DEFAULT_TRV_ID]
+    trv.advanced = {
+        "calibration": CalibrationOutput.HYBRID.value,
+        "calibration_mode": CalibrationMode.DEFAULT.value,
+    }
+    trv.calibration = CalibrationOutput.HYBRID
+    trv.local_temperature_calibration_entity = "number.trv_calibration"
+    trv.min_local_calibration = _LOW
+    trv.max_local_calibration = _HIGH
+    trv.local_calibration_step = _STEP
+    trv.min_temp = 5.0
+    trv.max_temp = 30.0
+    trv.last_calibration = 0.0
+    trv.current_temperature = 26.0
+    trv.hvac_modes = [HVACMode.HEAT, HVACMode.OFF]
+    for name, value in overrides.items():
+        setattr(trv, name, value)
+    return bt
+
+
+def _apply(bt, raw_temperature: float, previous: float) -> tuple[float, float]:
+    """Run one hybrid cycle as a TRV that has applied ``previous``.
+
+    The head reports its raw reading plus the offset it holds. The returned
+    pair is the offset and the setpoint hybrid asks to write next.
+    """
+    trv = bt.real_trvs[DEFAULT_TRV_ID]
+    trv.current_temperature = raw_temperature + previous
+    trv.last_calibration = previous
+    with patch(_DISABLED, return_value=False):
+        calibration_offset, setpoint = calculate_hybrid_calibration(bt, DEFAULT_TRV_ID)
+    assert calibration_offset is not None
+    assert setpoint is not None
+    return calibration_offset, setpoint
+
+
+class TestTheSplit:
+    """The pure split keeps one correction across the two channels."""
+
+    def test_a_difference_inside_the_range_is_only_an_offset(self):
+        """Nothing is left for the setpoint when the offset can hold it."""
+        split = split_hybrid_compensation(
+            unlimited_calibration_offset=-2.0,
+            heat_target_temperature=_TARGET,
+            min_calibration_offset=_LOW,
+            max_calibration_offset=_HIGH,
+            calibration_offset_step=_STEP,
+            previous_calibration_offset=0.0,
+            min_setpoint=5.0,
+            max_setpoint=30.0,
+        )
+
+        assert split.calibration_offset == pytest.approx(-2.0)
+        assert split.setpoint == pytest.approx(_TARGET)
+        assert split.residual == pytest.approx(0.0)
+        assert split.calibration_offset_limit is None
+        assert split.setpoint_limit is None
+
+    def test_a_difference_past_the_negative_limit_shifts_the_target(self):
+        """Room 19.5 and a raw 26 with a −5 limit leave −1.5 on the target."""
+        split = split_hybrid_compensation(
+            unlimited_calibration_offset=_ROOM - 26.0,
+            heat_target_temperature=_TARGET,
+            min_calibration_offset=_LOW,
+            max_calibration_offset=_HIGH,
+            calibration_offset_step=_STEP,
+            previous_calibration_offset=0.0,
+            min_setpoint=5.0,
+            max_setpoint=30.0,
+        )
+
+        assert split.calibration_offset == pytest.approx(-5.0)
+        assert split.residual == pytest.approx(-1.5)
+        assert split.setpoint == pytest.approx(_TARGET + 1.5)
+        assert split.setpoint_limit is None
+
+    def test_a_difference_past_the_positive_limit_shifts_the_target_down(self):
+        """A head that reads too cold raises the offset and lowers the target."""
+        split = split_hybrid_compensation(
+            unlimited_calibration_offset=6.0,
+            heat_target_temperature=_TARGET,
+            min_calibration_offset=_LOW,
+            max_calibration_offset=_HIGH,
+            calibration_offset_step=_STEP,
+            previous_calibration_offset=0.0,
+            min_setpoint=5.0,
+            max_setpoint=30.0,
+        )
+
+        assert split.calibration_offset == pytest.approx(5.0)
+        assert split.residual == pytest.approx(1.0)
+        assert split.setpoint == pytest.approx(_TARGET - 1.0)
+        assert split.setpoint_limit is None
+
+    def test_a_shift_past_the_target_range_is_named(self):
+        """The warning belongs to a remainder the target range cannot hold."""
+        split = split_hybrid_compensation(
+            unlimited_calibration_offset=-20.0,
+            heat_target_temperature=_TARGET,
+            min_calibration_offset=_LOW,
+            max_calibration_offset=_HIGH,
+            calibration_offset_step=_STEP,
+            min_setpoint=5.0,
+            max_setpoint=30.0,
+        )
+
+        assert split.calibration_offset == pytest.approx(-5.0)
+        assert split.setpoint == pytest.approx(_TARGET + 15.0)
+        assert split.setpoint_limit == pytest.approx(30.0)
+
+    def test_a_room_target_past_the_range_is_not_a_hybrid_overflow(self):
+        """No residual means the target itself is past the range, not hybrid."""
+        split = split_hybrid_compensation(
+            unlimited_calibration_offset=-2.0,
+            heat_target_temperature=35.0,
+            min_calibration_offset=_LOW,
+            max_calibration_offset=_HIGH,
+            calibration_offset_step=_STEP,
+            min_setpoint=5.0,
+            max_setpoint=30.0,
+        )
+
+        assert split.residual == pytest.approx(0.0)
+        assert split.setpoint_limit is None
+
+    def test_jitter_across_the_limit_does_not_flip_the_offset(self):
+        """Once saturated, one step of noise moves the setpoint only."""
+        previous = 0.0
+        written: list[float] = []
+        for unlimited in (-5.2, -4.8, -5.2, -4.8, -5.1):
+            split = split_hybrid_compensation(
+                unlimited_calibration_offset=unlimited,
+                heat_target_temperature=_TARGET,
+                min_calibration_offset=_LOW,
+                max_calibration_offset=_HIGH,
+                calibration_offset_step=_STEP,
+                previous_calibration_offset=previous,
+            )
+            effective = split.calibration_offset + (_TARGET - split.setpoint)
+            assert effective == pytest.approx(unlimited)
+            written.append(split.calibration_offset)
+            previous = split.calibration_offset
+
+        assert written == pytest.approx([-5.0] * len(written))
+
+    def test_jitter_below_the_positive_limit_keeps_the_offset_there(self):
+        """The high limit is held the same way as the low one."""
+        split = split_hybrid_compensation(
+            unlimited_calibration_offset=4.8,
+            heat_target_temperature=_TARGET,
+            min_calibration_offset=_LOW,
+            max_calibration_offset=_HIGH,
+            calibration_offset_step=_STEP,
+            previous_calibration_offset=5.0,
+        )
+
+        assert split.calibration_offset == pytest.approx(5.0)
+        assert split.setpoint == pytest.approx(_TARGET - (4.8 - 5.0))
+
+    def test_inverted_offset_bounds_are_ordered_before_the_clamp(self):
+        split = split_hybrid_compensation(
+            unlimited_calibration_offset=-6.0,
+            heat_target_temperature=_TARGET,
+            min_calibration_offset=_HIGH,
+            max_calibration_offset=_LOW,
+            calibration_offset_step=_STEP,
+        )
+
+        assert split.calibration_offset == pytest.approx(-5.0)
+
+    def test_a_step_that_is_not_a_grid_clamps_to_the_bound_itself(self):
+        split = split_hybrid_compensation(
+            unlimited_calibration_offset=-6.7,
+            heat_target_temperature=_TARGET,
+            min_calibration_offset=-5.2,
+            max_calibration_offset=5.2,
+            calibration_offset_step=float("nan"),
+        )
+
+        assert split.calibration_offset == pytest.approx(-5.2)
+
+    def test_an_off_grid_bound_is_written_on_the_step_inside_it(self):
+        high = split_hybrid_compensation(
+            unlimited_calibration_offset=9.0,
+            heat_target_temperature=_TARGET,
+            min_calibration_offset=-5.2,
+            max_calibration_offset=5.2,
+            calibration_offset_step=0.5,
+        )
+        low = split_hybrid_compensation(
+            unlimited_calibration_offset=-9.0,
+            heat_target_temperature=_TARGET,
+            min_calibration_offset=-5.2,
+            max_calibration_offset=5.2,
+            calibration_offset_step=0.5,
+        )
+
+        assert high.calibration_offset == pytest.approx(5.0)
+        assert low.calibration_offset == pytest.approx(-5.0)
+
+    def test_missing_offset_bounds_leave_the_correction_on_the_offset(self):
+        split = split_hybrid_compensation(
+            unlimited_calibration_offset=-6.5,
+            heat_target_temperature=_TARGET,
+            min_calibration_offset=float("nan"),
+            max_calibration_offset=_HIGH,
+            calibration_offset_step=_STEP,
+        )
+
+        assert split.calibration_offset == pytest.approx(-6.5)
+        assert split.setpoint == pytest.approx(_TARGET)
+        assert split.calibration_offset_limit is None
+
+    def test_a_shift_below_the_lowest_target_is_named(self):
+        split = split_hybrid_compensation(
+            unlimited_calibration_offset=20.0,
+            heat_target_temperature=_TARGET,
+            min_calibration_offset=_LOW,
+            max_calibration_offset=_HIGH,
+            calibration_offset_step=_STEP,
+            min_setpoint=10.0,
+            max_setpoint=30.0,
+        )
+
+        assert split.setpoint == pytest.approx(_TARGET - 15.0)
+        assert split.setpoint_limit == pytest.approx(10.0)
+
+    def test_inverted_target_bounds_still_name_the_one_the_shift_passes(self):
+        split = split_hybrid_compensation(
+            unlimited_calibration_offset=-20.0,
+            heat_target_temperature=_TARGET,
+            min_calibration_offset=_LOW,
+            max_calibration_offset=_HIGH,
+            calibration_offset_step=_STEP,
+            min_setpoint=30.0,
+            max_setpoint=5.0,
+        )
+
+        assert split.setpoint_limit == pytest.approx(30.0)
+
+    def test_a_non_finite_previous_offset_does_not_hold_saturation(self):
+        split = split_hybrid_compensation(
+            unlimited_calibration_offset=-2.0,
+            heat_target_temperature=_TARGET,
+            min_calibration_offset=_LOW,
+            max_calibration_offset=_HIGH,
+            calibration_offset_step=_STEP,
+            previous_calibration_offset=float("nan"),
+        )
+
+        assert split.calibration_offset == pytest.approx(-2.0)
+        assert split.calibration_offset_limit is None
+
+
+class TestTheCalibration:
+    """The calibration path applies the split to a TRV."""
+
+    def test_a_gap_inside_the_range_writes_the_offset_and_the_room_target(self):
+        bt = _thermostat(current_temperature=21.5, last_calibration=0.0)
+        bt.room_temperature = _ROOM
+
+        calibration_offset, setpoint = _apply(bt, 21.5, 0.0)
+
+        assert calibration_offset == pytest.approx(_ROOM - 21.5)
+        assert setpoint == pytest.approx(_TARGET)
+        assert bt.real_trvs[DEFAULT_TRV_ID].hybrid_setpoint_limit is None
+
+    def test_a_hot_head_clamps_the_offset_and_raises_the_target(self):
+        """Room 19.5, raw 26, limit −5: offset −5 and the target up by 1.5."""
+        bt = _thermostat()
+
+        calibration_offset, setpoint = _apply(bt, 26.0, 0.0)
+
+        assert calibration_offset == pytest.approx(-5.0)
+        assert setpoint == pytest.approx(_TARGET + 1.5)
+        assert bt.real_trvs[DEFAULT_TRV_ID].hybrid_setpoint_limit is None
+
+    def test_a_cold_head_clamps_the_offset_and_lowers_the_target(self):
+        bt = _thermostat()
+        bt.room_temperature = 24.0
+
+        calibration_offset, setpoint = _apply(bt, 18.0, 0.0)
+
+        assert calibration_offset == pytest.approx(5.0)
+        assert setpoint == pytest.approx(_TARGET - 1.0)
+
+    def test_the_next_cycle_does_not_count_the_offset_again(self):
+        """After the head applies −5, the same raw reading writes the same pair."""
+        bt = _thermostat()
+        first_offset, first_setpoint = _apply(bt, 26.0, 0.0)
+
+        second_offset, second_setpoint = _apply(bt, 26.0, first_offset)
+
+        assert second_offset == pytest.approx(first_offset)
+        assert second_setpoint == pytest.approx(first_setpoint)
+        assert second_offset == pytest.approx(-5.0)
+        assert second_setpoint == pytest.approx(_TARGET + 1.5)
+
+    def test_heating_and_cooling_cross_the_limit_without_oscillating(self):
+        """The effective correction tracks the raw gap on the way in and out."""
+        bt = _thermostat()
+        previous = 0.0
+        offsets: list[float] = []
+        # 24 °C raw is one step inside the −5 limit (gap −4.5), so the
+        # offset stays saturated and the setpoint carries that step.
+        # 23 °C (gap −3.5) leaves the limit.
+        raw_temperatures = (21.0, 23.0, 24.5, 26.0, 27.5, 26.0, 24.0, 23.0, 21.0)
+        for raw_temperature in raw_temperatures:
+            calibration_offset, setpoint = _apply(bt, raw_temperature, previous)
+            gap = _ROOM - raw_temperature
+            effective = calibration_offset + (_TARGET - setpoint)
+            assert effective == pytest.approx(gap)
+            assert _LOW <= calibration_offset <= _HIGH
+            offsets.append(calibration_offset)
+            previous = calibration_offset
+
+        assert offsets[0] == pytest.approx(_ROOM - 21.0)
+        assert offsets[3] == pytest.approx(-5.0)
+        assert offsets[4] == pytest.approx(-5.0)
+        assert offsets[6] == pytest.approx(-5.0)
+        assert offsets[7] == pytest.approx(_ROOM - 23.0)
+        assert offsets[-1] == pytest.approx(_ROOM - 21.0)
+        assert offsets == pytest.approx(list(reversed(offsets)))
+
+    def test_a_missing_calibration_entity_uses_the_target_temperature(self):
+        """No offset channel: the whole gap is a target shift and no offset."""
+        bt = _thermostat(local_temperature_calibration_entity=None)
+        bt.hass = bt.hass
+
+        payload = convert_outbound_states(bt, DEFAULT_TRV_ID, HVACMode.HEAT)
+
+        assert payload is not None
+        assert "local_temperature_calibration" not in payload
+        assert payload["temperature"] == pytest.approx((_TARGET - _ROOM) + 26.0)
+
+    def test_an_ignored_offset_uses_the_target_temperature(self):
+        bt = _thermostat(calibration_offset_ignored=True)
+
+        payload = convert_outbound_states(bt, DEFAULT_TRV_ID, HVACMode.HEAT)
+
+        assert payload is not None
+        assert "local_temperature_calibration" not in payload
+        assert payload["temperature"] == pytest.approx((_TARGET - _ROOM) + 26.0)
+
+    def test_no_calibration_sends_the_room_target_and_no_offset(self):
+        bt = _thermostat()
+        bt.real_trvs[DEFAULT_TRV_ID].advanced = {
+            "calibration": CalibrationOutput.HYBRID.value,
+            "calibration_mode": CalibrationMode.NO_CALIBRATION.value,
+        }
+
+        payload = convert_outbound_states(bt, DEFAULT_TRV_ID, HVACMode.HEAT)
+
+        assert payload is not None
+        assert payload["temperature"] == pytest.approx(_TARGET)
+        assert "local_temperature_calibration" not in payload
+
+    def test_a_missing_reading_falls_back_to_setpoint_calibration(self):
+        bt = _thermostat(current_temperature=None)
+
+        with patch(_DISABLED, return_value=False):
+            calibration_offset, setpoint = calculate_hybrid_calibration(
+                bt, DEFAULT_TRV_ID
+            )
+
+        assert calibration_offset is None
+        assert setpoint is None
+
+    def test_a_disabled_calibration_entity_falls_back_to_the_target_temperature(self):
+        bt = _thermostat()
+
+        with patch(_DISABLED, return_value=True):
+            payload = convert_outbound_states(bt, DEFAULT_TRV_ID, HVACMode.HEAT)
+
+        assert payload is not None
+        assert "local_temperature_calibration" not in payload
+        assert payload["temperature"] == pytest.approx((_TARGET - _ROOM) + 26.0)
+
+    def test_a_trv_without_an_adapter_falls_back_to_the_target_temperature(self):
+        bt = _thermostat()
+        bt.real_trvs[DEFAULT_TRV_ID].adapter = None
+
+        payload = convert_outbound_states(bt, DEFAULT_TRV_ID, HVACMode.HEAT)
+
+        assert payload is not None
+        assert "local_temperature_calibration" not in payload
+        assert payload["temperature"] == pytest.approx((_TARGET - _ROOM) + 26.0)
+
+    def test_a_non_finite_target_falls_back_to_setpoint_calibration(self):
+        bt = _thermostat()
+        bt.heat_target_temperature = float("nan")
+
+        with patch(_DISABLED, return_value=False):
+            calibration_offset, setpoint = calculate_hybrid_calibration(
+                bt, DEFAULT_TRV_ID
+            )
+
+        assert calibration_offset is None
+        assert setpoint is None
+
+    def test_the_outbound_payload_carries_both_channels(self):
+        bt = _thermostat()
+
+        with patch(_DISABLED, return_value=False):
+            payload = convert_outbound_states(bt, DEFAULT_TRV_ID, HVACMode.HEAT)
+
+        assert payload is not None
+        assert payload["local_temperature_calibration"] == pytest.approx(-5.0)
+        assert payload["temperature"] == pytest.approx(_TARGET + 1.5)
+
+
+class TestTheRepair:
+    """A saturated offset is quiet; a shift past the target range is not."""
+
+    @pytest.fixture
+    def registry(self):
+        with patch(f"{_WATCHER}.ir") as registry:
+            yield registry
+
+    def test_hybrid_does_not_report_an_offset_parked_at_its_limit(self, registry):
+        bt = make_bt()
+        bt._unique_id = "entry"
+        trv = bt.real_trvs[DEFAULT_TRV_ID]
+        trv.calibration = CalibrationOutput.HYBRID
+        trv.calibration_offset_at_limit_reported = True
+
+        follow_calibration_offset_at_limit(
+            bt, DEFAULT_TRV_ID, -5.0, -5.0, (_LOW, _HIGH), _ROOM, None
+        )
+
+        assert trv.calibration_offset_at_limit is None
+        assert not trv.calibration_offset_at_limit_reported
+        registry.async_create_issue.assert_not_called()
+        registry.async_delete_issue.assert_called_once()
+
+    def test_a_shift_that_fits_raises_nothing(self, registry):
+        bt = make_bt()
+        bt._unique_id = "entry"
+        elapsed = 0.0
+        while elapsed < CALIBRATION_OFFSET_AT_LIMIT_WINDOW_SECONDS:
+            follow_hybrid_compensation_at_limit(bt, DEFAULT_TRV_ID, None, None)
+            bt.clock.advance(300.0)
+            elapsed += 300.0
+
+        registry.async_create_issue.assert_not_called()
+        assert not bt.real_trvs[DEFAULT_TRV_ID].hybrid_compensation_at_limit_reported
+
+    def test_a_shift_past_the_target_range_is_reported_after_the_window(
+        self, registry, caplog
+    ):
+        bt = make_bt()
+        bt._unique_id = "entry"
+        trv = bt.real_trvs[DEFAULT_TRV_ID]
+        caplog.set_level(logging.WARNING)
+
+        run = None
+        elapsed = 0.0
+        while elapsed < CALIBRATION_OFFSET_AT_LIMIT_WINDOW_SECONDS - 1.0:
+            follow_hybrid_compensation_at_limit(bt, DEFAULT_TRV_ID, 30.0, run)
+            run = trv.hybrid_compensation_at_limit
+            bt.clock.advance(300.0)
+            elapsed += 300.0
+        assert not trv.hybrid_compensation_at_limit_reported
+
+        bt.clock.advance(1.0)
+        follow_hybrid_compensation_at_limit(bt, DEFAULT_TRV_ID, 30.0, run)
+
+        assert trv.hybrid_compensation_at_limit_reported
+        registry.async_create_issue.assert_called_once()
+        follow_hybrid_compensation_at_limit(
+            bt, DEFAULT_TRV_ID, 30.0, trv.hybrid_compensation_at_limit
+        )
+        registry.async_create_issue.assert_called_once()
+        issue = registry.async_create_issue.call_args.kwargs
+        assert issue["translation_key"] == "hybrid_compensation_at_limit"
+        assert issue["issue_id"] == (
+            f"entry_hybrid_compensation_at_limit_{DEFAULT_TRV_ID}"
+        )
+        assert issue["translation_placeholders"]["minutes"] == "60"
+        assert issue["translation_placeholders"]["entity"] == DEFAULT_TRV_ID
+
+    def test_a_shift_that_fits_again_takes_the_report_back(self, registry):
+        bt = make_bt()
+        bt._unique_id = "entry"
+        trv = bt.real_trvs[DEFAULT_TRV_ID]
+        run = None
+        for _ in range(13):
+            follow_hybrid_compensation_at_limit(bt, DEFAULT_TRV_ID, 30.0, run)
+            run = trv.hybrid_compensation_at_limit
+            bt.clock.advance(300.0)
+        assert trv.hybrid_compensation_at_limit_reported
+
+        follow_hybrid_compensation_at_limit(bt, DEFAULT_TRV_ID, None, run)
+
+        assert not trv.hybrid_compensation_at_limit_reported
+        registry.async_delete_issue.assert_called()
+
+
+class TestTheForm:
+    """Hybrid is a choice beside the two existing calibration outputs."""
+
+    def test_an_offset_channel_offers_hybrid_and_keeps_the_local_default(self):
+        options = _selector_options(
+            _fields(DeviceChannels(offset_write=True)), CONF_CALIBRATION
+        )
+
+        assert options == [
+            CalibrationOutput.TARGET_TEMP_BASED,
+            CalibrationOutput.LOCAL_BASED,
+            CalibrationOutput.HYBRID,
+        ]
+
+    def test_a_valve_and_an_offset_keep_the_existing_order_and_add_hybrid(self):
+        options = _selector_options(
+            _fields(DeviceChannels(offset_write=True, valve_write=True)),
+            CONF_CALIBRATION,
+        )
+
+        assert options == [
+            CalibrationOutput.DIRECT_VALVE_BASED,
+            CalibrationOutput.TARGET_TEMP_BASED,
+            CalibrationOutput.LOCAL_BASED,
+            CalibrationOutput.HYBRID,
+        ]
+
+    def test_no_offset_channel_does_not_offer_hybrid(self):
+        options = _selector_options(_fields(DeviceChannels()), CONF_CALIBRATION)
+
+        assert options == [CalibrationOutput.TARGET_TEMP_BASED]

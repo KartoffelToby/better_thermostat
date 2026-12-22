@@ -53,11 +53,15 @@ keeps calibrating the offset as before.
 
 ## How to fix it
 
-Switch the TRV to the calibration type ***Target Temperature Based***:
-open Settings → Devices & services → Better Thermostat, choose
-**Configure** on this thermostat and change the calibration type of the
-TRV. Target Temperature Based calibration adjusts the target temperature
-sent to the TRV and does not depend on the offset.
+Switch the TRV to ***Target Temperature Based*** or ***Hybrid***
+calibration: open Settings → Devices & services → Better Thermostat,
+choose **Configure** on this thermostat and change the calibration type
+of the TRV. Target Temperature Based calibration adjusts the target
+temperature sent to the TRV and does not depend on the offset. Hybrid
+calibration keeps using the offset up to the TRV's limit, so the
+temperature on the TRV stays as close to the room as the hardware allows,
+and shifts the target temperature by whatever difference remains. While
+that shift covers the difference, Hybrid does not raise this issue.
 
 ## When it clears
 

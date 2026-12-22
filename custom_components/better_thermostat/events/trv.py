@@ -24,6 +24,7 @@ from custom_components.better_thermostat.adapters.delegate import get_calibratio
 from custom_components.better_thermostat.calibration import (
     calculate_calibration_local,
     calculate_calibration_setpoint,
+    calculate_hybrid_calibration,
 )
 from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
 from custom_components.better_thermostat.core.target_change import ChangeCause
@@ -48,6 +49,7 @@ from custom_components.better_thermostat.utils.helpers import (
     SentCommand,
     adopt_reported_hvac_modes,
     attr_to_celsius,
+    calibration_output_writes_offset,
     configured_calibration_mode,
     configured_calibration_output,
     convert_to_float,
@@ -1100,7 +1102,7 @@ async def trigger_trv_change(
             or (dt_util.now() - _last_internal_change).total_seconds() > _time_diff
             or (
                 trv.calibration_received is False
-                and trv.calibration is CalibrationOutput.LOCAL_BASED
+                and calibration_output_writes_offset(trv.calibration)
             )
         )
     ):
@@ -1125,7 +1127,7 @@ async def trigger_trv_change(
                 entity_id,
             )
             _main_change = False
-            if trv.calibration is CalibrationOutput.LOCAL_BASED:
+            if calibration_output_writes_offset(trv.calibration):
                 trv.last_calibration = await get_calibration_offset(self, entity_id)
                 if _crossed_handover(trv, handovers):
                     return await _read_held_state_instead(
@@ -1739,6 +1741,14 @@ def convert_outbound_states(
         elif _calibration_output == CalibrationOutput.LOCAL_BASED:
             _new_local_calibration = calculate_calibration_local(self, entity_id)
             _new_heating_setpoint = regulation_target(self)
+
+        elif _calibration_output == CalibrationOutput.HYBRID:
+            if _calibration_mode == CalibrationMode.NO_CALIBRATION:
+                _new_heating_setpoint = regulation_target(self)
+            else:
+                (_new_local_calibration, _new_heating_setpoint) = (
+                    calculate_hybrid_calibration(self, entity_id)
+                )
 
         elif _calibration_output in (
             CalibrationOutput.TARGET_TEMP_BASED,

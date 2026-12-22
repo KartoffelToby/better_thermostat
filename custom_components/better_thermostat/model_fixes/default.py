@@ -27,8 +27,9 @@ from custom_components.better_thermostat.model_fixes.types import (
 
 from ..adapters.base import offset_scale, offset_to_published
 from ..utils.advanced_flags import as_bool
-from ..utils.const import CONF_CHILD_LOCK, CalibrationOutput
+from ..utils.const import CONF_CHILD_LOCK
 from ..utils.helpers import (
+    calibration_output_writes_offset,
     defers_to_bound_sensor,
     device_released,
     find_child_lock_entity,
@@ -268,7 +269,7 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
         # TRV is driven without regard to its offset.
         trv = self.real_trvs[entity_id]
         offset_counts = (
-            trv.calibration is CalibrationOutput.LOCAL_BASED
+            calibration_output_writes_offset(trv.calibration)
             or trv.calibration_offset_ignored
         )
         unsent_offset_reset: str | None = None

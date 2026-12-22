@@ -2301,10 +2301,15 @@ class TestInitializeTrvReadsOffsetsOnlyForOffsetTrvs:
             trv.local_calibration_step,
         ) == (0, -7, 7, 0.5)
 
+    @pytest.mark.parametrize(
+        "calibration",
+        [LOCAL_CALIBRATION, CalibrationOutput.HYBRID],
+        ids=["offset", "hybrid"],
+    )
     @pytest.mark.asyncio
-    async def test_an_offset_trv_reads_its_offset_and_bounds(self, bt):
-        """The offset TRV takes what its device reports."""
-        reads = await self._run(bt, LOCAL_CALIBRATION)
+    async def test_an_offset_trv_reads_its_offset_and_bounds(self, bt, calibration):
+        """An offset or hybrid TRV with a calibration entity takes what it reports."""
+        reads = await self._run(bt, calibration)
 
         for read in reads.values():
             read.assert_awaited_once_with(bt, TRV_ID)
@@ -2315,6 +2320,39 @@ class TestInitializeTrvReadsOffsetsOnlyForOffsetTrvs:
             trv.max_local_calibration,
             trv.local_calibration_step,
         ) == (1.5, -5.0, 5.0, 0.1)
+
+    @pytest.mark.asyncio
+    async def test_hybrid_without_an_offset_channel_keeps_the_defaults(self, bt):
+        """Hybrid with nothing to write an offset to does not read one."""
+        bt.real_trvs = {
+            TRV_ID: trv_record(
+                entity_id=TRV_ID,
+                calibration=CalibrationOutput.HYBRID,
+                local_temperature_calibration_entity=None,
+            )
+        }
+        bt.hass.states.get.return_value = _make_trv_state()
+        with (
+            patch("custom_components.better_thermostat.climate.init", autospec=True),
+            patch(
+                "custom_components.better_thermostat.climate.initial_tweak",
+                autospec=True,
+            ),
+            patch(
+                "custom_components.better_thermostat.climate.get_calibration_offset",
+                autospec=True,
+                return_value=1.5,
+            ) as reading,
+        ):
+            await BetterThermostat._initialize_trvs(bt)
+
+        reading.assert_not_awaited()
+        trv = bt.real_trvs[TRV_ID]
+        assert (
+            trv.min_local_calibration,
+            trv.max_local_calibration,
+            trv.local_calibration_step,
+        ) == (-7, 7, 0.5)
 
 
 # ---------------------------------------------------------------------------

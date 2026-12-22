@@ -240,6 +240,7 @@ from .utils.helpers import (
     async_fire_logbook_entry,
     async_normalize_bt_entity_ids,
     attr_to_celsius,
+    calibration_output_writes_offset,
     configured_calibration_mode,
     configured_calibration_output,
     convert_to_float,
@@ -3476,8 +3477,13 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 )
 
             # Only a TRV calibrated through its offset has one BT reads or
-            # writes; every other TRV keeps the neutral defaults.
-            if trv.calibration is CalibrationOutput.LOCAL_BASED:
+            # writes; every other TRV keeps the neutral defaults. Hybrid
+            # reads the offset only when the TRV has a channel to write it
+            # on, and otherwise calibrates by the target temperature.
+            if calibration_output_writes_offset(trv.calibration) and (
+                trv.calibration is not CalibrationOutput.HYBRID
+                or trv.capabilities().supports_offset_write
+            ):
                 if trv.calibration_offset_ignored:
                     _LOGGER.warning(
                         "better_thermostat %s: TRV %s (model %s) ignores its "
