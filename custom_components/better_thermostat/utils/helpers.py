@@ -1359,16 +1359,16 @@ def group_all_members_off(self: BetterThermostat) -> bool:
 
 
 def _rested_by_better_thermostat(self: BetterThermostat, entity_id: str) -> bool:
-    """Whether a device carrying both roles is off on command in a room that is on.
+    """Whether Better Thermostat wants a dual-role device off in a room that is on.
 
-    ``last_hvac_mode`` is the mode Better Thermostat last commanded. A device
-    switched off at its own controls still carries the mode it was driven in
-    there, so it counts as off like any other member.
+    A device switched off at its own controls while the room wants it to heat
+    or cool is not at rest, also when the write that would switch it on again
+    was refused. It counts as off like any other member.
     """
     return (
         entity_id == dual_role_entity_id(self)
         and self.bt_hvac_mode != HVACMode.OFF
-        and self.real_trvs[entity_id].last_hvac_mode == HVACMode.OFF
+        and self.real_trvs[entity_id].rested
     )
 
 

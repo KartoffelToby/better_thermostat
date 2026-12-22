@@ -53,8 +53,12 @@ from custom_components.better_thermostat.model_fixes import (
     ZWA021,
     default as default_quirks,
 )
+from custom_components.better_thermostat.utils import controlling
 from custom_components.better_thermostat.utils.const import CONF_COOLER
-from custom_components.better_thermostat.utils.controlling import reconcile_tick
+from custom_components.better_thermostat.utils.controlling import (
+    reconcile_tick,
+    write_hvac_mode,
+)
 from custom_components.better_thermostat.utils.helpers import entry_issue_id
 from custom_components.better_thermostat.utils.scheduler import request_control_cycle
 from custom_components.better_thermostat.utils.watcher import (
@@ -182,16 +186,10 @@ async def test_the_room_switches_off_once_every_head_reports_off(hass, trv_group
     assert hass.states.get(BT_ENTITY).state == HVACMode.OFF
 
 
-async def test_a_radiator_going_off_leaves_a_room_with_a_rested_air_conditioner_on(
+async def _start_radiator_and_heating_air_conditioner(
     hass,
-):
-    """A head going off beside an air conditioner at rest does not end the room.
-
-    The heating channel switches a device carrying both roles off while the
-    room needs no heat. That OFF is Better Thermostat's own command, so the
-    radiator reporting ``off`` is still one head speaking for itself, and the
-    room goes on to cool when it gets warm.
-    """
+) -> tuple[BetterThermostat, SimulatedClimate, SimulatedClimate]:
+    """Start a cold room with a radiator and an air conditioner that heats and cools."""
     radiator_profile = replace(
         GENERIC_HEAT_TRV,
         entity_id="climate.radiator",
@@ -213,16 +211,30 @@ async def test_a_radiator_going_off_leaves_a_room_with_a_rested_air_conditioner_
             {**template.options, CONF_COOLER: ac.entity_id} if template.options else {}
         ),
     )
+    await setup_entry(hass, entry)
+    bt = await wait_for_startup(hass, entry)
+    await hass.services.async_call(
+        CLIMATE_DOMAIN,
+        SERVICE_SET_TEMPERATURE,
+        {"entity_id": BT_ENTITY, "target_temp_low": 20.0, "target_temp_high": 24.0},
+        blocking=True,
+    )
+    assert await wait_for(hass, lambda: ac.hvac_mode == HVACMode.HEAT)
+    return bt, radiator, ac
+
+
+async def test_a_radiator_going_off_leaves_a_room_with_a_rested_air_conditioner_on(
+    hass,
+):
+    """A head going off beside an air conditioner at rest does not end the room.
+
+    The heating channel switches a device carrying both roles off while the
+    room needs no heat. That OFF is Better Thermostat's own command, so the
+    radiator reporting ``off`` is still one head speaking for itself, and the
+    room goes on to cool when it gets warm.
+    """
     with patch(WRITE_BUDGET, 0.0):
-        await setup_entry(hass, entry)
-        bt = await wait_for_startup(hass, entry)
-        await hass.services.async_call(
-            CLIMATE_DOMAIN,
-            SERVICE_SET_TEMPERATURE,
-            {"entity_id": BT_ENTITY, "target_temp_low": 20.0, "target_temp_high": 24.0},
-            blocking=True,
-        )
-        assert await wait_for(hass, lambda: ac.hvac_mode == HVACMode.HEAT)
+        bt, radiator, ac = await _start_radiator_and_heating_air_conditioner(hass)
 
         bt.last_external_sensor_change = dt_util.now() - timedelta(hours=1)
         set_room_sensor(hass, 22.0)
@@ -239,6 +251,38 @@ async def test_a_radiator_going_off_leaves_a_room_with_a_rested_air_conditioner_
         bt.last_external_sensor_change = dt_util.now() - timedelta(hours=1)
         set_room_sensor(hass, 28.0)
         assert await wait_for(hass, lambda: ac.hvac_mode == HVACMode.COOL)
+
+
+async def test_a_refused_switch_on_leaves_both_devices_to_switch_the_room_off(hass):
+    """An air conditioner that refuses to heat again counts as switched off by hand.
+
+    The room wants it to heat, so its OFF is not Better Thermostat's own, and
+    a radiator switched off after it ends the room.
+    """
+
+    async def refuse_the_air_conditioner(bt, entity_id, hvac_mode):
+        if entity_id == ac.entity_id:
+            refused.set()
+            return False
+        return await write_hvac_mode(bt, entity_id, hvac_mode)
+
+    refused = asyncio.Event()
+    with patch(WRITE_BUDGET, 0.0):
+        bt, radiator, ac = await _start_radiator_and_heating_air_conditioner(hass)
+        assert await wait_for(
+            hass, lambda: bt.real_trvs[ac.entity_id].system_mode_received
+        )
+        with patch.object(
+            controlling, "write_hvac_mode", side_effect=refuse_the_air_conditioner
+        ):
+            await report_mode(hass, [ac], HVACMode.OFF)
+            assert await wait_for(hass, refused.is_set)
+            assert await wait_for(hass, lambda: not bt.ignore_states)
+            assert bt.bt_hvac_mode == HVACMode.HEAT
+
+            await report_mode(hass, [radiator], HVACMode.OFF)
+
+            assert await wait_for(hass, lambda: bt.bt_hvac_mode == HVACMode.OFF)
 
 
 @pytest.mark.parametrize("trv_group", [GROUP_OF_THREE], indirect=True, ids=profile_id)

@@ -334,15 +334,15 @@ def test_one_member_left_under_control_decides_alone():
 
 
 @pytest.mark.parametrize(
-    ("room_mode", "commanded", "all_off"),
+    ("room_mode", "rested", "all_off"),
     [
-        ("heat", "off", False),  # rested by the heating channel
-        ("heat", "heat", True),  # switched off at the device
-        ("off", "off", True),  # the room itself is off
+        ("heat", True, False),  # rested by the heating channel
+        ("heat", False, True),  # switched off at the device
+        ("off", True, True),  # the room itself is off
     ],
 )
 def test_an_air_conditioner_off_on_command_does_not_vote_the_room_off(
-    room_mode, commanded, all_off
+    room_mode, rested, all_off
 ):
     """Only an OFF Better Thermostat did not command speaks for the room."""
     members = {"climate.radiator": _member(), "climate.ac": _member()}
@@ -355,6 +355,6 @@ def test_an_air_conditioner_off_on_command_does_not_vote_the_room_off(
     self_._kernel_state = KernelState()
     self_.control_hold_changed = asyncio.Event()
     self_.bt_hvac_mode = room_mode
-    self_.real_trvs["climate.ac"].last_hvac_mode = commanded
+    self_.real_trvs["climate.ac"].rested = rested
 
     assert group_all_members_off(self_) is all_off

@@ -3125,6 +3125,7 @@ async def control_cooler(
         if _reported_now is not None and state_is_live(_reported_now):
             current_hvac_mode = _reported_now.state
         _shared_trv = self.real_trvs[_shared_entity_id]
+        _shared_trv.rested = False
         _mode_before_send = _shared_trv.last_hvac_mode
         _withdrawn_before_send = _shared_trv.withdrawn_hvac_mode
         _withdrawn_by_send: WithdrawnHvacMode | None = None
@@ -3471,6 +3472,7 @@ async def control_trv(
                 _new_hvac_mode = HVACMode.OFF
             else:
                 _new_hvac_mode = _remapped_states.get("system_mode", None)
+            self.real_trvs[entity_id].rested = _new_hvac_mode == HVACMode.OFF
 
             if self.real_trvs[entity_id].uses_valve_only_control:
                 # The valve above uses the ordinary safety hull, budget and
