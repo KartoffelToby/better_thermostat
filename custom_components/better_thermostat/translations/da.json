@@ -706,6 +706,12 @@
       "pid_error": {
         "name": "PID-afvigelse"
       },
+      "pid_i_term": {
+        "name": "PID I-led"
+      },
+      "pid_d_term": {
+        "name": "PID D-led"
+      },
       "target_change": {
         "name": "Seneste målændring",
         "state": {

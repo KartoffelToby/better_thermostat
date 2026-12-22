@@ -706,6 +706,12 @@
       "pid_error": {
         "name": "PID greška"
       },
+      "pid_i_term": {
+        "name": "PID integralni član"
+      },
+      "pid_d_term": {
+        "name": "PID diferencijalni član"
+      },
       "target_change": {
         "name": "Poslednja promena ciljne temperature",
         "state": {

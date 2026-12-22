@@ -30,7 +30,9 @@ from custom_components.better_thermostat.sensor import (
     BetterThermostatMpcV2DisturbanceSensor,
     BetterThermostatMpcV2RoomTimeConstantSensor,
     BetterThermostatMpcV2VirtualTempSensor,
+    BetterThermostatPidDTermSensor,
     BetterThermostatPidErrorSensor,
+    BetterThermostatPidITermSensor,
     BetterThermostatPidOutputSensor,
     BetterThermostatTempSlopeSensor,
     BetterThermostatVirtualTempSensor,
@@ -660,6 +662,8 @@ class TestPidSensorState:
         [
             (BetterThermostatPidOutputSensor, "u", 42.5),
             (BetterThermostatPidErrorSensor, "e_K", -0.3),
+            (BetterThermostatPidITermSensor, "i", 12.5),
+            (BetterThermostatPidDTermSensor, "d", -4.2),
         ],
     )
     def test_reads_value_from_debug(self, sensor_class, debug_key, value):
@@ -685,7 +689,12 @@ class TestPidSensorState:
 
     @pytest.mark.parametrize(
         "sensor_class",
-        [BetterThermostatPidOutputSensor, BetterThermostatPidErrorSensor],
+        [
+            BetterThermostatPidOutputSensor,
+            BetterThermostatPidErrorSensor,
+            BetterThermostatPidITermSensor,
+            BetterThermostatPidDTermSensor,
+        ],
     )
     def test_unavailable_when_hvac_off(self, sensor_class):
         """PID sensors are unavailable when the thermostat is off."""
@@ -1334,6 +1343,8 @@ class TestDynamicAlgorithmSensors:
         assert {type(s) for s in added} == {
             BetterThermostatPidOutputSensor,
             BetterThermostatPidErrorSensor,
+            BetterThermostatPidITermSensor,
+            BetterThermostatPidDTermSensor,
         }
         assert set(tracked.algorithm_sensors) == {
             CalibrationMode.MPC_CALIBRATION,

@@ -244,5 +244,9 @@ On new installations these sensors start disabled. Enable the ones you want to w
 | --- | --- | --- |
 | PID Output | % | The sum of the three PID terms. Better Thermostat limits it to the range from 0 % to the TRV's Valve Max Opening before it becomes the valve opening, so the sensor can show values outside that range. |
 | PID Error | K | The target temperature minus the room temperature. Positive while the room is too cold. |
+| PID I-Term | % | The integral term's share of the PID Output. It builds up while the room stays below the target and shrinks while it stays above. In steady state it carries the opening the room needs to hold its target. |
+| PID D-Term | % | The derivative term's share of the PID Output. Negative while the room warms up, positive while it cools down. |
+
+The proportional term has no sensor of its own: it is Kp times the PID Error.
 
 The gains in use are shown by the PID gain numbers above, which also set them.

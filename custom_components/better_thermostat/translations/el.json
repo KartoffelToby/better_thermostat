@@ -706,6 +706,12 @@
       "pid_error": {
         "name": "Σφάλμα PID"
       },
+      "pid_i_term": {
+        "name": "Ολοκληρωτικός όρος PID"
+      },
+      "pid_d_term": {
+        "name": "Διαφορικός όρος PID"
+      },
       "target_change": {
         "name": "Τελευταία αλλαγή στόχου",
         "state": {

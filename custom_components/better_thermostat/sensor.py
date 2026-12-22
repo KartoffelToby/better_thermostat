@@ -215,6 +215,8 @@ async def _setup_algorithm_sensors(
             [
                 BetterThermostatPidOutputSensor(bt_climate),
                 BetterThermostatPidErrorSensor(bt_climate),
+                BetterThermostatPidITermSensor(bt_climate),
+                BetterThermostatPidDTermSensor(bt_climate),
             ],
         )
         algorithm_sensors.extend(pid_sensors)
@@ -728,7 +730,7 @@ type MpcSensorKey = Literal["mpc_virtual_temp", "mpc_gain", "mpc_loss", "mpc_ka"
 type MpcV2SensorKey = Literal[
     "T_room_hat", "coupling_rad_room", "D_hat_K_per_min", "tau_room_min"
 ]
-type PidSensorKey = Literal["u", "e_K"]
+type PidSensorKey = Literal["u", "e_K", "i", "d"]
 
 
 class _BtMpcSensorBase(_BtSensorBase):
@@ -1061,6 +1063,26 @@ class BetterThermostatPidErrorSensor(_BtPidSensorBase):
     _attr_native_unit_of_measurement = "K"
     _pid_debug_key = "e_K"
     _unique_id_suffix = "pid_error"
+
+
+class BetterThermostatPidITermSensor(_BtPidSensorBase):
+    """Representation of the integral term's share of the PID output."""
+
+    _attr_translation_key = "pid_i_term"
+    _attr_device_class = None
+    _attr_native_unit_of_measurement = "%"
+    _pid_debug_key = "i"
+    _unique_id_suffix = "pid_i_term"
+
+
+class BetterThermostatPidDTermSensor(_BtPidSensorBase):
+    """Representation of the derivative term's share of the PID output."""
+
+    _attr_translation_key = "pid_d_term"
+    _attr_device_class = None
+    _attr_native_unit_of_measurement = "%"
+    _pid_debug_key = "d"
+    _unique_id_suffix = "pid_d_term"
 
 
 _CHANGE_CAUSES: tuple[str, ...] = tuple(cause.value for cause in ChangeCause)
