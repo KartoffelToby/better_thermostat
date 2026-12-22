@@ -572,6 +572,7 @@ async def _write_on_channel[H: AdapterHost, T: (str, int, float), R](
     async def write_to_device(host: H, target: str, payload: T) -> R:
         # Every attempt asks: a retry, or the next valve channel, is a new
         # write, and none goes out once the device is the user's.
+        nonlocal logged
         if device_released(host, target):
             _LOGGER.debug(
                 "better_thermostat %s: device released, %s for %s not sent",
@@ -580,6 +581,10 @@ async def _write_on_channel[H: AdapterHost, T: (str, int, float), R](
                 target,
             )
             raise WriteWithheldError(what)
+        if logged.sent_nothing:
+            # The attempt before logged its commands itself and took the
+            # entry back, which says nothing about what this one sends.
+            logged = write_log.begin(channel, value, dt_util.now())
         logged.attempts += 1
         try:
             async with device_call_deadline():

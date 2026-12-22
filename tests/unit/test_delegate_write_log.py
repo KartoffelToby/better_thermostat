@@ -1,6 +1,7 @@
 """Every write the delegate sends is in the TRV's write log, and only those."""
 
 import asyncio
+import contextlib
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -62,6 +63,31 @@ class TestTheDelegate:
         (entry,) = _entries(bt)
         assert (entry["event"], entry["attempts"]) == ("failed", 6)
         assert entry["error"] == "OSError"
+
+    @pytest.mark.parametrize("lands", [True, False])
+    async def test_a_retry_after_an_attempt_that_logs_its_own_is_logged(
+        self, bt, lands
+    ):
+        """The first attempt takes its entry back, the ones after it do not."""
+        answers = iter([OSError(), *([None] if lands else [OSError()] * 5)])
+        attempts = 0
+
+        async def write(*_):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                bt.real_trvs[TRV].write_log.nothing_sent("valve override")
+            answer = next(answers)
+            if answer is not None:
+                raise answer
+            return True
+
+        with contextlib.nullcontext() if lands else pytest.raises(OSError):
+            await _put(bt, write, "valve override", 5)
+        (entry,) = _entries(bt, "valve override")
+        assert (entry["event"], entry["value"], entry["attempts"]) == (
+            ("sent", 5, 1) if lands else ("failed", 5, 5)
+        )
 
     async def test_a_cancelled_write_is_logged_as_such(self, bt):
         started = asyncio.Event()
