@@ -376,6 +376,35 @@ def test_hvac_off_pauses_the_controller_with_the_valve_closed() -> None:
     assert live.controller._u_history[-1] == 0.0
 
 
+@pytest.mark.parametrize(
+    "stops_heating",
+    [{"bt_hvac_mode": HVACMode.OFF}, {"contact_open": True}, {"call_for_heat": False}],
+    ids=["off", "contact_open", "no_call_for_heat"],
+)
+def test_a_group_that_stops_heating_mid_cycle_drops_the_cycles_command(
+    stops_heating,
+) -> None:
+    """The TRVs dispatched after the room stopped heating get no opening."""
+    real_trvs = {
+        entity_id: _make_trv(entity_id, current_temperature=19.0, supports_valve=True)
+        for entity_id in ("climate.living_a", "climate.living_b")
+    }
+    bt = _make_bt(real_trvs=real_trvs)
+    bt.dispatched_control_cycle = object()
+    out_a, _ = _compute_mpc_v2_balance(bt, "climate.living_a")
+    assert out_a is not None and out_a.valve_percent > 0
+    for name, value in stops_heating.items():
+        setattr(bt, name, value)
+
+    out_b, supports = _compute_mpc_v2_balance(bt, "climate.living_b")
+
+    assert out_b is None
+    assert supports is False
+    assert real_trvs["climate.living_b"].calibration_balance is None
+    (live,) = bt.state_mgr._mpc_v2_live.values()
+    assert live.controller is not None and live.controller.paused
+
+
 def test_daqp_absence_uses_portable_solver(monkeypatch) -> None:
     """MPC v2 keeps dispatching through the portable solver without DAQP."""
     from custom_components.better_thermostat.utils.calibration.mpc_v2_internals import (

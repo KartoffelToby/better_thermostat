@@ -1936,11 +1936,12 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
             and state.state != HVACMode.OFF
         )
         inputs_moved = _held_report_control_inputs(self, trv) != acted_on_before
+        locked_device_moved = _locked_device_moved(self, entity_id, trv, state)
         if (
             temperature_moved
             or switched_on
             or inputs_moved
-            or _locked_device_moved(self, entity_id, trv, state)
+            or locked_device_moved
             or _holds_superseded_setpoint(self, trv, state)
         ):
             # The cycle answers what moved its inputs: the held turn where
@@ -1949,15 +1950,12 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
             # turn's cause. A cycle only the last report asks for, with a
             # new reading or a device switched on, answers that report.
             # A turn reported under BT's own context is the device's and
-            # names no cause.
-            request_control_cycle(
-                self,
-                origin=(
-                    (None if is_own_context(self, report_context) else report_context)
-                    if inputs_moved
-                    else last_report_context
-                ),
-            )
+            # names no cause, whether the room takes it or the lock keeps it
+            # out.
+            origin = report_context if inputs_moved else last_report_context
+            if (inputs_moved or locked_device_moved) and is_own_context(self, origin):
+                origin = None
+            request_control_cycle(self, origin=origin)
 
 
 def _state_shows_held_turn(

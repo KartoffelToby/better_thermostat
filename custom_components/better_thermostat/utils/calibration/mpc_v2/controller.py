@@ -488,7 +488,9 @@ class MpcV2Controller:
         cycle at ``t_s`` records that closed valve as the command in force
         from then on, so the observer, which reads the input at the radiator
         from the commands sent, sees the radiator cool down across the pause,
-        and the first plan after it starts from a closed valve.
+        and the first plan after it starts from a closed valve. A valve that
+        refused to close is found open by :meth:`set_applied_u` when the pause
+        ends.
         """
         if t_s is not None and not self._paused:
             self._last_u = 0.0
@@ -628,12 +630,24 @@ class MpcV2Controller:
         by the dead time, keeps what was sent: a position report that lags
         the valve would otherwise overwrite a command still in flight.
 
+        The one exception is the closed valve :meth:`mark_paused` records
+        after the last cycle. A valve still open when the pause ends never
+        took that closure, so the command before it stayed in force.
+
         Parameters
         ----------
         u : float
             Applied valve fraction in ``[0, 1]``.
         """
         self._last_u = max(0.0, min(1.0, u))
+        if (
+            self._last_u > 0.0
+            and self._u_times
+            and self._last_t_s is not None
+            and self._u_times[-1] > self._last_t_s
+        ):
+            self._u_history.pop()
+            self._u_times.pop()
 
     def set_command_u(self, u: float) -> None:
         """Record this cycle's bounded command pending device confirmation.
