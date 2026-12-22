@@ -27,6 +27,9 @@ from itertools import count
 import math
 from typing import Any, NamedTuple, override
 
+from custom_components.better_thermostat.utils.calibration.flow_reference import (
+    FlowReference,
+)
 from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
     MpcV2Input,
     MpcV2Params,
@@ -56,6 +59,7 @@ from custom_components.better_thermostat.utils.calibration.state_key import (
 from custom_components.better_thermostat.utils.state_manager import (
     MpcV2StateData,
     deserialize_mpc_v2,
+    write_flow_reference,
     write_mpc_v2_state,
 )
 
@@ -111,6 +115,7 @@ class MpcV2ProductionAdapter(ControlCycleGate):
         bucketed: bool = True,
         configure_flow_temperature: bool = False,
         direct_valve: bool = True,
+        flow_sensor: bool = False,
         preset: MpcV2PlantPreset = MpcV2PlantPreset.AUTO,
     ) -> None:
         """Build the adapter.
@@ -127,6 +132,9 @@ class MpcV2ProductionAdapter(ControlCycleGate):
             Whether Better Thermostat writes the valve itself, so the
             controller gets the applied opening. Production passes none for
             a TRV steered through its setpoint and for a group.
+        flow_sensor : bool
+            Whether the thermostat has a flow temperature sensor. Not to be
+            combined with ``configure_flow_temperature``.
         preset : MpcV2PlantPreset
             The MPC v2 room size the thermostat is configured with; a
             preset other than AUTO names the row after itself.
@@ -135,10 +143,13 @@ class MpcV2ProductionAdapter(ControlCycleGate):
         self._bucketed = bucketed
         self._configure_flow_temperature = configure_flow_temperature
         self._direct_valve = direct_valve
+        self._flow_sensor = flow_sensor
         if preset != MpcV2PlantPreset.AUTO:
             self.name = f"{self.name}+{preset.value}"
         if configure_flow_temperature:
             self.name = f"{self.name}+flow_temperature"
+        if flow_sensor:
+            self.name = f"{self.name}+flow_sensor"
         self._unique_id = f"bench{next(_UNIQUE_ID_COUNTER)}"
         self._sensor_report_step: float | None = None
         self.reset()
@@ -149,6 +160,7 @@ class MpcV2ProductionAdapter(ControlCycleGate):
         *,
         preset: MpcV2PlantPreset = MpcV2PlantPreset.AUTO,
         configure_flow_temperature: bool = False,
+        flow_sensor: bool = False,
     ) -> MpcV2ProductionAdapter:
         """Return MPC v2 as it ships for a room with several TRVs.
 
@@ -159,6 +171,7 @@ class MpcV2ProductionAdapter(ControlCycleGate):
             direct_valve=False,
             preset=preset,
             configure_flow_temperature=configure_flow_temperature,
+            flow_sensor=flow_sensor,
         )
 
     def as_group(self) -> MpcV2ProductionAdapter:
@@ -170,6 +183,7 @@ class MpcV2ProductionAdapter(ControlCycleGate):
         return type(self).for_a_group(
             preset=self._preset,
             configure_flow_temperature=self._configure_flow_temperature,
+            flow_sensor=self._flow_sensor,
         )
 
     @classmethod
@@ -188,6 +202,7 @@ class MpcV2ProductionAdapter(ControlCycleGate):
         """
         self._held = None
         self._live: dict[str, MpcV2State] = {}
+        self._flow_reference = FlowReference()
         self._stored: dict[str, MpcV2StateData] = {}
         self._trace: list[PlanTracePoint] = []
         # Buckets seen for the first time whose controller has not been built
@@ -198,6 +213,11 @@ class MpcV2ProductionAdapter(ControlCycleGate):
 
     def _restore(self, prior: Mapping[str, Any]) -> None:
         stored = prior.get("mpc_v2")
+        flow = prior.get("flow_reference")
+        if isinstance(flow, Mapping):
+            self._flow_reference = FlowReference.from_stored(
+                flow["mean"], flow["observed_seconds"]
+            )
         if isinstance(stored, Mapping):
             for key, raw in stored.items():
                 if isinstance(key, str) and isinstance(raw, Mapping):
@@ -252,6 +272,11 @@ class MpcV2ProductionAdapter(ControlCycleGate):
                 bt_name="benchmark",
                 entity_id=_TRV_ENTITY_ID,
                 outdoor_temperature=ctx.outdoor_temperature,
+                flow_temperature=(
+                    self._flow_reference.update(ctx.flow_temperature, ctx.t)
+                    if self._flow_sensor
+                    else None
+                ),
                 applied_valve_percent=(
                     ctx.last_valve_percent if self._direct_valve else None
                 ),
@@ -322,12 +347,13 @@ class MpcV2ProductionAdapter(ControlCycleGate):
             state.controller.report_band.restore(None, [step] * REPORT_STEP_WINDOW)
 
     def export_state(self) -> dict[str, Any]:
-        """Return what production persists: the bucket states."""
+        """Return what production persists: the bucket states and the flow mean."""
         stored = dict(self._stored)
         for key, live in self._live.items():
             entry = _stored_entry(live, key)
             if entry is not None:
                 stored[key] = entry
         return {
-            "mpc_v2": {key: dict(write_mpc_v2_state(d)) for key, d in stored.items()}
+            "mpc_v2": {key: dict(write_mpc_v2_state(d)) for key, d in stored.items()},
+            "flow_reference": dict(write_flow_reference(self._flow_reference)),
         }

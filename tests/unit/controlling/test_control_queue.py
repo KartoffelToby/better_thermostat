@@ -55,6 +55,7 @@ def _thermostat(
     bt.preset_mode = None
     bt.tolerance = 0.3
     bt.outdoor_sensor_entity_id = None
+    bt.flow_sensor_entity_id = None
     bt.weather_entity_id = None
     bt.calculate_heat_loss = AsyncMock()
     return bt

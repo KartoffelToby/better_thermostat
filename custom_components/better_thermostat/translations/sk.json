@@ -38,6 +38,7 @@
               "window_sensors": "Snímač okna",
               "door_sensors": "Snímač dverí",
               "outdoor_sensor": "Snímač vonkajšej teploty",
+              "flow_temperature_sensor": "Snímač teploty prívodu",
               "weather": "Váš meteorologický subjekt na zistenie vonkajšej teploty"
             },
             "data_description": {
@@ -45,6 +46,7 @@
               "window_sensors": "Voliteľné. Snímač alebo skupina, ktorá hlási otvorené okno; kým to hlási, kúrenie je pozastavené.",
               "door_sensors": "Voliteľné. Funguje ako snímač okna, s vlastnými oneskoreniami.",
               "outdoor_sensor": "Voliteľné. Dodáva vonkajšiu teplotu pre vonkajší prah a má prednosť pred entitou počasia.",
+              "flow_temperature_sensor": "Voliteľné. Používa ho iba režim kalibrácie MPC v2. Teplota vykurovacej vody smerujúcej do radiátorov, pre vykurovacie systémy, v ktorých sa mení. Pri stálej teplote prívodu nemá žiadny účinok.",
               "weather": "Voliteľné. Dodáva vonkajšiu teplotu, keď nie je zvolený vonkajší snímač."
             }
           }
@@ -75,6 +77,7 @@
           "door_off_delay": "Oneskorenie pred vypnutím termostatu pri otvorení dverí",
           "door_off_delay_after": "Oneskorenie pred zapnutím termostatu pri zatvorených dverách",
           "outdoor_sensor": "Snímač vonkajšej teploty",
+          "flow_temperature_sensor": "Snímač teploty prívodu",
           "weather": "Váš meteorologický subjekt na zistenie vonkajšej teploty",
           "availability_guard": "Strážca dostupnosti",
           "availability_guard_grace_seconds": "Ochranná lehota po zapnutí strážcu dostupnosti",
@@ -99,6 +102,7 @@
           "door_off_delay": "Ako dlho musia byť dvere otvorené, kým sa kúrenie pozastaví.",
           "door_off_delay_after": "Ako dlho musia byť všetky dvere zatvorené, kým kúrenie pokračuje.",
           "outdoor_sensor": "Voliteľné. Dodáva vonkajšiu teplotu pre vonkajší prah a má prednosť pred entitou počasia.",
+          "flow_temperature_sensor": "Voliteľné. Používa ho iba režim kalibrácie MPC v2. Teplota vykurovacej vody smerujúcej do radiátorov, pre vykurovacie systémy, v ktorých sa mení. Pri stálej teplote prívodu nemá žiadny účinok.",
           "weather": "Voliteľné. Dodáva vonkajšiu teplotu, keď nie je zvolený vonkajší snímač.",
           "availability_guard": "Voliteľné. Binárny senzor, spínač alebo input boolean, ktorý je zapnutý, kým majú termostaty napájanie. Kým je vypnutý, nedostupný termostat nevyvolá ani varovanie, ani opravu.",
           "availability_guard_grace_seconds": "Ako dlho môže termostat zostať nedostupný po zapnutí strážcu dostupnosti, kým bude nahlásený.",
@@ -182,6 +186,7 @@
           "door_off_delay": "Oneskorenie pred vypnutím termostatu pri otvorení dverí",
           "door_off_delay_after": "Oneskorenie pred zapnutím termostatu pri zatvorených dverách",
           "outdoor_sensor": "Snímač vonkajšej teploty",
+          "flow_temperature_sensor": "Snímač teploty prívodu",
           "weather": "Váš meteorologický subjekt na zistenie vonkajšej teploty",
           "availability_guard": "Strážca dostupnosti",
           "availability_guard_grace_seconds": "Ochranná lehota po zapnutí strážcu dostupnosti",
@@ -206,6 +211,7 @@
           "door_off_delay": "Ako dlho musia byť dvere otvorené, kým sa kúrenie pozastaví.",
           "door_off_delay_after": "Ako dlho musia byť všetky dvere zatvorené, kým kúrenie pokračuje.",
           "outdoor_sensor": "Voliteľné. Dodáva vonkajšiu teplotu pre vonkajší prah a má prednosť pred entitou počasia.",
+          "flow_temperature_sensor": "Voliteľné. Používa ho iba režim kalibrácie MPC v2. Teplota vykurovacej vody smerujúcej do radiátorov, pre vykurovacie systémy, v ktorých sa mení. Pri stálej teplote prívodu nemá žiadny účinok.",
           "weather": "Voliteľné. Dodáva vonkajšiu teplotu, keď nie je zvolený vonkajší snímač.",
           "availability_guard": "Voliteľné. Binárny senzor, spínač alebo input boolean, ktorý je zapnutý, kým majú termostaty napájanie. Kým je vypnutý, nedostupný termostat nevyvolá ani varovanie, ani opravu.",
           "availability_guard_grace_seconds": "Ako dlho môže termostat zostať nedostupný po zapnutí strážcu dostupnosti, kým bude nahlásený.",

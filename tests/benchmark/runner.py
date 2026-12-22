@@ -118,6 +118,8 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     "mpc_v2+flow_temperature": lambda: MpcV2ProductionAdapter(
         configure_flow_temperature=True
     ),
+    # MPC v2 with a flow temperature sensor.
+    "mpc_v2+flow_sensor": lambda: MpcV2ProductionAdapter(flow_sensor=True),
     # MPC v2 on the Large room size, which the documentation recommends for
     # underfloor heating.
     "mpc_v2+large_room": lambda: MpcV2ProductionAdapter(

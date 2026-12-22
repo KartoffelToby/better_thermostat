@@ -89,6 +89,7 @@ def _make_bt(
     bt.heat_target_temperature = TARGET
     bt.heating_power = 0.01
     bt.outdoor_sensor_entity_id = None
+    bt.flow_sensor_entity_id = None
     bt.weather_entity_id = None
     bt.bt_hvac_mode = HVACMode.HEAT
     bt.real_trvs = {

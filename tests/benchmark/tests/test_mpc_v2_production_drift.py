@@ -285,6 +285,7 @@ class _ProductionThermostat:
             control_mode=SimpleNamespace(mode=ControlMode.OPTIMAL)
         )
         self.outdoor_sensor_entity_id = "sensor.outdoor"
+        self.flow_sensor_entity_id: str | None = None
         self.weather_entity_id: str | None = None
         self.cooler_entity_id: str | None = None
         self.hvac_mode = HVACMode.HEAT

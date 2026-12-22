@@ -84,6 +84,7 @@ def mock_bt():
     bt.old_attr_hvac_action = None
     bt.attr_hvac_action = None
     bt.outdoor_sensor_entity_id = None
+    bt.flow_sensor_entity_id = None
     bt.weather_entity_id = None
     # Cooling channel: off unless a test configures one
     bt.cooler_entity_id = None
@@ -473,6 +474,7 @@ class TestCalculateHeatingPower:
         mock_bt._heating_tracker.start = Reading(20.0, base - timedelta(minutes=10))
         mock_bt._heating_tracker.end = Reading(22.0, base - timedelta(minutes=2))
         mock_bt.outdoor_sensor_entity_id = "sensor.outdoor"
+        mock_bt.flow_sensor_entity_id = None
         outdoor_state = MagicMock()
         outdoor_state.state = "5.0"
         mock_bt.hass.states.get.return_value = outdoor_state

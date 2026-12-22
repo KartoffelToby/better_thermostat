@@ -1609,8 +1609,8 @@ def convert_to_float_celsius(
 ) -> float | None:
     """Convert value to float and ensure it is in Celsius.
 
-    If *unit_of_measurement* indicates Fahrenheit the value is converted to
-    Celsius after the initial float conversion.
+    If *unit_of_measurement* names Fahrenheit or Kelvin the value is converted
+    to Celsius after the initial float conversion.
 
     Parameters
     ----------
@@ -1629,9 +1629,12 @@ def convert_to_float_celsius(
             the value in Celsius, or None if conversion failed
     """
     result = convert_to_float(value, instance_name, context)
-    if result is not None and unit_of_measurement == UnitOfTemperature.FAHRENHEIT:
+    if result is not None and unit_of_measurement in (
+        UnitOfTemperature.FAHRENHEIT,
+        UnitOfTemperature.KELVIN,
+    ):
         result = TemperatureConverter.convert(
-            result, UnitOfTemperature.FAHRENHEIT, UnitOfTemperature.CELSIUS
+            result, unit_of_measurement, UnitOfTemperature.CELSIUS
         )
         result = round(result, 2)
     return result

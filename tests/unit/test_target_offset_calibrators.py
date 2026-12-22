@@ -85,6 +85,7 @@ def _room() -> ThermostatStandIn:
     bt.call_for_heat = True
     bt.bt_hvac_mode = "heat"
     bt.outdoor_sensor_entity_id = None
+    bt.flow_sensor_entity_id = None
     bt.weather_entity_id = None
     bt.hass.states.get.return_value = None
     bt.clock = FakeClock(monotonic_value=1_000.0)

@@ -22,6 +22,9 @@ from typing import get_args, get_type_hints
 from unittest.mock import patch
 
 from custom_components.better_thermostat.utils.calibration import mpc as mpc_module
+from custom_components.better_thermostat.utils.calibration.flow_reference import (
+    FlowReference,
+)
 from custom_components.better_thermostat.utils.calibration.mpc import (
     MpcInput,
     MpcParams,
@@ -121,6 +124,7 @@ def test_every_persisted_state_class_is_known():
         ControllerSnapshot,
         ThermalStats,
         FilterState,
+        FlowReference,
     }
 
 

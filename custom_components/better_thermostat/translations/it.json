@@ -38,6 +38,7 @@
               "window_sensors": "Sensore finestra",
               "door_sensors": "Sensore porta",
               "outdoor_sensor": "Sensore di temperatura esterna",
+              "flow_temperature_sensor": "Sensore di temperatura di mandata",
               "weather": "La tua entità meteo per ottenere la temperatura esterna"
             },
             "data_description": {
@@ -45,6 +46,7 @@
               "window_sensors": "Facoltativo. Un sensore o un gruppo che segnala una finestra aperta; finché lo fa, il riscaldamento è in pausa.",
               "door_sensors": "Facoltativo. Funziona come il sensore finestra, con ritardi propri.",
               "outdoor_sensor": "Facoltativo. Fornisce la temperatura esterna per la soglia esterna e ha la precedenza sull'entità meteo.",
+              "flow_temperature_sensor": "Facoltativo. Usato solo dalla modalità di calibrazione MPC v2. La temperatura dell'acqua di riscaldamento diretta ai radiatori, per impianti in cui questa temperatura cambia. Con una temperatura di mandata costante non ha effetto.",
               "weather": "Facoltativo. Fornisce la temperatura esterna quando non è scelto un sensore esterno."
             }
           }
@@ -75,6 +77,7 @@
           "door_off_delay": "Ritardo prima che il termostato si spenga quando la porta viene aperta",
           "door_off_delay_after": "Ritardo prima che il termostato si riaccenda quando la porta viene chiusa",
           "outdoor_sensor": "Sensore di temperatura esterna",
+          "flow_temperature_sensor": "Sensore di temperatura di mandata",
           "weather": "La tua entità meteo per ottenere la temperatura esterna",
           "availability_guard": "Guardia di disponibilità",
           "availability_guard_grace_seconds": "Periodo di tolleranza dopo l'accensione della guardia di disponibilità",
@@ -99,6 +102,7 @@
           "door_off_delay": "Per quanto tempo una porta deve restare aperta prima che il riscaldamento vada in pausa.",
           "door_off_delay_after": "Per quanto tempo tutte le porte devono restare chiuse prima che il riscaldamento riprenda.",
           "outdoor_sensor": "Facoltativo. Fornisce la temperatura esterna per la soglia esterna e ha la precedenza sull'entità meteo.",
+          "flow_temperature_sensor": "Facoltativo. Usato solo dalla modalità di calibrazione MPC v2. La temperatura dell'acqua di riscaldamento diretta ai radiatori, per impianti in cui questa temperatura cambia. Con una temperatura di mandata costante non ha effetto.",
           "weather": "Facoltativo. Fornisce la temperatura esterna quando non è scelto un sensore esterno.",
           "availability_guard": "Facoltativo. Un sensore binario, un interruttore o un input boolean che è acceso finché i termostati sono alimentati. Finché è spento, un termostato non disponibile non genera né avvisi né riparazioni.",
           "availability_guard_grace_seconds": "Per quanto tempo un termostato può restare non disponibile dopo l'accensione della guardia di disponibilità prima di essere segnalato.",
@@ -182,6 +186,7 @@
           "door_off_delay": "Ritardo prima che il termostato si spenga quando la porta viene aperta",
           "door_off_delay_after": "Ritardo prima che il termostato si riaccenda quando la porta viene chiusa",
           "outdoor_sensor": "Sensore di temperatura esterna",
+          "flow_temperature_sensor": "Sensore di temperatura di mandata",
           "weather": "La tua entità meteo per ottenere la temperatura esterna",
           "availability_guard": "Guardia di disponibilità",
           "availability_guard_grace_seconds": "Periodo di tolleranza dopo l'accensione della guardia di disponibilità",
@@ -206,6 +211,7 @@
           "door_off_delay": "Per quanto tempo una porta deve restare aperta prima che il riscaldamento vada in pausa.",
           "door_off_delay_after": "Per quanto tempo tutte le porte devono restare chiuse prima che il riscaldamento riprenda.",
           "outdoor_sensor": "Facoltativo. Fornisce la temperatura esterna per la soglia esterna e ha la precedenza sull'entità meteo.",
+          "flow_temperature_sensor": "Facoltativo. Usato solo dalla modalità di calibrazione MPC v2. La temperatura dell'acqua di riscaldamento diretta ai radiatori, per impianti in cui questa temperatura cambia. Con una temperatura di mandata costante non ha effetto.",
           "weather": "Facoltativo. Fornisce la temperatura esterna quando non è scelto un sensore esterno.",
           "availability_guard": "Facoltativo. Un sensore binario, un interruttore o un input boolean che è acceso finché i termostati sono alimentati. Finché è spento, un termostato non disponibile non genera né avvisi né riparazioni.",
           "availability_guard_grace_seconds": "Per quanto tempo un termostato può restare non disponibile dopo l'accensione della guardia di disponibilità prima di essere segnalato.",

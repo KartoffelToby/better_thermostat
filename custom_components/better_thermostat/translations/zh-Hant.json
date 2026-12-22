@@ -38,6 +38,7 @@
               "window_sensors": "窗戶感測器",
               "door_sensors": "門感測器",
               "outdoor_sensor": "室外溫度感測器",
+              "flow_temperature_sensor": "供水溫度感測器",
               "weather": "取得室外溫度的氣象實體"
             },
             "data_description": {
@@ -45,6 +46,7 @@
               "window_sensors": "選填。回報窗戶開啟的感測器或群組；當它回報開啟時，暖氣會暫停。",
               "door_sensors": "選填。運作方式與窗戶感測器相同，並有自己的延遲。",
               "outdoor_sensor": "選填。為室外門檻提供室外溫度，優先於氣象實體。",
+              "flow_temperature_sensor": "選填。僅供 MPC v2 校準模式使用。流向散熱器的暖氣熱水溫度，適用於供水溫度會變化的暖氣系統。供水溫度固定時沒有作用。",
               "weather": "選填。未選擇室外感測器時，由它提供室外溫度。"
             }
           }
@@ -75,6 +77,7 @@
           "door_off_delay": "門開啟後溫控器關閉前的延遲",
           "door_off_delay_after": "門關閉後溫控器開啟前的延遲",
           "outdoor_sensor": "室外溫度感測器",
+          "flow_temperature_sensor": "供水溫度感測器",
           "weather": "取得室外溫度的氣象實體",
           "availability_guard": "可用性守衛",
           "availability_guard_grace_seconds": "可用性守衛開啟後的寬限期",
@@ -99,6 +102,7 @@
           "door_off_delay": "門需持續開啟多久，暖氣才會暫停。",
           "door_off_delay_after": "所有門需持續關閉多久，暖氣才會恢復。",
           "outdoor_sensor": "選填。為室外門檻提供室外溫度，優先於氣象實體。",
+          "flow_temperature_sensor": "選填。僅供 MPC v2 校準模式使用。流向散熱器的暖氣熱水溫度，適用於供水溫度會變化的暖氣系統。供水溫度固定時沒有作用。",
           "weather": "選填。未選擇室外感測器時，由它提供室外溫度。",
           "availability_guard": "選填。在溫控器有電時保持開啟的二進位感測器、開關或 input boolean。當它關閉時，無法使用的溫控器不會產生警告，也不會建立修復。",
           "availability_guard_grace_seconds": "可用性守衛開啟後，溫控器可維持無法使用多久才會被回報。",
@@ -182,6 +186,7 @@
           "door_off_delay": "門開啟後溫控器關閉前的延遲",
           "door_off_delay_after": "門關閉後溫控器開啟前的延遲",
           "outdoor_sensor": "室外溫度感測器",
+          "flow_temperature_sensor": "供水溫度感測器",
           "weather": "取得室外溫度的氣象實體",
           "availability_guard": "可用性守衛",
           "availability_guard_grace_seconds": "可用性守衛開啟後的寬限期",
@@ -206,6 +211,7 @@
           "door_off_delay": "門需持續開啟多久，暖氣才會暫停。",
           "door_off_delay_after": "所有門需持續關閉多久，暖氣才會恢復。",
           "outdoor_sensor": "選填。為室外門檻提供室外溫度，優先於氣象實體。",
+          "flow_temperature_sensor": "選填。僅供 MPC v2 校準模式使用。流向散熱器的暖氣熱水溫度，適用於供水溫度會變化的暖氣系統。供水溫度固定時沒有作用。",
           "weather": "選填。未選擇室外感測器時，由它提供室外溫度。",
           "availability_guard": "選填。在溫控器有電時保持開啟的二進位感測器、開關或 input boolean。當它關閉時，無法使用的溫控器不會產生警告，也不會建立修復。",
           "availability_guard_grace_seconds": "可用性守衛開啟後，溫控器可維持無法使用多久才會被回報。",

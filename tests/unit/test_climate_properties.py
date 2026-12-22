@@ -33,6 +33,7 @@ def bt():
     mock.cool_max_temperature = None
     mock.cooler_entity_id = None
     mock.outdoor_sensor_entity_id = None
+    mock.flow_sensor_entity_id = None
     mock.weather_entity_id = None
     return mock
 
@@ -224,6 +225,7 @@ def test_outdoor_temperature_read_from_weather_without_sensor(bt):
 def test_outdoor_temperature_read_from_sensor_state(bt):
     """A numeric sensor state is returned in Celsius."""
     bt.outdoor_sensor_entity_id = "sensor.outdoor"
+    bt.flow_sensor_entity_id = None
     bt.hass = MagicMock()
     bt.hass.states.get.return_value = State(
         "sensor.outdoor", "7.5", attributes={"unit_of_measurement": "°C"}
@@ -234,6 +236,7 @@ def test_outdoor_temperature_read_from_sensor_state(bt):
 def test_outdoor_temperature_missing_attribute_is_logged(bt, caplog):
     """An outdoor read that hits a missing attribute yields None and a trace."""
     bt.outdoor_sensor_entity_id = "sensor.outdoor"
+    bt.flow_sensor_entity_id = None
     bt.hass = None
     with caplog.at_level(logging.DEBUG, logger=_CLIMATE_LOGGER):
         assert BetterThermostat._get_outdoor_temperature(bt) is None
@@ -244,6 +247,7 @@ def test_outdoor_temperature_missing_attribute_is_logged(bt, caplog):
 def test_outdoor_temperature_other_failure_propagates(bt):
     """A failure that is not a missing attribute reaches the caller."""
     bt.outdoor_sensor_entity_id = "sensor.outdoor"
+    bt.flow_sensor_entity_id = None
     bt.hass = MagicMock()
     bt.hass.states.get.side_effect = RuntimeError("boom")
     with pytest.raises(RuntimeError):

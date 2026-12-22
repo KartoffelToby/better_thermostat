@@ -110,6 +110,7 @@ def _make_bt(state_mgr: _StateStub, trv_temperature: float | None) -> Thermostat
     bt.contact_sensed_open = False
     bt.bt_hvac_mode = "heat"
     bt.outdoor_sensor_entity_id = None
+    bt.flow_sensor_entity_id = None
     bt.weather_entity_id = None
     bt.heating_power = None
     bt.heat_loss_rate = None

@@ -69,6 +69,16 @@ Screen 1 configures the room, its sensors, its comfort deadband (`Tolerance`), a
 
 ---
 
+### Heating system
+
+#### `Flow temperature sensor` *(Optional)*
+- **What it does:** Gives the `MPC v2` calibration mode the temperature of the water flowing to the radiators. The other modes do not use it.
+- **When it helps:** Your flow temperature changes: a weather-compensated boiler or heat pump, district heating, a night setback at the boiler. With a constant flow temperature it changes nothing.
+- **Which sensor to pick:** The supply temperature of the boiler, heat pump or district heating unit, or a probe on the supply pipe. All rooms on one heating circuit use the same sensor. Without one, a template sensor that calculates your heating curve from the outdoor temperature works too.
+- **What to expect:** Better Thermostat compares each reading with a running average that reacts over about three days. The first days after setup, or after selecting another sensor, are therefore the learning phase. If the sensor drops out for more than an hour, `MPC v2` runs as it does without one. Details: [How MPC v2 uses the flow temperature](/calibration_algorithms/#how-mpc-v2-uses-the-flow-temperature).
+
+---
+
 ### Summer Mode (automatic outdoor shutdown)
 
 For the full explanation of 24-hour exponential smoothing and hysteresis, read **[Summer mode explained](/deep-explanations/summer-mode/)**.

@@ -13,6 +13,7 @@ from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.better_thermostat.utils.const import (
+    CONF_FLOW_TEMPERATURE_SENSOR,
     CONF_OUTDOOR_SENSOR,
     CONF_TEMPERATURE_SENSOR,
     CONF_THERMOSTAT,
@@ -119,6 +120,16 @@ async def test_outdoor_sensor_and_weather_are_chosen_independently(hass):
 
     assert _suggestion(form, CONF_OUTDOOR_SENSOR) == OUTDOOR_A
     assert _suggestion(form, CONF_WEATHER) == WEATHER_1
+
+
+async def test_the_flow_sensor_of_the_other_entries_is_suggested(hass):
+    """The rooms of one heating system share its flow sensor."""
+    _exist(hass, "sensor.flow")
+    _add_entry(hass, 1, **{CONF_FLOW_TEMPERATURE_SENSOR: "sensor.flow"})
+
+    form = await _quick_form(hass)
+
+    assert _suggestion(form, CONF_FLOW_TEMPERATURE_SENSOR) == "sensor.flow"
 
 
 async def test_an_entity_missing_from_home_assistant_is_never_suggested(hass):
