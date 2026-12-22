@@ -649,6 +649,10 @@ def hand_over_trv(self: BetterThermostat, entity_id: str, trv: Trv) -> bool:
     trv.copied_setpoint = read_setpoint_celsius(
         self, state, TRV_SETPOINT_KEYS, "hand_over_trv()"
     )
+    # A device that left the setpoint it woke with while it was the user's
+    # can be turned back to it.
+    if not trv.shows_wake_up_setpoint(trv.copied_setpoint):
+        trv.wake_up_setpoint = None
     heating_range_before = trv.heating_range
     return (
         _adopt_reported_range(self, entity_id, trv, state)

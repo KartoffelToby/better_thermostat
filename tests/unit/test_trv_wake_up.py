@@ -9,7 +9,7 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.better_thermostat.events.trv import _note_wake_up
+from custom_components.better_thermostat.events.trv import _note_wake_up, hand_over_trv
 from custom_components.better_thermostat.trv import (
     SWITCHBOT_WAKE_UP_SECONDS,
     SWITCHBOT_WAKE_UP_SETPOINT,
@@ -126,3 +126,26 @@ async def test_a_trv_without_a_device_is_no_switchbot_trv(hass) -> None:
     trv = er.async_get(hass).async_get_or_create("climate", "matter", "trv")
     assert not is_switchbot_matter_trv(hass, trv.entity_id)
     assert not is_switchbot_matter_trv(hass, "climate.unregistered")
+
+
+@pytest.mark.parametrize(
+    ("holds", "still_known"), [(MAXIMUM, True), (22.0, False)], ids=["still", "left"]
+)
+def test_a_take_back_knows_the_wake_up_setpoint_only_while_it_is_held(
+    holds: float, still_known: bool
+) -> None:
+    """A TRV turned away while it was the user's can be turned back afterwards."""
+    bt = make_bt()
+    bt.cooler_entity_id = None
+    bt.released_trvs = set()
+    bt.devices_released = False
+    bt.hass = MagicMock()
+    bt.hass.config.units.temperature_unit = UnitOfTemperature.CELSIUS
+    bt.hass.states.get.return_value = _state(HVACMode.HEAT, holds)
+    trv = bt.real_trvs[DEFAULT_TRV_ID]
+    trv.awaiting_initialization = False
+    trv.wake_up_setpoint = MAXIMUM
+
+    hand_over_trv(bt, DEFAULT_TRV_ID, trv)
+
+    assert trv.wake_up_setpoint == (MAXIMUM if still_known else None)

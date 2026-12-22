@@ -3657,7 +3657,9 @@ async def control_trv(
                         _mode_unanswered = True
                     if _mode_refused and not _mode_unanswered:
                         self.real_trvs[entity_id].switched_on_during_cycle = False
-                        self.real_trvs[entity_id].woken_at = None
+                        # A refused correction leaves a device woken before it on.
+                        if _switches_on:
+                            self.real_trvs[entity_id].woken_at = None
                     elif (
                         _switches_on and self.real_trvs[entity_id].woken_at is not None
                     ):
