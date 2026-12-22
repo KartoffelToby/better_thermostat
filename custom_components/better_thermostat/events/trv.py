@@ -32,10 +32,7 @@ from custom_components.better_thermostat.model_fixes.model_quirks import (
     lowest_setpoint,
     trv_report_is_unreadable,
 )
-from custom_components.better_thermostat.trv import (
-    WAKE_UP_SETPOINT_SECONDS,
-    UnreadReport,
-)
+from custom_components.better_thermostat.trv import UnreadReport
 from custom_components.better_thermostat.utils.advanced_flags import advanced_flag
 from custom_components.better_thermostat.utils.const import (
     CONF_CALIBRATION,
@@ -230,24 +227,24 @@ def _note_wake_up(
 ) -> None:
     """Note what a report says about a TRV Better Thermostat just switched on.
 
-    Some TRVs report their maximum of their own accord some seconds after
-    they were switched on. The report is judged when it arrives, because a
-    control cycle can hold it past the end of the wake-up window. A device
+    Some TRVs report their maximum or 26 °C of their own accord some seconds
+    after they were switched on. The report is judged when it arrives, because
+    a control cycle can hold it past the end of the wake-up window. A device
     that shows the switch late, a sleeping one for example, wakes up from then.
     A device the cooling channel took over no longer wakes up to heat.
     """
     now = self.clock.monotonic()
     if (
-        trv.wake_up_until is not None
+        trv.woken_at is not None
         and trv.system_mode_received is False
         and old_state.state == HVACMode.OFF
         and _reports_on(new_state)
     ):
-        trv.wake_up_until = now + WAKE_UP_SETPOINT_SECONDS
+        trv.woken_at = now
     if not _reports_on(new_state):
         return
     if cooling_owns_dual_role_report(self, entity_id, new_state.state):
-        trv.wake_up_until = None
+        trv.woken_at = None
         trv.wake_up_setpoint = None
         return
     reported = read_setpoint_celsius(
@@ -435,7 +432,7 @@ def reports_written_setpoint(
     last command, the setpoint the device last confirmed, or a write since,
     of the same values of the room's other TRVs, of a setpoint a confirmation
     on this TRV replaced within the last ``SUPERSEDED_SETPOINT_ECHO_SECONDS``,
-    of the maximum the device woke with,
+    of the setpoint the device woke with,
     and on the device that also serves as the cooler, of the cooling
     channel's writes as the device holds them.
 

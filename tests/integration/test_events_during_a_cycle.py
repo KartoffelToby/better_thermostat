@@ -36,7 +36,11 @@ from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant.common import async_fire_time_changed
 
-from custom_components.better_thermostat.trv import WAKE_UP_SETPOINT_SECONDS
+from custom_components.better_thermostat.trv import (
+    WAKE_UP_DEFAULT_SECONDS,
+    WAKE_UP_DEFAULT_SETPOINT,
+    WAKE_UP_SETPOINT_SECONDS,
+)
 from custom_components.better_thermostat.utils import controlling
 from custom_components.better_thermostat.utils.controlling import (
     SUPERSEDED_SETPOINT_ECHO_SECONDS,
@@ -1396,18 +1400,30 @@ WAKING_PAIR = GroupScenario(
         (0.0, WAKE_UP_MAXIMUM, False),
         (0.0, 22.0, True),
         (WAKE_UP_SETPOINT_SECONDS + 1.0, WAKE_UP_MAXIMUM, True),
+        (2.0, WAKE_UP_DEFAULT_SETPOINT, False),
+        (37.0, WAKE_UP_DEFAULT_SETPOINT, False),
+        (2.0, WAKE_UP_DEFAULT_SETPOINT + 0.5, True),
+        (WAKE_UP_DEFAULT_SECONDS + 1.0, WAKE_UP_DEFAULT_SETPOINT, True),
     ],
-    ids=["maximum_while_waking_up", "a_turn_while_waking_up", "maximum_once_awake"],
+    ids=[
+        "maximum_while_waking_up",
+        "a_turn_while_waking_up",
+        "maximum_once_awake",
+        "default_while_waking_up",
+        "default_late_while_waking_up",
+        "a_turn_next_to_the_default",
+        "default_once_awake",
+    ],
 )
-async def test_only_the_maximum_a_head_wakes_with_is_no_press(
+async def test_only_a_setpoint_a_head_wakes_with_is_no_press(
     hass, elapsed, reported, adopted
 ):
-    """A head that reports its maximum soon after it was woken is written back.
+    """A head that reports its maximum or 26 °C soon after it was woken is written back.
 
     When a window closes, Better Thermostat switches the TRV on. Some TRVs
-    report their maximum several seconds later, when the cycle has ended and
-    the setpoint write counts as confirmed. Any other setpoint, and the
-    maximum once the wake-up time is over, is a turn at the knob.
+    report one of the two several seconds later, when the cycle has ended and
+    the setpoint write counts as confirmed. Any other setpoint, and either of
+    them once its wake-up time is over, is a turn at the knob.
     """
     bt, (fake_trv,) = await _start_with_window(hass, WAKING_HEAD)
     clock = _ShiftedClock(bt)
@@ -1425,6 +1441,29 @@ async def test_only_the_maximum_a_head_wakes_with_is_no_press(
             await _settle(hass, bt)
 
     assert bt.heat_target_temperature == pytest.approx(reported if adopted else 18.0)
+
+
+async def test_heads_that_wake_with_the_default_time_and_again_keep_the_target(hass):
+    """Two heads report 26 °C, are written back and report it once more."""
+    bt, heads = await _start_with_window(hass, WAKING_PAIR)
+    clock = _ShiftedClock(bt)
+    with patch.object(bt.clock, "monotonic", clock):
+        await _reopen_after_window(hass, bt, heads)
+        with patch(WRITE_BUDGET, 0.0):
+            for elapsed in (5.0, 32.0):
+                clock.ahead_by += elapsed
+                for head in heads:
+                    _operate(head, temperature=WAKE_UP_DEFAULT_SETPOINT)
+                await _handled(hass, bt)
+                assert await wait_for(
+                    hass,
+                    lambda: all(
+                        head.native_target_temperature != WAKE_UP_DEFAULT_SETPOINT
+                        for head in heads
+                    ),
+                )
+                await _settle(hass, bt)
+    assert bt.heat_target_temperature == pytest.approx(18.0)
 
 
 async def test_a_wake_up_maximum_stays_no_press_until_it_is_written_over(hass):
@@ -1531,8 +1570,12 @@ async def test_a_mode_correction_starts_no_wake_up_window(hass):
     assert bt.heat_target_temperature == pytest.approx(WAKE_UP_MAXIMUM)
 
 
-async def test_a_wake_up_maximum_is_known_on_a_fahrenheit_system(hass):
-    """The bound writes keep to lies inward of the maximum the head publishes."""
+@pytest.mark.parametrize("woke_with", [WAKE_UP_MAXIMUM, WAKE_UP_DEFAULT_SETPOINT])
+async def test_a_wake_up_setpoint_is_known_on_a_fahrenheit_system(hass, woke_with):
+    """The head publishes its maximum and 26 °C in whole degrees Fahrenheit.
+
+    The bound writes keep to lies inward of the published maximum.
+    """
     bt, (fake_trv,) = await _start_with_window(
         hass, replace(WAKING_HEAD, system_unit=UnitOfTemperature.FAHRENHEIT)
     )
@@ -1547,7 +1590,7 @@ async def test_a_wake_up_maximum_is_known_on_a_fahrenheit_system(hass):
         hass.states.async_set(WINDOW_ID, "off")
         assert await wait_for(hass, lambda: fake_trv.hvac_mode == HVACMode.HEAT)
         await _settle(hass, bt)
-        _operate(fake_trv, temperature=WAKE_UP_MAXIMUM)
+        _operate(fake_trv, temperature=woke_with)
         await _handled(hass, bt)
         await _settle(hass, bt)
     assert bt.heat_target_temperature == pytest.approx(held)

@@ -25,7 +25,7 @@ def test_the_cooling_channel_ends_the_wake_up(cooling: bool) -> None:
     bt.hass = MagicMock()
     bt.hass.config.units.temperature_unit = UnitOfTemperature.CELSIUS
     trv = bt.real_trvs[DEFAULT_TRV_ID]
-    trv.wake_up_until = bt.clock.monotonic() + 10.0
+    trv.woken_at = bt.clock.monotonic()
     woke_with = _state(HVACMode.HEAT, MAXIMUM)
     _note_wake_up(bt, trv, DEFAULT_TRV_ID, woke_with, woke_with)
     assert trv.wake_up_setpoint == MAXIMUM
@@ -37,4 +37,4 @@ def test_the_cooling_channel_ends_the_wake_up(cooling: bool) -> None:
         _note_wake_up(bt, trv, DEFAULT_TRV_ID, woke_with, woke_with)
 
     assert trv.wake_up_setpoint == (None if cooling else MAXIMUM)
-    assert (trv.wake_up_until is None) is cooling
+    assert (trv.woken_at is None) is cooling

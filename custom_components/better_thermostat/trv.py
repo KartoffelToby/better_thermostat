@@ -67,6 +67,14 @@ ECHO_SETPOINTS_LIMIT = 8
 # closed; 30 s covers that with margin. Any other setpoint is a press as usual.
 WAKE_UP_SETPOINT_SECONDS = 30.0
 
+# SwitchBot TRVs under Matter report 26 °C of their own accord after they were
+# switched on, seen between 2 and 37 s after it (#3128). For 60 s that value
+# counts as the setpoint a TRV wakes with, like its maximum. The tolerance
+# takes in the 79 °F (26.1 °C) a Fahrenheit system shows it as.
+WAKE_UP_DEFAULT_SETPOINT = 26.0
+WAKE_UP_DEFAULT_TOLERANCE = 0.15
+WAKE_UP_DEFAULT_SECONDS = 60.0
+
 
 @dataclass(frozen=True)
 class WithdrawnHvacMode:
@@ -308,11 +316,11 @@ class Trv:
     # the write. ``trigger_trv_change`` reads such a report as BT's own write
     # coming back; after the deadline the same value is a press again.
     superseded_setpoints: list[SupersededSetpoint] = field(default_factory=list)
-    # Monotonic deadline up to which the device's maximum counts as the
-    # setpoint it wakes with, after Better Thermostat switched it on from
-    # ``off``. ``None`` when no such switch is on record.
-    wake_up_until: float | None = None
-    # The maximum in °C the device reported while it woke up. It counts as a
+    # Monotonic time Better Thermostat switched the device on from ``off``.
+    # For a while after it, a setpoint a TRV wakes with is no press.
+    # ``None`` when no such switch is on record.
+    woken_at: float | None = None
+    # The setpoint in °C the device woke with. It counts as a
     # superseded setpoint for as long as the device holds it, however long the
     # write budget defers the write that replaces it.
     wake_up_setpoint: float | None = None
@@ -651,7 +659,7 @@ class Trv:
         -------
         list[float]
             the values in °C whose deadline lies after ``now``, and the
-            maximum the device woke with while it still holds it
+            setpoint the device woke with while it still holds it
         """
         values = [
             superseded.value
@@ -665,7 +673,9 @@ class Trv:
     def note_wake_up_setpoint(
         self, reported: float, maximum: float, now: float
     ) -> None:
-        """Record the maximum a device reports while it wakes up.
+        """Record the setpoint a device wakes with.
+
+        That is its maximum or ``WAKE_UP_DEFAULT_SETPOINT``.
 
         Any other setpoint shows the device past the one it woke with.
 
@@ -678,10 +688,20 @@ class Trv:
         now : float
             the monotonic time in seconds the report arrived at
         """
-        if abs(reported - maximum) > SETPOINT_MATCH_TOLERANCE:
+        if abs(reported - WAKE_UP_DEFAULT_SETPOINT) <= WAKE_UP_DEFAULT_TOLERANCE:
+            window = WAKE_UP_DEFAULT_SECONDS
+        elif abs(reported - maximum) <= SETPOINT_MATCH_TOLERANCE:
+            window = WAKE_UP_SETPOINT_SECONDS
+        else:
             self.wake_up_setpoint = None
-        elif self.wake_up_until is not None and now < self.wake_up_until:
+            return
+        if self.woken_at is not None and now < self.woken_at + window:
             self.wake_up_setpoint = reported
+        elif (
+            self.wake_up_setpoint is not None
+            and abs(reported - self.wake_up_setpoint) > WAKE_UP_DEFAULT_TOLERANCE
+        ):
+            self.wake_up_setpoint = None
 
     def holds_superseded_setpoint(
         self, value: float, window: float, now: float
