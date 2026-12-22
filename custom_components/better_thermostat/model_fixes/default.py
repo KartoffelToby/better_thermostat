@@ -27,8 +27,9 @@ from custom_components.better_thermostat.model_fixes.types import (
 
 from ..adapters.base import offset_scale, offset_to_published
 from ..utils.advanced_flags import as_bool
-from ..utils.const import CONF_CHILD_LOCK, CalibrationOutput
+from ..utils.const import CONF_CHILD_LOCK, CalibrationMode, CalibrationOutput
 from ..utils.helpers import (
+    configured_calibration_mode,
     defers_to_bound_sensor,
     device_released,
     find_child_lock_entity,
@@ -247,13 +248,25 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
         # 1. Local calibration -> 0, unless the TRV regulates on a remote
         # sensor bound to it: that offset is the user's, for the TRV's own
         # sensor it falls back to. The entity the offset writes go to is the
-        # one reset; a TRV without one adopted resets a number of its device
-        # whose ids name a calibration.
-        cal_entity = _adopted_offset_number(
-            entity_registry,
-            self.real_trvs[entity_id].local_temperature_calibration_entity,
-            device_id,
-        ) or find_entity(
+        # one reset where Better Thermostat writes offsets, and on a TRV whose
+        # quirk says it ignores its offset. On any other TRV the adopted
+        # offset is the user's correction of the TRV's own sensor. Without an
+        # entity to reset from there, a number of the TRV's device whose ids
+        # name a calibration is.
+        trv = self.real_trvs[entity_id]
+        offset_is_written = (
+            trv.calibration is CalibrationOutput.LOCAL_BASED
+            and configured_calibration_mode(trv.advanced)
+            is not CalibrationMode.NO_CALIBRATION
+        )
+        adopted_offset = (
+            _adopted_offset_number(
+                entity_registry, trv.local_temperature_calibration_entity, device_id
+            )
+            if offset_is_written or trv.calibration_offset_ignored
+            else None
+        )
+        cal_entity = adopted_offset or find_entity(
             ["number"],
             ["local_temperature_calibration", "local_calibration", "calibration"],
         )
@@ -266,7 +279,6 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
         # calibrated through its offset, and on one whose quirk says it
         # ignores the offset, whose valve still takes a stale one. Any other
         # TRV is driven without regard to its offset.
-        trv = self.real_trvs[entity_id]
         offset_counts = (
             trv.calibration is CalibrationOutput.LOCAL_BASED
             or trv.calibration_offset_ignored

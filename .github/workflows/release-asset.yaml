@@ -67,6 +67,13 @@ jobs:
             exit 1
           fi
           (cd "$RUNNER_TEMP" && sha256sum "$FILENAME") >> "$GITHUB_STEP_SUMMARY"
+      # Attached before the attestation: HACS cannot install a release without
+      # its ZIP, so an outage of the signing service must not hold it back.
+      - name: Attach the ZIP to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FILENAME: ${{ steps.asset.outputs.filename }}
+        run: gh release upload "$TAG" "$RUNNER_TEMP/$FILENAME" --clobber --repo "$GITHUB_REPOSITORY"
       # The provenance names the commit the run started from. A backfill
       # dispatched from a branch builds an older tag that does not carry this
       # workflow, so its run starts elsewhere and its ZIP stays unattested
@@ -87,8 +94,3 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
         with:
           subject-path: ${{ runner.temp }}/${{ steps.asset.outputs.filename }}
-      - name: Attach the ZIP to the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FILENAME: ${{ steps.asset.outputs.filename }}
-        run: gh release upload "$TAG" "$RUNNER_TEMP/$FILENAME" --clobber --repo "$GITHUB_REPOSITORY"

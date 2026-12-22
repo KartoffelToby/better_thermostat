@@ -137,7 +137,7 @@ Chooses one of the **8 control algorithms**—see **[Calibration types & algorit
 - **`Aggressive`** — Adds an immediate `+2.5 °C` boost while heating for cold/drafty rooms (non-direct-valve).
 - **`External Sensor Offset Only`** — Pure 1:1 sensor correction with no tolerance band or extra controller math.
 - **`MPC Predictive (Beta)`** — Earlier 30-min predictive beta (higher valve wear; prefer `TPI` or `MPC v2`).
-- **`No Calibration`** — Sends target temperatures unchanged and writes no offset while keeping window pause, Summer Mode, presets, and grouping.
+- **`No Calibration`** — Sends target temperatures unchanged and calibrates no offset (an offset entity whose id contains `calibration` is still set to 0 at startup) while keeping window pause, Summer Mode, presets, and grouping.
 
 #### `MPC v2 room size` *(Default: `Auto`)*
 - **What it does:** Only used when `Calibration mode` is `(AI) MPC v2 (QP + Kalman, experimental)`. `Small`, `Medium`, and `Large` use a fixed room model with approximate **3-hour**, **8-hour**, and **12-hour** room time constants (`tau_room_min = 180`, `480`, and `720` minutes), respectively. `Auto` runs the `Medium` model. None of them learns the room model from the room's data; the disturbance estimate and the controller's error integral adapt under each. See [Calibration algorithms](/calibration_algorithms/) for details.

@@ -183,6 +183,7 @@ from .utils.const import (
     CONF_DOOR_OFF_DELAY,
     CONF_DOOR_OFF_DELAY_AFTER,
     CONF_DOOR_SENSORS,
+    CONF_HEAT_AUTO_SWAPPED,
     CONF_HUMIDITY_SENSOR,
     CONF_MODEL,
     CONF_NO_OFF_SYSTEM_MODE,
@@ -1964,9 +1965,12 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             _advanced: TrvAdvanced = trv.get("advanced", {})
             # A stored entry can enable setpoint-based OFF for a RAMSES zone.
             # RAMSES has its own OFF command, so OFF is never simulated with HEAT.
+            # Its adapter heats in HEAT and refuses AUTO, so the two are never
+            # swapped either.
             if trv["integration"] == "ramses_cc":
                 _advanced = _advanced.copy()
                 _advanced[CONF_NO_OFF_SYSTEM_MODE] = False
+                _advanced[CONF_HEAT_AUTO_SWAPPED] = False
             _adapter = await load_adapter(self, trv["integration"], trv["trv"])
             # The device registry names the model the quirks are loaded for;
             # the model configured for this TRV stands in when it names none.

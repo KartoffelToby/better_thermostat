@@ -104,6 +104,18 @@ async def test_invalid_zone_metadata_rejected(adapter_env, attrs):
     hass.services.async_call.assert_not_awaited()
 
 
+async def test_a_zone_that_names_its_index_zone_idx_is_written(adapter_env):
+    """RAMSES RF up to 0.59.3 publishes the zone index as ``zone_idx``."""
+    host, hass, _ = adapter_env
+    hass.states.get.return_value = State(
+        ENTITY_ID, "heat", {"zone_idx": "00", "config": ZONE_ATTRS["config"]}
+    )
+
+    await ramses_cc.set_temperature(host, ENTITY_ID, 18.0)
+
+    hass.services.async_call.assert_awaited_once()
+
+
 @pytest.mark.parametrize("bounds", [(10, 5), (5, math.inf), ("bad", 35)])
 async def test_invalid_zone_bounds_rejected(adapter_env, bounds):
     host, hass, _ = adapter_env

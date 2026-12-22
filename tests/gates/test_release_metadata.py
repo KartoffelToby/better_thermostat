@@ -111,6 +111,15 @@ def test_a_zip_release_has_a_workflow_that_attaches_the_zip() -> None:
     )
 
 
+def test_the_zip_is_attached_before_it_is_attested() -> None:
+    """An outage of the signing service must not leave a release without its ZIP."""
+    workflow = RELEASE_ASSET_WORKFLOW.read_text()
+
+    assert workflow.index("gh release upload") < workflow.index(
+        "uses: actions/attest-build-provenance"
+    )
+
+
 def test_readme_states_the_declared_home_assistant_floor() -> None:
     """The README requirement line is what users read before installing."""
     readme = (ROOT / "README.md").read_text()

@@ -307,7 +307,8 @@ class TestCalibrationStartsFromZero:
     @pytest.mark.asyncio
     async def test_the_offset_entity_the_adapter_adopted_is_reset(self):
         """The offset entity calibration writes to is the one set back to 0."""
-        thermostat = _thermostat()
+        thermostat = _thermostat(states={ADOPTED_OFFSET: "1.5"})
+        thermostat.real_trvs[ENTITY_ID].calibration = CalibrationOutput.LOCAL_BASED
         thermostat.real_trvs[
             ENTITY_ID
         ].local_temperature_calibration_entity = ADOPTED_OFFSET
@@ -325,6 +326,43 @@ class TestCalibrationStartsFromZero:
         assert _calls(thermostat) == [
             ("number", "set_value", {"entity_id": ADOPTED_OFFSET, "value": 0})
         ]
+
+    @pytest.mark.parametrize(
+        ("calibration", "mode", "offset_ignored", "is_reset"),
+        [
+            (CalibrationOutput.LOCAL_BASED, "default", False, True),
+            (CalibrationOutput.LOCAL_BASED, "no_calibration", False, False),
+            (CalibrationOutput.TARGET_TEMP_BASED, "default", False, False),
+            (CalibrationOutput.TARGET_TEMP_BASED, "no_calibration", False, False),
+            (CalibrationOutput.DIRECT_VALVE_BASED, "default", False, False),
+            (CalibrationOutput.TARGET_TEMP_BASED, "default", True, True),
+            (CalibrationOutput.TARGET_TEMP_BASED, "no_calibration", True, True),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_an_adopted_offset_nothing_writes_stays_the_users(
+        self, calibration, mode, offset_ignored, is_reset
+    ):
+        """An offset Better Thermostat does not write keeps the user's value.
+
+        A TRV that ignores its offset is reset all the same, since its valve
+        still acts on the stale value.
+        """
+        thermostat = _thermostat(states={ADOPTED_OFFSET: "-2.0"})
+        trv = thermostat.real_trvs[ENTITY_ID]
+        trv.local_temperature_calibration_entity = ADOPTED_OFFSET
+        trv.calibration = calibration
+        trv.calibration_offset_ignored = offset_ignored
+        trv.advanced["calibration_mode"] = mode
+        registry = make_entity_registry(
+            make_registry_entry(ENTITY_ID, device_id=DEVICE_ID),
+            make_registry_entry(ADOPTED_OFFSET, device_id=DEVICE_ID),
+        )
+
+        await _run_tweak(thermostat, registry)
+
+        reset = ("number", "set_value", {"entity_id": ADOPTED_OFFSET, "value": 0})
+        assert _calls(thermostat) == ([reset] if is_reset else [])
 
     @pytest.mark.parametrize(
         ("adopted", "entry"),
@@ -356,7 +394,8 @@ class TestCalibrationStartsFromZero:
         self, adopted, entry
     ):
         """Only an enabled number of the TRV's device takes the reset."""
-        thermostat = _thermostat()
+        thermostat = _thermostat(states={CALIBRATION_ENTITY: "1.5"})
+        thermostat.real_trvs[ENTITY_ID].calibration = CalibrationOutput.LOCAL_BASED
         thermostat.real_trvs[ENTITY_ID].local_temperature_calibration_entity = adopted
         entries = [make_registry_entry(ENTITY_ID, device_id=DEVICE_ID)]
         if entry is not None:

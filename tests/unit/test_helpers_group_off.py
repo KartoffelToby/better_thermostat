@@ -5,6 +5,7 @@ when every available member is off (or, for ``no_off_system_mode`` devices, at
 its minimum temperature). Single-TRV instances always agree.
 """
 
+import asyncio
 from collections.abc import Mapping
 from dataclasses import replace
 from unittest.mock import MagicMock
@@ -15,6 +16,7 @@ import pytest
 
 from custom_components.better_thermostat.climate import BetterThermostat
 from custom_components.better_thermostat.core.containers import BtConfig
+from custom_components.better_thermostat.core.decide import KernelState
 from custom_components.better_thermostat.trv import Trv
 from custom_components.better_thermostat.utils.helpers import (
     bound_to_celsius,
@@ -329,3 +331,30 @@ def test_one_member_left_under_control_decides_alone():
     self_ = _fake_self(members, states)
     self_.released_trvs = {"climate.a"}
     assert group_all_members_off(self_) is True
+
+
+@pytest.mark.parametrize(
+    ("room_mode", "commanded", "all_off"),
+    [
+        ("heat", "off", False),  # rested by the heating channel
+        ("heat", "heat", True),  # switched off at the device
+        ("off", "off", True),  # the room itself is off
+    ],
+)
+def test_an_air_conditioner_off_on_command_does_not_vote_the_room_off(
+    room_mode, commanded, all_off
+):
+    """Only an OFF Better Thermostat did not command speaks for the room."""
+    members = {"climate.radiator": _member(), "climate.ac": _member()}
+    states = {
+        "climate.radiator": _state("climate.radiator", "off"),
+        "climate.ac": _state("climate.ac", "off"),
+    }
+    self_ = _fake_self(members, states)
+    self_.config = replace(self_.config, cooler_entity_id="climate.ac")
+    self_._kernel_state = KernelState()
+    self_.control_hold_changed = asyncio.Event()
+    self_.bt_hvac_mode = room_mode
+    self_.real_trvs["climate.ac"].last_hvac_mode = commanded
+
+    assert group_all_members_off(self_) is all_off
