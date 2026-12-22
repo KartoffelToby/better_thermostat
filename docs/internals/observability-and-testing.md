@@ -1,6 +1,6 @@
 ---
 title: Observability and testing
-description: The flight recorder, the diagnostics download, the annunciation attributes, and the test strategy.
+description: The flight recorder, the write log, the diagnostics download, the annunciation attributes, and the test strategy.
 sidebar:
   order: 7
 ---
@@ -36,6 +36,42 @@ machine. A
 completeness test forces every new field of the recorded types through
 the export/reconstruct round-trip, so the replay side cannot silently
 drift from the dataclasses.
+
+## The write log
+
+The flight recorder says what was decided; the write log says what went
+out. `core/write_log.py` keeps one log per TRV, with a separate list of
+entries for each write channel, and the diagnostics download exports it as
+`write_log`. An entry is one of:
+
+- `sent`, `failed` or `cancelled` — a write with its value, its attempts and,
+  for a failure, the type of the error. The message of the error is left out
+  because it can name hosts and accounts. `confirmed_at` is when the TRV
+  first reported the value after the write; only the setpoint and the mode
+  are held against reports.
+- `reported` — the TRV moved to another setpoint or mode than the one last
+  written, or came back to it afterwards. This is where a late wake-up
+  setpoint or a turn at the TRV shows up between two writes.
+- `pending` — the write was still under way.
+
+Equal entries in a row share one with a `count`. A channel keeps its last 100
+entries. A loop that alternates between two values would push out its own
+cause, so from 30 write entries within an hour the entries around the start
+of that hour are kept apart as `burst_start`. `days` counts writes, attempts
+and failures per local day and channel, for the seven latest days with a
+write. An attempt is one call of the adapter or quirk, which can send more
+than one radio message.
+
+The log holds the writes of the delegate, the setpoint, mode and
+external-temperature writes of the model quirks, and nothing else: child
+lock, initial tweaks, preset and sensor selectors and the cooler are not in
+it. A quirk that handles its own failed write and answers that it wrote
+nothing leaves no entry.
+
+`utils/write_log.py` stores the logs in a store of their own, at most five
+minutes after a change and when the entry unloads or Home Assistant stops.
+Nothing of the log becomes an entity state or an attribute, so the recorder
+database does not grow with it.
 
 ## Test strategy
 

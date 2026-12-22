@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable, Mapping
 import contextlib
 from dataclasses import dataclass
@@ -23,6 +24,7 @@ from custom_components.better_thermostat.utils.helpers import (
     sibling_disabled_at_write,
 )
 
+from ..core.write_log import WriteEvent
 from ..model_fixes.model_quirks import (
     highest_applied_calibration_offset,
     local_calibration_inverted,
@@ -40,6 +42,7 @@ from ..utils.retry import (
     command_cancellation_as_disconnect,
     device_call_deadline,
 )
+from ..utils.write_log import log_quirk_write
 from . import ramses_cc
 from .types import TrvAdapter
 
@@ -446,7 +449,13 @@ async def write_hvac_mode(self: AdapterHost, entity_id: str, hvac_mode: str) -> 
     """
     if device_released(self, entity_id):
         return False
-    if await override_set_hvac_mode(self, entity_id, hvac_mode) is not False:
+    quirk_wrote = await log_quirk_write(
+        self.real_trvs[entity_id].write_log,
+        "hvac_mode",
+        hvac_mode,
+        override_set_hvac_mode(self, entity_id, hvac_mode),
+    )
+    if quirk_wrote is not False:
         return True
     return await set_hvac_mode(self, entity_id, hvac_mode)
 
@@ -478,7 +487,18 @@ class WriteOutage:
     reported_at: float
 
 
-async def _write_on_channel[H: AdapterHost, T, R](
+def _went_out(channel: WritePath, answer: object) -> bool:
+    """Whether a write that returned put its value on the wire.
+
+    The offset write and a quirk's valve write answer that; any other write
+    went out once it returns.
+    """
+    if channel in ("offset", "valve override"):
+        return bool(answer)
+    return True
+
+
+async def _write_on_channel[H: AdapterHost, T: (str, int, float), R](
     self: H,
     entity_id: str,
     channel: WritePath,
@@ -510,6 +530,9 @@ async def _write_on_channel[H: AdapterHost, T, R](
     the rest of the retry chain: the device did not answer, and the room has
     already waited the full deadline for it.
 
+    A write that made at least one attempt goes into the TRV's write log with
+    its outcome.
+
     Parameters
     ----------
     self : BetterThermostat
@@ -539,6 +562,8 @@ async def _write_on_channel[H: AdapterHost, T, R](
         The write's own exception, once the attempts it gets are spent
     """
     outages = self.real_trvs[entity_id].unreachable_write_channels
+    write_log = self.real_trvs[entity_id].write_log
+    logged = write_log.begin(channel, value, dt_util.now())
     device_name = self.device_name
     outage = outages.get(channel)
 
@@ -553,6 +578,7 @@ async def _write_on_channel[H: AdapterHost, T, R](
                 target,
             )
             raise WriteWithheldError(what)
+        logged.attempts += 1
         async with device_call_deadline():
             with command_cancellation_as_disconnect():
                 return await write(host, target, payload)
@@ -566,9 +592,19 @@ async def _write_on_channel[H: AdapterHost, T, R](
     )
     try:
         answer = await attempt(self, entity_id, value)
-    except WriteWithheldError:
+    except WriteWithheldError as err:
+        if logged.attempts:
+            write_log.finish(
+                channel, logged, WriteEvent.FAILED, error=type(err).__name__
+            )
+        else:
+            write_log.discard(channel, logged)
         raise
-    except Exception:
+    except asyncio.CancelledError:
+        write_log.finish(channel, logged, WriteEvent.CANCELLED)
+        raise
+    except Exception as err:
+        write_log.finish(channel, logged, WriteEvent.FAILED, error=type(err).__name__)
         now = time.monotonic()
         if outage is None:
             outages[channel] = WriteOutage(since=dt_util.utcnow(), reported_at=now)
@@ -598,6 +634,10 @@ async def _write_on_channel[H: AdapterHost, T, R](
                 exc_info=True,
             )
         raise
+    if _went_out(channel, answer):
+        write_log.finish(channel, logged, WriteEvent.SENT)
+    else:
+        write_log.discard(channel, logged)
     if outage is not None:
         del outages[channel]
         _LOGGER.info(

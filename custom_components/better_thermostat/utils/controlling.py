@@ -173,6 +173,7 @@ from custom_components.better_thermostat.utils.watcher import (
     report_invalid_valve_calibration,
     report_unapplied_setpoint,
 )
+from custom_components.better_thermostat.utils.write_log import log_quirk_write
 
 if TYPE_CHECKING:
     from custom_components.better_thermostat.climate import BetterThermostat
@@ -3931,8 +3932,11 @@ async def control_trv(
                         trv.commanded_setpoint = _temperature
                         trv.remember_setpoint_written(_temperature)
                         try:
-                            _tvr_has_quirk = await override_set_temperature(
-                                self, entity_id, _temperature
+                            _tvr_has_quirk = await log_quirk_write(
+                                trv.write_log,
+                                "temperature",
+                                _temperature,
+                                override_set_temperature(self, entity_id, _temperature),
                             )
                             if _tvr_has_quirk is False:
                                 await set_temperature(self, entity_id, _temperature)

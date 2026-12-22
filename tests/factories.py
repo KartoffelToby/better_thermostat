@@ -55,6 +55,7 @@ from custom_components.better_thermostat.utils.thermal_learning import (
     LossCycle,
     LossStats,
 )
+from custom_components.better_thermostat.utils.write_log import RoomWriteLogs
 from tests import stub_adapter
 
 DEFAULT_TRV_ID = "climate.trv"
@@ -306,6 +307,7 @@ STAND_IN_DEFAULTS: dict[str, Callable[[], object]] = {
     "clock": FakeClock,
     "command_contexts": CommandContexts,
     "target_changes": ChangeLog,
+    "write_logs": RoomWriteLogs,
     "task_manager": TaskManager,
     "bt_target_temperature_step": lambda: None,
     "availability_guard_entity_id": lambda: None,

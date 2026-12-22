@@ -126,6 +126,7 @@ from .events.temperature import (
 from .events.trv import (
     end_withdrawn_mode_on_cool_report,
     hand_over_trv,
+    note_trv_report,
     trigger_trv_change,
 )
 from .events.window import trigger_window_change, window_queue
@@ -330,6 +331,7 @@ from .utils.watcher import (
     unavailable_trvs_reportable,
 )
 from .utils.weather import DampedSource, check_ambient_air_temperature, check_weather
+from .utils.write_log import RoomWriteLogs, log_quirk_write
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -1709,6 +1711,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         self.context: Context | None = None
         self.command_contexts = CommandContexts()
         self.target_changes = ChangeLog()
+        self.write_logs = RoomWriteLogs()
         self.attr_hvac_action: HVACAction | None = None
         self.old_attr_hvac_action: HVACAction | None = None
         self._hysteresis = ToleranceHysteresis()
@@ -2004,6 +2007,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 # switch, must not rewrite the settings the entry was set up
                 # with.
                 advanced=_advanced.copy(),
+                write_log=self.write_logs.log_of(trv["trv"]),
             )
             # The child lock the startup sends the TRV is the one its switch
             # restores to, so the device is not set to the option first.
@@ -2093,6 +2097,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 state_mgr.forget_thermostats_except([*self.entity_ids, *moved_to])
                 self.state_loaded = True
         self._hydrate_thermal_from_state()
+        await self.write_logs.load(self.hass, self._config_entry_id)
 
         @callback
         def _async_startup(*_: object) -> None:
@@ -2302,12 +2307,19 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                         quirks: object = (
                             _mq_trv.model_quirks if _mq_trv is not None else None
                         )
-                        if isinstance(quirks, ExternalTemperatureQuirk):
+                        if _mq_trv is not None and isinstance(
+                            quirks, ExternalTemperatureQuirk
+                        ):
                             async with asyncio.timeout(
                                 EXTERNAL_TEMPERATURE_WRITE_TIMEOUT_S
                             ):
-                                ok = await quirks.maybe_set_external_temperature(
-                                    self, entity_id, cur
+                                ok = await log_quirk_write(
+                                    _mq_trv.write_log,
+                                    "external_temperature",
+                                    cur,
+                                    quirks.maybe_set_external_temperature(
+                                        self, entity_id, cur
+                                    ),
                                 )
                             _LOGGER.debug(
                                 "better_thermostat %s: external_temperature keepalive sent to %s (ok=%s, value=%s)",
@@ -2374,6 +2386,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         self.async_write_ha_state()
 
     async def _trigger_trv_change(self, event: Event[EventStateChangedData]) -> None:
+        note_trv_report(self, event)
         # The TRV can be released or taken back while the report waits here,
         # so the report carries the handover count it arrived under. A mode
         # command can be withdrawn in that time as well, so a COOL report
@@ -6687,6 +6700,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         # has no timeout of its own: Home Assistant cancels the background
         # task when it starts to stop, which ends the wait.
         await self.wait_for_final_save()
+        await self.write_logs.close()
         await super().async_will_remove_from_hass()
 
     @property
