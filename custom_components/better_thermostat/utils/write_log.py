@@ -7,6 +7,7 @@ needs. A store that cannot be read therefore starts the logs empty.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable
 import logging
 from typing import Final
@@ -42,6 +43,7 @@ class RoomWriteLogs:
         self._store: Store[dict[str, Json]] | None = None
         self._unsaved = False
         self._save_scheduled = False
+        self._handed_over = False
         self._closed = False
 
     def log_of(self, entity_id: str) -> TrvWriteLog:
@@ -56,7 +58,13 @@ class RoomWriteLogs:
         store = _store(hass, entry_id)
         try:
             stored: Json = await store.async_load()
-        except (HomeAssistantError, NotImplementedError, OSError) as err:
+        except (
+            HomeAssistantError,
+            KeyError,
+            NotImplementedError,
+            OSError,
+            TypeError,
+        ) as err:
             _LOGGER.warning(
                 "better_thermostat [%s]: the write log could not be read and "
                 "starts empty: %s",
@@ -98,12 +106,18 @@ class RoomWriteLogs:
     def _data_to_save(self) -> dict[str, Json]:
         self._save_scheduled = False
         self._unsaved = False
+        self._handed_over = True
         return self.export()
 
     async def close(self) -> None:
-        """Save what is left and write nothing afterwards."""
+        """Save what is left and write nothing afterwards.
+
+        A delayed save can still be on its way to the disk. The store orders
+        its saves, so one more waits for it, and a removal or a new start
+        that follows finds the file as it stays.
+        """
         self._closed = True
-        if self._store is not None and self._unsaved:
+        if self._store is not None and (self._unsaved or self._handed_over):
             await self._store.async_save(self._data_to_save())
 
     @staticmethod
@@ -113,12 +127,35 @@ class RoomWriteLogs:
 
 
 async def log_quirk_write(
-    log: TrvWriteLog, channel: LoggedChannel, value: LoggedValue, write: Awaitable[bool]
+    log: TrvWriteLog,
+    channel: LoggedChannel,
+    value: LoggedValue,
+    write: Awaitable[bool],
+    *,
+    deadline_seconds: float | None = None,
+    declined_is_failure: bool = False,
 ) -> bool:
     """Await a model quirk's own write and log it under ``channel``.
 
     A quirk that answers ``False`` wrote nothing, or leaves the write to the
     adapter, which logs it itself; neither gets an entry.
+
+    Parameters
+    ----------
+    log : TrvWriteLog
+        The write log of the TRV.
+    channel : LoggedChannel
+        The channel the write belongs to.
+    value : LoggedValue
+        The value the quirk was asked to write.
+    write : Awaitable[bool]
+        The quirk's write.
+    deadline_seconds : float | None
+        Seconds after which the write is cancelled and raises
+        ``TimeoutError``; None leaves it unbounded.
+    declined_is_failure : bool
+        Whether ``False`` means the device did not take the value, for a
+        write no adapter takes over.
 
     Returns
     -------
@@ -128,14 +165,17 @@ async def log_quirk_write(
     entry = log.begin(channel, value, dt_util.now())
     entry.attempts = 1
     try:
-        wrote = await write
+        async with asyncio.timeout(deadline_seconds):
+            wrote = await write
     except Exception as err:
         log.finish(channel, entry, WriteEvent.FAILED, error=type(err).__name__)
         raise
     except BaseException:
         log.finish(channel, entry, WriteEvent.CANCELLED)
         raise
-    if wrote is False:
+    if wrote is False and declined_is_failure:
+        log.finish(channel, entry, WriteEvent.FAILED)
+    elif wrote is False:
         log.discard(channel, entry)
     else:
         log.finish(channel, entry, WriteEvent.SENT)

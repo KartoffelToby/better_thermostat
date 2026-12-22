@@ -236,15 +236,15 @@ async def _commit_temperature_update(
                     entity_id,
                 )
             else:
-                async with asyncio.timeout(EXTERNAL_TEMPERATURE_WRITE_TIMEOUT_S):
-                    await log_quirk_write(
-                        _trv.write_log,
-                        "external_temperature",
-                        room_temperature,
-                        quirks.maybe_set_external_temperature(
-                            self, entity_id, room_temperature
-                        ),
-                    )
+                await log_quirk_write(
+                    _trv.write_log,
+                    "external_temperature",
+                    room_temperature,
+                    quirks.maybe_set_external_temperature(
+                        self, entity_id, room_temperature
+                    ),
+                    deadline_seconds=EXTERNAL_TEMPERATURE_WRITE_TIMEOUT_S,
+                )
         except (
             HomeAssistantError,
             OSError,

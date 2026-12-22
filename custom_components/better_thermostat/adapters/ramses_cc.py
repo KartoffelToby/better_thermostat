@@ -231,6 +231,7 @@ async def set_hvac_mode(self: AdapterHost, entity_id: str, hvac_mode: str) -> No
 
     # Temperature is applied by set_temperature().
     if hvac_mode == "heat":
+        self.real_trvs[entity_id].write_log.nothing_sent("hvac_mode")
         return
 
     await set_zone_override(self, entity_id, hvac_mode, None)

@@ -96,6 +96,29 @@ class TestWrites:
         log.discard("temperature", log.begin("temperature", 21.0, NOW))
         assert log.export() == {}
 
+    def test_a_write_that_sent_nothing_leaves_no_trace(self):
+        log = TrvWriteLog()
+        entry = log.begin("hvac_mode", "heat", NOW)
+        log.nothing_sent("hvac_mode")
+        log.finish("hvac_mode", entry, WriteEvent.SENT)
+        assert log.export() == {}
+
+    def test_a_write_is_logged_with_the_value_commanded(self):
+        log = TrvWriteLog()
+        entry = log.begin("offset", 0.73, NOW)
+        log.went_out_as("offset", 1.0)
+        log.finish("offset", entry, WriteEvent.SENT)
+        assert _values(log, "offset") == [1.0]
+
+    def test_only_a_write_under_way_is_corrected(self):
+        log = TrvWriteLog()
+        log.went_out_as("offset", 1.0)
+        log.nothing_sent("offset")
+        _write(log, 0.5, channel="offset")
+        log.went_out_as("offset", 1.0)
+        log.nothing_sent("offset")
+        assert _values(log, "offset") == [0.5]
+
     def test_a_busy_channel_leaves_the_others_their_entries(self):
         log = TrvWriteLog()
         _write(log, 21.0)
@@ -169,6 +192,29 @@ class TestReports:
             ("reported", 26.0),
             ("reported", 21.0),
         ]
+        assert log.last_written("temperature") == 21.0
+
+    def test_a_write_answered_late_is_confirmed_by_the_first_match(self):
+        """The echo of the write before arrives in between."""
+        log = TrvWriteLog()
+        _write(log, 22.0)
+        _report(log, 21.0, NOW + timedelta(seconds=1))
+        first = NOW + timedelta(seconds=3)
+        _report(log, 22.0, first, matches=True)
+        _report(log, 22.0, NOW + timedelta(minutes=20), matches=True, moved=False)
+        entries = _channel(log)["entries"]
+        assert entries[0]["confirmed_at"] == first.isoformat()
+        assert [entry["event"] for entry in entries] == ["sent", "reported", "reported"]
+
+    def test_reports_never_push_out_the_write_they_are_compared_with(self):
+        log = TrvWriteLog()
+        _write(log, 21.0)
+        for index in range(2 * ENTRIES_PER_CHANNEL):
+            _report(log, 5.0 + index % 7)
+        assert len(_values(log)) == ENTRIES_PER_CHANNEL
+        restored = TrvWriteLog()
+        restored.restore(log.export())
+        assert restored.last_written("temperature") == 21.0
         assert log.last_written("temperature") == 21.0
 
     def test_a_report_that_moved_nothing_is_not_logged(self):

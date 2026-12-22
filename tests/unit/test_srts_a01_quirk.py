@@ -229,6 +229,10 @@ class TestMaybeSetExternalTemperature:
         await _settle()
 
         assert _payloads(mock_self) == [_to_external(), _write(21.4), _write(21.4)]
+        # The caller logs its own write; this one has no caller.
+        assert mock_self.real_trvs[TRV].write_log.last_written(
+            "external_temperature"
+        ) == pytest.approx(21.42)
 
     async def test_a_selector_already_on_external_is_left_alone(self, monkeypatch):
         """Only the input is written while the device already reads it."""

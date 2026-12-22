@@ -9,7 +9,13 @@ from homeassistant.const import EVENT_STATE_CHANGED, UnitOfTemperature
 from homeassistant.core import Event, EventStateChangedData, State
 import pytest
 
-from custom_components.better_thermostat.adapters import delegate
+from custom_components.better_thermostat.adapters import (
+    deconz,
+    delegate,
+    ramses_cc,
+    shelly,
+    tado,
+)
 from custom_components.better_thermostat.events.trv import note_trv_report
 from custom_components.better_thermostat.utils.retry import WriteWithheldError
 from tests.factories import make_bt
@@ -86,6 +92,41 @@ class TestTheDelegate:
             await _put(bt, fail_and_release)
         (entry,) = _entries(bt)
         assert (entry["event"], entry["attempts"]) == ("failed", 1)
+        assert entry["error"] == "OSError"
+
+    async def test_a_write_the_adapter_withholds_is_not_logged(self, bt):
+        with pytest.raises(WriteWithheldError):
+            await _put(bt, AsyncMock(side_effect=WriteWithheldError("not ready")))
+        assert bt.real_trvs[TRV].write_log.export() == {}
+
+    async def test_a_mode_ramses_leaves_to_the_setpoint_is_not_logged(self, bt):
+        await _put(bt, ramses_cc.set_hvac_mode, "hvac_mode", "heat")
+        assert _entries(bt, "hvac_mode") == []
+
+    @pytest.mark.parametrize(
+        ("write", "channel", "value"),
+        [
+            (shelly.set_hvac_mode, "hvac_mode", "heat"),
+            (shelly.set_temperature, "temperature", 21.0),
+        ],
+    )
+    async def test_a_thermostat_command_a_valve_driven_shelly_skips_is_not_logged(
+        self, bt, write, channel, value
+    ):
+        with patch.object(type(bt.real_trvs[TRV]), "uses_valve_only_control", new=True):
+            await _put(bt, write, channel, value)
+        assert _entries(bt, channel) == []
+
+    @pytest.mark.parametrize(
+        ("module", "asked", "commanded"),
+        [(tado, 25.0, tado.OFFSET_MAX), (deconz, 1.234, 1.23)],
+    )
+    async def test_an_offset_is_logged_as_the_service_call_carries_it(
+        self, bt, module, asked, commanded
+    ):
+        bt.hass.services.async_call = AsyncMock()
+        await _put(bt, module.set_calibration_offset, "offset", asked)
+        assert _entries(bt, "offset")[0]["value"] == commanded
 
     @pytest.mark.parametrize("channel", ["offset", "valve override"])
     async def test_a_write_the_device_has_no_channel_for_is_not_logged(

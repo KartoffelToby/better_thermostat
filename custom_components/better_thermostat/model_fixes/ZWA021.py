@@ -232,13 +232,15 @@ async def override_set_hvac_mode(
     # reading says it still holds, and writing it again would only cost the
     # battery device a radio message per control cycle. A device that left
     # the mode reports a standard one and is written again.
-    extra = self.real_trvs[entity_id].extra
+    trv = self.real_trvs[entity_id]
+    extra = trv.extra
     state = self.hass.states.get(entity_id)
     if (
         extra.get(_VALVE_MODE_ENGAGED)
         and state is not None
         and state.state == STATE_UNKNOWN
     ):
+        trv.write_log.nothing_sent("hvac_mode")
         return True
     extra.pop(_VALVE_MODE_ENGAGED, None)
 

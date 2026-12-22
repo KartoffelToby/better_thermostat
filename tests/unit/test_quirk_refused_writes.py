@@ -38,6 +38,7 @@ from custom_components.better_thermostat.utils.const import (
     GENERIC_MODEL,
     CalibrationOutput,
 )
+from custom_components.better_thermostat.utils.write_log import log_quirk_write
 from tests.factories import (
     RELEASE_SCOPES,
     ThermostatStandIn,
@@ -205,6 +206,26 @@ class TestTheTuyaValveDeclinesARefusedCommand:
         host.hass.services.async_call = AsyncMock(side_effect=_refuse_the_preset)
 
         assert await TV02.override_set_hvac_mode(host, ENTITY_ID, "heat") is True
+
+    @pytest.mark.asyncio
+    async def test_a_setpoint_withheld_after_the_preset_is_not_in_the_write_log(self):
+        """The TRV was released while the preset write was under way."""
+        host = _host(model="TV02-Zigbee")
+
+        async def _release(*_args, **_kwargs):
+            host.released_trvs = {ENTITY_ID}
+
+        host.hass.services.async_call = AsyncMock(side_effect=_release)
+        log = host.real_trvs[ENTITY_ID].write_log
+
+        assert await log_quirk_write(
+            log,
+            "temperature",
+            21.0,
+            TV02.override_set_temperature(host, ENTITY_ID, 21.0),
+        )
+        assert _services_called(host) == ["set_preset_mode"]
+        assert log.export() == {}
 
 
 class TestTheZWaveValveDeclinesARefusedCommand:

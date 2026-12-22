@@ -62,6 +62,11 @@ and failures per local day and channel, for the seven latest days with a
 write. An attempt is one call of the adapter or quirk, which can send more
 than one radio message.
 
+The value is the one commanded: an adapter that clamps an offset or snaps it
+to an option the TRV offers logs the result, and a quirk that opens the valve
+a little further before closing it logs both positions. A write an adapter or
+quirk answers without sending a command is not in the log.
+
 The log holds the writes of the delegate, the setpoint, mode and
 external-temperature writes of the model quirks, and nothing else: child
 lock, initial tweaks, preset and sensor selectors and the cooler are not in

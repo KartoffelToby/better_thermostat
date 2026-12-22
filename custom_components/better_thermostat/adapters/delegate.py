@@ -490,8 +490,9 @@ class WriteOutage:
 def _went_out(channel: WritePath, answer: object) -> bool:
     """Whether a write that returned put its value on the wire.
 
-    The offset write and a quirk's valve write answer that; any other write
-    went out once it returns.
+    The offset write and a quirk's valve write answer that. Any other write
+    went out once it returns, unless the adapter told the write log that it
+    sent nothing.
     """
     if channel in ("offset", "valve override"):
         return bool(answer)
@@ -557,7 +558,8 @@ async def _write_on_channel[H: AdapterHost, T: (str, int, float), R](
     Raises
     ------
     WriteWithheldError
-        When the device is released before an attempt
+        When the device is released before an attempt, or the adapter
+        withholds the write
     Exception
         The write's own exception, once the attempts it gets are spent
     """
@@ -579,9 +581,18 @@ async def _write_on_channel[H: AdapterHost, T: (str, int, float), R](
             )
             raise WriteWithheldError(what)
         logged.attempts += 1
-        async with device_call_deadline():
-            with command_cancellation_as_disconnect():
-                return await write(host, target, payload)
+        try:
+            async with device_call_deadline():
+                with command_cancellation_as_disconnect():
+                    return await write(host, target, payload)
+        except WriteWithheldError:
+            # The adapter raises it before its service call, so nothing was
+            # attempted.
+            logged.attempts -= 1
+            raise
+        except Exception as err:
+            logged.error = type(err).__name__
+            raise
 
     attempt = (
         write_to_device
@@ -592,11 +603,9 @@ async def _write_on_channel[H: AdapterHost, T: (str, int, float), R](
     )
     try:
         answer = await attempt(self, entity_id, value)
-    except WriteWithheldError as err:
+    except WriteWithheldError:
         if logged.attempts:
-            write_log.finish(
-                channel, logged, WriteEvent.FAILED, error=type(err).__name__
-            )
+            write_log.finish(channel, logged, WriteEvent.FAILED, error=logged.error)
         else:
             write_log.discard(channel, logged)
         raise

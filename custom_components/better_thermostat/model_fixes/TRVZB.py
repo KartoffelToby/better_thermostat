@@ -37,6 +37,7 @@ from custom_components.better_thermostat.utils.helpers import (
     state_is_live,
 )
 from custom_components.better_thermostat.utils.stored_values import finite_or_none
+from custom_components.better_thermostat.utils.write_log import log_quirk_write
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -559,10 +560,15 @@ async def override_set_valve(self: ModelFixHost, entity_id: str, percent: int) -
             async def _delayed_set() -> None:
                 try:
                     await wait_for_ha_timer(self.hass, float(_TRVZB_CLOSE_BUMP_DELAY_S))
-                    if _still_current() is None:
+                    due = _still_current()
+                    if due is None or device_released(self, entity_id):
                         return
-                    if await maybe_set_sonoff_valve_percent(
-                        self, entity_id, target_percent
+                    if await log_quirk_write(
+                        due.write_log,
+                        "valve override",
+                        target_percent,
+                        maybe_set_sonoff_valve_percent(self, entity_id, target_percent),
+                        declined_is_failure=True,
                     ):
                         return
                     reason = "the device did not take it"
@@ -601,6 +607,8 @@ async def override_set_valve(self: ModelFixHost, entity_id: str, percent: int) -
                 )
                 return ok
             trv_state.extra["_trvzb_valve_bump_task"] = bump_task
+            # The deferred write logs the target once it goes out.
+            trv_state.write_log.went_out_as("valve override", bump_percent)
             return True
 
         # Opening, unchanged, a close to a larger opening or from near the

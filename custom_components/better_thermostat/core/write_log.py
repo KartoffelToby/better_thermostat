@@ -94,6 +94,9 @@ class LogEntry:
         left out, since it can name hosts and accounts.
     confirmed_at : datetime | None
         When the TRV first reported the value after the write.
+    sent_nothing : bool
+        Whether the writer said that no command went out, see
+        :meth:`TrvWriteLog.nothing_sent`.
     """
 
     value: LoggedValue
@@ -104,6 +107,7 @@ class LogEntry:
     attempts: int = 0
     error: str | None = None
     confirmed_at: datetime | None = None
+    sent_nothing: bool = False
 
     def same_as(self, other: LogEntry) -> bool:
         """Return whether both entries say the same apart from their time."""
@@ -180,8 +184,15 @@ class _Channel:
         self.entries.pop()
 
     def trim(self) -> None:
-        """Drop the oldest entries and days beyond what the log keeps."""
+        """Drop the oldest entries and days beyond what the log keeps.
+
+        The latest write stays however many reports followed it, since
+        every report is compared with it.
+        """
+        write = self.last_write()
         del self.entries[:-ENTRIES_PER_CHANNEL]
+        if write is not None and all(entry is not write for entry in self.entries):
+            self.entries[0] = write
         for day in sorted(self.days)[:-DAYS_KEPT]:
             del self.days[day]
 
@@ -262,8 +273,12 @@ class TrvWriteLog:
     ) -> None:
         """Log how a write begun with :meth:`begin` ended, and count it.
 
-        The writer has counted its attempts on ``entry`` by then.
+        The writer has counted its attempts on ``entry`` by then. A write
+        that returned after :meth:`nothing_sent` is discarded.
         """
+        if entry.sent_nothing and event is WriteEvent.SENT:
+            self.discard(channel, entry)
+            return
         entry.event = event
         entry.error = error
         log = self._channels[channel]
@@ -281,6 +296,33 @@ class TrvWriteLog:
         """Take back a write begun with :meth:`begin` that never went out."""
         entries = self._channels[channel].entries
         entries[:] = [kept for kept in entries if kept is not entry]
+
+    def _under_way(self, channel: LoggedChannel) -> LogEntry | None:
+        log = self._channels.get(channel)
+        write = None if log is None else log.last_write()
+        if write is None or write.event is not WriteEvent.PENDING:
+            return None
+        return write
+
+    def nothing_sent(self, channel: LoggedChannel) -> None:
+        """Say that the write under way returns without sending a command.
+
+        For an adapter or a quirk that answers a write as handled because
+        the TRV needs no command for it.
+        """
+        write = self._under_way(channel)
+        if write is not None:
+            write.sent_nothing = True
+
+    def went_out_as(self, channel: LoggedChannel, value: LoggedValue) -> None:
+        """Correct the value of the write under way to the one commanded.
+
+        For an adapter or a quirk that sends another value than it was
+        asked for, such as the nearest one the TRV offers.
+        """
+        write = self._under_way(channel)
+        if write is not None:
+            write.value = _storable(value)
 
     def last_written(self, channel: LoggedChannel) -> LoggedValue:
         """Return the value last written on ``channel``, or None without one."""
@@ -321,17 +363,16 @@ class TrvWriteLog:
         if log is None or write is None:
             return
         came_back = moved and log.entries[-1].event is WriteEvent.REPORTED
-        if matches and not came_back:
-            if write.confirmed_at is not None:
-                return
+        confirms = matches and write.confirmed_at is None
+        if confirms:
             write.confirmed_at = now
-        elif moved:
+        if came_back or (moved and not matches):
             log.entries.append(
                 LogEntry(_storable(value), WriteEvent.REPORTED, now, now)
             )
             log.share_with_previous()
             log.trim()
-        else:
+        elif not confirms:
             return
         self._changed()
 

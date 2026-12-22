@@ -2310,17 +2310,15 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                         if _mq_trv is not None and isinstance(
                             quirks, ExternalTemperatureQuirk
                         ):
-                            async with asyncio.timeout(
-                                EXTERNAL_TEMPERATURE_WRITE_TIMEOUT_S
-                            ):
-                                ok = await log_quirk_write(
-                                    _mq_trv.write_log,
-                                    "external_temperature",
-                                    cur,
-                                    quirks.maybe_set_external_temperature(
-                                        self, entity_id, cur
-                                    ),
-                                )
+                            ok = await log_quirk_write(
+                                _mq_trv.write_log,
+                                "external_temperature",
+                                cur,
+                                quirks.maybe_set_external_temperature(
+                                    self, entity_id, cur
+                                ),
+                                deadline_seconds=EXTERNAL_TEMPERATURE_WRITE_TIMEOUT_S,
+                            )
                             _LOGGER.debug(
                                 "better_thermostat %s: external_temperature keepalive sent to %s (ok=%s, value=%s)",
                                 self.device_name,

@@ -78,6 +78,34 @@ async def test_a_log_nothing_was_written_to_is_not_saved(hass, hass_storage):
     assert KEY not in hass_storage
 
 
+async def test_closing_waits_for_a_save_on_its_way_to_the_disk(hass, hass_storage):
+    """Nothing lands after the unload, so a removed file stays removed."""
+    logs = await _loaded(hass)
+    _write(logs, 21.0)
+    on_disk = asyncio.Event()
+    write_data = Store._async_write_data
+
+    async def _slow(store, data):
+        if "data_func" in data:
+            data["data"] = data.pop("data_func")()
+        await on_disk.wait()
+        await write_data(store, data)
+
+    with patch.object(Store, "_async_write_data", autospec=True, side_effect=_slow):
+        async_fire_time_changed(
+            hass, dt_util.utcnow() + timedelta(seconds=SAVE_DELAY_SECONDS + 1)
+        )
+        await asyncio.sleep(0.01)
+        closing = hass.async_create_task(logs.close())
+        await asyncio.sleep(0.01)
+        assert not closing.done()
+        on_disk.set()
+        await closing
+    await RoomWriteLogs.async_remove_store(hass, "entry")
+    await hass.async_block_till_done()
+    assert KEY not in hass_storage
+
+
 async def test_writes_before_the_load_are_saved_too(hass, hass_storage):
     logs = RoomWriteLogs()
     _write(logs, 21.0)
@@ -116,8 +144,11 @@ async def test_the_log_follows_a_renamed_trv(hass, hass_storage):
     assert _values(await _loaded(hass, "climate.renamed"), "climate.renamed") == [21.0]
 
 
-async def test_an_unreadable_store_starts_the_log_empty(hass, hass_storage):
-    with patch.object(Store, "async_load", side_effect=HomeAssistantError("newer")):
+@pytest.mark.parametrize(
+    "error", [HomeAssistantError("newer"), KeyError("data"), TypeError("a list")]
+)
+async def test_an_unreadable_store_starts_the_log_empty(hass, hass_storage, error):
+    with patch.object(Store, "async_load", side_effect=error):
         logs = await _loaded(hass)
     _write(logs, 21.0)
     assert _values(logs) == [21.0]
@@ -141,6 +172,11 @@ class TestQuirkWrites:
     async def _raise(error: BaseException) -> bool:
         raise error
 
+    @staticmethod
+    async def _never() -> bool:
+        await asyncio.Event().wait()
+        return True
+
     async def test_a_quirk_that_wrote_gets_an_entry(self):
         log = TrvWriteLog()
         assert await log_quirk_write(log, "offset", 1.0, self._answer(True)) is True
@@ -161,3 +197,13 @@ class TestQuirkWrites:
             await log_quirk_write(log, "offset", 1.0, self._raise(error))
         assert f"'event': '{event}'" in repr(log.export())
         assert "10.0.0.1" not in repr(log.export())
+
+    async def test_a_write_past_its_deadline_failed(self):
+        """A device that does not answer is told apart from a write BT dropped."""
+        log = TrvWriteLog()
+        with pytest.raises(TimeoutError):
+            await log_quirk_write(
+                log, "offset", 1.0, self._never(), deadline_seconds=0.0
+            )
+        assert "'event': 'failed'" in repr(log.export())
+        assert "'error': 'TimeoutError'" in repr(log.export())

@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import importlib
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, create_autospec
 
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
@@ -12,6 +13,7 @@ import pytest
 
 from custom_components.better_thermostat.trv import Trv
 from custom_components.better_thermostat.utils import controlling, retry
+from custom_components.better_thermostat.utils.write_log import log_quirk_write
 from tests.factories import (
     RELEASE_SCOPES,
     ThermostatStandIn,
@@ -127,6 +129,48 @@ class TestOverrideSetValve:
             assert task is not None and not task.done()
         finally:
             await _settle(task)
+
+    @pytest.mark.parametrize("taken", [True, False])
+    @pytest.mark.asyncio
+    async def test_the_write_log_holds_the_bump_and_the_target(
+        self, monkeypatch, taken
+    ):
+        """Two positions go out, the second without a caller to log it."""
+        monkeypatch.setattr(quirk, "_TRVZB_CLOSE_BUMP_DELAY_S", 0.0)
+        monkeypatch.setattr(
+            quirk,
+            "maybe_set_sonoff_valve_percent",
+            AsyncMock(
+                side_effect=lambda _self, _entity, percent: taken or percent == 50
+            ),
+        )
+        mock_self, trv_state = _make_valve_self(last_percent=40)
+
+        await log_quirk_write(
+            trv_state.write_log,
+            "valve override",
+            5,
+            quirk.override_set_valve(mock_self, ENTITY, 5),
+        )
+        await asyncio.wait([trv_state.extra["_trvzb_valve_bump_task"]])
+
+        exported: Any = trv_state.write_log.export()
+        entries = exported["valve override"]["entries"]
+        assert [(entry["event"], entry["value"]) for entry in entries] == [
+            ("sent", 50),
+            ("sent" if taken else "failed", 5),
+        ]
+
+    @pytest.mark.parametrize("scope", RELEASE_SCOPES)
+    @pytest.mark.asyncio
+    async def test_a_released_device_takes_no_position(self, scope):
+        """A fallback after a refused bump is not sent to the user's device."""
+        mock_self, _trv_state = _make_valve_self(last_percent=40)
+        release_device(mock_self, ENTITY, scope)
+
+        assert await quirk.maybe_set_sonoff_valve_percent(mock_self, ENTITY, 5) is False
+
+        mock_self.hass.services.async_call.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_a_close_superseding_a_due_bump_writes_the_target(self, writes):
