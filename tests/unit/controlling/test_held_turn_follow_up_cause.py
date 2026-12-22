@@ -84,3 +84,48 @@ async def test_a_later_turn_is_the_cause_of_the_follow_up(thermostat, reported_s
 
     assert thermostat.heat_target_temperature == 24.0
     request.assert_called_once_with(thermostat, origin=later_turn)
+
+
+@pytest.mark.asyncio
+async def test_a_turn_under_the_cycles_context_names_no_cause(
+    thermostat, reported_states
+):
+    """A turn reported under the cycle's own context is the device's doing."""
+    thermostat.command_contexts.note_origin(Context(user_id="a-user"))
+    cycle = thermostat.command_contexts.open()
+    thermostat.control_queue_task = MagicMock()
+    thermostat.ignore_states = True
+    await _held(thermostat, reported_states, _report(23.0, cycle))
+    thermostat.ignore_states = False
+
+    with patch(f"{_CTRL}.request_control_cycle") as request:
+        await read_reports_held_during_cycle(thermostat)
+
+    assert thermostat.heat_target_temperature == 23.0
+    request.assert_called_once_with(thermostat, origin=None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("own_context", [True, False], ids=["own", "foreign"])
+async def test_a_turn_the_lock_keeps_out_names_only_a_foreign_cause(
+    thermostat, reported_states, own_context
+):
+    """The cycle turning a locked TRV back names no cause of BT's own write."""
+    thermostat.command_contexts.note_origin(Context(user_id="a-user"))
+    cycle = thermostat.command_contexts.open()
+    reported_under = cycle if own_context else Context(parent_id="the-automation")
+    trv = thermostat.real_trvs[ENTITY_ID]
+    trv.advanced["child_lock"] = True
+    trv.commanded_setpoint = 19.0
+    thermostat.control_queue_task = MagicMock()
+    thermostat.ignore_states = True
+    await _held(thermostat, reported_states, _report(23.0, reported_under))
+    thermostat.ignore_states = False
+
+    with patch(f"{_CTRL}.request_control_cycle") as request:
+        await read_reports_held_during_cycle(thermostat)
+
+    assert thermostat.heat_target_temperature == 19.0
+    request.assert_called_once_with(
+        thermostat, origin=None if own_context else reported_under
+    )

@@ -706,6 +706,12 @@
       "pid_error": {
         "name": "PID hatası"
       },
+      "pid_i_term": {
+        "name": "PID integral terimi"
+      },
+      "pid_d_term": {
+        "name": "PID türev terimi"
+      },
       "target_change": {
         "name": "Son hedef değişikliği",
         "state": {

@@ -706,6 +706,12 @@
       "pid_error": {
         "name": "PID Error"
       },
+      "pid_i_term": {
+        "name": "PID I-Term"
+      },
+      "pid_d_term": {
+        "name": "PID D-Term"
+      },
       "target_change": {
         "name": "Last target change",
         "state": {

@@ -110,6 +110,26 @@ class TestCommandContexts:
         assert between in contexts
         assert contexts.open().parent_id == cause.id
 
+    def test_a_report_under_the_cycles_context_names_the_cause_it_answered(self):
+        contexts = CommandContexts()
+        cause = Context(user_id="a-user")
+        contexts.note_origin(cause)
+        cycle = contexts.open()
+
+        contexts.note_origin(cycle)
+
+        assert contexts.open().parent_id == cause.id
+
+    def test_a_report_under_an_earlier_cycles_context_names_no_cause(self):
+        contexts = CommandContexts()
+        contexts.note_origin(Context(user_id="a-user"))
+        earlier = contexts.open()
+        contexts.open_unrelated()
+
+        contexts.note_origin(earlier)
+
+        assert contexts.open().parent_id is None
+
     def test_a_foreign_context_is_not_one_of_bts(self):
         contexts = CommandContexts()
         contexts.open()

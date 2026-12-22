@@ -132,6 +132,7 @@ from .events.window import trigger_window_change, window_queue
 from .model_fixes.model_quirks import (
     highest_applied_calibration_offset,
     initial_tweak,
+    is_plausible_trv_temperature,
     load_model_quirks,
     local_calibration_inverted,
     lowest_applied_calibration_offset,
@@ -171,6 +172,7 @@ from .utils.const import (
     ATTR_STATE_RELEASED_TRVS,
     ATTR_STATE_ROOM_TEMPERATURE_FILTERED,
     ATTR_STATE_TARGET_OFFSET,
+    ATTR_STATE_TRV_ENTITY_IDS,
     ATTR_STATE_WINDOW_DETECTION,
     ATTR_STATE_WINDOW_OPEN,
     CONF_AVAILABILITY_GUARD,
@@ -251,7 +253,6 @@ from .utils.helpers import (
     get_device_model,
     get_heat_temperature_range,
     get_hvac_bt_mode,
-    is_reasonable_temperature,
     member_counts_as_off,
     mode_remap,
     normalize_hvac_mode,
@@ -746,7 +747,6 @@ def _look_again_once_offset_returns(
 
     unsubscribe = async_track_state_change_event(self.hass, watched, _on_change)
     trv.stop_offset_return_watch = stop
-    self.async_on_remove(stop)
 
 
 async def _refresh_trv_model(self: BetterThermostat, entity_id: str) -> None:
@@ -2671,7 +2671,9 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             candidate = attr_to_celsius(
                 self, trv_state, "current_temperature", None, "startup() TRV fallback"
             )
-            if candidate is None or not is_reasonable_temperature(candidate):
+            if candidate is None or not is_plausible_trv_temperature(
+                self, entity_id, candidate
+            ):
                 _LOGGER.debug(
                     "better_thermostat %s: TRV '%s' reports implausible "
                     "current_temperature %s; trying next TRV.",
@@ -3598,8 +3600,11 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             )
             # Marker / garbage readings (for example AVM's 126.5 / 127 °C)
             # must not seed the cache and feed the first control cycle.
-            if _trv_current_temperature is not None and not is_reasonable_temperature(
-                _trv_current_temperature
+            if (
+                _trv_current_temperature is not None
+                and not is_plausible_trv_temperature(
+                    self, entity_id, _trv_current_temperature
+                )
             ):
                 _LOGGER.warning(
                     "better_thermostat %s: TRV %s reports implausible "
@@ -4904,6 +4909,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             ATTR_STATE_DOOR_OPEN: self.door_open,
             ATTR_STATE_CALL_FOR_HEAT: self.call_for_heat,
             ATTR_STATE_DEVICES_RELEASED: self.devices_released,
+            ATTR_STATE_TRV_ENTITY_IDS: sorted(self.real_trvs),
             ATTR_STATE_RELEASED_TRVS: sorted(self.released_trvs),
             ATTR_STATE_PRESET_TEMPERATURE: self.preset_mgr.saved_temperature,
             ATTR_STATE_PRESET_COOL_TEMPERATURE: self._preset_cool_temperature,
@@ -6638,6 +6644,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         if self.plateau_timer_cancel is not None:
             self.plateau_timer_cancel()
             self.plateau_timer_cancel = None
+        # A TRV held back for its offset entity watches that entity on hass.
+        for trv in self.real_trvs.values():
+            if trv.stop_offset_return_watch is not None:
+                trv.stop_offset_return_watch()
         # The owned tasks are cancelled before anything is awaited, for the same
         # reason: several of them write to TRVs, and awaiting the workers below
         # hands the loop back long enough for a ready one to take its turn.

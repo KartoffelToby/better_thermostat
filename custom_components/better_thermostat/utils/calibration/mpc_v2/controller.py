@@ -477,13 +477,26 @@ class MpcV2Controller:
         """Return whether the next cycle follows a skipped one."""
         return self._paused
 
-    def mark_paused(self) -> None:
+    def mark_paused(self, t_s: float | None = None) -> None:
         """Note that the controller skipped a cycle (window open, heating off).
 
         The next cycle's interval then spans the pause, in which the room
         followed an input the controller did not command; the observer tracks
         the room across it but learns no disturbance from it.
+
+        The valve is closed while the controller is paused. The first skipped
+        cycle at ``t_s`` records that closed valve as the command in force
+        from then on, so the observer, which reads the input at the radiator
+        from the commands sent, sees the radiator cool down across the pause,
+        and the first plan after it starts from a closed valve. A valve that
+        refused to close is accounted for by :meth:`drop_refused_closure` when
+        the pause ends.
         """
+        if t_s is not None and not self._paused:
+            self._last_u = 0.0
+            if self._u_times and t_s > self._u_times[-1] and self._u_history[-1] != 0.0:
+                self._u_history.append(0.0)
+                self._u_times.append(t_s)
         self._paused = True
 
     def _report_band_for(
@@ -623,6 +636,21 @@ class MpcV2Controller:
             Applied valve fraction in ``[0, 1]``.
         """
         self._last_u = max(0.0, min(1.0, u))
+
+    def drop_refused_closure(self) -> None:
+        """Forget the closed valve a pause recorded, which the valve refused.
+
+        The command before the pause then stayed in force across it. Only an
+        entry later than the last cycle is a pause's; every other one is a
+        command of a cycle and stays.
+        """
+        if (
+            self._u_times
+            and self._last_t_s is not None
+            and self._u_times[-1] > self._last_t_s
+        ):
+            self._u_history.pop()
+            self._u_times.pop()
 
     def set_command_u(self, u: float) -> None:
         """Record this cycle's bounded command pending device confirmation.

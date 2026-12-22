@@ -706,6 +706,12 @@
       "pid_error": {
         "name": "PID 誤差"
       },
+      "pid_i_term": {
+        "name": "PID 積分項"
+      },
+      "pid_d_term": {
+        "name": "PID 微分項"
+      },
       "target_change": {
         "name": "最近一次目標變更",
         "state": {

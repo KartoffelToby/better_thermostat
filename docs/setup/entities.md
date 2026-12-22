@@ -13,6 +13,17 @@ The thermostat entity carries the name of the device. You set the target tempera
 
 You can change the thermostat's entity ID in the entity settings. Better Thermostat then reloads the device and carries on under the new ID with the same targets, preset and learned state.
 
+### Which TRVs it controls
+
+The thermostat's `trv_entity_ids` attribute lists the entity ids of its TRVs, so an automation or a template can use them without naming each one. TRVs you have released are listed too: `released_trvs` names the ones released one by one, and `devices_released` is `true` while all devices of the room are released. This template lists the TRVs of the living room whose `hvac_action` is `heating`. A TRV that does not publish `hvac_action` is left out, whether it heats or not:
+
+```jinja
+{{ expand(state_attr('climate.living_room', 'trv_entity_ids'))
+   | selectattr('attributes.hvac_action', 'defined')
+   | selectattr('attributes.hvac_action', 'eq', 'heating')
+   | map(attribute='entity_id') | list }}
+```
+
 ### Why the room is not heated
 
 The thermostat's `heating_blocked_by` attribute names what keeps Better Thermostat from heating the room. It comes from the same decision that sets the TRVs, so it changes when the TRVs are told to, and it holds one of these values:
@@ -244,5 +255,9 @@ On new installations these sensors start disabled. Enable the ones you want to w
 | --- | --- | --- |
 | PID Output | % | The sum of the three PID terms. Better Thermostat limits it to the range from 0 % to the TRV's Valve Max Opening before it becomes the valve opening, so the sensor can show values outside that range. |
 | PID Error | K | The target temperature minus the room temperature. Positive while the room is too cold. |
+| PID I-Term | % | The integral term's share of the PID Output. It builds up while the room stays below the target and shrinks while it stays above. It holds its value while learning is paused, and while the output is at its limit and the error would push it further. In steady state it carries the opening the room needs to hold its target. |
+| PID D-Term | % | The derivative term's share of the PID Output. Negative while the room warms up, positive while it cools down. |
+
+The proportional term has no sensor of its own: it is Kp times the PID Error.
 
 The gains in use are shown by the PID gain numbers above, which also set them.

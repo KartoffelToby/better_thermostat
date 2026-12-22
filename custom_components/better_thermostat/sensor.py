@@ -215,6 +215,8 @@ async def _setup_algorithm_sensors(
             [
                 BetterThermostatPidOutputSensor(bt_climate),
                 BetterThermostatPidErrorSensor(bt_climate),
+                BetterThermostatPidITermSensor(bt_climate),
+                BetterThermostatPidDTermSensor(bt_climate),
             ],
         )
         algorithm_sensors.extend(pid_sensors)
@@ -724,11 +726,37 @@ class _BtSensorBase(SensorEntity):
         raise NotImplementedError
 
 
+class _FollowsCycleEnd(_BtSensorBase):
+    """A sensor whose value a control cycle can change on its own.
+
+    A cycle need not change the thermostat's state, so the sensor follows
+    the end of every control cycle as well.
+    """
+
+    @override
+    async def async_added_to_hass(self) -> None:
+        """Follow the thermostat and the end of its control cycles."""
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass,
+                CYCLE_DONE_SIGNAL.format(self._bt_climate.unique_id),
+                self._on_cycle_done,
+            )
+        )
+        await super().async_added_to_hass()
+
+    @callback
+    def _on_cycle_done(self) -> None:
+        """Publish the value the cycle left behind."""
+        self._update_state()
+        self.async_write_ha_state()
+
+
 type MpcSensorKey = Literal["mpc_virtual_temp", "mpc_gain", "mpc_loss", "mpc_ka"]
 type MpcV2SensorKey = Literal[
     "T_room_hat", "coupling_rad_room", "D_hat_K_per_min", "tau_room_min"
 ]
-type PidSensorKey = Literal["u", "e_K"]
+type PidSensorKey = Literal["u", "e_K", "i", "d"]
 
 
 class _BtMpcSensorBase(_BtSensorBase):
@@ -985,7 +1013,7 @@ class _BtMpcV2SensorBase(_BtMpcSensorBase):
         return None
 
 
-class _BtPidSensorBase(_BtMpcSensorBase):
+class _BtPidSensorBase(_FollowsCycleEnd, _BtMpcSensorBase):
     """Base class for PID diagnostic sensors."""
 
     _pid_debug_key: PidSensorKey
@@ -1061,6 +1089,26 @@ class BetterThermostatPidErrorSensor(_BtPidSensorBase):
     _attr_native_unit_of_measurement = "K"
     _pid_debug_key = "e_K"
     _unique_id_suffix = "pid_error"
+
+
+class BetterThermostatPidITermSensor(_BtPidSensorBase):
+    """Representation of the integral term's share of the PID output."""
+
+    _attr_translation_key = "pid_i_term"
+    _attr_device_class = None
+    _attr_native_unit_of_measurement = "%"
+    _pid_debug_key = "i"
+    _unique_id_suffix = "pid_i_term"
+
+
+class BetterThermostatPidDTermSensor(_BtPidSensorBase):
+    """Representation of the derivative term's share of the PID output."""
+
+    _attr_translation_key = "pid_d_term"
+    _attr_device_class = None
+    _attr_native_unit_of_measurement = "%"
+    _pid_debug_key = "d"
+    _unique_id_suffix = "pid_d_term"
 
 
 _CHANGE_CAUSES: tuple[str, ...] = tuple(cause.value for cause in ChangeCause)
@@ -1218,7 +1266,7 @@ class BetterThermostatModeChangeSensor(_BtSensorBase, RestoreSensor):
 _TRV_STATUSES: tuple[str, ...] = tuple(status.value for status in TrvStatus)
 
 
-class BetterThermostatTrvStatusSensor(_BtSensorBase):
+class BetterThermostatTrvStatusSensor(_FollowsCycleEnd):
     """Whether the room's TRVs take what Better Thermostat writes.
 
     The state is the most severe state among the TRVs; the ``trvs``
@@ -1231,24 +1279,6 @@ class BetterThermostatTrvStatusSensor(_BtSensorBase):
     _attr_state_class = None
     _attr_options = list(_TRV_STATUSES)
     _unique_id_suffix = "trv_status"
-
-    @override
-    async def async_added_to_hass(self) -> None:
-        """Follow the thermostat and the end of its control cycles."""
-        self.async_on_remove(
-            async_dispatcher_connect(
-                self.hass,
-                CYCLE_DONE_SIGNAL.format(self._bt_climate.unique_id),
-                self._on_cycle_done,
-            )
-        )
-        await super().async_added_to_hass()
-
-    @callback
-    def _on_cycle_done(self) -> None:
-        """Publish the state the cycle left the TRVs in."""
-        self._update_state()
-        self.async_write_ha_state()
 
     @override
     def _update_state(self) -> None:

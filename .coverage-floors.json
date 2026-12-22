@@ -61,6 +61,7 @@
   "custom_components/better_thermostat/model_fixes/BTH-RM.py": 100.0,
   "custom_components/better_thermostat/model_fixes/BTH-RM230Z.py": 100.0,
   "custom_components/better_thermostat/model_fixes/COZB0001.py": 100.0,
+  "custom_components/better_thermostat/model_fixes/Eve_Thermo.py": 100.0,
   "custom_components/better_thermostat/model_fixes/Heater.py": 100.0,
   "custom_components/better_thermostat/model_fixes/KE100.py": 100.0,
   "custom_components/better_thermostat/model_fixes/ME167.py": 100.0,

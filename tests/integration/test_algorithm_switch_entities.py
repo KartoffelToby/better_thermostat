@@ -39,7 +39,7 @@ MPC = CalibrationMode.MPC_CALIBRATION.value
 DEFAULT = CalibrationMode.DEFAULT.value
 
 _ALGORITHM_SENSOR_SUFFIXES = {
-    PID: {"pid_output", "pid_error"},
+    PID: {"pid_output", "pid_error", "pid_i_term", "pid_d_term"},
     MPC: {"virtual_temp", "mpc_gain", "mpc_loss", "mpc_ka"},
     DEFAULT: set(),
 }

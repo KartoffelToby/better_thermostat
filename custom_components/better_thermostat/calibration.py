@@ -572,10 +572,6 @@ def _compute_mpc_v2_balance(
 
     mpc_room_temperature = effective_room_temperature(self)
 
-    if self.bt_hvac_mode == HVACMode.OFF:
-        trv_state.calibration_balance = None
-        return None, False
-
     state_mgr = self.state_mgr
 
     is_multi_trv = len(self.real_trvs) > 1
@@ -625,9 +621,19 @@ def _compute_mpc_v2_balance(
     # group takes the command of that one step. Outside a control cycle each
     # call is a step of its own.
     cycle = self.dispatched_control_cycle if is_multi_trv else None
+    # A room switched off pauses the controller as a window does: the TRVs are
+    # off and the valve is closed.
+    heating_allowed = self.call_for_heat and self.bt_hvac_mode != HVACMode.OFF
     try:
         mpc_v2_state = state_mgr.get_mpc_v2_live(mpc_key, v2_params)
-        if cycle is not None and mpc_v2_state.stepped_cycle is cycle:
+        # The room can stop heating between two TRVs of the cycle. The step's
+        # command then no longer holds, and the call pauses the controller.
+        if (
+            cycle is not None
+            and mpc_v2_state.stepped_cycle is cycle
+            and heating_allowed
+            and not self.contact_open
+        ):
             mpc_output = mpc_v2_state.cycle_output
         else:
             mpc_output, mpc_v2_state = compute_mpc_v2(
@@ -637,12 +643,15 @@ def _compute_mpc_v2_balance(
                     room_temperature=mpc_room_temperature,
                     trv_temperature=trv_state.current_temperature,
                     window_open=self.contact_open,
-                    heating_allowed=self.call_for_heat,
+                    heating_allowed=heating_allowed,
                     bt_name=self.device_name,
                     entity_id=entity_id,
                     outdoor_temperature=outdoor_temperature,
                     max_opening_percent=max_opening_percent,
                     applied_valve_percent=controller_applied_percent,
+                    closure_refused=bool(
+                        controller_applied_percent and trv_state.last_valve_percent
+                    ),
                     learning_paused=self.learning_held,
                     room_temperature_from_trvs=(
                         self.kernel_state.control_mode.mode

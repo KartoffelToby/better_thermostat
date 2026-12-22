@@ -202,6 +202,22 @@ class TestTheLog:
         assert bt.target_changes.latest.cause is ChangeCause.PRESET
         assert list(bt.target_changes.mode_history) == [mode]
 
+    def test_a_move_inside_a_range_names_no_user(self):
+        bt = _tracking_thermostat(heat=20.0)
+        report = Context(user_id="a-user")
+
+        with change_cause(bt, ChangeCause.RANGE, origin=report):
+            bt.hvac_mode = HVACMode.OFF
+            bt.heat_target_temperature = 19.0
+
+        mode = bt.target_changes.latest_mode
+        target = bt.target_changes.latest
+        assert mode is not None
+        assert target is not None
+        assert mode.actor is ChangeActor.BETTER_THERMOSTAT
+        assert (mode.user_id, target.user_id) == (None, None)
+        assert (mode.context_id, target.context_id) == (report.id, report.id)
+
     def test_a_move_of_the_target_alone_records_no_mode_change(self):
         bt = _tracking_thermostat(heat=20.0)
         bt.heat_target_temperature = 21.0

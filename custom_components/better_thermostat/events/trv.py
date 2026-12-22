@@ -29,6 +29,7 @@ from custom_components.better_thermostat.core.fsm.control_mode import ControlMod
 from custom_components.better_thermostat.core.target_change import ChangeCause
 from custom_components.better_thermostat.events.cooler import cooling_writes_as_held
 from custom_components.better_thermostat.model_fixes.model_quirks import (
+    is_plausible_trv_temperature,
     lowest_setpoint,
     trv_report_is_unreadable,
 )
@@ -59,7 +60,6 @@ from custom_components.better_thermostat.utils.helpers import (
     dual_role_entity_id,
     group_all_members_off,
     is_own_context,
-    is_reasonable_temperature,
     mode_remap,
     normalize_step,
     published_in_whole_fahrenheit,
@@ -739,7 +739,7 @@ def _read_internal_temperature_later(
         )
         if (
             _reading is None
-            or not is_reasonable_temperature(_reading)
+            or not is_plausible_trv_temperature(self, entity_id, _reading)
             or _reading == trv.current_temperature
         ):
             return
@@ -1068,12 +1068,12 @@ async def trigger_trv_change(
         and trv.current_temperature is not None
         and _new_current_temperature is not None
         and _previous_temperature is not None
-        and is_reasonable_temperature(_new_current_temperature)
-        != is_reasonable_temperature(_previous_temperature)
+        and is_plausible_trv_temperature(self, entity_id, _new_current_temperature)
+        != is_plausible_trv_temperature(self, entity_id, _previous_temperature)
     ):
         _main_change = True
-    if _new_current_temperature is not None and not is_reasonable_temperature(
-        _new_current_temperature
+    if _new_current_temperature is not None and not is_plausible_trv_temperature(
+        self, entity_id, _new_current_temperature
     ):
         _LOGGER.warning(
             "better_thermostat %s: TRV %s reports implausible current_temperature "
@@ -1334,8 +1334,9 @@ async def trigger_trv_change(
         echo_offset=(0.0 if _cooling_owns else target_offset),
     )
     # The echo comparison shifts the minimum by the offset and can land on a
-    # write; a no-off device's own minimum is only an echo of a write of that
-    # exact value.
+    # write; a no-off device at its minimum is only an echo of a write of that
+    # exact value. The minimum is BT's, which can lie inward of the device's
+    # own, so the report is matched as the no-off branch below matches it.
     if (
         target_offset
         and not _cooling_owns
@@ -1344,7 +1345,14 @@ async def trigger_trv_change(
         and mode_settled
         and _is_no_off_device
         and not child_lock
-        and _setpoint.raw == trv.min_temp
+        and setpoint_at_minimum(
+            _setpoint.raw,
+            trv.min_temp,
+            step=trv.target_temp_step,
+            whole_degrees=published_in_whole_fahrenheit(
+                new_state, self.hass.config.units.temperature_unit
+            ),
+        )
     ):
         _setpoint = _setpoint._replace(
             is_echo=any(
@@ -1661,7 +1669,11 @@ async def trigger_trv_change(
 
     if (_main_change is True or _range_changed) and request_cycle:
         self.async_write_ha_state()
-        return request_control_cycle(self, origin=event.context)
+        # The cycle answers the move, which under BT's own context is the
+        # device's and names no cause.
+        return request_control_cycle(
+            self, origin=_report_origin(self, report_context or event.context)
+        )
 
     self.async_write_ha_state()
     return

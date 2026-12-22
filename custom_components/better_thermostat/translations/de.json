@@ -706,6 +706,12 @@
       "pid_error": {
         "name": "PID-Abweichung"
       },
+      "pid_i_term": {
+        "name": "PID-I-Anteil"
+      },
+      "pid_d_term": {
+        "name": "PID-D-Anteil"
+      },
       "target_change": {
         "name": "Letzte Sollwertänderung",
         "state": {

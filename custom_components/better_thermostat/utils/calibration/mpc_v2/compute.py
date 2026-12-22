@@ -61,7 +61,7 @@ def compute_mpc_v2(
         # after the pause is fresh, not a step of the sensor.
         if state.controller is not None:
             state.controller.report_band.forget_reading()
-            state.controller.mark_paused()
+            state.controller.mark_paused(now)
         return None, state
 
     # Reject non-finite sensor inputs. Without this guard a NaN propagates
@@ -121,6 +121,8 @@ def compute_mpc_v2(
     # the recommendation from the last call made it through a write budget.
     if inp.applied_valve_percent is not None:
         state.controller.set_applied_u(inp.applied_valve_percent / 100.0)
+    if inp.closure_refused:
+        state.controller.drop_refused_closure()
 
     if inp.outdoor_temperature is None:
         T_outdoor = OUTDOOR_TEMPERATURE_FALLBACK
