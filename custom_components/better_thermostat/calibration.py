@@ -649,6 +649,9 @@ def _compute_mpc_v2_balance(
                     outdoor_temperature=outdoor_temperature,
                     max_opening_percent=max_opening_percent,
                     applied_valve_percent=controller_applied_percent,
+                    closure_refused=bool(
+                        controller_applied_percent and trv_state.last_valve_percent
+                    ),
                     learning_paused=self.learning_held,
                     room_temperature_from_trvs=(
                         self.kernel_state.control_mode.mode

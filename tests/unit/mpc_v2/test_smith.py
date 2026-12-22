@@ -306,32 +306,22 @@ def test_the_first_plan_after_a_pause_starts_from_a_closed_valve() -> None:
     assert controller._last_u == 0.0
 
 
-@pytest.mark.parametrize(
-    ("applied", "expected"),
-    [(0.3, [(1200.0, 0.3)]), (0.0, [(600.0, 0.3), (600.0, 0.0)])],
-    ids=["still_open", "closed"],
-)
-def test_a_valve_found_open_after_a_pause_never_took_the_closure(
-    applied: float, expected: list[tuple[float, float]]
-) -> None:
-    """A closure the valve refused leaves the command before it in force."""
+def test_a_refused_closure_leaves_the_command_before_the_pause_in_force() -> None:
     controller = _controller(300.0)
     _sent(controller, [(0.0, 0.3)])
     controller._last_t_s = 300.0
     controller.mark_paused(600.0)
 
-    controller.set_applied_u(applied)
+    controller.drop_refused_closure()
 
-    assert controller._commands_between(0.0, 1200.0) == expected
-    assert controller._last_u == applied
+    assert controller._commands_between(0.0, 1200.0) == [(1200.0, 0.3)]
 
 
-def test_a_late_position_report_keeps_the_command_in_flight() -> None:
-    """Outside a pause a reported opening leaves the commands sent alone."""
+def test_a_closure_a_cycle_commanded_is_not_dropped() -> None:
     controller = _controller(300.0)
     _sent(controller, [(0.0, 0.3), (300.0, 0.0)])
     controller._last_t_s = 300.0
 
-    controller.set_applied_u(0.3)
+    controller.drop_refused_closure()
 
     assert list(controller._u_history) == [0.3, 0.0]

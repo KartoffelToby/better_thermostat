@@ -405,6 +405,55 @@ def test_a_group_that_stops_heating_mid_cycle_drops_the_cycles_command(
     assert live.controller is not None and live.controller.paused
 
 
+@pytest.mark.parametrize(
+    ("position", "written_in_pause", "closed"),
+    [
+        (30.0, None, False),
+        (None, None, False),
+        (30.0, 0.0, True),
+        (0.0, None, True),
+        (0.0, 0.0, True),
+    ],
+    ids=[
+        "refused",
+        "refused_without_position",
+        "position_lags",
+        "closed_by_device",
+        "closed",
+    ],
+)
+def test_only_a_refused_closure_is_taken_out_of_the_commands(
+    monkeypatch, position: float | None, written_in_pause: float | None, closed: bool
+) -> None:
+    """After a pause the valve counts as closed unless it refused to close."""
+    from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
+        compute as compute_module,
+    )
+
+    clock = [1_700_000_000.0]
+    monkeypatch.setattr(compute_module, "time", lambda: clock[0])
+    trv = _make_trv("climate.x", current_temperature=19.0, supports_valve=True)
+    bt = _make_bt(real_trvs={"climate.x": trv})
+    first, _ = _compute_mpc_v2_balance(bt, "climate.x")
+    assert first is not None and first.valve_percent > 0
+    trv.last_valve_percent = float(first.valve_percent)
+    clock[0] += 600.0
+    bt.contact_open = True
+    _compute_mpc_v2_balance(bt, "climate.x")
+    paused_at = clock[0]
+    if written_in_pause is not None:
+        trv.last_valve_percent = written_in_pause
+    trv.valve_position = position
+    clock[0] += 600.0
+    bt.contact_open = False
+
+    _compute_mpc_v2_balance(bt, "climate.x")
+
+    (live,) = bt.state_mgr._mpc_v2_live.values()
+    assert live.controller is not None
+    assert (paused_at in live.controller._u_times) is closed
+
+
 def test_daqp_absence_uses_portable_solver(monkeypatch) -> None:
     """MPC v2 keeps dispatching through the portable solver without DAQP."""
     from custom_components.better_thermostat.utils.calibration.mpc_v2_internals import (
