@@ -202,13 +202,14 @@ These changes apply when you update from 2.0, and also when you go from
 **PID auto-tuning is gone.** The PID controller now runs with fixed gains. This
 only concerns thermostats on the PID calibration mode:
 
-- Gains that auto-tuning learned are dropped. The thermostat starts from the
-  defaults (Kp 60, Ki 0.01, Kd 2000).
+- Gains that auto-tuning learned are dropped.
 - Gains set while auto-tuning was off are kept. 2.0 stored gains separately for
-  each target temperature, while 2.1 has one set per TRV. 2.1 takes the set for
-  the current target temperature. If there is none, it takes the one that
-  appears to have been used last, which is a best guess after a restart of the
-  host. If you need particular gains, write them down before you update.
+  each target temperature. 2.1 has one set per TRV and only considers those set
+  while auto-tuning was off. It takes the set for the current target
+  temperature. If there is none, it takes the one that appears to have been
+  used last (after a host restart, this is a best guess). If there is no such
+  set at all, the TRV starts from the defaults (Kp 60, Ki 0.01, Kd 2000). If
+  you need particular gains, write them down before you update.
 - The *PID Auto Tune* switch is removed. Remove it from dashboards and
   automations that use it.
 
