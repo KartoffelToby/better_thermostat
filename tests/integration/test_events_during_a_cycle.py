@@ -35,6 +35,7 @@ from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant.common import async_fire_time_changed
 
+from custom_components.better_thermostat.trv import WAKE_UP_SETPOINT_SECONDS
 from custom_components.better_thermostat.utils import controlling
 from custom_components.better_thermostat.utils.controlling import (
     SUPERSEDED_SETPOINT_ECHO_SECONDS,
@@ -1319,6 +1320,193 @@ async def test_a_wake_up_jump_after_window_close_does_not_become_the_room_target
 
     assert bt.heat_target_temperature == pytest.approx(18.0)
     assert fake_trv.native_target_temperature != pytest.approx(25.5)
+
+
+async def _reopen_after_window(hass, bt, devices, *, call_seconds=0.0, clock=None):
+    """Open and shut the room's window and return once its heads heat again.
+
+    With ``call_seconds`` the call that switches the first head on takes that
+    long on ``clock``.
+    """
+    with patch(WRITE_BUDGET, 0.0):
+        await _command(hass, temperature=18.0)
+        await _settle(hass, bt)
+        hass.states.async_set(WINDOW_ID, "on")
+        assert await wait_for(
+            hass, lambda: all(head.hvac_mode == HVACMode.OFF for head in devices)
+        )
+        await _settle(hass, bt)
+    if clock is not None:
+        # Past every write budget, so the switch-on spends a fresh one.
+        clock.ahead_by += 5000.0
+    switch_mode = devices[0].async_set_hvac_mode
+
+    async def wake(hvac_mode) -> None:
+        if hvac_mode != HVACMode.OFF:
+            devices[0]._attr_native_target_temperature = 7.0
+            if clock is not None:
+                clock.ahead_by += call_seconds
+        await switch_mode(hvac_mode)
+
+    with patch.object(devices[0], "async_set_hvac_mode", wake):
+        hass.states.async_set(WINDOW_ID, "off")
+        assert await wait_for(
+            hass, lambda: all(head.hvac_mode == HVACMode.HEAT for head in devices)
+        )
+        await _settle(hass, bt)
+
+
+class _ShiftedClock:
+    """The entity's monotonic clock, moved ahead by ``ahead_by`` seconds."""
+
+    def __init__(self, bt) -> None:
+        self.ahead_by = 0.0
+        self._real = bt.clock.monotonic
+
+    def __call__(self) -> float:
+        return self._real() + self.ahead_by
+
+
+async def _start_with_window(hass, devices: DeviceProfile | GroupScenario):
+    """Set up an entry with a shut window in a cold room."""
+    profiles = devices.profiles if isinstance(devices, GroupScenario) else (devices,)
+    heads = await build_devices(hass, *profiles)
+    set_room_sensor(hass, 14.5)
+    hass.states.async_set(WINDOW_ID, "off")
+    entry = make_entry(devices, with_window=True)
+    await setup_entry(hass, entry)
+    bt = await wait_for_startup(hass, entry)
+    await _settle(hass, bt)
+    return bt, heads
+
+
+# A head whose maximum no calibrated setpoint of an 18 °C room reaches.
+WAKING_HEAD = replace(GENERIC_HEAT_TRV, name="waking_head", max_temp=35.0)
+WAKE_UP_MAXIMUM = WAKING_HEAD.max_temp
+WAKING_PAIR = GroupScenario(
+    name="waking_pair",
+    profiles=tuple(replace(head, max_temp=35.0) for head in TWO_HEADS.profiles),
+)
+
+
+@pytest.mark.parametrize(
+    ("elapsed", "reported", "adopted"),
+    [
+        (0.0, WAKE_UP_MAXIMUM, False),
+        (0.0, 22.0, True),
+        (WAKE_UP_SETPOINT_SECONDS + 1.0, WAKE_UP_MAXIMUM, True),
+    ],
+    ids=["maximum_while_waking_up", "a_turn_while_waking_up", "maximum_once_awake"],
+)
+async def test_only_the_maximum_a_head_wakes_with_is_no_press(
+    hass, elapsed, reported, adopted
+):
+    """A head that reports its maximum soon after it was woken is written back.
+
+    When a window closes, Better Thermostat switches the TRV on. Some TRVs
+    report their maximum several seconds later, when the cycle has ended and
+    the setpoint write counts as confirmed. Any other setpoint, and the
+    maximum once the wake-up time is over, is a turn at the knob.
+    """
+    bt, (fake_trv,) = await _start_with_window(hass, WAKING_HEAD)
+    clock = _ShiftedClock(bt)
+    with patch.object(bt.clock, "monotonic", clock):
+        await _reopen_after_window(hass, bt, [fake_trv])
+        assert fake_trv.native_target_temperature != pytest.approx(reported)
+        clock.ahead_by += elapsed
+        with patch(WRITE_BUDGET, 0.0):
+            _operate(fake_trv, temperature=reported)
+            await _handled(hass, bt)
+            if not adopted:
+                assert await wait_for(
+                    hass, lambda: fake_trv.native_target_temperature != reported
+                )
+            await _settle(hass, bt)
+
+    assert bt.heat_target_temperature == pytest.approx(reported if adopted else 18.0)
+
+
+async def test_a_wake_up_maximum_stays_no_press_until_it_is_written_over(hass):
+    """The write budget defers the write back past the wake-up window.
+
+    The routine reports in between still carry the maximum.
+    """
+    bt, (fake_trv,) = await _start_with_window(hass, WAKING_HEAD)
+    clock = _ShiftedClock(bt)
+    with patch.object(bt.clock, "monotonic", clock):
+        await _reopen_after_window(hass, bt, [fake_trv], clock=clock)
+        with patch(WRITE_BUDGET, 600.0):
+            _operate(fake_trv, temperature=WAKE_UP_MAXIMUM)
+            await _handled(hass, bt)
+            clock.ahead_by += WAKE_UP_SETPOINT_SECONDS + 1.0
+            _report(fake_trv)
+            await _handled(hass, bt)
+            assert fake_trv.native_target_temperature == pytest.approx(WAKE_UP_MAXIMUM)
+            assert bt.heat_target_temperature == pytest.approx(18.0)
+
+
+@pytest.mark.parametrize("held_for", [4.0, WAKE_UP_SETPOINT_SECONDS + 5.0])
+async def test_a_wake_up_maximum_held_by_a_later_cycle_is_written_over(hass, held_for):
+    """The report is judged by when it arrived, and the cycle's end answers it."""
+    bt, (waking, other) = await _start_with_window(hass, WAKING_PAIR)
+    clock = _ShiftedClock(bt)
+    with patch.object(bt.clock, "monotonic", clock):
+        await _reopen_after_window(hass, bt, [waking, other])
+        trv = bt.real_trvs[waking.entity_id]
+        with patch(WRITE_BUDGET, 0.0):
+            async with holding_next_write(other, "async_set_temperature") as held:
+                command = hass.async_create_task(_command(hass, temperature=19.0))
+                await held.wait_reached(hass)
+                assert await poll_until(hass, lambda: trv.target_temperature_received)
+                trv.unread_report = None
+                _operate(waking, temperature=WAKE_UP_MAXIMUM)
+                assert await poll_until(hass, lambda: trv.unread_report is not None)
+                assert bt.ignore_states, "the report has to land inside the cycle"
+                clock.ahead_by += held_for
+                held.release()
+                await command
+            assert await wait_for(
+                hass, lambda: waking.native_target_temperature != WAKE_UP_MAXIMUM
+            )
+            await _handled(hass, bt)
+    assert bt.heat_target_temperature == pytest.approx(19.0)
+
+
+async def test_the_wake_up_window_starts_when_the_mode_call_returns(hass):
+    """A slow mode call does not use up the time the head has to wake."""
+    bt, (fake_trv,) = await _start_with_window(hass, WAKING_HEAD)
+    clock = _ShiftedClock(bt)
+    with patch.object(bt.clock, "monotonic", clock):
+        await _reopen_after_window(hass, bt, [fake_trv], call_seconds=25.0, clock=clock)
+        clock.ahead_by += 15.0
+        _operate(fake_trv, temperature=WAKE_UP_MAXIMUM)
+        await _handled(hass, bt)
+    assert bt.heat_target_temperature == pytest.approx(18.0)
+
+
+async def test_the_wake_up_window_starts_when_a_slow_head_shows_the_switch(hass):
+    """A sleeping head that switches on late still wakes up from then."""
+    bt, (fake_trv,) = await _start_with_window(hass, WAKING_HEAD)
+    clock = _ShiftedClock(bt)
+    with patch.object(bt.clock, "monotonic", clock), patch(WRITE_BUDGET, 0.0):
+        await _command(hass, temperature=18.0)
+        await _settle(hass, bt)
+        hass.states.async_set(WINDOW_ID, "on")
+        assert await wait_for(hass, lambda: fake_trv.hvac_mode == HVACMode.OFF)
+        await _settle(hass, bt)
+        with patch(CONFIRM_TIMEOUT, 10**9):
+            async with deferring_next_write(fake_trv, "async_set_hvac_mode") as write:
+                hass.states.async_set(WINDOW_ID, "off")
+                assert await poll_until(hass, lambda: write.apply is not None)
+                assert await poll_until(hass, lambda: not bt.ignore_states)
+                clock.ahead_by += 25.0
+                await write.land()
+                await _handled(hass, bt)
+                await _settle(hass, bt)
+        clock.ahead_by += 21.0
+        _operate(fake_trv, temperature=WAKE_UP_MAXIMUM)
+        await _handled(hass, bt)
+    assert bt.heat_target_temperature == pytest.approx(18.0)
 
 
 async def test_an_optimistic_write_followed_by_a_stale_report_is_not_adopted(hass):

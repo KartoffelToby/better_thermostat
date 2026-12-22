@@ -97,7 +97,11 @@ from custom_components.better_thermostat.model_fixes.types import (
     ValveKeepaliveQuirk,
     ValveReading,
 )
-from custom_components.better_thermostat.trv import BudgetRetry, WithdrawnHvacMode
+from custom_components.better_thermostat.trv import (
+    WAKE_UP_SETPOINT_SECONDS,
+    BudgetRetry,
+    WithdrawnHvacMode,
+)
 from custom_components.better_thermostat.utils.advanced_flags import advanced_flag
 from custom_components.better_thermostat.utils.calibration.pid import resolve_unique_id
 from custom_components.better_thermostat.utils.clock import (
@@ -3616,6 +3620,11 @@ async def control_trv(
                         and _new_hvac_mode != HVACMode.OFF
                     ):
                         self.real_trvs[entity_id].switched_on_during_cycle = True
+                        self.real_trvs[entity_id].wake_up_until = (
+                            self.clock.monotonic() + WAKE_UP_SETPOINT_SECONDS
+                        )
+                    elif _new_hvac_mode == HVACMode.OFF:
+                        self.real_trvs[entity_id].wake_up_until = None
                     _mode_refused = False
                     _mode_unanswered = False
                     try:
@@ -3627,6 +3636,12 @@ async def control_trv(
                         _mode_unanswered = True
                     if _mode_refused and not _mode_unanswered:
                         self.real_trvs[entity_id].switched_on_during_cycle = False
+                        self.real_trvs[entity_id].wake_up_until = None
+                    elif self.real_trvs[entity_id].wake_up_until is not None:
+                        # The call can take most of the window itself.
+                        self.real_trvs[entity_id].wake_up_until = (
+                            self.clock.monotonic() + WAKE_UP_SETPOINT_SECONDS
+                        )
                     # A refused mode is written again by a later cycle that
                     # still finds the device in its old mode, once the mode
                     # channel's write budget lets it. Until it goes through, the

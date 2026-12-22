@@ -61,6 +61,12 @@ type WriteChannel = Literal["setpoint", "offset", "valve", "mode"]
 # which only trims the writes made since it.
 ECHO_SETPOINTS_LIMIT = 8
 
+# How long after Better Thermostat switches a TRV on from off the TRV's own
+# maximum counts as the setpoint it wakes with rather than as a press. A TRVZB
+# under ZHA was seen to move the room target to its maximum 21 s after a window
+# closed; 30 s covers that with margin. Any other setpoint is a press as usual.
+WAKE_UP_SETPOINT_SECONDS = 30.0
+
 
 @dataclass(frozen=True)
 class WithdrawnHvacMode:
@@ -302,6 +308,14 @@ class Trv:
     # the write. ``trigger_trv_change`` reads such a report as BT's own write
     # coming back; after the deadline the same value is a press again.
     superseded_setpoints: list[SupersededSetpoint] = field(default_factory=list)
+    # Monotonic deadline up to which the device's maximum counts as the
+    # setpoint it wakes with, after Better Thermostat switched it on from
+    # ``off``. ``None`` when no such switch is on record.
+    wake_up_until: float | None = None
+    # The maximum in °C the device reported while it woke up. It counts as a
+    # superseded setpoint for as long as the device holds it, however long the
+    # write budget defers the write that replaces it.
+    wake_up_setpoint: float | None = None
     # A setpoint in °C the device holds that no press at it put there: one BT
     # wrote to another TRV of the room that a system keeping one setpoint per
     # room copied onto this device, or the one the device held when it was
@@ -636,13 +650,34 @@ class Trv:
         Returns
         -------
         list[float]
-            the values in °C whose deadline lies after ``now``
+            the values in °C whose deadline lies after ``now``, and the
+            maximum the device woke with while it still holds it
         """
-        return [
+        values = [
             superseded.value
             for superseded in self.superseded_setpoints
             if superseded.until > now
         ]
+        if self.wake_up_setpoint is not None:
+            values.append(self.wake_up_setpoint)
+        return values
+
+    def note_wake_up_setpoint(self, reported: float, now: float) -> None:
+        """Record the maximum a device reports while it wakes up.
+
+        Any other setpoint shows the device past the one it woke with.
+
+        Parameters
+        ----------
+        reported : float
+            the setpoint in °C the device reports
+        now : float
+            the monotonic time in seconds the report arrived at
+        """
+        if abs(reported - self.max_temp) > SETPOINT_MATCH_TOLERANCE:
+            self.wake_up_setpoint = None
+        elif self.wake_up_until is not None and now < self.wake_up_until:
+            self.wake_up_setpoint = reported
 
     def holds_superseded_setpoint(
         self, value: float, window: float, now: float
@@ -783,6 +818,7 @@ class Trv:
         as well.
         """
         self.superseded_setpoints = []
+        self.wake_up_setpoint = None
 
     def remember_setpoint_held(self, value: float) -> None:
         """Record a setpoint the device holds as the one BT wants it to hold.
