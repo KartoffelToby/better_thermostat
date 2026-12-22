@@ -44,6 +44,7 @@ from custom_components.better_thermostat.core.offset_limit import (
     limit_held_by,
 )
 from custom_components.better_thermostat.model_fixes.model_quirks import (
+    is_plausible_trv_temperature,
     local_calibration_shifts_setpoint,
     trv_state_unknown_as_available,
 )
@@ -248,7 +249,7 @@ def reachable_trv_temperature(self: BetterThermostat, entity_id: str) -> float |
         None,
         "reachable_trv_temperature()",
     )
-    if not is_reasonable_temperature(reported):
+    if not is_plausible_trv_temperature(self, entity_id, reported):
         return None
     return float(value)
 

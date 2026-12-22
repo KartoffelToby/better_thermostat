@@ -29,6 +29,9 @@ TS0601_THERMOSTAT = importlib.import_module(
 SHTRV_01 = importlib.import_module(
     "custom_components.better_thermostat.model_fixes.SHTRV-01"
 )
+EVE_THERMO = importlib.import_module(
+    "custom_components.better_thermostat.model_fixes.Eve_Thermo"
+)
 
 
 def _host(model_quirks_module, trv_reading=None):
@@ -214,3 +217,29 @@ class TestTheWriteOverrideShims:
         host = _host(module)
 
         assert await model_quirks.override_set_temperature(host, ENTITY_ID, 21.0)
+
+
+class TestThePlausibleTemperatureShim:
+    """The shim asks the TRV's quirk module, not only the general range."""
+
+    @pytest.mark.parametrize(
+        ("integration", "reading", "plausible"),
+        [
+            ("homekit_controller", 40.0, False),
+            ("homekit_controller", 39.9, True),
+            ("homekit_controller", 40.1, True),
+            ("homekit_controller", 126.5, False),
+            ("homekit_controller", None, False),
+            ("mqtt", 40.0, True),
+        ],
+    )
+    def test_the_quirk_module_decides_within_the_general_range(
+        self, integration, reading, plausible
+    ):
+        """An Eve Thermo's 40.0 °C under HomeKit is no measurement."""
+        host = _host(EVE_THERMO)
+        host.real_trvs[ENTITY_ID].integration = integration
+
+        answer = model_quirks.is_plausible_trv_temperature(host, ENTITY_ID, reading)
+
+        assert answer is plausible
