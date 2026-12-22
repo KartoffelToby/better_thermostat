@@ -41,13 +41,17 @@ class _Valve:
         target: float = 21.0,
         cap: float = 100.0,
         window_open: bool = False,
+        cycle_s: float = CYCLE_S,
     ) -> int | None:
-        """Run one cycle whose plan is ``percent`` and return what is sent."""
+        """Run one cycle and return what is sent.
+
+        ``percent`` is what the controller plans if a plan is due.
+        """
         step = MpcV2Controller.step
 
         def scripted(controller: MpcV2Controller, **kwargs: Any) -> Any:
-            _, diagnostics = step(controller, **kwargs)
-            return percent / 100.0, diagnostics
+            command, diagnostics = step(controller, **kwargs)
+            return percent / 100.0 if controller.planned else command, diagnostics
 
         with patch.object(MpcV2Controller, "step", scripted):
             out, self.state = compute_mpc_v2(
@@ -63,7 +67,7 @@ class _Valve:
                 self.state,
                 now=self.now,
             )
-        self.now += CYCLE_S
+        self.now += cycle_s
         return None if out is None else out.valve_percent
 
 
@@ -114,6 +118,17 @@ def test_a_small_change_that_lasts_an_hour_moves_the_valve() -> None:
     sent = [valve.plan(32) for _ in range(13)]
 
     assert sent == [30] * 12 + [32]
+
+
+def test_cycles_between_two_plans_do_not_restart_the_hour() -> None:
+    """A chatty room sensor must not keep a lasting change from the valve."""
+    valve = _Valve()
+    valve.plan(30)
+
+    sent = [valve.plan(32, cycle_s=100.0) for _ in range(42)]
+
+    assert sent[0] == 30
+    assert sent[-1] == 32
 
 
 def test_the_hour_starts_over_when_the_change_turns_around() -> None:
@@ -168,6 +183,16 @@ def test_a_new_target_moves_the_valve_by_any_amount() -> None:
     valve.plan(30, target=21.0)
 
     assert valve.plan(31, target=21.2) == 31
+
+
+def test_a_new_target_counts_until_a_plan_answers_it() -> None:
+    """A setpoint changed between two plans is answered by the next plan."""
+    valve = _Valve()
+    valve.plan(30, target=21.0, cycle_s=100.0)
+
+    sent = [valve.plan(31, target=21.2, cycle_s=100.0) for _ in range(3)]
+
+    assert sent == [30, 30, 31]
 
 
 def test_the_first_opening_after_a_pause_is_sent() -> None:

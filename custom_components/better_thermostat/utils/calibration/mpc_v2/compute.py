@@ -210,14 +210,17 @@ def compute_mpc_v2(
     percent_int = int(round(max(0.0, min(1.0, u)) * 100.0, 6) + 0.5)
     percent_int = min(percent_int, cap_percent)
 
-    kept = _kept_opening(
-        state, inp.target_temperature, percent_int, cap_percent, params, now
-    )
-    if kept is not None:
-        percent_int = kept
-    else:
-        state.held_change = None
-        state.last_target_temperature = inp.target_temperature
+    # A cycle between two plans repeats the opening last sent. It says nothing
+    # about a held change and answers no new target.
+    if state.controller.planned:
+        kept = _kept_opening(
+            state, inp.target_temperature, percent_int, cap_percent, params, now
+        )
+        if kept is not None:
+            percent_int = kept
+        else:
+            state.held_change = None
+            state.last_target_temperature = inp.target_temperature
 
     # This is the bounded command requested this cycle.  It is replaced by the
     # confirmed input above on the next cycle once the adapter has succeeded.

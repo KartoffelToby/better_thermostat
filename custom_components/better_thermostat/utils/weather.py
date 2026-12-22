@@ -93,6 +93,8 @@ async def check_weather(self: BetterThermostat) -> bool:
 
     if self.weather_entity_id is not None:
         _call_for_heat_weather = await check_weather_prediction(self)
+        if _call_for_heat_weather is None:
+            await _damp_weather_without_forecast(self, self.weather_entity_id)
         if isinstance(_call_for_heat_weather, bool):
             if self.weather_fallback_active:
                 _LOGGER.info(
@@ -486,6 +488,27 @@ async def _damp_live_reading(
     if source.damping is None:
         return None
     return damped_value_at(source.damping, self.clock.utcnow().timestamp())
+
+
+async def _damp_weather_without_forecast(
+    self: BetterThermostat, weather_entity_id: str
+) -> None:
+    """Keep a started weather filter on the entity's current temperature.
+
+    A weather entity can report the current temperature while its forecast
+    fails. MPC v2 plans with the filter whether or not there is a forecast.
+    The filter starts only together with a forecast, which reads the
+    recorder's history into it.
+    """
+    async with outdoor_check_lock(self):
+        state = self.hass.states.get(weather_entity_id)
+        if state is None or self.weather_source.damping is None:
+            return
+        reading = _weather_reading(self, None, state)
+        if reading is not None:
+            self.weather_source.damping = add_reading(
+                self.weather_source.damping, reading, state.last_updated.timestamp()
+            )
 
 
 async def check_ambient_air_temperature(self: BetterThermostat) -> None:
