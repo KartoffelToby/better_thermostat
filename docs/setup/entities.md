@@ -13,6 +13,17 @@ The thermostat entity carries the name of the device. You set the target tempera
 
 You can change the thermostat's entity ID in the entity settings. Better Thermostat then reloads the device and carries on under the new ID with the same targets, preset and learned state.
 
+### Which TRVs it controls
+
+The thermostat's `trv_entity_ids` attribute lists the entity ids of its TRVs, so an automation or a template can use them without naming each one. TRVs you have released are listed too: `released_trvs` names the ones released one by one, and `devices_released` is `true` while all devices of the room are released. This template lists the TRVs of the living room whose `hvac_action` is `heating`. A TRV that does not publish `hvac_action` is left out, whether it heats or not:
+
+```jinja
+{{ expand(state_attr('climate.living_room', 'trv_entity_ids'))
+   | selectattr('attributes.hvac_action', 'defined')
+   | selectattr('attributes.hvac_action', 'eq', 'heating')
+   | map(attribute='entity_id') | list }}
+```
+
 ### Why the room is not heated
 
 The thermostat's `heating_blocked_by` attribute names what keeps Better Thermostat from heating the room. It comes from the same decision that sets the TRVs, so it changes when the TRVs are told to, and it holds one of these values:
