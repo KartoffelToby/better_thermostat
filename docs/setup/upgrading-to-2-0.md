@@ -29,7 +29,8 @@ changes reach you with this upgrade as well.
 - **Entities:** entity ids and their history stay the same, except for the
   sensors listed under [Removed sensors](#removed-sensors).
 - **Learned values:** heating power, heat loss, and the PID, TPI, MPC and
-  MPC v2 state continue where 1.9 left off.
+  MPC v2 state continue where 1.9 left off. From 2.1 on, PID gains that
+  auto-tuning learned are the exception, see [Changes in 2.1](#changes-in-21).
 - **Services:** the same three services exist with the same fields.
 - **Calibration modes:** the list of modes and the default (AI Time Based)
   are the same. Your selected mode stays selected.
@@ -44,7 +45,7 @@ changes reach you with this upgrade as well.
   thermostat had. No controller reads it, and 2.0 has no replacement.
 - **PID Kp, PID Ki and PID Kd**, the sensors of a thermostat on the PID
   calibration mode. The number entities *PID Kp (Proportional)*, *PID Ki
-  (Integral)* and *PID Kd (Derivative)* show the same gains and stay.
+  (Integral)* and *PID Kd (Derivative)* stay and show the gains in use.
 
 A dashboard card, template or automation that uses one of these sensors
 shows it as unavailable. Point the PID ones at the number entities and
@@ -192,6 +193,30 @@ lower the threshold.
 - **Climate attributes:** `control_mode` and `degraded_for_seconds` (see above),
   and `calibrator_health`, which reports per thermostat whether its
   controller is healthy.
+
+## Changes in 2.1
+
+These changes apply when you update from 2.0, and also when you go from
+1.9 straight to 2.1.
+
+**PID auto-tuning is gone.** The PID controller now runs with fixed gains. This
+only concerns thermostats on the PID calibration mode:
+
+- Gains that auto-tuning learned are dropped.
+- Gains set while auto-tuning was off are kept. 2.0 stored gains separately for
+  each target temperature. 2.1 has one set per TRV and only considers those set
+  while auto-tuning was off. It takes the set for the current target
+  temperature. If there is none, it takes the one that appears to have been
+  used last (after a host restart, this is a best guess). If there is no such
+  set at all, the TRV starts from the defaults (Kp 60, Ki 0.01, Kd 2000). If
+  you need particular gains, write them down before you update.
+- The *PID Auto Tune* switch is removed. Remove it from dashboards and
+  automations that use it.
+
+To keep the learned gains, turn *PID Auto Tune* off before you update. This
+freezes the gains in use at the current target temperature, and 2.1 takes them
+over. You can change them at any time through the three PID number entities, see
+[Tuning](/calibration_algorithms/#tuning).
 
 ## Already in 1.9.3
 

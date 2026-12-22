@@ -344,6 +344,10 @@ class Trv:
     # errors and carries a repair issue.
     setpoint_unapplied_reported: bool = False
     last_hvac_mode: str | None = None
+    # Whether the heating channel wants the device off, whatever the device
+    # reports. ``last_hvac_mode`` cannot tell: it also holds the mode the
+    # device was read in at startup or after a refused write.
+    rested: bool = False
     # The mode the last mode write sent, until the device is seen holding
     # it. Writing that mode again waits for the mode channel's write budget;
     # a different mode, or one the device took and left again, goes out at

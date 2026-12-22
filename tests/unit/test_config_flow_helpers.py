@@ -38,6 +38,7 @@ from custom_components.better_thermostat.config_flow import (
 )
 from custom_components.better_thermostat.utils.const import (
     CONF_CALIBRATION_MODE,
+    CONF_HEAT_AUTO_SWAPPED,
     CONF_NO_OFF_SYSTEM_MODE,
     CONF_OFF_TEMPERATURE,
     CONF_TARGET_TEMP_MAX,
@@ -641,25 +642,27 @@ def test_only_stored_thermostats_with_an_entity_id_are_found():
     }
 
 
+@pytest.mark.parametrize("option", [CONF_NO_OFF_SYSTEM_MODE, CONF_HEAT_AUTO_SWAPPED])
 @pytest.mark.parametrize("configured", [True, False])
-def test_ramses_no_off_option_is_always_disabled(configured):
-    """The setup form offers no setpoint-based OFF for a RAMSES zone."""
+def test_ramses_mode_options_are_always_disabled(configured, option):
+    """A RAMSES zone takes neither setpoint-based OFF nor swapped modes."""
     advanced = _normalize_advanced_submission(
-        {CONF_NO_OFF_SYSTEM_MODE: configured},
+        {option: configured},
         default_calibration=CalibrationOutput.TARGET_TEMP_BASED,
         homematic=False,
         has_auto=False,
         ramses=True,
     )
 
-    assert advanced[CONF_NO_OFF_SYSTEM_MODE] is False
+    assert dict(advanced)[option] is False
 
 
+@pytest.mark.parametrize("option", [CONF_NO_OFF_SYSTEM_MODE, CONF_HEAT_AUTO_SWAPPED])
 @pytest.mark.parametrize("ramses", [True, False])
-def test_ramses_no_off_option_visibility(ramses):
-    """Only non-RAMSES thermostats may configure setpoint-based OFF."""
+def test_ramses_mode_option_visibility(ramses, option):
+    """Only non-RAMSES thermostats offer setpoint-based OFF and swapped modes."""
     fields = _build_advanced_fields(
-        sources=[{CONF_NO_OFF_SYSTEM_MODE: True}],
+        sources=[{option: True}],
         default_calibration=CalibrationOutput.TARGET_TEMP_BASED,
         homematic=False,
         has_auto=False,
@@ -667,4 +670,4 @@ def test_ramses_no_off_option_visibility(ramses):
         ramses=ramses,
     )
 
-    assert any(marker == CONF_NO_OFF_SYSTEM_MODE for marker in fields) is not ramses
+    assert any(marker == option for marker in fields) is not ramses

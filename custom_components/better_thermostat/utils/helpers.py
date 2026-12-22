@@ -1342,6 +1342,12 @@ def group_all_members_off(self: BetterThermostat) -> bool:
     With at most one TRV under control there is no group to disagree, so the
     gate is open.
 
+    A device carrying both roles that Better Thermostat switched off in a room
+    that is on says nothing about the room: the heating channel rests it while
+    the room needs no heat. It keeps the gate closed rather than leaving the
+    vote, because the member that reports ``off`` would otherwise be the only
+    one asked in a room with one radiator.
+
     What makes one member count as off is :func:`member_counts_as_off`, which
     the startup path reads too so the two cannot drift apart.
     """
@@ -1361,9 +1367,25 @@ def group_all_members_off(self: BetterThermostat) -> bool:
         if not state_is_live(state):
             continue
         saw_member = True
+        if _rested_by_better_thermostat(self, entity_id):
+            return False
         if not member_counts_as_off(self, entity_id, state):
             return False
     return saw_member
+
+
+def _rested_by_better_thermostat(self: BetterThermostat, entity_id: str) -> bool:
+    """Whether Better Thermostat wants a dual-role device off in a room that is on.
+
+    A device switched off at its own controls while the room wants it to heat
+    or cool is not at rest, also when the write that would switch it on again
+    was refused. It counts as off like any other member.
+    """
+    return (
+        entity_id == dual_role_entity_id(self)
+        and self.bt_hvac_mode != HVACMode.OFF
+        and self.real_trvs[entity_id].rested
+    )
 
 
 def heating_power_valve_position(
