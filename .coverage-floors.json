@@ -107,6 +107,7 @@
   "custom_components/better_thermostat/utils/calibration/mpc_v2_internals/smith.py": 100.0,
   "custom_components/better_thermostat/utils/calibration/pid.py": 100.0,
   "custom_components/better_thermostat/utils/calibration/plant_preset.py": 100.0,
+  "custom_components/better_thermostat/utils/calibration/send_on_delta.py": 100.0,
   "custom_components/better_thermostat/utils/calibration/state_key.py": 100.0,
   "custom_components/better_thermostat/utils/calibration/strategies.py": 98.4,
   "custom_components/better_thermostat/utils/calibration/tpi.py": 97.9,

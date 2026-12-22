@@ -25,6 +25,13 @@ class PlantSignature(NamedTuple):
     coupling_rad_room: float
 
 
+class HeldChange(NamedTuple):
+    """A change of the opening too small to send, and since when it is held."""
+
+    opens: bool
+    since: float
+
+
 @dataclass
 class MpcV2State:
     """Per-room runtime state — owned by the caller, persisted via the StateManager store."""
@@ -41,6 +48,11 @@ class MpcV2State:
     # Latched once the controller falls back to a hardcoded outdoor temperature;
     # used to throttle the WARN to one line per controller instance.
     outdoor_fallback_logged: bool = False
+    # The target ``last_percent`` was sent for. ``None`` when the next opening
+    # has to be sent whatever its change: on the first cycle, after a restart
+    # and after a pause, which closed the valve.
+    last_target_temperature: float | None = None
+    held_change: HeldChange | None = None
     # A controller shared by a group of TRVs steps once per control cycle:
     # the cycle it stepped for, compared by identity, and the command that
     # step produced, which every further TRV of the group takes in that cycle.

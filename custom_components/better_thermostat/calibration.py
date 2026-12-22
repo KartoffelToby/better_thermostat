@@ -13,6 +13,10 @@ from homeassistant.components.climate.const import HVACAction, HVACMode
 
 from custom_components.better_thermostat.core.calibrator import CalibratorHealth
 from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
+from custom_components.better_thermostat.core.outdoor import (
+    OUTDOOR_DAMPING_TIME_CONSTANT,
+    damped_value_at,
+)
 from custom_components.better_thermostat.model_fixes.model_quirks import (
     fix_local_calibration,
     fix_target_temperature_calibration,
@@ -173,6 +177,21 @@ def effective_room_temperature(self: BetterThermostat) -> float:
     return self.room_temperature
 
 
+def _outdoor_sensor_temperature(self: BetterThermostat) -> float | None:
+    """Return the outdoor sensor's reading in °C, ``None`` while it has none."""
+    if self.outdoor_sensor_entity_id is None:
+        return None
+    state = self.hass.states.get(self.outdoor_sensor_entity_id)
+    if not state:
+        return None
+    return convert_to_float_celsius(
+        state.state,
+        self.device_name,
+        "_get_current_outdoor_temperature()",
+        unit_of_measurement=state.attributes.get("unit_of_measurement"),
+    )
+
+
 def _get_current_outdoor_temperature(self: BetterThermostat) -> float | None:
     """Get current outdoor temperature from outdoor sensor or weather entity.
 
@@ -180,17 +199,9 @@ def _get_current_outdoor_temperature(self: BetterThermostat) -> float | None:
     temperature stands in when no sensor is configured, or when the sensor
     has no state or reports none (``unavailable``, ``unknown``, unparseable).
     """
-    if self.outdoor_sensor_entity_id is not None:
-        state = self.hass.states.get(self.outdoor_sensor_entity_id)
-        if state:
-            sensor_temperature = convert_to_float_celsius(
-                state.state,
-                self.device_name,
-                "_get_current_outdoor_temperature()",
-                unit_of_measurement=state.attributes.get("unit_of_measurement"),
-            )
-            if sensor_temperature is not None:
-                return sensor_temperature
+    sensor_temperature = _outdoor_sensor_temperature(self)
+    if sensor_temperature is not None:
+        return sensor_temperature
 
     if self.weather_entity_id is not None:
         state = self.hass.states.get(self.weather_entity_id)
@@ -203,6 +214,35 @@ def _get_current_outdoor_temperature(self: BetterThermostat) -> float | None:
             )
 
     return None
+
+
+def _damped_outdoor_temperature(self: BetterThermostat) -> float | None:
+    """Return the outdoor temperature MPC v2 plans with, damped over a day.
+
+    Walls and the air behind them take up an outdoor change over hours, while
+    the room model has the heat loss follow it at once. The damped value the
+    summer-mode decision rests on lags the way the building does. It comes
+    from the source :func:`_get_current_outdoor_temperature` reads. While no
+    source reports, the last reading of either stands in for up to a day. A
+    source without a damped value yet gives its current reading.
+    """
+    now = self.clock.utcnow().timestamp()
+    current = _get_current_outdoor_temperature(self)
+    if current is None:
+        recent = [
+            source.damping
+            for source in (self.outdoor_source, self.weather_source)
+            if source.damping is not None
+            and now - source.damping.reading_at
+            <= OUTDOOR_DAMPING_TIME_CONSTANT.total_seconds()
+        ]
+        return damped_value_at(recent[0], now) if recent else None
+    damping = (
+        self.outdoor_source.damping
+        if _outdoor_sensor_temperature(self) is not None
+        else self.weather_source.damping
+    )
+    return current if damping is None else damped_value_at(damping, now)
 
 
 def _get_solar_context(self: BetterThermostat) -> tuple[bool, float]:
@@ -601,7 +641,7 @@ def _compute_mpc_v2_balance(
 
     v2_params = MpcV2Params(plant=make_plant_prior(preset))
 
-    outdoor_temperature = _get_current_outdoor_temperature(self)
+    outdoor_temperature = _damped_outdoor_temperature(self)
     # The controller's applied input is the anchor of its rate limit and of
     # the smoothing its next plan weighs, so it may only be an opening BT
     # wrote itself. A TRV steered through its setpoint opens by its own

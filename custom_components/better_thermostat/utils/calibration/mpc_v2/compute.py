@@ -6,10 +6,11 @@ import logging
 import math
 from time import time
 
+from ..send_on_delta import is_held_by_delta
 from .controller import MpcV2Controller
 from .io import MpcV2Input, MpcV2Output
 from .params import MpcV2Params
-from .state import MpcV2State, _plant_signature_of, plant_signature_differs
+from .state import HeldChange, MpcV2State, _plant_signature_of, plant_signature_differs
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -20,6 +21,9 @@ _LOGGER = logging.getLogger(__name__)
 # reference governor catches.
 OUTDOOR_TEMPERATURE_FALLBACK = 10.0
 
+# A target that moves by more than this is a new setpoint, in K.
+_TARGET_CHANGE_KELVIN = 0.05
+
 
 def _all_finite(*values: float | None) -> bool:
     """Return ``True`` when every non-None value passes ``math.isfinite``."""
@@ -29,6 +33,39 @@ def _all_finite(*values: float | None) -> bool:
         if not math.isfinite(v):
             return False
     return True
+
+
+def _kept_opening(
+    state: MpcV2State,
+    target_temperature: float,
+    opening: int,
+    max_opening: int,
+    params: MpcV2Params,
+    now: float,
+) -> int | None:
+    """Return the opening last sent if it stays, ``None`` if the new one is sent.
+
+    A new target is sent whatever the change. So is a small change once the
+    plan has asked for one in the same direction for ``small_change_hold_s``.
+    """
+    if (
+        state.last_percent is None
+        or state.last_target_temperature is None
+        or abs(target_temperature - state.last_target_temperature)
+        > _TARGET_CHANGE_KELVIN
+    ):
+        return None
+    last_sent = round(state.last_percent)
+    if not is_held_by_delta(
+        opening, last_sent, max_opening, params.min_write_delta_percent
+    ):
+        return None
+    opens = opening > last_sent
+    held = state.held_change
+    # A stamp ahead of the clock is from before the clock was set back.
+    if held is None or held.opens != opens or held.since > now:
+        held = state.held_change = HeldChange(opens, now)
+    return last_sent if now - held.since < params.small_change_hold_s else None
 
 
 def compute_mpc_v2(
@@ -62,6 +99,7 @@ def compute_mpc_v2(
         if state.controller is not None:
             state.controller.report_band.forget_reading()
             state.controller.mark_paused(now)
+        state.last_target_temperature = None
         return None, state
 
     # Reject non-finite sensor inputs. Without this guard a NaN propagates
@@ -167,6 +205,15 @@ def compute_mpc_v2(
     # and leaves every fraction that is not one where it was.
     percent_int = int(round(max(0.0, min(1.0, u)) * 100.0, 6) + 0.5)
     percent_int = min(percent_int, cap_percent)
+
+    kept = _kept_opening(
+        state, inp.target_temperature, percent_int, cap_percent, params, now
+    )
+    if kept is not None:
+        percent_int = kept
+    else:
+        state.held_change = None
+        state.last_target_temperature = inp.target_temperature
 
     # This is the bounded command requested this cycle.  It is replaced by the
     # confirmed input above on the next cycle once the adapter has succeeded.
