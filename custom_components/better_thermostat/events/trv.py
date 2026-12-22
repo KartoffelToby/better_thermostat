@@ -790,6 +790,61 @@ def end_withdrawn_mode_on_cool_report(
         trv.withdrawn_hvac_mode = None
 
 
+def note_trv_report(
+    self: BetterThermostat, event: Event[EventStateChangedData]
+) -> None:
+    """Hold a TRV's report against the write log of its setpoint and mode.
+
+    Every report of the TRV passes here once, as it arrives, also one the
+    handler reads later or not at all. A released TRV is the user's, and the
+    setpoint and mode a dual-role device reports while it cools belong to
+    the cooling channel, so neither is held against what was written.
+    """
+    old_state = event.data.get("old_state")
+    new_state = event.data.get("new_state")
+    entity_id = event.data.get("entity_id")
+    trv = self.real_trvs.get(entity_id)
+    if (
+        trv is None
+        or new_state is None
+        or new_state.state == STATE_UNAVAILABLE
+        or device_released(self, entity_id)
+    ):
+        return
+    written = trv.write_log.last_written("temperature")
+    if written is None and trv.write_log.last_written("hvac_mode") is None:
+        return
+    if cooling_owns_dual_role_report(self, entity_id, new_state.state):
+        return
+    now = dt_util.now()
+    if new_state.state != STATE_UNKNOWN:
+        trv.write_log.note_report(
+            "hvac_mode",
+            new_state.state,
+            now,
+            matches=new_state.state == trv.write_log.last_written("hvac_mode"),
+            moved=old_state is None or old_state.state != new_state.state,
+        )
+    if not isinstance(written, int | float):
+        return
+    reported = read_setpoint_celsius(
+        self, new_state, TRV_SETPOINT_KEYS, "note_trv_report()"
+    )
+    if reported is None:
+        return
+    step = normalize_step(trv.target_temp_step or self.bt_target_temperature_step)
+    trv.write_log.note_report(
+        "temperature",
+        reported,
+        now,
+        matches=abs(reported - written) < setpoint_echo_window(step),
+        moved=reported
+        != read_setpoint_celsius(
+            self, old_state, TRV_SETPOINT_KEYS, "note_trv_report()"
+        ),
+    )
+
+
 async def trigger_trv_change(
     self: BetterThermostat,
     event: Event[EventStateChangedData],

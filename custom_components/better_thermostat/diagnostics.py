@@ -158,6 +158,8 @@ async def async_get_config_entry_diagnostics(
             "room": room_status.value,
             "trvs": trv_statuses,
         }
+        # What went out to each TRV, what it answered, and how often a day.
+        diagnostics_data["write_log"] = bt.write_logs.export()
         # What moved the target lately, and who stood behind it, oldest first.
         diagnostics_data["target_changes"] = [
             target_change_diagnostics(change, hass)

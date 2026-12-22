@@ -21,6 +21,7 @@ from homeassistant.core import Context, State
 
 from custom_components.better_thermostat.core.calibrator import CalibratorHealth
 from custom_components.better_thermostat.core.offset_limit import OffsetAtLimit
+from custom_components.better_thermostat.core.write_log import TrvWriteLog
 from custom_components.better_thermostat.model_fixes.model_quirks import (
     quirk_writes_valve,
 )
@@ -446,6 +447,12 @@ class Trv:
     # chain, which runs under the room's control lock, until the outage ends.
     unreachable_write_channels: dict[WritePath, WriteOutage] = field(
         default_factory=dict
+    )
+
+    # What was written to the TRV and what it answered; the entity hands in
+    # the log it keeps across restarts.
+    write_log: TrvWriteLog = field(
+        default_factory=TrvWriteLog, repr=False, compare=False
     )
 
     # -- Calibration results -----------------------------------------------

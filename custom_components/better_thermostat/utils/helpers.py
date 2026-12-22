@@ -640,6 +640,28 @@ def defers_to_bound_sensor(hass: HomeAssistant, trv_entity_id: str) -> bool:
     return regulates_on_bound_sensor(hass, trv_entity_id) is not False
 
 
+def _temperature_input_unit(state: State | None) -> str:
+    """Return the temperature unit an input publishes, Celsius without one."""
+    declared = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) if state else None
+    if isinstance(declared, str) and declared in TemperatureConverter.VALID_UNITS:
+        return declared
+    return UnitOfTemperature.CELSIUS
+
+
+def external_temperature_input_celsius(state: State | None, value: float) -> float:
+    """Return the degrees Celsius a value of the external input stands for.
+
+    The inverse of the conversion :func:`external_temperature_input_value`
+    applies, to a hundredth of a degree.
+    """
+    return round(
+        TemperatureConverter.convert(
+            value, _temperature_input_unit(state), UnitOfTemperature.CELSIUS
+        ),
+        2,
+    )
+
+
 def external_temperature_input_value(
     state: State | None, celsius: float, fallback_min_c: float, fallback_max_c: float
 ) -> float:
@@ -667,13 +689,7 @@ def external_temperature_input_value(
         The value to write, in the input's published unit.
     """
     attributes: Mapping[str, object] = state.attributes if state is not None else {}
-    declared_unit = attributes.get(ATTR_UNIT_OF_MEASUREMENT)
-    unit = (
-        declared_unit
-        if isinstance(declared_unit, str)
-        and declared_unit in TemperatureConverter.VALID_UNITS
-        else UnitOfTemperature.CELSIUS
-    )
+    unit = _temperature_input_unit(state)
 
     def published(degrees: float) -> float:
         return TemperatureConverter.convert(degrees, UnitOfTemperature.CELSIUS, unit)

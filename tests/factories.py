@@ -55,6 +55,7 @@ from custom_components.better_thermostat.utils.thermal_learning import (
     LossCycle,
     LossStats,
 )
+from custom_components.better_thermostat.utils.write_log import RoomWriteLogs
 from tests import stub_adapter
 
 DEFAULT_TRV_ID = "climate.trv"
@@ -306,6 +307,7 @@ STAND_IN_DEFAULTS: dict[str, Callable[[], object]] = {
     "clock": FakeClock,
     "command_contexts": CommandContexts,
     "target_changes": ChangeLog,
+    "write_logs": RoomWriteLogs,
     "task_manager": TaskManager,
     "bt_target_temperature_step": lambda: None,
     "availability_guard_entity_id": lambda: None,
@@ -386,6 +388,15 @@ class ThermostatStandIn(MagicMock):
 
 RELEASE_SCOPES = ("room", "trv")
 """The two ways a device is the user's: with the room's devices, or on its own."""
+
+
+def logged_writes(trv: Trv, channel: str) -> list[tuple[str, Any]]:
+    """Return the outcome and the value of every entry on a write-log channel."""
+    exported: Any = trv.write_log.export()
+    return [
+        (entry["event"], entry["value"])
+        for entry in exported.get(channel, {}).get("entries", [])
+    ]
 
 
 def release_device(host: Any, entity_id: str, scope: str) -> None:

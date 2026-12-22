@@ -176,6 +176,7 @@ async def maybe_set_external_temperature(
             and now - float(sent_at) < _EXTERNAL_TEMPERATURE_REFRESH_SECONDS
         ):
             return False
+    trv.write_log.went_out_as("external_temperature", report_temperature)
     try:
         await self.hass.services.async_call(
             _ZWAVE_JS_DOMAIN,
@@ -232,13 +233,15 @@ async def override_set_hvac_mode(
     # reading says it still holds, and writing it again would only cost the
     # battery device a radio message per control cycle. A device that left
     # the mode reports a standard one and is written again.
-    extra = self.real_trvs[entity_id].extra
+    trv = self.real_trvs[entity_id]
+    extra = trv.extra
     state = self.hass.states.get(entity_id)
     if (
         extra.get(_VALVE_MODE_ENGAGED)
         and state is not None
         and state.state == STATE_UNKNOWN
     ):
+        trv.write_log.nothing_sent("hvac_mode")
         return True
     extra.pop(_VALVE_MODE_ENGAGED, None)
 
@@ -307,6 +310,7 @@ async def override_set_valve(self: ModelFixHost, entity_id: str, percent: int) -
         value,
         _VALVE_MAX,
     )
+    self.real_trvs[entity_id].write_log.went_out_as("valve override", percent)
     try:
         await self.hass.services.async_call(
             _ZWAVE_JS_DOMAIN,

@@ -117,6 +117,7 @@ async def set_calibration_offset(
     calibration_offset = max(
         await get_min_calibration_offset(self, entity_id), calibration_offset
     )
+    self.real_trvs[entity_id].write_log.went_out_as("offset", calibration_offset)
     await self.hass.services.async_call(
         "tado",
         "set_climate_temperature_offset",

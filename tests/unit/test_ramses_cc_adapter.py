@@ -15,7 +15,7 @@ import pytest
 from custom_components.better_thermostat.adapters import ramses_cc
 from custom_components.better_thermostat.adapters.types import AdapterHost, TrvAdapter
 from custom_components.better_thermostat.utils.retry import WriteWithheldError
-from tests.factories import make_entity_registry, make_registry_entry
+from tests.factories import make_entity_registry, make_registry_entry, trv_record
 
 ENTITY_ID = "climate.controller_42_012345_foo"
 ZONE_ATTRS = {"zone_index": 0, "config": {"min_temp": 5, "max_temp": 35}}
@@ -31,7 +31,14 @@ def adapter_env() -> Iterator[tuple[AdapterHost, MagicMock, MagicMock]]:
     registry = make_entity_registry(
         make_registry_entry(ENTITY_ID, platform="ramses_cc")
     )
-    host = cast(AdapterHost, SimpleNamespace(hass=hass, context=Context()))
+    host = cast(
+        AdapterHost,
+        SimpleNamespace(
+            hass=hass,
+            context=Context(),
+            real_trvs={ENTITY_ID: trv_record(entity_id=ENTITY_ID)},
+        ),
+    )
 
     with patch.object(ramses_cc.er, "async_get", return_value=registry):
         yield host, hass, registry
