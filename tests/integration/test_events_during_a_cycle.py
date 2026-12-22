@@ -30,6 +30,7 @@ from homeassistant.components.climate import (
     HVACAction,
     HVACMode,
 )
+from homeassistant.const import UnitOfTemperature
 from homeassistant.core import Context
 from homeassistant.util import dt as dt_util
 import pytest
@@ -1507,6 +1508,49 @@ async def test_the_wake_up_window_starts_when_a_slow_head_shows_the_switch(hass)
         _operate(fake_trv, temperature=WAKE_UP_MAXIMUM)
         await _handled(hass, bt)
     assert bt.heat_target_temperature == pytest.approx(18.0)
+
+
+async def test_a_mode_correction_starts_no_wake_up_window(hass):
+    """Only a switch from off wakes a head, not a write from another mode."""
+    bt, (fake_trv,) = await _start_with_window(
+        hass,
+        replace(WAKING_HEAD, hvac_modes=(HVACMode.HEAT, HVACMode.AUTO, HVACMode.OFF)),
+    )
+    clock = _ShiftedClock(bt)
+    with patch.object(bt.clock, "monotonic", clock):
+        await _reopen_after_window(hass, bt, [fake_trv])
+        clock.ahead_by += 5000.0
+        with patch(WRITE_BUDGET, 0.0):
+            _operate(fake_trv, hvac_mode=HVACMode.AUTO)
+            await _handled(hass, bt)
+            await _command(hass, temperature=19.0)
+            assert await wait_for(hass, lambda: fake_trv.hvac_mode == HVACMode.HEAT)
+            await _settle(hass, bt)
+            _operate(fake_trv, temperature=WAKE_UP_MAXIMUM)
+            await _handled(hass, bt)
+    assert bt.heat_target_temperature == pytest.approx(WAKE_UP_MAXIMUM)
+
+
+async def test_a_wake_up_maximum_is_known_on_a_fahrenheit_system(hass):
+    """The bound writes keep to lies inward of the maximum the head publishes."""
+    bt, (fake_trv,) = await _start_with_window(
+        hass, replace(WAKING_HEAD, system_unit=UnitOfTemperature.FAHRENHEIT)
+    )
+    assert bt.real_trvs[fake_trv.entity_id].max_temp < WAKE_UP_MAXIMUM - 0.1
+    with patch(WRITE_BUDGET, 0.0):
+        await _command(hass, temperature=64.0)
+        await _settle(hass, bt)
+        held = bt.heat_target_temperature
+        hass.states.async_set(WINDOW_ID, "on")
+        assert await wait_for(hass, lambda: fake_trv.hvac_mode == HVACMode.OFF)
+        await _settle(hass, bt)
+        hass.states.async_set(WINDOW_ID, "off")
+        assert await wait_for(hass, lambda: fake_trv.hvac_mode == HVACMode.HEAT)
+        await _settle(hass, bt)
+        _operate(fake_trv, temperature=WAKE_UP_MAXIMUM)
+        await _handled(hass, bt)
+        await _settle(hass, bt)
+    assert bt.heat_target_temperature == pytest.approx(held)
 
 
 async def test_an_optimistic_write_followed_by_a_stale_report_is_not_adopted(hass):

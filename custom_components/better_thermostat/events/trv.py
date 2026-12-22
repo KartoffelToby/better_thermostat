@@ -234,6 +234,7 @@ def _note_wake_up(
     they were switched on. The report is judged when it arrives, because a
     control cycle can hold it past the end of the wake-up window. A device
     that shows the switch late, a sleeping one for example, wakes up from then.
+    A device the cooling channel took over no longer wakes up to heat.
     """
     now = self.clock.monotonic()
     if (
@@ -243,15 +244,23 @@ def _note_wake_up(
         and _reports_on(new_state)
     ):
         trv.wake_up_until = now + WAKE_UP_SETPOINT_SECONDS
-    if not _reports_on(new_state) or cooling_owns_dual_role_report(
-        self, entity_id, new_state.state
-    ):
+    if not _reports_on(new_state):
+        return
+    if cooling_owns_dual_role_report(self, entity_id, new_state.state):
+        trv.wake_up_until = None
+        trv.wake_up_setpoint = None
         return
     reported = read_setpoint_celsius(
         self, new_state, TRV_SETPOINT_KEYS, "_note_wake_up()"
     )
     if reported is not None:
-        trv.note_wake_up_setpoint(reported, now)
+        # The maximum as the device publishes it, converted as its setpoint is.
+        # ``trv.max_temp`` bounds what is written and lies inward of it on a
+        # Fahrenheit system.
+        maximum = attr_to_celsius(self, new_state, "max_temp", None, "_note_wake_up()")
+        trv.note_wake_up_setpoint(
+            reported, trv.max_temp if maximum is None else maximum, now
+        )
 
 
 def sibling_setpoint_writes(

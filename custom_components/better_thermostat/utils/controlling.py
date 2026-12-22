@@ -3615,10 +3615,11 @@ async def control_trv(
                     self.real_trvs[entity_id].last_hvac_mode_sent = _new_hvac_mode
                     self.real_trvs[entity_id].announce_command_moved()
                     self.real_trvs[entity_id].withdrawn_hvac_mode = None
-                    if (
+                    _switches_on = (
                         _reported_hvac_mode == HVACMode.OFF
                         and _new_hvac_mode != HVACMode.OFF
-                    ):
+                    )
+                    if _switches_on:
                         self.real_trvs[entity_id].switched_on_during_cycle = True
                         self.real_trvs[entity_id].wake_up_until = (
                             self.clock.monotonic() + WAKE_UP_SETPOINT_SECONDS
@@ -3637,7 +3638,10 @@ async def control_trv(
                     if _mode_refused and not _mode_unanswered:
                         self.real_trvs[entity_id].switched_on_during_cycle = False
                         self.real_trvs[entity_id].wake_up_until = None
-                    elif self.real_trvs[entity_id].wake_up_until is not None:
+                    elif (
+                        _switches_on
+                        and self.real_trvs[entity_id].wake_up_until is not None
+                    ):
                         # The call can take most of the window itself.
                         self.real_trvs[entity_id].wake_up_until = (
                             self.clock.monotonic() + WAKE_UP_SETPOINT_SECONDS

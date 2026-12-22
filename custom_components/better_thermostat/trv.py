@@ -662,7 +662,9 @@ class Trv:
             values.append(self.wake_up_setpoint)
         return values
 
-    def note_wake_up_setpoint(self, reported: float, now: float) -> None:
+    def note_wake_up_setpoint(
+        self, reported: float, maximum: float, now: float
+    ) -> None:
         """Record the maximum a device reports while it wakes up.
 
         Any other setpoint shows the device past the one it woke with.
@@ -671,10 +673,12 @@ class Trv:
         ----------
         reported : float
             the setpoint in °C the device reports
+        maximum : float
+            the maximum in °C the device publishes
         now : float
             the monotonic time in seconds the report arrived at
         """
-        if abs(reported - self.max_temp) > SETPOINT_MATCH_TOLERANCE:
+        if abs(reported - maximum) > SETPOINT_MATCH_TOLERANCE:
             self.wake_up_setpoint = None
         elif self.wake_up_until is not None and now < self.wake_up_until:
             self.wake_up_setpoint = reported
