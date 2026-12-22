@@ -1337,7 +1337,7 @@ The lowest setpoint is read when a head is initialised, so it shows whether
 the initialisation ran on the quirks of the model or on the ones before.
 """
 
-SHTRV_01_LOWEST_SETPOINT_STEP = 0.5
+SHTRV_01_LOWEST_SETPOINT_MARGIN = 1.0
 """How far above the published minimum the SHTRV-01 quirk puts the lowest one."""
 
 
@@ -1403,7 +1403,7 @@ async def test_a_head_the_registry_names_after_the_room_started_gets_its_quirks(
     assert late.model == "SHTRV-01"
     assert late.model_quirks is SHTRV_01
     assert late.min_temp == pytest.approx(
-        absent.profile.min_temp + SHTRV_01_LOWEST_SETPOINT_STEP
+        absent.profile.min_temp + SHTRV_01_LOWEST_SETPOINT_MARGIN
     )
     assert model_refreshes(caplog) == [
         f"better_thermostat {bt.device_name}: device registry now names model "
@@ -1443,7 +1443,7 @@ async def test_a_head_the_registry_names_while_the_room_waits_gets_its_quirks(
     assert late.model == "SHTRV-01"
     assert late.model_quirks is SHTRV_01
     assert late.min_temp == pytest.approx(
-        absent.profile.min_temp + SHTRV_01_LOWEST_SETPOINT_STEP
+        absent.profile.min_temp + SHTRV_01_LOWEST_SETPOINT_MARGIN
     )
     assert len(model_refreshes(caplog)) == 1
 
