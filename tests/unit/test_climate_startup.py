@@ -403,6 +403,26 @@ class TestStartupUnloadBailout:
 
         assert bt.kernel_state.lifecycle.startup_running is False
 
+    @pytest.mark.asyncio
+    async def test_will_remove_from_hass_stops_the_offset_return_watch(self, bt):
+        """A TRV held back for its offset entity stops watching it on unload."""
+        bt._control_task = None
+        bt._window_task = None
+        bt._door_task = None
+        bt.plateau_timer_cancel = None
+        bt._owned_tasks = set()
+        bt._final_flush_task = None
+        stop = MagicMock()
+        bt.real_trvs = {
+            "climate.held": trv_record(
+                entity_id="climate.held", stop_offset_return_watch=stop
+            )
+        }
+
+        await BetterThermostat.async_will_remove_from_hass(bt)
+
+        stop.assert_called_once_with()
+
 
 # ---------------------------------------------------------------------------
 # 0b. what an unload has to withdraw from hass
@@ -4334,10 +4354,12 @@ class TestTheOffsetThatHeldATrvBackReturns:
         assert stop_first is not None
         stop_first()
         first_unsubscribe.assert_called_once()
-        removal = bt.async_on_remove.call_args.args[0]
+        removal = trv.stop_offset_return_watch
+        assert removal is not None
         removal()
         removal()
         second_unsubscribe.assert_called_once()
+        bt.async_on_remove.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_another_failing_tweak_still_lets_startup_drive_the_trv(self, bt):

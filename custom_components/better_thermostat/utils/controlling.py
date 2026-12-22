@@ -136,6 +136,7 @@ from custom_components.better_thermostat.utils.helpers import (
     device_released,
     dual_role_entity_id,
     get_current_set_temperatures,
+    is_own_context,
     last_sent_cooler_temperature,
     matches_any_setpoint,
     mode_remap,
@@ -1936,11 +1937,12 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
             and state.state != HVACMode.OFF
         )
         inputs_moved = _held_report_control_inputs(self, trv) != acted_on_before
+        locked_device_moved = _locked_device_moved(self, entity_id, trv, state)
         if (
             temperature_moved
             or switched_on
             or inputs_moved
-            or _locked_device_moved(self, entity_id, trv, state)
+            or locked_device_moved
             or _holds_superseded_setpoint(self, trv, state)
         ):
             # The cycle answers what moved its inputs: the held turn where
@@ -1948,9 +1950,13 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
             # repeats the turn's values does not take the cycle from the
             # turn's cause. A cycle only the last report asks for, with a
             # new reading or a device switched on, answers that report.
-            request_control_cycle(
-                self, origin=report_context if inputs_moved else last_report_context
-            )
+            # A turn reported under BT's own context is the device's and
+            # names no cause, whether the room takes it or the lock keeps it
+            # out.
+            origin = report_context if inputs_moved else last_report_context
+            if (inputs_moved or locked_device_moved) and is_own_context(self, origin):
+                origin = None
+            request_control_cycle(self, origin=origin)
 
 
 def _state_shows_held_turn(
@@ -3131,10 +3137,14 @@ async def control_cooler(
             )
             _shared_trv.last_hvac_mode = HVACMode.COOL
             _shared_trv.withdrawn_hvac_mode = _withdrawn_by_send
+            _shared_trv.announce_command_moved()
 
         if current_hvac_mode == HVACMode.COOL:
+            # A mode watchdog of the heating channel waits on a state change
+            # or a newer command; the device already cooling sends neither.
             _shared_trv.last_hvac_mode = HVACMode.COOL
             _shared_trv.withdrawn_hvac_mode = None
+            _shared_trv.announce_command_moved()
         _mode_written = await _write_cooler_mode(
             self,
             last_sent,

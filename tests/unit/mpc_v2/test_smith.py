@@ -9,7 +9,9 @@ import pytest
 
 from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
     MpcV2Controller,
+    MpcV2Input,
     MpcV2Params,
+    compute_mpc_v2,
 )
 from custom_components.better_thermostat.utils.calibration.mpc_v2_internals.plant import (
     PlantModelRC2,
@@ -230,3 +232,96 @@ def test_a_position_report_leaves_the_sent_commands(last_t_s: float) -> None:
     assert controller._last_u == 0.0
     assert list(controller._u_history) == [0.5]
     assert list(controller._u_times) == [1_000.0]
+
+
+def test_a_pause_closes_the_valve_in_the_commands_sent() -> None:
+    controller = _controller(300.0)
+    _sent(controller, [(0.0, 0.3)])
+
+    controller.mark_paused(600.0)
+    controller.mark_paused(900.0)
+
+    assert controller._commands_between(0.0, 1200.0) == [(600.0, 0.3), (600.0, 0.0)]
+
+
+def test_a_pause_with_the_valve_already_closed_adds_no_command() -> None:
+    controller = _controller(300.0)
+    _sent(controller, [(0.0, 0.0)])
+
+    controller.mark_paused(600.0)
+
+    assert list(controller._u_history) == [0.0]
+
+
+def test_the_radiator_cools_across_a_pause() -> None:
+    """After a pause the observer starts from a radiator that cooled down."""
+    params = MpcV2Params()
+    params = replace(params, plant=replace(params.plant, valve_command_delay_s=300.0))
+    state = None
+    t_s = 1_000_000.0
+
+    def cycle(room: float, *, window_open: bool, applied: float | None):
+        nonlocal state, t_s
+        out, state = compute_mpc_v2(
+            MpcV2Input(
+                key="k",
+                target_temperature=21.0,
+                room_temperature=room,
+                trv_temperature=None,
+                window_open=window_open,
+                heating_allowed=True,
+                outdoor_temperature=5.0,
+                max_opening_percent=100.0,
+                applied_valve_percent=applied,
+            ),
+            params,
+            state=state,
+            now=t_s,
+        )
+        t_s += 300.0
+        return out
+
+    applied = None
+    for _ in range(60):
+        out = cycle(21.0, window_open=False, applied=applied)
+        assert out is not None
+        applied = out.valve_percent
+    assert out.diagnostics.T_rad_hat > 30.0
+    for _ in range(24):
+        cycle(19.0, window_open=True, applied=None)
+
+    out = cycle(20.5, window_open=False, applied=None)
+
+    assert out is not None
+    assert out.diagnostics.T_rad_hat < 25.0
+
+
+def test_the_first_plan_after_a_pause_starts_from_a_closed_valve() -> None:
+    controller = _controller(300.0)
+    _sent(controller, [(0.0, 0.3)])
+    controller._last_u = 0.3
+
+    controller.mark_paused(600.0)
+
+    assert controller._last_u == 0.0
+
+
+def test_a_refused_closure_leaves_the_command_before_the_pause_in_force() -> None:
+    controller = _controller(300.0)
+    _sent(controller, [(0.0, 0.3)])
+    controller._last_t_s = 300.0
+    controller.mark_paused(600.0)
+
+    controller.drop_refused_closure()
+
+    assert controller._commands_between(0.0, 1200.0) == [(1200.0, 0.3)]
+
+
+def test_a_closure_a_cycle_commanded_is_not_dropped() -> None:
+    controller = _controller(300.0)
+    _sent(controller, [(0.0, 0.3), (300.0, 0.0)])
+    controller._last_t_s = 300.0
+
+    controller.drop_refused_closure()
+
+    assert list(controller._u_history) == [0.3, 0.0]
