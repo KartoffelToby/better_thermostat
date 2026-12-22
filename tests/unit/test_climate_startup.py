@@ -2271,6 +2271,10 @@ class TestInitializeTrvReadsOffsetsOnlyForOffsetTrvs:
                 "custom_components.better_thermostat.climate.initial_tweak",
                 autospec=True,
             ),
+            patch(
+                "custom_components.better_thermostat.calibration.calibration_entity_disabled",
+                return_value=False,
+            ),
             patch.multiple("custom_components.better_thermostat.climate", **reads),
         ):
             await BetterThermostat._initialize_trvs(bt)
@@ -2337,6 +2341,54 @@ class TestInitializeTrvReadsOffsetsOnlyForOffsetTrvs:
             patch(
                 "custom_components.better_thermostat.climate.initial_tweak",
                 autospec=True,
+            ),
+            patch(
+                "custom_components.better_thermostat.calibration.calibration_entity_disabled",
+                return_value=False,
+            ),
+            patch(
+                "custom_components.better_thermostat.climate.get_calibration_offset",
+                autospec=True,
+                return_value=1.5,
+            ) as reading,
+        ):
+            await BetterThermostat._initialize_trvs(bt)
+
+        reading.assert_not_awaited()
+        trv = bt.real_trvs[TRV_ID]
+        assert (
+            trv.min_local_calibration,
+            trv.max_local_calibration,
+            trv.local_calibration_step,
+        ) == (-7, 7, 0.5)
+
+    @pytest.mark.asyncio
+    async def test_hybrid_with_an_unavailable_offset_keeps_the_defaults(self, bt):
+        """Hybrid with an offset entity that is not live does not read one."""
+        offset_entity = "number.trv_offset"
+        bt.real_trvs = {
+            TRV_ID: trv_record(
+                entity_id=TRV_ID,
+                calibration=CalibrationOutput.HYBRID,
+                local_temperature_calibration_entity=offset_entity,
+            )
+        }
+
+        def _states(entity_id):
+            if entity_id == offset_entity:
+                return State(offset_entity, STATE_UNAVAILABLE)
+            return _make_trv_state()
+
+        bt.hass.states.get.side_effect = _states
+        with (
+            patch("custom_components.better_thermostat.climate.init", autospec=True),
+            patch(
+                "custom_components.better_thermostat.climate.initial_tweak",
+                autospec=True,
+            ),
+            patch(
+                "custom_components.better_thermostat.calibration.calibration_entity_disabled",
+                return_value=False,
             ),
             patch(
                 "custom_components.better_thermostat.climate.get_calibration_offset",

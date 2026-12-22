@@ -212,6 +212,7 @@ def split_hybrid_compensation(
         low_command = applied
         high_command = applied
     else:
+        lower, upper = _ordered_bounds(lower, upper)
         low_command = _clamp_calibration_offset(lower - 1.0, lower, upper, step)
         high_command = _clamp_calibration_offset(upper + 1.0, lower, upper, step)
         applied = _clamp_calibration_offset(

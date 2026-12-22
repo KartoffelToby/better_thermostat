@@ -31,6 +31,11 @@ from custom_components.better_thermostat.adapters import delegate, generic, rams
 from custom_components.better_thermostat.climate import _refresh_trv_model
 from custom_components.better_thermostat.core.clock import FakeClock
 from custom_components.better_thermostat.core.decide import running_kernel_state
+from custom_components.better_thermostat.core.desired import (
+    DesiredState,
+    HeatingBlock,
+    TrvDesired,
+)
 from custom_components.better_thermostat.core.fsm.control_mode import (
     ControlMode,
     ControlModeState,
@@ -38,8 +43,11 @@ from custom_components.better_thermostat.core.fsm.control_mode import (
 from custom_components.better_thermostat.core.fsm.mode import ModeState
 from custom_components.better_thermostat.core.fsm.reachability import ReachabilityState
 from custom_components.better_thermostat.core.fsm.window import WindowPhase, WindowState
+from custom_components.better_thermostat.core.offset_limit import OffsetAtLimit
 from custom_components.better_thermostat.core.recorder import FlightRecorder
 from custom_components.better_thermostat.core.snapshot import (
+    HvacMode as CoreHvacMode,
+    TrvReported,
     parse_hvac_mode as _parse_mode,
 )
 from custom_components.better_thermostat.model_fixes import TRVZB, ZWA021
@@ -74,6 +82,7 @@ from tests.factories import (
     ThermostatStandIn,
     make_entity_registry,
     make_registry_entry,
+    make_snapshot,
     release_device,
     trv_record,
 )
@@ -4153,11 +4162,15 @@ async def _run_offset_cycle(
     set_calibration_offset=None,
     system_mode=None,
     on_offset_read=None,
+    convert_side_effect=None,
+    cycle=None,
 ):
     """Run one control_trv cycle for the offset-calibrated TRV.
 
     ``on_offset_read`` runs when the cycle reads the device's offset, which
     is the last thing the cycle awaits before it writes the offset.
+    ``convert_side_effect`` replaces the outbound payload when a test has to
+    observe what the converter writes onto the TRV during the cycle.
     """
 
     def read_offset(*_args):
@@ -4184,13 +4197,16 @@ async def _run_offset_cycle(
         patch(_PATCHES["override_set_temperature"], autospec=True, return_value=False),
         patch("asyncio.sleep", new=AsyncMock()),
     ):
-        mock_convert.return_value = {
-            "temperature": 20.0,
-            "local_temperature_calibration": desired_offset,
-            "local_temperature": 20.0,
-            "system_mode": system_mode or HVACMode.HEAT,
-        }
-        await control_trv(mock_self, "climate.trv1")
+        if convert_side_effect is None:
+            mock_convert.return_value = {
+                "temperature": 20.0,
+                "local_temperature_calibration": desired_offset,
+                "local_temperature": 20.0,
+                "system_mode": system_mode or HVACMode.HEAT,
+            }
+        else:
+            mock_convert.side_effect = convert_side_effect
+        await control_trv(mock_self, "climate.trv1", cycle=cycle)
     return set_calibration_offset, mock_get_offset
 
 
@@ -4226,12 +4242,87 @@ class TestOffsetWriteGate:
         trv = mock_self.real_trvs["climate.trv1"]
         trv.calibration = CalibrationOutput.HYBRID
         trv.advanced = {**trv.advanced, "calibration": CalibrationOutput.HYBRID}
-        await _run_offset_cycle(
-            mock_self,
-            desired_offset=-5.0,
-            reported_offset=-5.0,
-            system_mode=system_mode,
+        trv.calibration_offset_at_limit_reported = True
+        trv.hybrid_compensation_at_limit = OffsetAtLimit(30.0, 0.0)
+        hybrid_limit = 30.0
+
+        def convert_with_hybrid_limit(*_args, **_kwargs):
+            trv.hybrid_setpoint_limit = hybrid_limit
+            return {
+                "temperature": 20.0,
+                "local_temperature_calibration": -5.0,
+                "local_temperature": 20.0,
+                "system_mode": system_mode,
+            }
+
+        with patch("custom_components.better_thermostat.utils.watcher.ir"):
+            await _run_offset_cycle(
+                mock_self,
+                desired_offset=-5.0,
+                reported_offset=-5.0,
+                system_mode=system_mode,
+                convert_side_effect=convert_with_hybrid_limit,
+            )
+
+        assert not trv.calibration_offset_at_limit_reported
+        if system_mode == HVACMode.HEAT:
+            assert trv.hybrid_compensation_at_limit is not None
+            assert trv.hybrid_compensation_at_limit.limit == hybrid_limit
+        else:
+            assert trv.hybrid_compensation_at_limit is None
+
+    @pytest.mark.asyncio
+    async def test_hybrid_clears_limit_tracking_when_the_room_is_off_without_an_off_mode(
+        self,
+    ):
+        """Room OFF still ends Hybrid tracking when the TRV has no OFF mode."""
+        mock_self = _make_offset_self()
+        mock_self.bt_hvac_mode = HVACMode.OFF
+        trv = mock_self.real_trvs["climate.trv1"]
+        trv.calibration = CalibrationOutput.HYBRID
+        trv.advanced = {
+            **trv.advanced,
+            "calibration": CalibrationOutput.HYBRID,
+            "no_off_system_mode": True,
+        }
+        trv.calibration_offset_at_limit_reported = True
+        trv.hybrid_compensation_at_limit = OffsetAtLimit(30.0, 0.0)
+
+        def convert_with_hybrid_limit(*_args, **_kwargs):
+            trv.hybrid_setpoint_limit = 30.0
+            return {
+                "temperature": 5.0,
+                "local_temperature_calibration": -5.0,
+                "local_temperature": 20.0,
+                "system_mode": None,
+            }
+
+        cycle = (
+            make_snapshot(
+                hvac_mode=CoreHvacMode.OFF,
+                trvs={"climate.trv1": TrvReported(entity_id="climate.trv1")},
+            ),
+            DesiredState(
+                call_for_heat=False,
+                heating_blocked_by=HeatingBlock.HVAC_OFF,
+                trvs={
+                    "climate.trv1": TrvDesired(
+                        entity_id="climate.trv1",
+                        hvac_mode=CoreHvacMode.OFF,
+                        setpoint=5.0,
+                    )
+                },
+            ),
         )
+        with patch("custom_components.better_thermostat.utils.watcher.ir"):
+            await _run_offset_cycle(
+                mock_self,
+                desired_offset=-5.0,
+                reported_offset=-5.0,
+                system_mode=None,
+                convert_side_effect=convert_with_hybrid_limit,
+                cycle=cycle,
+            )
 
         assert not trv.calibration_offset_at_limit_reported
         assert trv.hybrid_compensation_at_limit is None

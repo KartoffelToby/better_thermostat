@@ -3865,9 +3865,8 @@ async def control_trv(
             if _calibration_output is CalibrationOutput.HYBRID:
                 clear_calibration_offset_at_limit(self, entity_id)
                 _hybrid_limit = self.real_trvs[entity_id].hybrid_setpoint_limit
-                if (
-                    self.kernel_state.control_mode.mode == ControlMode.HOLD
-                    or _new_hvac_mode == HVACMode.OFF
+                if self.kernel_state.control_mode.mode == ControlMode.HOLD or (
+                    HVACMode.OFF in (_new_hvac_mode, trv_desired.hvac_mode)
                 ):
                     _hybrid_limit = None
                 follow_hybrid_compensation_at_limit(

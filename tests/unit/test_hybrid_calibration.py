@@ -13,10 +13,14 @@ import logging
 from unittest.mock import patch
 
 from homeassistant.components.climate.const import HVACMode
-from homeassistant.const import UnitOfTemperature
+from homeassistant.const import STATE_UNAVAILABLE, UnitOfTemperature
+from homeassistant.core import State
 import pytest
 
-from custom_components.better_thermostat.adapters.base import DeviceChannels
+from custom_components.better_thermostat.adapters.base import (
+    AdapterCapabilities,
+    DeviceChannels,
+)
 from custom_components.better_thermostat.calibration import calculate_hybrid_calibration
 from custom_components.better_thermostat.config_flow import _build_advanced_fields
 from custom_components.better_thermostat.core.hybrid import split_hybrid_compensation
@@ -37,6 +41,9 @@ from tests.factories import DEFAULT_TRV_ID, make_bt
 
 _DISABLED = (
     "custom_components.better_thermostat.calibration.calibration_entity_disabled"
+)
+_SHIFTS = (
+    "custom_components.better_thermostat.calibration.local_calibration_shifts_setpoint"
 )
 _WATCHER = "custom_components.better_thermostat.utils.watcher"
 _ROOM = 19.5
@@ -237,6 +244,20 @@ class TestTheSplit:
         )
 
         assert split.calibration_offset == pytest.approx(-5.0)
+
+    def test_reversed_bounds_keep_the_saturated_offset_through_jitter(self):
+        """Reversed metadata still holds the limit until the correction leaves it."""
+        split = split_hybrid_compensation(
+            unlimited_calibration_offset=-4.5,
+            heat_target_temperature=_TARGET,
+            min_calibration_offset=_HIGH,
+            max_calibration_offset=_LOW,
+            calibration_offset_step=_STEP,
+            previous_calibration_offset=-5.0,
+        )
+
+        assert split.calibration_offset == pytest.approx(-5.0)
+        assert split.setpoint == pytest.approx(_TARGET - 0.5)
 
     def test_a_step_that_is_not_a_grid_clamps_to_the_bound_itself(self):
         split = split_hybrid_compensation(
@@ -445,6 +466,87 @@ class TestTheCalibration:
         assert payload is not None
         assert "local_temperature_calibration" not in payload
         assert payload["temperature"] == pytest.approx((_TARGET - _ROOM) + 26.0)
+
+    def test_an_unavailable_calibration_entity_falls_back_to_the_target_temperature(
+        self,
+    ):
+        """An adopted offset entity that is not live is no Hybrid offset channel."""
+        bt = _thermostat()
+        entity = bt.real_trvs[DEFAULT_TRV_ID].local_temperature_calibration_entity
+        previous_get = bt.hass.states.get
+
+        def _states(entity_id):
+            if entity_id == entity:
+                return State(entity, STATE_UNAVAILABLE)
+            return previous_get(entity_id)
+
+        bt.hass.states.get = _states
+
+        with patch(_DISABLED, return_value=False):
+            payload = convert_outbound_states(bt, DEFAULT_TRV_ID, HVACMode.HEAT)
+
+        assert payload is not None
+        assert "local_temperature_calibration" not in payload
+        assert payload["temperature"] == pytest.approx((_TARGET - _ROOM) + 26.0)
+
+    def test_a_service_offset_without_an_entity_still_splits(self):
+        """An adapter that writes the offset by service call needs no entity."""
+        bt = _thermostat(local_temperature_calibration_entity=None)
+
+        class _ServiceOffsetAdapter:
+            CAPABILITIES = AdapterCapabilities(
+                offset_write=True, offset_needs_entity=False, valve_write=True
+            )
+
+        bt.real_trvs[DEFAULT_TRV_ID].adapter = _ServiceOffsetAdapter
+
+        with patch(_DISABLED, return_value=False):
+            calibration_offset, setpoint = calculate_hybrid_calibration(
+                bt, DEFAULT_TRV_ID
+            )
+
+        assert calibration_offset == pytest.approx(-5.0)
+        assert setpoint == pytest.approx(_TARGET + 1.5)
+
+    def test_a_setpoint_shifting_device_raises_the_target_for_the_residual(self):
+        """A device that adds the offset to its setpoint still gets the overflow."""
+        bt = _thermostat()
+        bt.room_temperature = 20.0
+        bt.heat_target_temperature = 21.0
+        trv = bt.real_trvs[DEFAULT_TRV_ID]
+        trv.current_temperature = 28.0
+        trv.last_calibration = 0.0
+
+        with patch(_DISABLED, return_value=False), patch(_SHIFTS, return_value=True):
+            calibration_offset, setpoint = calculate_hybrid_calibration(
+                bt, DEFAULT_TRV_ID
+            )
+
+        assert calibration_offset == pytest.approx(5.0)
+        assert setpoint == pytest.approx(24.0)
+
+    def test_the_tolerance_band_keeps_the_hybrid_overflow_shift(self):
+        """Holding the offset inside the band must not drop the leftover shift."""
+        bt = _thermostat()
+        bt.tolerance = 0.3
+        bt.room_temperature = 20.8
+        bt.heat_target_temperature = 21.0
+        trv = bt.real_trvs[DEFAULT_TRV_ID]
+        trv.advanced["calibration_mode"] = (
+            CalibrationMode.HEATING_POWER_CALIBRATION.value
+        )
+        trv.current_temperature = 26.0
+        trv.last_calibration = -5.0
+
+        with patch(_DISABLED, return_value=False):
+            calibration_offset, setpoint = calculate_hybrid_calibration(
+                bt, DEFAULT_TRV_ID
+            )
+
+        assert calibration_offset == pytest.approx(-5.0)
+        assert setpoint is not None
+        assert setpoint != pytest.approx(21.0)
+        assert setpoint > 21.0
 
     def test_a_trv_without_an_adapter_falls_back_to_the_target_temperature(self):
         bt = _thermostat()

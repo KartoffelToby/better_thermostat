@@ -80,7 +80,7 @@ from .adapters.delegate import (
     set_valve as adapter_set_valve,
     write_hvac_mode,
 )
-from .calibration import _get_current_outdoor_temperature
+from .calibration import _get_current_outdoor_temperature, hybrid_offset_channel_open
 from .core.clock import Clock
 from .core.containers import BtConfig, BtRuntime
 from .core.decide import KernelState
@@ -3486,7 +3486,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             # on, and otherwise calibrates by the target temperature.
             if calibration_output_writes_offset(trv.calibration) and (
                 trv.calibration is not CalibrationOutput.HYBRID
-                or trv.capabilities().supports_offset_write
+                or hybrid_offset_channel_open(self, entity_id)
             ):
                 if trv.calibration_offset_ignored:
                     _LOGGER.warning(

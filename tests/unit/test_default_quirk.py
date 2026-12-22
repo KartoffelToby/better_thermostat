@@ -331,7 +331,9 @@ class TestCalibrationStartsFromZero:
         ("calibration", "mode", "offset_ignored", "is_reset"),
         [
             (CalibrationOutput.LOCAL_BASED, "default", False, True),
+            (CalibrationOutput.HYBRID, "default", False, True),
             (CalibrationOutput.LOCAL_BASED, "no_calibration", False, False),
+            (CalibrationOutput.HYBRID, "no_calibration", False, False),
             (CalibrationOutput.TARGET_TEMP_BASED, "default", False, False),
             (CalibrationOutput.TARGET_TEMP_BASED, "no_calibration", False, False),
             (CalibrationOutput.DIRECT_VALVE_BASED, "default", False, False),
@@ -449,6 +451,38 @@ class TestCalibrationStartsFromZero:
                 window=WINDOW_SWITCH,
                 away=AWAY_SWITCH,
             )
+
+        assert _calls(thermostat) == [
+            ("switch", "turn_on", {"entity_id": CHILD_LOCK_SWITCH}),
+            ("switch", "turn_off", {"entity_id": WINDOW_SWITCH}),
+            ("switch", "turn_off", {"entity_id": AWAY_SWITCH}),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_an_unavailable_hybrid_offset_does_not_block_initialisation(self):
+        """Hybrid falls back to the target temperature instead of waiting.
+
+        The climate entity is live, so control can continue without the
+        offset. Offset calibration still raises, which the test above holds.
+        """
+        thermostat = _thermostat(
+            child_lock=True,
+            states={
+                CALIBRATION_ENTITY: STATE_UNAVAILABLE,
+                CHILD_LOCK_SWITCH: STATE_OFF,
+                WINDOW_SWITCH: STATE_ON,
+                AWAY_SWITCH: STATE_ON,
+            },
+        )
+        thermostat.real_trvs[ENTITY_ID].calibration = CalibrationOutput.HYBRID
+
+        await _run_tweak(
+            thermostat,
+            calibration=CALIBRATION_ENTITY,
+            child_lock=CHILD_LOCK_SWITCH,
+            window=WINDOW_SWITCH,
+            away=AWAY_SWITCH,
+        )
 
         assert _calls(thermostat) == [
             ("switch", "turn_on", {"entity_id": CHILD_LOCK_SWITCH}),

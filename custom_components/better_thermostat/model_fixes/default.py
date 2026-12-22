@@ -37,6 +37,7 @@ from ..utils.helpers import (
     find_device_entity,
     is_sibling_entry,
     remote_sensing_entity,
+    state_is_live,
 )
 
 if TYPE_CHECKING:
@@ -284,6 +285,25 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
             calibration_output_writes_offset(trv.calibration)
             or trv.calibration_offset_ignored
         )
+        # Hybrid can still calibrate by the target temperature when the
+        # adopted offset entity is not live, so an unsent reset must not
+        # hold the TRV out of control. Offset calibration and a TRV that
+        # ignores its offset still wait for the entity.
+        if (
+            trv.calibration is CalibrationOutput.HYBRID
+            and not trv.calibration_offset_ignored
+            and cal_entity
+            and not state_is_live(cal_state)
+        ):
+            _LOGGER.info(
+                "better_thermostat %s: calibration offset %s of %s is not "
+                "live; hybrid calibration uses the target temperature for "
+                "this TRV",
+                self.device_name,
+                cal_entity,
+                entity_id,
+            )
+            offset_counts = False
         unsent_offset_reset: str | None = None
         if cal_entity and defers_to_bound_sensor(self.hass, entity_id):
             _LOGGER.info(
