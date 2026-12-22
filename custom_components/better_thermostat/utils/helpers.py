@@ -548,6 +548,37 @@ def on_other_matter_endpoint(
     return bool(endpoint and other_endpoint and endpoint != other_endpoint)
 
 
+def is_switchbot_matter_trv(hass: HomeAssistant, trv_entity_id: str) -> bool:
+    """Whether a TRV is a SwitchBot device paired over Matter.
+
+    A SwitchBot radiator thermostat reaches Matter through a SwitchBot hub.
+    Home Assistant registers a bridged Matter device without a model id, so
+    no quirk module can be named after its product id, and the device is known
+    by its manufacturer.
+
+    Parameters
+    ----------
+    hass : HomeAssistant
+        The Home Assistant instance whose registries are searched.
+    trv_entity_id : str
+        The climate entity of the TRV.
+
+    Returns
+    -------
+    bool
+        True when the entity belongs to the Matter integration and its device
+        names SwitchBot as the manufacturer.
+    """
+    entry = er.async_get(hass).async_get(trv_entity_id)
+    if entry is None or entry.platform != "matter" or entry.device_id is None:
+        return False
+    device = dr.async_get(hass).async_get(entry.device_id)
+    return (
+        isinstance(device, dr.DeviceEntry)
+        and (device.manufacturer or "").strip().casefold() == "switchbot"
+    )
+
+
 def remote_sensing_entity(hass: HomeAssistant, trv_entity_id: str) -> str | None:
     """Return the remote-sensing binary sensor of a TRV's device, if it has one.
 
@@ -1352,6 +1383,12 @@ def group_all_members_off(self: BetterThermostat) -> bool:
     With at most one TRV under control there is no group to disagree, so the
     gate is open.
 
+    A device carrying both roles that Better Thermostat switched off in a room
+    that is on says nothing about the room: the heating channel rests it while
+    the room needs no heat. It keeps the gate closed rather than leaving the
+    vote, because the member that reports ``off`` would otherwise be the only
+    one asked in a room with one radiator.
+
     What makes one member count as off is :func:`member_counts_as_off`, which
     the startup path reads too so the two cannot drift apart.
     """
@@ -1371,9 +1408,25 @@ def group_all_members_off(self: BetterThermostat) -> bool:
         if not state_is_live(state):
             continue
         saw_member = True
+        if _rested_by_better_thermostat(self, entity_id):
+            return False
         if not member_counts_as_off(self, entity_id, state):
             return False
     return saw_member
+
+
+def _rested_by_better_thermostat(self: BetterThermostat, entity_id: str) -> bool:
+    """Whether Better Thermostat wants a dual-role device off in a room that is on.
+
+    A device switched off at its own controls while the room wants it to heat
+    or cool is not at rest, also when the write that would switch it on again
+    was refused. It counts as off like any other member.
+    """
+    return (
+        entity_id == dual_role_entity_id(self)
+        and self.bt_hvac_mode != HVACMode.OFF
+        and self.real_trvs[entity_id].rested
+    )
 
 
 def heating_power_valve_position(

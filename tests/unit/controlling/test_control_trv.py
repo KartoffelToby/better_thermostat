@@ -5695,6 +5695,47 @@ class TestPressesDuringACycle:
         assert _setpoint_turned_during_cycle(mock_self, "climate.trv1") is False
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("held_mode", "still_waking"),
+        [(HVACMode.AUTO, True), (HVACMode.OFF, False)],
+        ids=["correction", "switch_on"],
+    )
+    async def test_only_a_refused_switch_on_ends_the_wake_up(
+        self, held_mode, still_waking
+    ):
+        """A refused correction leaves a TRV woken before it in its wake-up time."""
+        trv = _default_trv_config(
+            last_hvac_mode=HVACMode.HEAT, hvac_mode=held_mode, system_mode_received=True
+        )
+        trv.woken_at = 100.0
+        mock_self = _make_mock_self(
+            trv_state=held_mode,
+            trv_attrs={"temperature": 20.0},
+            real_trvs={"climate.trv1": trv},
+        )
+        with (
+            patch(_PATCHES["convert_outbound_states"]) as mock_convert,
+            patch(
+                _PATCHES["override_set_hvac_mode"], autospec=True, return_value=False
+            ),
+            patch(
+                _PATCHES["set_hvac_mode"], autospec=True, return_value=False
+            ) as refuse,
+            patch(
+                _PATCHES["override_set_temperature"], autospec=True, return_value=False
+            ),
+            patch(_PATCHES["set_temperature"], autospec=True),
+        ):
+            mock_convert.return_value = {
+                "temperature": 20.0,
+                "system_mode": HVACMode.HEAT,
+            }
+            await control_trv(mock_self, "climate.trv1")
+
+        refuse.assert_called_once()
+        assert (trv.woken_at is not None) is still_waking
+
+    @pytest.mark.asyncio
     async def test_control_trv_refreshes_setpoints_after_switching_mode_on(self):
         """A setpoint change during mode switch-on is corrected in the same cycle."""
         trv = _default_trv_config(

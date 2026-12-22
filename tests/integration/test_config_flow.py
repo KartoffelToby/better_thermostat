@@ -1258,7 +1258,8 @@ async def test_ramses_non_zone_entity_rejected_in_configuration(
 
 
 @pytest.mark.quality_rule("test-before-configure")
-async def test_ramses_heating_zone_is_accepted_in_configuration(hass):
+@pytest.mark.parametrize("index_attribute", ["zone_index", "zone_idx"])
+async def test_ramses_heating_zone_is_accepted_in_configuration(hass, index_attribute):
     """The same integration is supported when a real zone index is present."""
     zone_id = "climate.ramses_heating_zone"
     set_room_sensor(hass, 19.0)
@@ -1273,7 +1274,7 @@ async def test_ramses_heating_zone_is_accepted_in_configuration(hass):
         zone_id,
         HVACMode.HEAT,
         {
-            "zone_index": "00",
+            index_attribute: "00",
             "config": {"min_temp": 5, "max_temp": 35},
             "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
             "hvac_modes": [HVACMode.HEAT, HVACMode.OFF],

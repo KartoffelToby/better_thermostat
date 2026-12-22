@@ -51,6 +51,18 @@ class ZoneBounds(NamedTuple):
     max_heat: float
 
 
+def is_heating_zone(state: State) -> bool:
+    """Whether a RAMSES RF climate state belongs to a heating zone.
+
+    Only a zone publishes its index; the controller and ventilation entities
+    carry none. RAMSES RF up to 0.59.3 names the attribute ``zone_idx``, current
+    releases name it ``zone_index``.
+    """
+    return any(
+        state.attributes.get(key) is not None for key in ("zone_index", "zone_idx")
+    )
+
+
 def zone_mode_off_setpoint(state: State) -> float | None:
     """Return the setpoint a zone's mode holds at its OFF threshold, or None.
 
@@ -146,7 +158,7 @@ def validate_zone(hass: HomeAssistant, entity_id: str) -> ZoneBounds:
         or entry.platform != "ramses_cc"
         or state is None
         or state.domain != "climate"
-        or state.attributes.get("zone_index") is None
+        or not is_heating_zone(state)
     ):
         raise HomeAssistantError(
             translation_domain=DOMAIN,
