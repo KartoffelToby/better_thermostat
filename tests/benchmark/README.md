@@ -86,7 +86,7 @@ its motor more than once per control tick (DESIGN.md §3, §6).
 | controller | overall, training [95 %] | comfort | actuator | energy | overall, holdout [95 %] |
 |---|---|---|---|---|---|
 | `ideal_oracle` | 0.901 [0.855, 0.942] | 0.817 | 0.974 | 1.000 | 0.913 [0.872, 0.949] |
-| `mpc_v2` | 0.867 [0.822, 0.911] | 0.792 | 0.927 | 0.965 | 0.869 [0.827, 0.910] |
+| `mpc_v2` | 0.866 [0.822, 0.911] | 0.791 | 0.927 | 0.964 | 0.869 [0.827, 0.910] |
 | `mpc_v2+flow_temperature` | 0.865 [0.821, 0.908] | 0.792 | 0.921 | 0.965 | 0.865 [0.822, 0.906] |
 | `mpc_v2+large_room` | 0.852 [0.807, 0.899] | 0.786 | 0.891 | 0.958 | 0.842 [0.793, 0.892] |
 | `pid` | 0.845 [0.798, 0.893] | 0.766 | 0.919 | 0.932 | 0.852 [0.805, 0.902] |
@@ -110,7 +110,8 @@ DESIGN.md §2): the room model of the `Medium` room size, a room time
 constant of 480 min, and one controller state per 0.5 °C target bucket.
 The `mpc_v2` rows above, the comparisons below and the regression gate
 run with its write threshold of 3 % and its outdoor temperature damped
-over 24 h; together they raised the `mpc_v2` row by 0.021. The `mpc_v2`
+over 24 h; together they raised the `mpc_v2` row by 0.020. The three `mpc_v2+…` rows predate
+a threshold fix that moved the `mpc_v2` row by 0.001. The `mpc_v2`
 figures in the sections further down and in DESIGN.md were run without
 the two, and the valve-split figures also used an earlier weighting of
 valve moves (43 against 400, growing with the square of the sensor
@@ -134,8 +135,8 @@ ones too.
 
 | comparison | training: difference [95 %] | verdict | holdout: difference, verdict | never-trained holdout |
 |---|---|---|---|---|
-| `mpc_v2` − `pid` | +0.022 [+0.009, +0.035] | better | +0.017, **not distinguishable** | +0.019, **not distinguishable** |
-| `mpc_v2` − `tpi` | +0.123 [+0.093, +0.153] | better | +0.141, better | +0.122, better |
+| `mpc_v2` − `pid` | +0.021 [+0.008, +0.035] | better | +0.017, **not distinguishable** | +0.020, **not distinguishable** |
+| `mpc_v2` − `tpi` | +0.123 [+0.092, +0.153] | better | +0.141, better | +0.122, better |
 | `pid` − `tpi` | +0.101 [+0.066, +0.139] | better | +0.123, better | +0.102, better |
 | `pid` − `default` | +0.146 [+0.096, +0.198] | better | +0.130, better | +0.140, better |
 | `tpi` − `default` | +0.044 [+0.015, +0.077] | better | +0.006, **not distinguishable** | +0.038, better |
@@ -156,10 +157,10 @@ all three.
 Per dimension (training), PID is ahead of TPI in comfort (+0.096
 [+0.047, +0.150]) and in actuator (+0.170 [+0.121, +0.219]), not in
 energy (+0.013 [−0.019, +0.047]). MPC v2 is ahead of PID in comfort
-(+0.025 [+0.008, +0.045]) and in energy (+0.033 [+0.017, +0.051]); the
+(+0.025 [+0.007, +0.044]) and in energy (+0.032 [+0.016, +0.051]); the
 holdout rooms confirm the lead in energy. In actuator the two cannot
-be told apart (+0.008 [−0.003, +0.020]). MPC v2 starts its motor a
-median 39 times a day, PID 42 and TPI 96. TPI wears the valve less than MPC
+be told apart (+0.008 [−0.003, +0.022]). MPC v2 starts its motor a
+median 39 times a day, PID 42 and TPI 95. TPI wears the valve less than MPC
 v1 (actuator +0.174 [+0.136, +0.209]), in the holdout rooms too. In
 energy MPC v2 (0.96) heats least beyond the reference of the three, PID
 (0.93) and TPI (0.92) next. `default`, which leaves the room cold,

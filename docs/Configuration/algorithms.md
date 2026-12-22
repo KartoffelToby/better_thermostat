@@ -196,7 +196,7 @@ What the fixed model cannot see is a flow temperature that *changes*: a heating 
 
 - **Only changes count.** Better Thermostat compares each reading with a running average that reacts over about three days. In the first three days of heating every reading weighs the same; after that, recent readings weigh more and older ones fade out. Water below `25 °C` counts as standing in the pipe and does not enter the average. Water at the average counts as the `65 °C` source; colder or warmer water moves the model in proportion. You never enter a radiator size, and a constant flow temperature changes nothing. If you select another sensor, the average starts over.
 - **Burner cycles are filtered out.** Readings are smoothed over about half an hour, so the valve does not follow a burner that switches on and off every few minutes.
-- **What it brings:** In the benchmark's two heat pump weeks with a heating curve (`S39`, `S40`), the score rises from `0.893` to `0.921` and from `0.886` to `0.915`. The figures are in [Design decisions](/internals/design-decisions/).
+- **What it brings:** In the benchmark's two heat pump weeks with a heating curve (`S39`, `S40`), the score rises from `0.953` to `0.973` and from `0.924` to `0.939`. The figures are in [Design decisions](/internals/design-decisions/).
 - **There is no field for a fixed flow temperature.** A fixed value entered without the matching radiator size made MPC v2 worse on heat pumps.
 - If your boiler stops heating the radiators for a while (for example during a 45-minute hot water cycle), use the **[Pause Learning switch](/setup/pause-learning/)** so no algorithm misinterprets cold pipes as room heat loss.
 

@@ -84,8 +84,8 @@ counts as the 65 °C source. The mean weights every second equally until it
 covers three days of heating. From then on it has a time constant of three
 days. A constant flow temperature is therefore 65 °C by construction, and a
 configured value would either be 65 °C too or, taken literally, be wrong: on
-S39 and S40 it scores 0.819 and 0.848, against 0.893 and 0.886 for the
-default and 0.921 and 0.915 for the sensor. Readings below 25 °C are water
+S39 and S40 it scores 0.903 and 0.916, against 0.953 and 0.924 for the
+default and 0.973 and 0.939 for the sensor. Readings below 25 °C are water
 standing in the pipe of a heat source that is off. They do not enter the
 mean, so against an existing mean they are modelled as colder than the
 source. Before the first warmer reading there is no mean, and the 65 °C

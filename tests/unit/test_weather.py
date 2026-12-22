@@ -1281,6 +1281,20 @@ class TestForecastOutage:
         ) == pytest.approx(-5.0 + 10.0 * math.exp(-1))
 
     @pytest.mark.asyncio
+    async def test_an_entity_without_a_temperature_leaves_the_filter_alone(self):
+        """An outage of the whole weather service adds no reading."""
+        bt = make_bt(
+            make_hass({WEATHER_ID: make_state("unavailable")}),
+            weather_entity_id=WEATHER_ID,
+        )
+        started = start_damping(5.0, (NOW - timedelta(hours=1)).timestamp())
+        bt.weather_source.damping = started
+
+        await check_weather(bt)
+
+        assert bt.weather_source.damping == started
+
+    @pytest.mark.asyncio
     async def test_a_filter_without_history_does_not_start_on_one_reading(self):
         """The first forecast fills the filter from the recorder instead."""
         bt = make_bt(
