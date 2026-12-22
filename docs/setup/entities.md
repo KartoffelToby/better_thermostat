@@ -15,7 +15,7 @@ You can change the thermostat's entity ID in the entity settings. Better Thermos
 
 ### Which TRVs it controls
 
-The thermostat's `trv_entity_ids` attribute lists the entity ids of its TRVs, so an automation or a template can use them without naming each one. TRVs you have released are listed too; `released_trvs` names those. This template lists the TRVs of the living room whose `hvac_action` is `heating`. A TRV that does not publish `hvac_action` is left out, whether it heats or not:
+The thermostat's `trv_entity_ids` attribute lists the entity ids of its TRVs, so an automation or a template can use them without naming each one. TRVs you have released are listed too: `released_trvs` names the ones released one by one, and `devices_released` is `true` while all devices of the room are released. This template lists the TRVs of the living room whose `hvac_action` is `heating`. A TRV that does not publish `hvac_action` is left out, whether it heats or not:
 
 ```jinja
 {{ expand(state_attr('climate.living_room', 'trv_entity_ids'))
