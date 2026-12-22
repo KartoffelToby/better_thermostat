@@ -608,8 +608,9 @@ def _follow_entity_rename(
         move_trv_unique_ids(
             er.async_get(hass), entry.entry_id, trvs, old_entity_id, new_entity_id
         )
-        if state_mgr is not None:
+        if climate is not None and state_mgr is not None:
             state_mgr.move_thermostat(old_entity_id, new_entity_id)
+            climate.write_logs.move(old_entity_id, new_entity_id)
         else:
             record_thermostat_move(hass, entry.entry_id, old_entity_id, new_entity_id)
     _LOGGER.info(
@@ -663,6 +664,7 @@ async def async_remove_entry(
     # the control kernel, calibration models and numpy behind it, on those
     # paths.
     from .utils.state_manager import StateManager  # noqa: PLC0415
+    from .utils.write_log import RoomWriteLogs  # noqa: PLC0415
 
     hass.data.get(RELOAD_LOCKS, {}).pop(entry.entry_id, None)
     hass.data.get(NORMALIZED_ID_NAMES, {}).pop(entry.entry_id, None)
@@ -676,6 +678,13 @@ async def async_remove_entry(
         except Exception:
             _LOGGER.exception(
                 "better_thermostat: failed to remove state store for entry %s",
+                entry.entry_id,
+            )
+        try:
+            await RoomWriteLogs.async_remove_store(hass, entry.entry_id)
+        except Exception:
+            _LOGGER.exception(
+                "better_thermostat: failed to remove write log for entry %s",
                 entry.entry_id,
             )
 

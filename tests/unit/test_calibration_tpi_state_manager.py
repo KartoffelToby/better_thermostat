@@ -40,6 +40,7 @@ def _make_bt(state_mgr: _TpiStateStub) -> ThermostatStandIn:
     bt.bt_hvac_mode = "heat"
     bt.clock = FakeClock()
     bt.outdoor_sensor_entity_id = None
+    bt.flow_sensor_entity_id = None
     bt.weather_entity_id = None
     bt.real_trvs = {
         "climate.trv": trv_record(

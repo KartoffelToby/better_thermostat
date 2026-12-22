@@ -553,7 +553,16 @@ were given the nominal flow temperature. The plain `mpc_v2` row models
 temperature its clamps measured (40.6–72.3 °C, DESIGN.md §8), so the two
 rows differ in the rooms as well as on the heat-source plants. On S39
 and S40 the heating curve moves the real flow temperature around the
-nominal 35 °C; no controller sees that movement except the reference.
+nominal 35 °C; of the controllers only `mpc_v2+flow_sensor` and the
+reference see that movement.
+
+### Flow temperature sensor (`mpc_v2+flow_sensor`)
+
+MPC v2 as it ships with a flow temperature sensor configured: the
+scenario's flow temperature runs through production's `FlowReference`,
+which models it relative to its three-day mean. The sensor only matters
+where the flow temperature moves, on S39 and S40. Everywhere else the row
+equals `mpc_v2`, so the results table leaves it out.
 
 ### Service runs (`service_runner`)
 

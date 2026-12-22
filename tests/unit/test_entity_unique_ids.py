@@ -159,6 +159,7 @@ def _pid_thermostat() -> ThermostatStandIn:
     bt.preset_modes = ["none", "eco"]
     bt.cooler_entity_id = "climate.cooler"
     bt.outdoor_sensor_entity_id = None
+    bt.flow_sensor_entity_id = None
     bt.weather_entity_id = None
     bt.has_contact_sensor = False
     advanced: TrvAdvanced = {"calibration_mode": CalibrationMode.PID_CALIBRATION}

@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from homeassistant.core import Context, HomeAssistant, State
 
     from custom_components.better_thermostat.core.decide import KernelState
+    from custom_components.better_thermostat.core.write_log import TrvWriteLog
     from custom_components.better_thermostat.utils.const import CalibrationOutput
 
 
@@ -187,6 +188,11 @@ class ModelFixTrv(Protocol):
         Nothing is on record before the first write, nor after a quirk
         forgot a write the device did not take.
         """
+        ...
+
+    @property
+    def write_log(self) -> TrvWriteLog:
+        """What went out to the TRV, channel by channel."""
         ...
 
     def forget_valve_write(self) -> None:

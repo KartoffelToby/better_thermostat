@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, MagicMock
 from homeassistant.components.climate.const import HVACMode
 from homeassistant.const import UnitOfTemperature
 from homeassistant.core import State
+from homeassistant.util import dt as dt_util
 import pytest
 
 from custom_components.better_thermostat.adapters import base, generic
@@ -63,6 +64,30 @@ def _written_option(host):
     call = host.hass.services.async_call.await_args
     assert call.args[:2] == ("select", "select_option")
     return call.args[2]["option"]
+
+
+class TestTheWriteLogHoldsTheOffsetCommanded:
+    """The log names the offset the entity was given, not the one asked for."""
+
+    @pytest.mark.parametrize(
+        ("entity", "state", "commanded"),
+        [
+            (
+                SELECT_ENTITY,
+                State(SELECT_ENTITY, "0.0k", {"options": ["0.0k", "1.0k", "2.0k"]}),
+                1.0,
+            ),
+            (NUMBER_ENTITY, State(NUMBER_ENTITY, "0", {"min": -5, "max": 0.5}), 0.5),
+        ],
+    )
+    async def test_the_offset_is_logged_as_commanded(self, entity, state, commanded):
+        host = _host(entity, state)
+        log = host.real_trvs[ENTITY_ID].write_log
+        log.begin("offset", 0.73, dt_util.now())
+
+        assert await generic.set_calibration_offset(host, ENTITY_ID, 0.73) is True
+
+        assert log.last_written("offset") == commanded
 
 
 class TestTheOffsetReadToleratesGarbage:

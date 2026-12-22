@@ -69,6 +69,16 @@ Screen 1 configures the room, its sensors, its comfort deadband (`Tolerance`), a
 
 ---
 
+### Heating system
+
+#### `Flow temperature sensor` *(Optional)*
+- **What it does:** Gives the `MPC v2` calibration mode the temperature of the water flowing to the radiators. The other modes do not use it.
+- **When it helps:** Your flow temperature changes: a weather-compensated boiler or heat pump, district heating, a night setback at the boiler. With a constant flow temperature it changes nothing.
+- **Which sensor to pick:** The supply temperature of the boiler, heat pump or district heating unit, or a probe on the supply pipe. All rooms on one heating circuit use the same sensor. Without one, a template sensor that calculates your heating curve from the outdoor temperature works too.
+- **What to expect:** Better Thermostat compares each reading with a running average that reacts over about three days. The first days after setup, or after selecting another sensor, are therefore the learning phase. If the sensor drops out for more than an hour, `MPC v2` runs as it does without one. Details: [How MPC v2 uses the flow temperature](/calibration_algorithms/#how-mpc-v2-uses-the-flow-temperature).
+
+---
+
 ### Summer Mode (automatic outdoor shutdown)
 
 For the full explanation of 24-hour exponential smoothing and hysteresis, read **[Summer mode explained](/deep-explanations/summer-mode/)**.
@@ -137,7 +147,7 @@ Chooses one of the **8 control algorithms**—see **[Calibration types & algorit
 - **`Aggressive`** — Adds an immediate `+2.5 °C` boost while heating for cold/drafty rooms (non-direct-valve).
 - **`External Sensor Offset Only`** — Pure 1:1 sensor correction with no tolerance band or extra controller math.
 - **`MPC Predictive (Beta)`** — Earlier 30-min predictive beta (higher valve wear; prefer `TPI` or `MPC v2`).
-- **`No Calibration`** — Sends target temperatures unchanged and writes no offset while keeping window pause, Summer Mode, presets, and grouping.
+- **`No Calibration`** — Sends target temperatures unchanged and calibrates no offset (an offset entity whose id contains `calibration` is still set to 0 at startup) while keeping window pause, Summer Mode, presets, and grouping.
 
 #### `MPC v2 room size` *(Default: `Auto`)*
 - **What it does:** Only used when `Calibration mode` is `(AI) MPC v2 (QP + Kalman, experimental)`. `Small`, `Medium`, and `Large` use a fixed room model with approximate **3-hour**, **8-hour**, and **12-hour** room time constants (`tau_room_min = 180`, `480`, and `720` minutes), respectively. `Auto` runs the `Medium` model. None of them learns the room model from the room's data; the disturbance estimate and the controller's error integral adapt under each. See [Calibration algorithms](/calibration_algorithms/) for details.

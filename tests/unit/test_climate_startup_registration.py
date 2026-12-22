@@ -51,6 +51,7 @@ _BARE = {
     "door_sensor_entity_id": None,
     "cooler_entity_id": None,
     "outdoor_sensor_entity_id": None,
+    "flow_sensor_entity_id": None,
 }
 
 

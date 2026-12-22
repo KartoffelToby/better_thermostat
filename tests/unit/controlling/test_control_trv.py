@@ -188,6 +188,7 @@ def _make_mock_self(trv_state=None, trv_attrs=None, real_trvs=None, **kwargs):
     mock_self.in_maintenance = False
     mock_self.degraded_mode = False
     mock_self.outdoor_sensor_entity_id = None
+    mock_self.flow_sensor_entity_id = None
     mock_self.weather_entity_id = None
     mock_self.room_temperature_filtered = None
     mock_self.temperature_slope = None
@@ -1927,6 +1928,7 @@ class TestOffIntentClosesTheValve:
         mock_self.degraded_mode = False
         mock_self.ignore_states = False
         mock_self.outdoor_sensor_entity_id = None
+        mock_self.flow_sensor_entity_id = None
         mock_self.weather_entity_id = None
         mock_self.room_temperature_filtered = None
         mock_self.temperature_slope = None
@@ -2505,6 +2507,7 @@ class TestOffIntentClosesTheValve:
         mock_self.degraded_mode = False
         mock_self.ignore_states = False
         mock_self.outdoor_sensor_entity_id = None
+        mock_self.flow_sensor_entity_id = None
         mock_self.weather_entity_id = None
         mock_self.room_temperature_filtered = None
         mock_self.temperature_slope = None
@@ -2896,6 +2899,7 @@ class TestRaceConditionLockCoverage:
         mock_self.degraded_mode = False
         mock_self.ignore_states = False
         mock_self.outdoor_sensor_entity_id = None
+        mock_self.flow_sensor_entity_id = None
         mock_self.weather_entity_id = None
         mock_self.room_temperature_filtered = None
         mock_self.temperature_slope = None
@@ -3090,6 +3094,7 @@ class TestRaceConditionLockCoverage:
         mock_self.degraded_mode = False
         mock_self.ignore_states = False
         mock_self.outdoor_sensor_entity_id = None
+        mock_self.flow_sensor_entity_id = None
         mock_self.weather_entity_id = None
         mock_self.room_temperature_filtered = None
         mock_self.temperature_slope = None
@@ -3200,6 +3205,7 @@ class TestRaceConditionLockCoverage:
         mock_self.degraded_mode = False
         mock_self.ignore_states = False
         mock_self.outdoor_sensor_entity_id = None
+        mock_self.flow_sensor_entity_id = None
         mock_self.weather_entity_id = None
         mock_self.room_temperature_filtered = None
         mock_self.temperature_slope = None
@@ -3381,6 +3387,7 @@ def mock_bt_grouped():
     bt.degraded_mode = False
     bt.ignore_states = False
     bt.outdoor_sensor_entity_id = None
+    bt.flow_sensor_entity_id = None
     bt.weather_entity_id = None
     bt.cooler_entity_id = None
     bt.room_temperature_filtered = None
@@ -5670,6 +5677,47 @@ class TestPressesDuringACycle:
         )
         trv.switched_on_during_cycle = True
         assert _setpoint_turned_during_cycle(mock_self, "climate.trv1") is False
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("held_mode", "still_waking"),
+        [(HVACMode.AUTO, True), (HVACMode.OFF, False)],
+        ids=["correction", "switch_on"],
+    )
+    async def test_only_a_refused_switch_on_ends_the_wake_up(
+        self, held_mode, still_waking
+    ):
+        """A refused correction leaves a TRV woken before it in its wake-up time."""
+        trv = _default_trv_config(
+            last_hvac_mode=HVACMode.HEAT, hvac_mode=held_mode, system_mode_received=True
+        )
+        trv.woken_at = 100.0
+        mock_self = _make_mock_self(
+            trv_state=held_mode,
+            trv_attrs={"temperature": 20.0},
+            real_trvs={"climate.trv1": trv},
+        )
+        with (
+            patch(_PATCHES["convert_outbound_states"]) as mock_convert,
+            patch(
+                _PATCHES["override_set_hvac_mode"], autospec=True, return_value=False
+            ),
+            patch(
+                _PATCHES["set_hvac_mode"], autospec=True, return_value=False
+            ) as refuse,
+            patch(
+                _PATCHES["override_set_temperature"], autospec=True, return_value=False
+            ),
+            patch(_PATCHES["set_temperature"], autospec=True),
+        ):
+            mock_convert.return_value = {
+                "temperature": 20.0,
+                "system_mode": HVACMode.HEAT,
+            }
+            await control_trv(mock_self, "climate.trv1")
+
+        refuse.assert_called_once()
+        assert (trv.woken_at is not None) is still_waking
 
     @pytest.mark.asyncio
     async def test_control_trv_refreshes_setpoints_after_switching_mode_on(self):

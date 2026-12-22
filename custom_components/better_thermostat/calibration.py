@@ -10,6 +10,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 from homeassistant.components.climate.const import HVACAction, HVACMode
+from homeassistant.helpers import entity_registry as er
 
 from custom_components.better_thermostat.core.calibrator import CalibratorHealth
 from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
@@ -243,6 +244,36 @@ def _damped_outdoor_temperature(self: BetterThermostat) -> float | None:
         else self.weather_source.damping
     )
     return current if damping is None else damped_value_at(damping, now)
+
+
+def _modelled_flow_temperature(self: BetterThermostat) -> float | None:
+    """Take the flow sensor's reading in and return what MPC v2 models for it.
+
+    ``None`` without a flow sensor.
+    """
+    if self.flow_sensor_entity_id is None:
+        return None
+    state = self.hass.states.get(self.flow_sensor_entity_id)
+    reading = (
+        convert_to_float_celsius(
+            state.state,
+            self.device_name,
+            "_modelled_flow_temperature()",
+            unit_of_measurement=state.attributes.get("unit_of_measurement"),
+        )
+        if state
+        else None
+    )
+    reference = self.state_mgr.flow_reference
+    if reading is not None:
+        # The registry id outlives a rename of the entity. Until the reload
+        # that follows a rename, the old entity id is neither registered nor
+        # has a state, which says nothing about the sensor.
+        registered = er.async_get(self.hass).async_get(self.flow_sensor_entity_id)
+        reference.read_from(
+            self.flow_sensor_entity_id if registered is None else registered.id
+        )
+    return reference.update(reading, self.clock.now().timestamp())
 
 
 def _get_solar_context(self: BetterThermostat) -> tuple[bool, float]:
@@ -687,6 +718,7 @@ def _compute_mpc_v2_balance(
                     bt_name=self.device_name,
                     entity_id=entity_id,
                     outdoor_temperature=outdoor_temperature,
+                    flow_temperature=_modelled_flow_temperature(self),
                     max_opening_percent=max_opening_percent,
                     applied_valve_percent=controller_applied_percent,
                     closure_refused=bool(

@@ -26,6 +26,7 @@ def _bt(*states: State, weather: str | None = WEATHER, outdoor: str | None = Non
     bt.device_name = "Test BT"
     bt.weather_entity_id = weather
     bt.outdoor_sensor_entity_id = outdoor
+    bt.flow_sensor_entity_id = None
     published = {state.entity_id: state for state in states}
     bt.hass.states.get.side_effect = published.get
     return bt

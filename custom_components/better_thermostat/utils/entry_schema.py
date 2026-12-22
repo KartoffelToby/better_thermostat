@@ -54,6 +54,7 @@ from .const import (
     CONF_DOOR_OFF_DELAY,
     CONF_DOOR_OFF_DELAY_AFTER,
     CONF_DOOR_SENSORS,
+    CONF_FLOW_TEMPERATURE_SENSOR,
     CONF_HEAT_AUTO_SWAPPED,
     CONF_HOMEMATICIP,
     CONF_HUMIDITY_SENSOR,
@@ -139,6 +140,7 @@ BtSettings = TypedDict(  # noqa: UP013
         "window_sensors": NotRequired[str | None],
         "door_sensors": NotRequired[str | None],
         "outdoor_sensor": NotRequired[str | None],
+        "flow_temperature_sensor": NotRequired[str | None],
         "weather": NotRequired[str | None],
         "availability_guard": NotRequired[str | None],
         "availability_guard_grace_seconds": NotRequired[str | float | None],
@@ -163,6 +165,7 @@ type _TextKey = Literal[
     "window_sensors",
     "door_sensors",
     "outdoor_sensor",
+    "flow_temperature_sensor",
     "weather",
     "availability_guard",
 ]
@@ -198,6 +201,7 @@ _TEXT_KEYS: Final[tuple[_TextKey, ...]] = (
     CONF_WINDOW_SENSORS,
     CONF_DOOR_SENSORS,
     CONF_OUTDOOR_SENSOR,
+    CONF_FLOW_TEMPERATURE_SENSOR,
     CONF_WEATHER,
     CONF_AVAILABILITY_GUARD,
 )

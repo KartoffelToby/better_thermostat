@@ -126,6 +126,7 @@ from .events.temperature import (
 from .events.trv import (
     end_withdrawn_mode_on_cool_report,
     hand_over_trv,
+    note_trv_report,
     trigger_trv_change,
 )
 from .events.window import trigger_window_change, window_queue
@@ -183,6 +184,8 @@ from .utils.const import (
     CONF_DOOR_OFF_DELAY,
     CONF_DOOR_OFF_DELAY_AFTER,
     CONF_DOOR_SENSORS,
+    CONF_FLOW_TEMPERATURE_SENSOR,
+    CONF_HEAT_AUTO_SWAPPED,
     CONF_HUMIDITY_SENSOR,
     CONF_MODEL,
     CONF_NO_OFF_SYSTEM_MODE,
@@ -330,6 +333,7 @@ from .utils.watcher import (
     unavailable_trvs_reportable,
 )
 from .utils.weather import DampedSource, check_ambient_air_temperature, check_weather
+from .utils.write_log import RoomWriteLogs, log_quirk_write
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -1005,6 +1009,7 @@ def _configured_bt_config(settings: BtSettings, unit: UnitOfTemperature) -> BtCo
         ),
         weather_entity_id=settings.get(CONF_WEATHER) or None,
         outdoor_sensor_entity_id=settings.get(CONF_OUTDOOR_SENSOR) or None,
+        flow_sensor_entity_id=settings.get(CONF_FLOW_TEMPERATURE_SENSOR) or None,
         off_temperature=_configured_off_temperature(
             settings.get(CONF_OFF_TEMPERATURE), name, unit
         ),
@@ -1250,6 +1255,11 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
     def outdoor_sensor_entity_id(self) -> str | None:
         """Return the outdoor sensor entity id."""
         return self.config.outdoor_sensor_entity_id
+
+    @property
+    def flow_sensor_entity_id(self) -> str | None:
+        """Return the flow temperature sensor entity id."""
+        return self.config.flow_sensor_entity_id
 
     @property
     def off_temperature(self) -> float | None:
@@ -1709,6 +1719,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         self.context: Context | None = None
         self.command_contexts = CommandContexts()
         self.target_changes = ChangeLog()
+        self.write_logs = RoomWriteLogs()
         self.attr_hvac_action: HVACAction | None = None
         self.old_attr_hvac_action: HVACAction | None = None
         self._hysteresis = ToleranceHysteresis()
@@ -1964,9 +1975,12 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             _advanced: TrvAdvanced = trv.get("advanced", {})
             # A stored entry can enable setpoint-based OFF for a RAMSES zone.
             # RAMSES has its own OFF command, so OFF is never simulated with HEAT.
+            # Its adapter heats in HEAT and refuses AUTO, so the two are never
+            # swapped either.
             if trv["integration"] == "ramses_cc":
                 _advanced = _advanced.copy()
                 _advanced[CONF_NO_OFF_SYSTEM_MODE] = False
+                _advanced[CONF_HEAT_AUTO_SWAPPED] = False
             _adapter = await load_adapter(self, trv["integration"], trv["trv"])
             # The device registry names the model the quirks are loaded for;
             # the model configured for this TRV stands in when it names none.
@@ -2004,6 +2018,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 # switch, must not rewrite the settings the entry was set up
                 # with.
                 advanced=_advanced.copy(),
+                write_log=self.write_logs.log_of(trv["trv"]),
             )
             # The child lock the startup sends the TRV is the one its switch
             # restores to, so the device is not set to the option first.
@@ -2093,6 +2108,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 state_mgr.forget_thermostats_except([*self.entity_ids, *moved_to])
                 self.state_loaded = True
         self._hydrate_thermal_from_state()
+        await self.write_logs.load(self.hass, self._config_entry_id)
 
         @callback
         def _async_startup(*_: object) -> None:
@@ -2302,13 +2318,18 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                         quirks: object = (
                             _mq_trv.model_quirks if _mq_trv is not None else None
                         )
-                        if isinstance(quirks, ExternalTemperatureQuirk):
-                            async with asyncio.timeout(
-                                EXTERNAL_TEMPERATURE_WRITE_TIMEOUT_S
-                            ):
-                                ok = await quirks.maybe_set_external_temperature(
+                        if _mq_trv is not None and isinstance(
+                            quirks, ExternalTemperatureQuirk
+                        ):
+                            ok = await log_quirk_write(
+                                _mq_trv.write_log,
+                                "external_temperature",
+                                cur,
+                                quirks.maybe_set_external_temperature(
                                     self, entity_id, cur
-                                )
+                                ),
+                                deadline_seconds=EXTERNAL_TEMPERATURE_WRITE_TIMEOUT_S,
+                            )
                             _LOGGER.debug(
                                 "better_thermostat %s: external_temperature keepalive sent to %s (ok=%s, value=%s)",
                                 self.device_name,
@@ -2374,6 +2395,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         self.async_write_ha_state()
 
     async def _trigger_trv_change(self, event: Event[EventStateChangedData]) -> None:
+        note_trv_report(self, event)
         # The TRV can be released or taken back while the report waits here,
         # so the report carries the handover count it arrived under. A mode
         # command can be withdrawn in that time as well, so a COOL report
@@ -3927,12 +3949,15 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         )
 
         # The battery scan below reads all_entities, so every configured
-        # device has to be registered before it runs. The cooler and the
-        # outdoor sensor are the two that no earlier init step registers.
+        # device has to be registered before it runs. The cooler, the outdoor
+        # sensor and the flow sensor are the ones no earlier init step
+        # registers.
         if self.cooler_entity_id is not None:
             self.all_entities[self.cooler_entity_id] = None
         if self.outdoor_sensor_entity_id is not None:
             self.all_entities[self.outdoor_sensor_entity_id] = None
+        if self.flow_sensor_entity_id is not None:
+            self.all_entities[self.flow_sensor_entity_id] = None
 
         # try to find battery entities for all related entities
         for entity in self.all_entities:
@@ -6687,6 +6712,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         # has no timeout of its own: Home Assistant cancels the background
         # task when it starts to stop, which ends the wait.
         await self.wait_for_final_save()
+        await self.write_logs.close()
         await super().async_will_remove_from_hass()
 
     @property

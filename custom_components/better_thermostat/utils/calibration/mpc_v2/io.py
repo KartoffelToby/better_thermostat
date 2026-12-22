@@ -39,6 +39,9 @@ class MpcV2Input:
     # mean of the TRVs' own readings. Their steps say nothing about the room
     # sensor's reporting threshold, so each such reading counts as fresh.
     room_temperature_from_trvs: bool = False
+    # The flow temperature to model from this cycle on, in °C. ``None`` keeps
+    # the one of the plant prior.
+    flow_temperature: float | None = None
     bt_name: str | None = None
     entity_id: str | None = None
 

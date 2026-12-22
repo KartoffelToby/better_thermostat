@@ -25,7 +25,14 @@ file contains:
   started or the entry was reloaded, each with its cause and who stood
   behind it, and the state of every TRV as the
   **TRV status** sensor shows it; see
-  [Entities](/setup/entities/#why-the-target-changed).
+  [Entities](/setup/entities/#why-the-target-changed),
+- the **write log** of every TRV: up to 100 entries per channel (setpoint,
+  mode, offset, valve, external temperature) saying what was sent, how it
+  ended and when the TRV confirmed it, plus the writes and attempts of the
+  last seven days on which the channel was written. It survives a restart,
+  so download the diagnostics soon after a problem and you do not need to
+  have had debug logs running; see
+  [Internals: Observability](/internals/observability-and-testing/#the-write-log).
 
 ## Enable debug logging via configuration.yaml
 

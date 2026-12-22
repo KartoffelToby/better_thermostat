@@ -6,7 +6,8 @@ sidebar:
 ---
 
 Of what Better Thermostat stores itself, only state with learning value
-persists. Everything that can be re-derived from live observations is
+persists, and next to it the write log that bug reports draw on.
+Everything that can be re-derived from live observations is
 rebuilt after a restart instead of restored, because a persisted
 conclusion could only pin stale knowledge whose inputs are gone. The
 user inputs Home Assistant restores on its own sit outside that line.
@@ -22,6 +23,7 @@ user inputs Home Assistant restores on its own sit outside that line.
 | Release switch of each TRV | persists | `RestoreEntity` of the climate entity, as its `released_trvs` attribute (a list of entity ids), read before startup writes to any device; a TRV no longer configured drops out |
 | Room switched off by a TRV without an off mode reporting its minimum | persists | `RestoreEntity` of the climate entity, as its `off_from_reported_minimum` attribute (that minimum, in the system unit), read only when the restored mode is off |
 | User inputs on the other helper entities (preset temperatures, valve max opening, child-lock switch) | persists | `RestoreEntity` (HA-owned) |
+| Write log of each TRV | evidence for bug reports, persists | `RoomWriteLogs` (a HA Store of its own) |
 
 The discrete mode flags (window open, startup, maintenance, degraded)
 live in the kernel's regions and are exposed as derived read-only
@@ -68,7 +70,7 @@ unique id, the thermostat's entity id (or `group` for state the room's
 thermostats share), and the 0.5 °C target bucket. A key without a bucket
 whose last part is an entity id, `<unique_id>:<entity_id>`, names that
 thermostat too; a key that names no thermostat is left alone by both
-rules below. Because the entity id is part of the key, two rules keep the state attached to the device rather
+rules below. Because the entity id is part of the key, these rules keep the state attached to the device rather
 than to the id:
 
 - When the user gives a configured thermostat a new entity id, every key
@@ -82,6 +84,9 @@ than to the id:
   reading the store until it holds the state in memory, so neither reads a
   store the other is about to replace. The thermostat's own entities move
   their registry rows to unique ids built from the new id as well.
+- The write log is keyed by the entity id alone. It moves along when the
+  thermostat is running during the rename; otherwise the log of the renamed
+  TRV starts empty.
 - At load, after the legacy-store import, every key whose segment is
   neither a configured thermostat nor `group` is dropped. State learned
   for a removed thermostat would otherwise come back for whichever device

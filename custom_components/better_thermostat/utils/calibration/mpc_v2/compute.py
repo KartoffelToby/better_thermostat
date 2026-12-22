@@ -111,6 +111,7 @@ def compute_mpc_v2(
         inp.outdoor_temperature,
         inp.trv_temperature,
         inp.applied_valve_percent,
+        inp.flow_temperature,
     ):
         _LOGGER.warning(
             "better_thermostat %s: MPC v2 (%s) non-finite input "
@@ -153,6 +154,9 @@ def compute_mpc_v2(
     if state.controller is None:
         state.controller = MpcV2Controller(params)
         state.plant_signature = new_signature
+
+    if inp.flow_temperature is not None:
+        state.controller.set_flow_temperature(inp.flow_temperature)
 
     # A successful adapter write (or a device position echo) is the source of
     # truth for the preceding plant input.  In particular, do not assume that

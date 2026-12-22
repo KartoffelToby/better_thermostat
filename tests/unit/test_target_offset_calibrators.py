@@ -86,6 +86,7 @@ def _room() -> ThermostatStandIn:
     bt.call_for_heat = True
     bt.bt_hvac_mode = "heat"
     bt.outdoor_sensor_entity_id = None
+    bt.flow_sensor_entity_id = None
     bt.weather_entity_id = None
     bt.outdoor_source = DampedSource()
     bt.weather_source = DampedSource()

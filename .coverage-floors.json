@@ -38,6 +38,7 @@
   "custom_components/better_thermostat/core/target_change.py": 100.0,
   "custom_components/better_thermostat/core/trv_status.py": 100.0,
   "custom_components/better_thermostat/core/watchdog.py": 100.0,
+  "custom_components/better_thermostat/core/write_log.py": 100.0,
   "custom_components/better_thermostat/device_action.py": 100.0,
   "custom_components/better_thermostat/device_binding.py": 100.0,
   "custom_components/better_thermostat/device_condition.py": 100.0,
@@ -88,6 +89,7 @@
   "custom_components/better_thermostat/utils/__init__.py": 100.0,
   "custom_components/better_thermostat/utils/advanced_flags.py": 100.0,
   "custom_components/better_thermostat/utils/calibration/__init__.py": 100.0,
+  "custom_components/better_thermostat/utils/calibration/flow_reference.py": 100.0,
   "custom_components/better_thermostat/utils/calibration/modes.py": 100.0,
   "custom_components/better_thermostat/utils/calibration/mpc.py": 99.2,
   "custom_components/better_thermostat/utils/calibration/mpc_v2/__init__.py": 100.0,
@@ -137,5 +139,6 @@
   "custom_components/better_thermostat/utils/trv_status.py": 100.0,
   "custom_components/better_thermostat/utils/valve_maintenance.py": 98.6,
   "custom_components/better_thermostat/utils/watcher.py": 99.0,
-  "custom_components/better_thermostat/utils/weather.py": 100.0
+  "custom_components/better_thermostat/utils/weather.py": 100.0,
+  "custom_components/better_thermostat/utils/write_log.py": 100.0
 }

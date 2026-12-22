@@ -13,6 +13,7 @@ from .utils.const import (
     CONF_AVAILABILITY_GUARD,
     CONF_COOLER,
     CONF_DOOR_SENSORS,
+    CONF_FLOW_TEMPERATURE_SENSOR,
     CONF_HUMIDITY_SENSOR,
     CONF_OUTDOOR_SENSOR,
     CONF_TEMPERATURE_SENSOR,
@@ -50,6 +51,7 @@ TO_REDACT = {
 _SENSOR_KEYS = (
     CONF_HUMIDITY_SENSOR,
     CONF_OUTDOOR_SENSOR,
+    CONF_FLOW_TEMPERATURE_SENSOR,
     CONF_DOOR_SENSORS,
     CONF_COOLER,
     CONF_WEATHER,
@@ -158,6 +160,8 @@ async def async_get_config_entry_diagnostics(
             "room": room_status.value,
             "trvs": trv_statuses,
         }
+        # What went out to each TRV, what it answered, and how often a day.
+        diagnostics_data["write_log"] = bt.write_logs.export()
         # What moved the target lately, and who stood behind it, oldest first.
         diagnostics_data["target_changes"] = [
             target_change_diagnostics(change, hass)

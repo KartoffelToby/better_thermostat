@@ -46,6 +46,7 @@ def build_bt(
     bt.heat_target_temperature = heat_target_temperature
     bt.bt_hvac_mode = HVACMode.HEAT
     bt.outdoor_sensor_entity_id = None
+    bt.flow_sensor_entity_id = None
     bt.weather_entity_id = None
     bt.outdoor_source = DampedSource()
     bt.weather_source = DampedSource()
