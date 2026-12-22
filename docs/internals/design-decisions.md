@@ -81,10 +81,11 @@ radiator and a 35 °C model with a radiator about three times as large need
 the same opening at every outdoor temperature. The radiator size is unknown,
 so a reading is taken relative to its three-day mean, and water at the mean
 is the 65 °C source. A constant flow temperature is therefore 65 °C by
-construction, and a configured one would be either that or, taken literally,
-wrong: on S39 and S40 it scores 0.819 and 0.848, against 0.893 and 0.886 for
-the default and 0.921 and 0.915 for the sensor. S29 and S33 run at a constant
-flow temperature and score the same with and without the sensor.
+construction, and a configured value would either be 65 °C too or, taken
+literally, be wrong: on S39 and S40 it scores 0.819 and 0.848, against 0.893
+and 0.886 for the default and 0.921 and 0.915 for the sensor. S29 and S33
+run at a constant flow temperature and score the same with and without the
+sensor.
 
 The reading passes two smoothing stages of 15 min each. With a burner that
 cycles by 20 K every 20 min, a controller that followed the raw reading moved

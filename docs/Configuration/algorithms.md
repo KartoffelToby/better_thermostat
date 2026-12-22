@@ -192,10 +192,10 @@ Without a sensor, MPC v2 models a heat source at a constant `65 °C`. That works
 
 What the fixed model cannot see is a flow temperature that *changes*: a heating curve, a night setback, a district heating limiter. For that, select a **[`Flow temperature sensor`](/configuration/#flow-temperature-sensor-optional)**.
 
-- **Only changes count.** Better Thermostat compares each reading with the average of the last three days. Water at the average is the `65 °C` source, colder or warmer water moves the model in proportion. You never enter a radiator size, and a constant flow temperature changes nothing.
+- **Only changes count.** Better Thermostat compares each reading with the average of the last three days. Water at the average is the `65 °C` source; colder or warmer water moves the model in proportion. You never enter a radiator size, and a constant flow temperature changes nothing.
 - **Burner cycles are filtered out.** Readings are smoothed over about half an hour, so the valve does not follow a burner that switches on and off every few minutes.
 - **What it brings:** In the benchmark's two heat pump weeks with a heating curve (`S39`, `S40`), the score rises from `0.893` to `0.921` and from `0.886` to `0.915`. The figures are in [Design decisions](/internals/design-decisions/).
-- **There is no field for a fixed flow temperature.** Entered without the matching radiator size, it made MPC v2 worse on heat pumps.
+- **There is no field for a fixed flow temperature.** A fixed value entered without the matching radiator size made MPC v2 worse on heat pumps.
 - If your boiler stops heating the radiators for a while (for example during a 45-minute hot water cycle), use the **[Pause Learning switch](/setup/pause-learning/)** so no algorithm misinterprets cold pipes as room heat loss.
 
 ---
