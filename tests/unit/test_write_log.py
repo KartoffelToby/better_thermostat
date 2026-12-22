@@ -12,7 +12,6 @@ from custom_components.better_thermostat.core.write_log import (
     BURST_BEGINS_AT,
     DAYS_KEPT,
     ENTRIES_BEFORE_BURST,
-    ENTRIES_FROM_BURST,
     ENTRIES_PER_CHANNEL,
     TrvWriteLog,
     WriteEvent,
@@ -109,6 +108,20 @@ class TestWrites:
         log.went_out_as("offset", 1.0)
         log.finish("offset", entry, WriteEvent.SENT)
         assert _values(log, "offset") == [1.0]
+
+    @pytest.mark.parametrize("commanded", [True, False])
+    def test_a_declined_write_failed_once_it_was_commanded(self, commanded):
+        log = TrvWriteLog()
+        entry = log.begin("valve override", 40, NOW)
+        if commanded:
+            log.went_out_as("valve override", 40)
+        log.decline("valve override", entry)
+        if not commanded:
+            assert log.export() == {}
+            return
+        channel = _channel(log, "valve override")
+        assert channel["entries"][0]["event"] == "failed"
+        assert channel["days"]["2026-12-22"]["failed"] == 1
 
     def test_only_a_write_under_way_is_corrected(self):
         log = TrvWriteLog()
@@ -252,8 +265,19 @@ class TestBursts:
         assert channel["entries"][0]["value"] != "auto"
         assert channel["burst_start"][0]["value"] == "auto"
         assert channel["burst_start"][1]["first_at"] == NOW.isoformat()
-        assert len(channel["burst_start"]) == 1 + ENTRIES_FROM_BURST
+        assert len(channel["burst_start"]) == 1 + BURST_BEGINS_AT
         assert channel["in_burst"] is True
+
+    def test_a_loop_is_kept_with_the_ordinary_writes_before_it(self):
+        """A busy valve channel does not hide where the loop set in."""
+        log = TrvWriteLog()
+        for index in range(14):
+            _write(log, index, NOW + timedelta(minutes=3 * index), channel="hvac_mode")
+        loop = NOW + timedelta(minutes=42)
+        self._loop(log, 2 * ENTRIES_PER_CHANNEL, loop)
+        kept = [e["first_at"] for e in _channel(log, "hvac_mode")["burst_start"]]
+        assert kept[0] == NOW.isoformat()
+        assert loop.isoformat() in kept
 
     def test_a_steady_channel_has_no_burst(self):
         log = TrvWriteLog()

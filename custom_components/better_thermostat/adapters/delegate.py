@@ -646,7 +646,7 @@ async def _write_on_channel[H: AdapterHost, T: (str, int, float), R](
     if _went_out(channel, answer):
         write_log.finish(channel, logged, WriteEvent.SENT)
     else:
-        write_log.discard(channel, logged)
+        write_log.decline(channel, logged)
     if outage is not None:
         del outages[channel]
         _LOGGER.info(

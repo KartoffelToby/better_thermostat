@@ -56,22 +56,24 @@ entries for each write channel, and the diagnostics download exports it as
 
 Equal entries in a row share one with a `count`. A channel keeps its last 100
 entries. A loop that alternates between two values would push out its own
-cause, so from 30 write entries within an hour the entries around the start
-of that hour are kept apart as `burst_start`. `days` counts writes, attempts
+cause, so once 30 write entries fall within an hour, the entries of that hour
+and the five before it are kept apart as `burst_start`. `days` counts writes, attempts
 and failures per local day and channel, for the seven latest days with a
 write. An attempt is one call of the adapter or quirk, which can send more
 than one radio message.
 
 The value is the one commanded: an adapter that clamps an offset or snaps it
 to an option the TRV offers logs the result, and a quirk that opens the valve
-a little further before closing it logs both positions. A write an adapter or
-quirk answers without sending a command is not in the log.
+a little further before closing it logs both positions. An external
+temperature is logged as the device's input takes it, in degrees Celsius. A
+write an adapter or quirk answers without sending a command is not in the log.
 
 The log holds the writes of the delegate, the setpoint, mode and
 external-temperature writes of the model quirks, and nothing else: child
 lock, initial tweaks, preset and sensor selectors and the cooler are not in
-it. A quirk that handles its own failed write and answers that it wrote
-nothing leaves no entry.
+it. When a quirk's own setpoint or mode write fails and it leaves the value to
+the adapter, only the adapter's write is logged. A refused valve position or
+external temperature is logged as `failed`, without the type of the error.
 
 `utils/write_log.py` stores the logs in a store of their own, at most five
 minutes after a change and when the entry unloads or Home Assistant stops.

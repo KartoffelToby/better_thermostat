@@ -3,7 +3,6 @@
 import asyncio
 import contextlib
 import importlib
-from typing import Any
 from unittest.mock import AsyncMock, MagicMock, create_autospec
 
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
@@ -17,6 +16,7 @@ from custom_components.better_thermostat.utils.write_log import log_quirk_write
 from tests.factories import (
     RELEASE_SCOPES,
     ThermostatStandIn,
+    logged_writes,
     make_entity_registry,
     make_registry_entry,
     release_device,
@@ -137,14 +137,16 @@ class TestOverrideSetValve:
     ):
         """Two positions go out, the second without a caller to log it."""
         monkeypatch.setattr(quirk, "_TRVZB_CLOSE_BUMP_DELAY_S", 0.0)
-        monkeypatch.setattr(
-            quirk,
-            "maybe_set_sonoff_valve_percent",
-            AsyncMock(
-                side_effect=lambda _self, _entity, percent: taken or percent == 50
-            ),
-        )
-        mock_self, trv_state = _make_valve_self(last_percent=40)
+        mock_self = _trvzb_with_numbers(monkeypatch, [_registry_entry(VALVE_OPENING)])
+        mock_self.is_removed = False
+        trv_state = mock_self.real_trvs[ENTITY]
+        trv_state.last_valve_percent = 40
+
+        async def _call(_domain, _service, data, **_kwargs):
+            if data["value"] == 5 and not taken:
+                raise HomeAssistantError("asleep")
+
+        mock_self.hass.services.async_call = AsyncMock(side_effect=_call)
 
         await log_quirk_write(
             trv_state.write_log,
@@ -154,12 +156,33 @@ class TestOverrideSetValve:
         )
         await asyncio.wait([trv_state.extra["_trvzb_valve_bump_task"]])
 
-        exported: Any = trv_state.write_log.export()
-        entries = exported["valve override"]["entries"]
-        assert [(entry["event"], entry["value"]) for entry in entries] == [
+        assert logged_writes(trv_state, "valve override") == [
             ("sent", 50),
             ("sent" if taken else "failed", 5),
         ]
+
+    @pytest.mark.asyncio
+    async def test_a_position_taken_in_part_is_logged_as_failed(self, monkeypatch):
+        """The opening degree went out, the closing degree was refused."""
+        mock_self = _trvzb_with_numbers(
+            monkeypatch,
+            [_registry_entry(VALVE_OPENING), _registry_entry(VALVE_CLOSING)],
+        )
+        trv_state = mock_self.real_trvs[ENTITY]
+        mock_self.hass.services.async_call = AsyncMock(
+            side_effect=[None, HomeAssistantError("asleep")]
+        )
+
+        answer = await log_quirk_write(
+            trv_state.write_log,
+            "valve override",
+            40,
+            quirk.override_set_valve(mock_self, ENTITY, 40),
+        )
+
+        assert answer is False
+        assert mock_self.hass.services.async_call.await_count == 2
+        assert logged_writes(trv_state, "valve override") == [("failed", 40)]
 
     @pytest.mark.parametrize("scope", RELEASE_SCOPES)
     @pytest.mark.asyncio
@@ -763,7 +786,7 @@ class TestValveWriteTheDeviceRefuses:
     )
     @pytest.mark.parametrize("refusal", WRITE_REFUSALS, ids=WRITE_REFUSAL_IDS)
     @pytest.mark.asyncio
-    async def test_the_refusal_is_reported_as_a_declined_write(
+    async def test_a_refusal_is_reported_rather_than_raised(
         self, monkeypatch, refused_entity, refusal
     ):
         """Either degree may be refused; both yield False."""
@@ -869,10 +892,10 @@ class TestExternalTemperatureWriteTheDeviceRefuses:
         ids=["unreachable", "out_of_range", "transport"],
     )
     @pytest.mark.asyncio
-    async def test_the_refusal_is_reported_as_a_declined_write(
+    async def test_a_refusal_is_reported_rather_than_raised(
         self, monkeypatch, failing_domain, refusal
     ):
-        """Either half of the write may be refused; both yield False."""
+        """The answer and the write log say whether the input took the value."""
         mock_self = self._device_on_the_internal_sensor(monkeypatch)
 
         async def _refuse(domain, *args, **kwargs):
@@ -881,10 +904,20 @@ class TestExternalTemperatureWriteTheDeviceRefuses:
 
         mock_self.hass.services.async_call = AsyncMock(side_effect=_refuse)
 
-        assert (
-            await quirk.maybe_set_external_temperature(mock_self, "climate.trv1", 21.42)
-            is False
+        trv_state = mock_self.real_trvs["climate.trv1"]
+        input_took_it = failing_domain == "select"
+
+        answer = await log_quirk_write(
+            trv_state.write_log,
+            "external_temperature",
+            21.42,
+            quirk.maybe_set_external_temperature(mock_self, "climate.trv1", 21.42),
         )
+
+        assert answer is input_took_it
+        assert logged_writes(trv_state, "external_temperature") == [
+            ("sent" if input_took_it else "failed", 21.4)
+        ]
 
 
 def _trvzb_with_numbers(monkeypatch, numbers, *, model="TRVZB"):

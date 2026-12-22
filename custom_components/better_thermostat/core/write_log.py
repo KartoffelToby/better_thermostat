@@ -51,9 +51,8 @@ DAYS_KEPT: Final = 7
 BURST_WINDOW: Final = timedelta(hours=1)
 BURST_BEGINS_AT: Final = 30
 BURST_ENDS_BELOW: Final = 15
-# How many entries before and from the start of the burst are kept.
+# How many entries before the window a burst began in are kept with it.
 ENTRIES_BEFORE_BURST: Final = 5
-ENTRIES_FROM_BURST: Final = 10
 
 
 class WriteEvent(StrEnum):
@@ -97,6 +96,9 @@ class LogEntry:
     sent_nothing : bool
         Whether the writer said that no command went out, see
         :meth:`TrvWriteLog.nothing_sent`.
+    commanded : bool
+        Whether the writer named the value it was about to send, see
+        :meth:`TrvWriteLog.went_out_as`.
     """
 
     value: LoggedValue
@@ -108,6 +110,7 @@ class LogEntry:
     error: str | None = None
     confirmed_at: datetime | None = None
     sent_nothing: bool = False
+    commanded: bool = False
 
     def same_as(self, other: LogEntry) -> bool:
         """Return whether both entries say the same apart from their time."""
@@ -197,7 +200,11 @@ class _Channel:
             del self.days[day]
 
     def watch_for_burst(self, now: datetime) -> None:
-        """Keep the entries around the start of a burst when one begins."""
+        """Keep the window a burst begins in, and the entries before it.
+
+        The writes of the window need not all belong to the loop: ordinary
+        ones can precede it, so the whole window is kept.
+        """
         window_start = now - BURST_WINDOW
         recent = [
             index
@@ -208,10 +215,7 @@ class _Channel:
             self.in_burst = len(recent) >= BURST_ENDS_BELOW
         elif len(recent) >= BURST_BEGINS_AT:
             self.in_burst = True
-            start = recent[0]
-            self.burst_start = self.entries[
-                max(0, start - ENTRIES_BEFORE_BURST) : start + ENTRIES_FROM_BURST
-            ]
+            self.burst_start = self.entries[max(0, recent[0] - ENTRIES_BEFORE_BURST) :]
 
     def export(self) -> dict[str, Json]:
         """Return the channel as JSON-ready values."""
@@ -297,6 +301,17 @@ class TrvWriteLog:
         entries = self._channels[channel].entries
         entries[:] = [kept for kept in entries if kept is not entry]
 
+    def decline(self, channel: LoggedChannel, entry: LogEntry) -> None:
+        """Close a write whose writer answered that it did not take the value.
+
+        One that named its command first got as far as sending it, so the
+        TRV refused it or took it only in part. Any other sent nothing.
+        """
+        if entry.commanded:
+            self.finish(channel, entry, WriteEvent.FAILED)
+        else:
+            self.discard(channel, entry)
+
     def _under_way(self, channel: LoggedChannel) -> LogEntry | None:
         log = self._channels.get(channel)
         write = None if log is None else log.last_write()
@@ -315,14 +330,17 @@ class TrvWriteLog:
             write.sent_nothing = True
 
     def went_out_as(self, channel: LoggedChannel, value: LoggedValue) -> None:
-        """Correct the value of the write under way to the one commanded.
+        """Name the value the write under way is about to send.
 
         For an adapter or a quirk that sends another value than it was
-        asked for, such as the nearest one the TRV offers.
+        asked for, such as the nearest one the TRV offers, or that answers a
+        refused command rather than raising it, see :meth:`decline`. Called
+        right before the service call.
         """
         write = self._under_way(channel)
         if write is not None:
             write.value = _storable(value)
+            write.commanded = True
 
     def last_written(self, channel: LoggedChannel) -> LoggedValue:
         """Return the value last written on ``channel``, or None without one."""

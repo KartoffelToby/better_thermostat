@@ -176,6 +176,7 @@ async def maybe_set_external_temperature(
             and now - float(sent_at) < _EXTERNAL_TEMPERATURE_REFRESH_SECONDS
         ):
             return False
+    trv.write_log.went_out_as("external_temperature", report_temperature)
     try:
         await self.hass.services.async_call(
             _ZWAVE_JS_DOMAIN,
@@ -309,6 +310,7 @@ async def override_set_valve(self: ModelFixHost, entity_id: str, percent: int) -
         value,
         _VALVE_MAX,
     )
+    self.real_trvs[entity_id].write_log.went_out_as("valve override", percent)
     try:
         await self.hass.services.async_call(
             _ZWAVE_JS_DOMAIN,

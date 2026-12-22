@@ -133,12 +133,13 @@ async def log_quirk_write(
     write: Awaitable[bool],
     *,
     deadline_seconds: float | None = None,
-    declined_is_failure: bool = False,
 ) -> bool:
     """Await a model quirk's own write and log it under ``channel``.
 
     A quirk that answers ``False`` wrote nothing, or leaves the write to the
-    adapter, which logs it itself; neither gets an entry.
+    adapter, which logs it itself; neither gets an entry. One that named its
+    command to the log before it answers ``False`` was refused, and the write
+    is logged as failed.
 
     Parameters
     ----------
@@ -153,9 +154,6 @@ async def log_quirk_write(
     deadline_seconds : float | None
         Seconds after which the write is cancelled and raises
         ``TimeoutError``; None leaves it unbounded.
-    declined_is_failure : bool
-        Whether ``False`` means the device did not take the value, for a
-        write no adapter takes over.
 
     Returns
     -------
@@ -173,10 +171,8 @@ async def log_quirk_write(
     except BaseException:
         log.finish(channel, entry, WriteEvent.CANCELLED)
         raise
-    if wrote is False and declined_is_failure:
-        log.finish(channel, entry, WriteEvent.FAILED)
-    elif wrote is False:
-        log.discard(channel, entry)
+    if wrote is False:
+        log.decline(channel, entry)
     else:
         log.finish(channel, entry, WriteEvent.SENT)
     return wrote

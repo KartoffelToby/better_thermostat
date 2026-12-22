@@ -29,6 +29,7 @@ from custom_components.better_thermostat.model_fixes.types import (
 from custom_components.better_thermostat.utils.clock import wait_for_ha_timer
 from custom_components.better_thermostat.utils.helpers import (
     device_released,
+    external_temperature_input_celsius,
     external_temperature_input_value,
     find_keyed_device_entity,
     is_sibling_entry,
@@ -433,6 +434,9 @@ async def maybe_set_sonoff_valve_percent(
                     await wait_for_ha_timer(self.hass, _TRVZB_VALVE_PAIR_PAUSE_S)
                     if device_released(self, entity_id):
                         return False
+                self.real_trvs[entity_id].write_log.went_out_as(
+                    "valve override", clamped_percent
+                )
                 await self.hass.services.async_call(
                     "number",
                     "set_value",
@@ -568,7 +572,6 @@ async def override_set_valve(self: ModelFixHost, entity_id: str, percent: int) -
                         "valve override",
                         target_percent,
                         maybe_set_sonoff_valve_percent(self, entity_id, target_percent),
-                        declined_is_failure=True,
                     ):
                         return
                     reason = "the device did not take it"
@@ -607,8 +610,6 @@ async def override_set_valve(self: ModelFixHost, entity_id: str, percent: int) -
                 )
                 return ok
             trv_state.extra["_trvzb_valve_bump_task"] = bump_task
-            # The deferred write logs the target once it goes out.
-            trv_state.write_log.went_out_as("valve override", bump_percent)
             return True
 
         # Opening, unchanged, a close to a larger opening or from near the
@@ -1047,13 +1048,18 @@ async def maybe_set_external_temperature(
                 temperature,
             )
             return False
+        target_state = self.hass.states.get(target)
         value = external_temperature_input_value(
-            self.hass.states.get(target),
+            target_state,
             celsius,
             _EXTERNAL_TEMPERATURE_MIN_C,
             _EXTERNAL_TEMPERATURE_MAX_C,
         )
 
+        self.real_trvs[entity_id].write_log.went_out_as(
+            "external_temperature",
+            external_temperature_input_celsius(target_state, value),
+        )
         await self.hass.services.async_call(
             "number",
             "set_value",
@@ -1075,7 +1081,17 @@ async def maybe_set_external_temperature(
         # switched to it later starts from the current room temperature.
         if device_released(self, entity_id) or keeps_sensor_selection(self, entity_id):
             return True
-        await maybe_select_external_sensor(self, entity_id)
+        try:
+            await maybe_select_external_sensor(self, entity_id)
+        except (HomeAssistantError, OSError) as ex:
+            # The input took the value, so the write stands; the selector is
+            # checked again with the next one.
+            _LOGGER.warning(
+                "better_thermostat %s: TRVZB sensor selector of %s not set: %s",
+                self.device_name,
+                entity_id,
+                ex,
+            )
         return True
     except (
         HomeAssistantError,

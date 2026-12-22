@@ -66,6 +66,7 @@ from custom_components.better_thermostat.model_fixes.types import (
 )
 from custom_components.better_thermostat.utils.helpers import (
     device_released,
+    external_temperature_input_celsius,
     external_temperature_input_value,
     find_keyed_device_entity,
     keeps_sensor_selection,
@@ -654,11 +655,12 @@ async def _write_input(
     bool
         True once the write went out; a refused one raises.
     """
+    target_state = self.hass.states.get(target)
     value = external_temperature_input_value(
-        self.hass.states.get(target),
-        celsius,
-        _EXTERNAL_TEMPERATURE_MIN_C,
-        _EXTERNAL_TEMPERATURE_MAX_C,
+        target_state, celsius, _EXTERNAL_TEMPERATURE_MIN_C, _EXTERNAL_TEMPERATURE_MAX_C
+    )
+    self.real_trvs[entity_id].write_log.went_out_as(
+        "external_temperature", external_temperature_input_celsius(target_state, value)
     )
     await self.hass.services.async_call(
         "number",
