@@ -219,6 +219,7 @@
   },
   "flow_reference": {
     "mean": 48.5,
-    "observed_seconds": 259200.0
+    "observed_seconds": 259200.0,
+    "source": "sensor.flow"
   }
 }

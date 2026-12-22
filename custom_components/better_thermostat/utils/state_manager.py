@@ -362,7 +362,11 @@ def write_filters(filters: FilterState) -> StoredFilterState:
 
 def write_flow_reference(reference: FlowReference) -> StoredFlowReference:
     """Return the stored form of the running mean of the flow temperature."""
-    return {"mean": reference.mean, "observed_seconds": reference.observed_seconds}
+    return {
+        "mean": reference.mean,
+        "observed_seconds": reference.observed_seconds,
+        "source": reference.source,
+    }
 
 
 def _is_pid_loop_key(key: str) -> bool:
@@ -1115,9 +1119,11 @@ def _deserialize(
     )
 
     flow_raw = _stored_section(raw, "flow_reference", poisoned)
+    flow_source = flow_raw.get("source")
     state.flow_reference = FlowReference.from_stored(
         _stored_optional_number(flow_raw, "flow_reference", "mean"),
         _stored_optional_number(flow_raw, "flow_reference", "observed_seconds"),
+        flow_source if isinstance(flow_source, str) else None,
     )
 
     # A legacy "presets" section is ignored: preset temperatures are UI

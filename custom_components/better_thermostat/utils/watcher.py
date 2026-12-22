@@ -981,6 +981,12 @@ async def await_optional_sensors(
     if _sleep is None:
         _sleep = partial(wait_for_ha_timer, self.hass)
 
+    # The window and door listeners are registered after this wait. The room
+    # is controlled without the flow sensor just as well, so it holds them up
+    # for nothing.
+    awaited = [
+        eid for eid in get_optional_sensors(self) if eid != self.flow_sensor_entity_id
+    ]
     elapsed = 0
     pending: list[str] = []
 
@@ -990,11 +996,7 @@ async def await_optional_sensors(
         # being-removed instance.
         if self.is_removed:
             return pending
-        pending = [
-            eid
-            for eid in get_optional_sensors(self)
-            if not is_entity_available(self.hass, eid)
-        ]
+        pending = [eid for eid in awaited if not is_entity_available(self.hass, eid)]
         if not pending:
             _LOGGER.debug(
                 "better_thermostat %s: all optional sensors available (after %d s)",
@@ -1017,11 +1019,7 @@ async def await_optional_sensors(
             return pending
 
     # Final check after the last sleep
-    pending = [
-        eid
-        for eid in get_optional_sensors(self)
-        if not is_entity_available(self.hass, eid)
-    ]
+    pending = [eid for eid in awaited if not is_entity_available(self.hass, eid)]
     if not pending:
         _LOGGER.debug(
             "better_thermostat %s: all optional sensors available (after %d s)",

@@ -180,7 +180,9 @@ def _populated_state() -> RuntimeState:
             temperature_slope=0.0021,
             room_temperature_ema_recorded_at=1700000016.0,
         ),
-        flow_reference=FlowReference(mean=48.5, observed_seconds=259200.0),
+        flow_reference=FlowReference(
+            mean=48.5, observed_seconds=259200.0, source="sensor.flow"
+        ),
     )
 
 

@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.components.climate.const import HVACMode
 from homeassistant.core import State
+from homeassistant.helpers import entity_registry as er
 import pytest
 
 from custom_components.better_thermostat.calibration import (
@@ -38,7 +39,7 @@ from custom_components.better_thermostat.utils.const import (
 )
 from custom_components.better_thermostat.utils.entry_schema import StoredChoice
 from custom_components.better_thermostat.utils.state_manager import StateManager
-from tests.factories import trv_record
+from tests.factories import make_entity_registry, trv_record
 
 
 def _make_manager() -> StateManager:
@@ -149,11 +150,15 @@ def test_the_controller_models_the_default_flow_temperature(
 def _with_flow_sensor(bt: Any, state: State | None) -> None:
     """Give ``bt`` a flow sensor whose state is ``state``."""
     bt.flow_sensor_entity_id = "sensor.flow"
-    bt.hass = SimpleNamespace(states=SimpleNamespace(get=lambda _entity_id: state))
+    bt.hass = MagicMock()
+    bt.hass.states.get.return_value = state
+    bt.hass.data = {er.DATA_REGISTRY: make_entity_registry()}
 
 
 @pytest.mark.parametrize(
-    ("state", "unit"), [("51", "°C"), ("123.8", "°F")], ids=["celsius", "fahrenheit"]
+    ("state", "unit"),
+    [("51", "°C"), ("123.8", "°F"), ("324.15", "K")],
+    ids=["celsius", "fahrenheit", "kelvin"],
 )
 def test_a_running_controller_follows_the_flow_sensor(state: str, unit: str) -> None:
     """A new reading reaches both plant models without a rebuild."""
@@ -183,6 +188,30 @@ def test_a_flow_sensor_without_a_number_leaves_the_default(state: State | None) 
     assert out is not None
     controller = _live_controller(bt)
     assert controller.plant_coarse.params.T_water == DEFAULT_FLOW_TEMPERATURE
+
+
+async def test_a_renamed_flow_sensor_keeps_its_mean_and_another_one_does_not(
+    hass,
+) -> None:
+    registry = er.async_get(hass)
+    first = registry.async_get_or_create("sensor", "test", "first")
+    second = registry.async_get_or_create("sensor", "test", "second")
+    hass.states.async_set(second.entity_id, "60", {"unit_of_measurement": "°C"})
+    bt = _make_bt()
+    bt.hass = hass
+    bt.flow_sensor_entity_id = first.entity_id
+    _compute_mpc_v2_balance(bt, "climate.x")
+    bt.state_mgr.flow_reference.mean = 40.0
+
+    registry.async_update_entity(first.entity_id, new_entity_id="sensor.renamed")
+    hass.states.async_set("sensor.renamed", "40", {"unit_of_measurement": "°C"})
+    bt.flow_sensor_entity_id = "sensor.renamed"
+    _compute_mpc_v2_balance(bt, "climate.x")
+    assert bt.state_mgr.flow_reference.mean == 40.0
+
+    bt.flow_sensor_entity_id = second.entity_id
+    _compute_mpc_v2_balance(bt, "climate.x")
+    assert bt.state_mgr.flow_reference.mean == 60.0
 
 
 def test_a_flow_temperature_change_never_rebuilds_a_running_controller() -> None:

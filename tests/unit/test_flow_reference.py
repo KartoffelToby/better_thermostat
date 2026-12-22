@@ -102,6 +102,17 @@ def test_an_unusable_reading_holds_the_last_one_for_an_hour(reading):
     assert reference.mean == 40.0
 
 
+def test_another_sensor_starts_the_reference_over():
+    """The mean of one heating circuit does not judge the water of another."""
+    reference = FlowReference(mean=40.0, observed_seconds=3 * DAY_S, source="old")
+    reference.update(40.0, START)
+
+    reference.read_from("new")
+
+    assert reference.update(60.0, START + CYCLE_S) == DEFAULT_FLOW_TEMPERATURE
+    assert (reference.mean, reference.observed_seconds) == (60.0, 0.0)
+
+
 def test_without_any_reading_the_default_is_modelled():
     assert FlowReference().update(None, START) == DEFAULT_FLOW_TEMPERATURE
 

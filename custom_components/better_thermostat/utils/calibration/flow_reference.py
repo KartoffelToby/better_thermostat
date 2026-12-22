@@ -78,8 +78,8 @@ class _Smoothed(NamedTuple):
 class FlowReference:
     """Turns the readings of a flow sensor into the flow temperature to model.
 
-    Only the mean and the time it covers are stored. A restart smooths from
-    its first reading.
+    The mean, the time it covers and the sensor they come from are stored. A
+    restart smooths from its first reading.
 
     Attributes
     ----------
@@ -89,15 +89,21 @@ class FlowReference:
     observed_seconds : float
         Seconds of heating the mean covers, up to its time constant. Until it
         reaches that, every second counts the same.
+    source : str | None
+        The sensor the mean was read from; ``None`` before one is named.
     """
 
     mean: float | None = None
     observed_seconds: float = 0.0
+    source: str | None = None
     _smoothed: _Smoothed | None = None
 
     @classmethod
     def from_stored(
-        cls, mean: float | None, observed_seconds: float | None
+        cls,
+        mean: float | None,
+        observed_seconds: float | None,
+        source: str | None = None,
     ) -> FlowReference:
         """Return the reference as stored, or an empty one if it is unusable."""
         if (
@@ -106,7 +112,19 @@ class FlowReference:
             or observed_seconds is None
         ):
             return cls()
-        return cls(mean, min(max(0.0, observed_seconds), _MEAN_TIME_CONSTANT_S))
+        return cls(mean, min(max(0.0, observed_seconds), _MEAN_TIME_CONSTANT_S), source)
+
+    def read_from(self, source: str) -> None:
+        """Name the sensor the next readings come from.
+
+        The mean of another sensor says nothing about this one, which can sit
+        on another heating circuit, so the reference starts over with it.
+        """
+        if self.source not in (None, source):
+            self.mean = None
+            self.observed_seconds = 0.0
+            self._smoothed = None
+        self.source = source
 
     def update(self, flow_temperature: float | None, now: float) -> float:
         """Take a reading in and return the flow temperature to model, in °C.

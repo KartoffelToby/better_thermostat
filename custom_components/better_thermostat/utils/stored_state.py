@@ -116,7 +116,8 @@ StoredFilterState = TypedDict(  # noqa: UP013
 )
 
 StoredFlowReference = TypedDict(  # noqa: UP013
-    "StoredFlowReference", {"mean": float | None, "observed_seconds": float | None}
+    "StoredFlowReference",
+    {"mean": float | None, "observed_seconds": float | None, "source": str | None},
 )
 
 StoredRuntimeState = TypedDict(  # noqa: UP013

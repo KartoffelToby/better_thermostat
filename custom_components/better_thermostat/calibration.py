@@ -10,6 +10,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 from homeassistant.components.climate.const import HVACAction, HVACMode
+from homeassistant.helpers import entity_registry as er
 
 from custom_components.better_thermostat.core.calibrator import CalibratorHealth
 from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
@@ -223,7 +224,13 @@ def _modelled_flow_temperature(self: BetterThermostat) -> float | None:
         if state
         else None
     )
-    return self.state_mgr.flow_reference.update(reading, self.clock.now().timestamp())
+    # The registry id outlives a rename of the entity.
+    registered = er.async_get(self.hass).async_get(self.flow_sensor_entity_id)
+    reference = self.state_mgr.flow_reference
+    reference.read_from(
+        self.flow_sensor_entity_id if registered is None else registered.id
+    )
+    return reference.update(reading, self.clock.now().timestamp())
 
 
 def _get_solar_context(self: BetterThermostat) -> tuple[bool, float]:
