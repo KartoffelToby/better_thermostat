@@ -79,15 +79,18 @@ fixed value.** The valve opening that holds a room depends on the radiator's
 size relative to the flow temperature: a 65 °C model with a boiler-sized
 radiator and a 35 °C model with a radiator about three times as large need
 the same opening at every outdoor temperature. The radiator size is unknown,
-so a reading is taken relative to its running mean with a time constant of
-three days, and water at the mean counts as the 65 °C source. A constant flow
-temperature is therefore 65 °C by construction, and a configured value would
-either be 65 °C too or, taken literally, be wrong: on S39 and S40 it scores
-0.819 and 0.848, against 0.893 and 0.886 for the default and 0.921 and 0.915
-for the sensor. Readings below 25 °C are water standing in the pipe of a heat
-source that is off. They do not enter the mean, so they are modelled as
-colder than the source. S29 and S33 run at a constant flow temperature and
-score the same with and without the sensor.
+so a reading is taken relative to its running mean, and water at the mean
+counts as the 65 °C source. The mean weights every second equally until it
+covers three days of heating. From then on it has a time constant of three
+days. A constant flow temperature is therefore 65 °C by construction, and a
+configured value would either be 65 °C too or, taken literally, be wrong: on
+S39 and S40 it scores 0.819 and 0.848, against 0.893 and 0.886 for the
+default and 0.921 and 0.915 for the sensor. Readings below 25 °C are water
+standing in the pipe of a heat source that is off. They do not enter the
+mean, so against an existing mean they are modelled as colder than the
+source. Before the first warmer reading there is no mean, and the 65 °C
+source applies. S29 and S33 run at a constant flow temperature and score the
+same with and without the sensor.
 
 The reading passes two smoothing stages of 15 min each. With a burner that
 cycles by 20 K every 20 min, a controller that followed the raw reading moved
