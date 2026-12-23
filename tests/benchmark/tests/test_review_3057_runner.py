@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from tests.benchmark import runner
+from tests.benchmark.actuator import Actuator
 from tests.benchmark.adapters.base import (
     BenchmarkContext,
     BenchmarkOutput,
@@ -36,8 +37,10 @@ _METRICS = MetricValues(
     delivered_heat_K=0.1,
     heat_per_kelvin_K=0.1,
     total_valve_travel_percent=500.0,
-    valve_write_count=0.0,
-    valve_writes_per_day=0.0,
+    motor_start_count=0.0,
+    motor_starts_per_day=0.0,
+    radio_write_count=0.0,
+    radio_writes_per_day=0.0,
     run_duration_h=3.0,
     time_above_setpoint_K_h=0.1,
     time_below_setpoint_K_h=0.1,
@@ -57,6 +60,7 @@ class _StillRoom:
     T_room = 20.0
     T_rad = 20.0
     heat_to_room_K_per_min = 0.0
+    actuators: tuple[Actuator, ...] = ()
 
     def apply(
         self,

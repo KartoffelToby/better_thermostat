@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 import math
 
@@ -11,6 +12,7 @@ from tests.benchmark.metrics import (
     TimeSeries,
     _compute_total_valve_travel,
     compute_metrics,
+    valve_state,
 )
 
 
@@ -336,7 +338,12 @@ def test_settling_error_ends_at_the_next_setpoint_change():
 
 
 def _valve_series(
-    valves: list[float], window: list[bool] | None = None, dt_s: float = 60.0
+    valves: list[float],
+    window: list[bool] | None = None,
+    dt_s: float = 60.0,
+    radio: list[float] | None = None,
+    held: Sequence[tuple[float, ...]] | None = None,
+    radio_per_trv: Sequence[tuple[float, ...]] | None = None,
 ) -> TimeSeries:
     n = len(valves)
     return TimeSeries(
@@ -346,57 +353,177 @@ def _valve_series(
         valve_percent=valves,
         heat_to_room_K_per_min=[0.0] * n,
         window_open=window if window is not None else (),
+        radio_command_per_trv=(
+            radio_per_trv
+            if radio_per_trv is not None
+            else [(r,) for r in radio]
+            if radio is not None
+            else ()
+        ),
+        held_valve_percent_per_trv=held if held is not None else (),
     )
 
 
-def test_valve_writes_count_each_change_of_the_whole_percent_command():
-    """A write is a change of the rounded command; a held value sends nothing."""
+def test_radio_writes_count_each_change_of_the_command_sent():
+    """A write is a change of the command BT sends; a held value sends nothing."""
+    sent = [40.0, 40.0, 41.0, 41.0, 43.0, 43.0, 40.0]
+    m = compute_metrics(_valve_series(sent, radio=sent), transient_start_s=0.0)
+    assert m.radio_write_count == 3
+
+
+def test_radio_writes_count_setpoints_whatever_the_valve_does():
+    """A TRV behind a setpoint receives a write per setpoint change, not per move."""
     m = compute_metrics(
-        _valve_series([40.0, 40.0, 41.0, 41.2, 43.0, 43.0, 40.0]), transient_start_s=0.0
+        _valve_series([0.0, 30.0, 60.0, 90.0], radio=[21.0, 21.0, 21.5, 21.5]),
+        transient_start_s=0.0,
     )
-    assert m.valve_write_count == 3
+    assert m.radio_write_count == 1
 
 
-def test_valve_writes_ignore_moves_below_half_a_percent():
-    """Changes that round onto the sent percent are not written."""
-    m = compute_metrics(_valve_series([40.0, 40.3, 39.6, 40.4]), transient_start_s=0.0)
-    assert m.valve_write_count == 0
+def test_radio_writes_are_not_reported_where_the_run_records_none():
+    """The offset modes record no radio command, and report NaN, not 0."""
+    m = compute_metrics(_valve_series([30.0, 40.0, 50.0]), transient_start_s=0.0)
+    assert math.isnan(m.radio_write_count)
+    assert math.isnan(m.radio_writes_per_day)
 
 
-def test_valve_writes_skip_the_window_and_compare_against_the_value_before_it():
+def test_radio_writes_skip_the_window_and_compare_against_the_value_before_it():
     """An open window is a mode write; the valve keeps the value sent before it."""
     window = [False, False, True, True, False, False]
+    same_sent = [30.0, 30.0, 0.0, 0.0, 30.0, 30.0]
+    moved_sent = [30.0, 30.0, 0.0, 0.0, 35.0, 35.0]
     same = compute_metrics(
-        _valve_series([30.0, 30.0, 0.0, 0.0, 30.0, 30.0], window), transient_start_s=0.0
+        _valve_series(same_sent, window, radio=same_sent), transient_start_s=0.0
     )
     moved = compute_metrics(
-        _valve_series([30.0, 30.0, 0.0, 0.0, 35.0, 35.0], window), transient_start_s=0.0
+        _valve_series(moved_sent, window, radio=moved_sent), transient_start_s=0.0
     )
-    assert same.valve_write_count == 0
-    assert moved.valve_write_count == 1
+    assert same.radio_write_count == 0
+    assert moved.radio_write_count == 1
 
 
-def test_valve_writes_count_each_trv_of_a_group_on_its_own():
-    """Commands that swap between TRVs leave the mean alone but are written."""
-    series = _valve_series([30.0, 30.0, 30.0])
-    series = replace(
-        series,
-        valve_percent_per_trv=[
-            (20.0, 40.0, 30.0),
-            (40.0, 20.0, 30.0),
-            (40.0, 20.0, 30.0),
-        ],
-    )
-    m = compute_metrics(series, transient_start_s=0.0)
-    assert m.valve_write_count == pytest.approx(2 / 3)
-
-
-def test_valve_writes_per_day_scale_the_count_to_the_run_length():
+def test_radio_writes_per_day_scale_the_count_to_the_run_length():
     """Six writes over a 12 h run are twelve writes per day."""
     valves = [float(10 * (i % 2)) for i in range(7)]
+    m = compute_metrics(
+        _valve_series(valves, dt_s=7200.0, radio=valves), transient_start_s=0.0
+    )
+    assert m.radio_write_count == 6
+    assert m.radio_writes_per_day == pytest.approx(12.0)
+
+
+def test_radio_writes_count_each_trv_of_a_group_on_its_own():
+    """One TRV's new command is one write to that TRV, a third per TRV."""
+    m = compute_metrics(
+        _valve_series(
+            [30.0, 31.0], radio_per_trv=[(20.0, 40.0, 30.0), (23.0, 40.0, 30.0)]
+        ),
+        transient_start_s=0.0,
+    )
+    assert m.radio_write_count == pytest.approx(1 / 3)
+
+
+def test_radio_writes_see_commands_that_swap_between_trvs():
+    """Commands that swap between TRVs leave the mean alone but are sent."""
+    m = compute_metrics(
+        _valve_series(
+            [30.0] * 3,
+            radio_per_trv=[(20.0, 40.0, 30.0), (40.0, 20.0, 30.0), (40.0, 20.0, 30.0)],
+        ),
+        transient_start_s=0.0,
+    )
+    assert m.radio_write_count == pytest.approx(2 / 3)
+
+
+def test_radio_writes_of_a_group_command_equal_those_of_one_trv():
+    """Every TRV getting the same command writes as often as one TRV does."""
+    sent = [30.0, 31.0, 31.0, 35.0]
+    one = compute_metrics(_valve_series(sent, radio=sent), transient_start_s=0.0)
+    group = compute_metrics(
+        _valve_series(sent, radio_per_trv=[(v, v, v) for v in sent]),
+        transient_start_s=0.0,
+    )
+    assert group.radio_write_count == one.radio_write_count == 2
+
+
+def test_radio_commands_must_be_finite():
+    with pytest.raises(ValueError, match="finite"):
+        _valve_series([0.0, 1.0], radio_per_trv=[(0.0,), (math.nan,)])
+
+
+def test_motor_starts_count_changes_of_the_held_position_not_of_the_command():
+    """A command the actuator swallows starts nothing; a move it makes starts once."""
+    commands = [40.0, 41.0, 42.0, 43.0, 50.0]
+    held = [(40.0,), (40.0,), (40.0,), (40.0,), (50.0,)]
+    m = compute_metrics(_valve_series(commands, held=held), transient_start_s=0.0)
+    assert m.motor_start_count == 1
+
+
+def test_motor_starts_ignore_drift_within_one_percent_of_the_motor_grid():
+    """A position drifting by tenths of a percent starts the motor once per percent."""
+    drift = [(40.0 + 0.1 * i,) for i in range(11)]
+    m = compute_metrics(
+        _valve_series([p for (p,) in drift], held=drift), transient_start_s=0.0
+    )
+    assert m.motor_start_count == 1
+
+
+def test_motor_starts_count_the_close_for_an_open_window():
+    """The valve closing for a window and reopening is two starts, as any move."""
+    held = [(30.0,), (30.0,), (0.0,), (0.0,), (30.0,)]
+    window = [False, False, True, True, False]
+    m = compute_metrics(
+        _valve_series([p for (p,) in held], window, held=held), transient_start_s=0.0
+    )
+    assert m.motor_start_count == 2
+
+
+def test_motor_starts_count_each_trv_of_a_group_on_its_own():
+    """Positions that swap between TRVs leave the mean alone but start motors."""
+    held = [(20.0, 40.0, 30.0), (40.0, 20.0, 30.0), (40.0, 20.0, 30.0)]
+    m = compute_metrics(_valve_series([30.0] * 3, held=held), transient_start_s=0.0)
+    assert m.motor_start_count == pytest.approx(2 / 3)
+
+
+def test_motor_starts_take_the_command_where_no_position_is_recorded():
+    """Without a held position each TRV's command stands for it."""
+    single = compute_metrics(
+        _valve_series([30.0, 30.0, 35.0, 35.0]), transient_start_s=0.0
+    )
+    group = compute_metrics(
+        replace(
+            _valve_series([30.0, 30.0, 30.0]),
+            valve_percent_per_trv=[(20.0, 40.0), (40.0, 20.0), (40.0, 20.0)],
+        ),
+        transient_start_s=0.0,
+    )
+    assert single.motor_start_count == 1
+    assert group.motor_start_count == 1
+
+
+def test_motor_starts_per_day_scale_the_count_to_the_run_length():
+    """Six starts over a 12 h run are twelve starts per day."""
+    valves = [float(10 * (i % 2)) for i in range(7)]
     m = compute_metrics(_valve_series(valves, dt_s=7200.0), transient_start_s=0.0)
-    assert m.valve_write_count == 6
-    assert m.valve_writes_per_day == pytest.approx(12.0)
+    assert m.motor_start_count == 6
+    assert m.motor_starts_per_day == pytest.approx(12.0)
+
+
+def test_held_positions_and_radio_commands_must_match_the_series_length():
+    with pytest.raises(ValueError, match="held_valve_percent_per_trv"):
+        _valve_series([0.0, 1.0], held=[(0.0,)])
+    with pytest.raises(ValueError, match="radio_command_per_trv"):
+        _valve_series([0.0, 1.0], radio=[0.0])
+
+
+def test_a_window_slice_keeps_its_held_positions_and_radio_commands():
+    """A day cut out of a service run keeps the positions and commands of its samples."""
+    series = _valve_series(
+        [30.0, 31.0, 32.0], radio=[30.0, 31.0, 32.0], held=[(30.0,), (31.0,), (32.0,)]
+    )
+    day = series.window(60.0, 180.0)
+    assert list(day.radio_command_per_trv) == [(31.0,), (32.0,)]
+    assert list(day.held_valve_percent_per_trv) == [(31.0,), (32.0,)]
 
 
 def test_window_flags_must_match_the_series_length():
@@ -425,3 +552,26 @@ def test_valve_travel_counts_each_trv_of_a_group() -> None:
 
     assert _compute_total_valve_travel(series) == pytest.approx(20.0)
     assert _compute_total_valve_travel(series.window(0.0, 60.0)) == pytest.approx(20.0)
+
+
+def test_valve_state_carries_the_held_position_and_the_radio_command() -> None:
+    """A span that follows another counts starts and writes from where it ended."""
+    first = _valve_series([30.0, 35.0], radio=[30.0, 35.0], held=[(30.0,), (35.0,)])
+    state = valve_state(first)
+    assert state.held_per_trv == (35.0,)
+    assert state.last_sent == (35.0,)
+    same = _valve_series([35.0, 35.0], radio=[35.0, 35.0], held=[(35.0,), (35.0,)])
+    moved = _valve_series([40.0, 40.0], radio=[40.0, 40.0], held=[(40.0,), (40.0,)])
+    assert compute_metrics(same, 0.0, before=state).motor_start_count == 0
+    assert compute_metrics(same, 0.0, before=state).radio_write_count == 0
+    assert compute_metrics(moved, 0.0, before=state).motor_start_count == 1
+    assert compute_metrics(moved, 0.0, before=state).radio_write_count == 1
+
+
+def test_valve_state_of_a_run_without_radio_commands_sends_none() -> None:
+    """The offset modes record no radio command, before or after a span."""
+    state = valve_state(_valve_series([30.0, 35.0]))
+    assert state.last_sent == ()
+    after = compute_metrics(_valve_series([35.0, 40.0]), 0.0, before=state)
+    assert math.isnan(after.radio_write_count)
+    assert after.motor_start_count == 1

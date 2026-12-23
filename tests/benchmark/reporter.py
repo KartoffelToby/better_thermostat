@@ -8,7 +8,7 @@ import math
 import statistics
 
 from .bootstrap import CONFIDENCE, ClusteredBootstrap, Comparison, Grid
-from .metrics import MetricValues, TimeSeries
+from .metrics import MetricValues
 from .scoring import DimensionScores, UserProfile, compute_scores
 
 
@@ -19,7 +19,6 @@ class ScenarioResult:
     controller: str
     scenario: str
     metrics: MetricValues
-    series: TimeSeries | None = None
 
 
 @dataclass(frozen=True)
@@ -117,9 +116,9 @@ def average_over_seeds(
     Returns
     -------
     tuple of list of ScoredResult
-        The cells with their scores and valve writes per day averaged over
-        the seeds, and the same cells carrying each score's spread
-        (max − min) instead.
+        The cells with their scores and their motor starts and radio
+        writes per day averaged over the seeds, and the same cells
+        carrying each score's spread (max − min) instead.
 
     Raises
     ------
@@ -144,9 +143,12 @@ def average_over_seeds(
                 first,
                 metrics=replace(
                     first.metrics,
-                    valve_writes_per_day=statistics.mean(
-                        sr.metrics.valve_writes_per_day for sr in group
-                    ),
+                    **{
+                        count: statistics.mean(
+                            getattr(sr.metrics, count) for sr in group
+                        )
+                        for count in DAILY_COUNTS
+                    },
                 ),
                 scores=DimensionScores(
                     **{d: statistics.mean(v) for d, v in dims.items()}
@@ -372,32 +374,50 @@ def render_per_scenario(
     return "\n".join(lines)
 
 
-def render_valve_writes(scored: list[ScoredResult], title: str | None = None) -> str:
-    """Render valve writes per day as a controller × scenario matrix.
+#: The counts per day :func:`render_daily_counts` renders, with their headings.
+DAILY_COUNTS: dict[str, str] = {
+    "motor_starts_per_day": "Motor starts per day per TRV",
+    "radio_writes_per_day": "Radio writes per day per TRV",
+}
 
-    Writes per day count the radio commands one TRV receives (see
-    :func:`tests.benchmark.metrics._compute_valve_writes`). Below the
-    scenario rows, each controller's median, 90th percentile and maximum
-    over the scenarios summarise the matrix. Rows are keyed like
-    :func:`render_per_scenario`.
+
+def render_daily_counts(
+    scored: list[ScoredResult], count: str, title: str | None = None
+) -> str:
+    """Render a count per day as a controller × scenario matrix.
+
+    ``count`` names a :data:`DAILY_COUNTS` metric: the motor starts of one
+    TRV (scored with the travel, see :func:`scoring.actuator_score`) or the
+    commands BT sends it (:func:`tests.benchmark.metrics._compute_radio_writes`,
+    NaN where the run does not record them). Below the scenario rows, each
+    controller's median, 90th percentile and maximum over the scenarios
+    summarise the matrix, over the scenarios that record the count. Rows
+    are keyed like :func:`render_per_scenario`.
 
     Parameters
     ----------
     scored : list of ScoredResult
         The cells to render.
+    count : str
+        The metric, a key of :data:`DAILY_COUNTS`.
     title : str or None
-        Heading; defaults to ``Valve writes per day per TRV``.
+        Heading; defaults to the count's own.
 
     Returns
     -------
     str
         The rendered table.
-    """
-    by_scen, controllers = _scenario_rows(
-        scored, lambda sr: sr.metrics.valve_writes_per_day
-    )
 
-    lines: list[str] = ["", title or "Valve writes per day per TRV"]
+    Raises
+    ------
+    ValueError
+        If ``count`` is not a key of :data:`DAILY_COUNTS`.
+    """
+    if count not in DAILY_COUNTS:
+        raise ValueError(f"unknown count {count!r}; one of {sorted(DAILY_COUNTS)}")
+    by_scen, controllers = _scenario_rows(scored, lambda sr: getattr(sr.metrics, count))
+
+    lines: list[str] = ["", title or DAILY_COUNTS[count]]
     header = f"  {'scenario':<34}" + "".join(f"{c[:9]:>10}" for c in controllers)
     lines.append(header)
     lines.append("  " + "-" * (len(header) - 2))
@@ -408,10 +428,16 @@ def render_valve_writes(scored: list[ScoredResult], title: str | None = None) ->
         lines.append(f"  {scen:<34}{cells}")
     lines.append("  " + "-" * (len(header) - 2))
     columns = {
-        c: sorted(row[c] for row in by_scen.values() if c in row) for c in controllers
+        c: sorted(
+            row[c] for row in by_scen.values() if c in row and not math.isnan(row[c])
+        )
+        for c in controllers
     }
     for name, pick in (("median", statistics.median), ("p90", _p90), ("max", max)):
-        cells = "".join(f"{pick(columns[c]):>10.1f}" for c in controllers)
+        cells = "".join(
+            f"{pick(columns[c]) if columns[c] else math.nan:>10.1f}"
+            for c in controllers
+        )
         lines.append(f"  {name:<34}{cells}")
     return "\n".join(lines)
 

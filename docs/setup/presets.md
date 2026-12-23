@@ -48,7 +48,7 @@ If the preset that was active is no longer enabled when the thermostat starts, f
 
 ## Boost is the one exception
 
-Every other preset is only a temperature. Boost also changes how the valve is driven, but only where Better Thermostat can drive it directly: with calibration type *Direct Valve Based*, Boost holds the valve at its *Valve Max Opening* (100 % unless you have capped that TRV) for as long as the room is below target, rather than modulating towards it. On the other calibration types Boost is its temperature and nothing more.
+Every other preset is only a temperature. Boost also changes how the valve is driven, but only where Better Thermostat can drive it directly: with calibration type *Direct Valve Based* and a calibration mode that writes the valve, Boost holds the valve at its *Valve Max Opening* (100 % unless you have capped that TRV) for as long as the room is below target, rather than modulating towards it. Under a mode that only sends setpoints (`Aggressive`, `External Sensor Offset Only`, `No Calibration`), Boost sends the TRV its maximum setpoint and leaves the valve alone. On the other calibration types Boost is its temperature and nothing more.
 
 ## Coming from the old save and restore actions
 

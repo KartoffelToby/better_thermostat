@@ -30,11 +30,13 @@ Failure thresholds are chosen so the score scale is interpretable:
   overshoot share the comfort score in the ratio 2:1. A single saturated
   component costs its weight; comfort reaches 0 only when all its
   components saturate
-* Actuator: valve travel per day of the run; a controller with ≥ 5× the
-  reference's travel per day scores 0; below a small floor per day the excess
-  is scored against the floor, and above a ceiling per day the reference's
-  travel counts as the ceiling, so a reference that moves the valve a lot
-  does not make valve travel free
+* Actuator: valve travel plus a fixed travel per motor start, per day of
+  the run, against the reference's, both offset by a small floor per day;
+  the score falls with the logarithm of the ratio of the offset costs and
+  reaches 0 where it is 30. Above a ceiling per day the reference's travel
+  counts as the ceiling, and its starts count at most once per control
+  tick, so a reference that moves the valve a lot does not make valve
+  travel free
 * Energy: heat delivered to the room beyond the reference's, against the
   heat that would warm the room 0.5 K above its held state and hold it
   there over the run, the wall's charge included
@@ -229,12 +231,29 @@ def comfort_score(metrics: MetricValues, oracle: MetricValues) -> float:
     return 1.0 - penalty
 
 
-#: Valve travel per day (Σ|Δu|, percent per 24 h) below which an oracle
-#: counts as practically idle. Excess travel is scored against this floor
-#: instead of the oracle's own travel, so the score stays continuous as the
-#: oracle's travel approaches zero: against an idle oracle a candidate
-#: reaches 0 at four floors, against a busy one at five times the oracle.
-#: DESIGN.md §6 gives the data behind the value.
+#: What one motor start costs, in percent of valve travel: the motor's
+#: inrush, the gear's backlash taken up and the position or end-stop check
+#: run about 0.5–1 s of motor time on every start, whatever distance
+#: follows, and a TRV drive runs its full stroke in 25–40 s, so a start
+#: costs about as much as 1.3–4 % of travel. DESIGN.md §6 gives the
+#: ranking's sensitivity to it.
+MOTOR_START_COST_PCT = 2.0
+
+#: Motor starts per day above which the reference's starts no longer set
+#: the yardstick: one per 300 s control tick of Better Thermostat. The
+#: reference commands its valve without a cost per command and may move it
+#: at every step of its plan; BT reaches the valve once per control cycle.
+#: The value is fixed here rather than derived from the integration, so a
+#: change of the integration's tick changes no score;
+#: ``test_scoring.py`` flags when the two part.
+MAX_REFERENCE_STARTS_PER_DAY = 288.0
+
+#: Actuator cost per day (valve travel plus motor starts at
+#: :data:`MOTOR_START_COST_PCT`, percent a day) by which every cost is
+#: offset before costs are compared, so the score stays continuous as the
+#: reference's cost approaches zero: against an idle reference a candidate
+#: needs this much a day to lose as much as against a busy one that moves
+#: this much. DESIGN.md §6 gives the data behind the value.
 ACTUATOR_FLOOR_PCT_PER_DAY = 200.0
 
 #: Valve travel per day above which the reference's travel no longer sets
@@ -243,6 +262,17 @@ ACTUATOR_FLOOR_PCT_PER_DAY = 200.0
 #: candidate would move it as much for free. Ten full strokes a day lies
 #: above what that run travels in 85 % of the training cells (DESIGN.md §6).
 ACTUATOR_CEILING_PCT_PER_DAY = 1000.0
+
+#: The ratio of a candidate's actuator cost to the reference's, each
+#: offset by :data:`ACTUATOR_FLOOR_PCT_PER_DAY`, at which the actuator
+#: score reaches 0. The score falls with the logarithm of that ratio, so
+#: each doubling of the offset cost costs the same share of it, as each
+#: doubling of the wear halves the battery's or the gear's life; well
+#: above the floor that is close to a doubling of the cost itself. A TRV
+#: whose batteries last a heating season of about 210 days at the
+#: reference's wear lasts a week at 30 times it, which no user keeps:
+#: that is 0. DESIGN.md §6.
+ACTUATOR_FAILURE_RATIO = 30.0
 
 _HOURS_PER_DAY = 24.0
 
@@ -257,16 +287,45 @@ def valve_travel_per_day(metrics: MetricValues) -> float:
     return metrics.total_valve_travel_percent * _HOURS_PER_DAY / metrics.run_duration_h
 
 
-def actuator_score(metrics: MetricValues, oracle: MetricValues) -> float:
-    """Score valve travel per day relative to the oracle's.
+def actuator_cost_per_day(metrics: MetricValues) -> float:
+    """Return the run's actuator cost per 24 h, in percent of valve travel.
 
-    Travel is taken per 24 h of the run, so a run's length does not change
-    the score of the same daily behaviour. The yardstick is the oracle's
-    travel per day, at most ``ACTUATOR_CEILING_PCT_PER_DAY``. Failure
-    threshold: 4× the yardstick, at least ``ACTUATOR_FLOOR_PCT_PER_DAY``, in
-    excess of the yardstick. Cycle count is *not* used directly — see
-    DESIGN.md §5 (actuator metric): tracking-precise controllers (oracle)
-    cycle many small times; total travel is the honest wear/battery proxy.
+    Its valve travel plus :data:`MOTOR_START_COST_PCT` for each motor start.
+    """
+    return (
+        valve_travel_per_day(metrics)
+        + MOTOR_START_COST_PCT * metrics.motor_starts_per_day
+    )
+
+
+def actuator_yardstick_per_day(reference: MetricValues) -> float:
+    """Return the actuator cost per 24 h a candidate is scored against.
+
+    The reference's cost, its travel taken at most at
+    :data:`ACTUATOR_CEILING_PCT_PER_DAY` and its motor starts at most at
+    :data:`MAX_REFERENCE_STARTS_PER_DAY`.
+    """
+    return min(
+        valve_travel_per_day(reference), ACTUATOR_CEILING_PCT_PER_DAY
+    ) + MOTOR_START_COST_PCT * min(
+        reference.motor_starts_per_day, MAX_REFERENCE_STARTS_PER_DAY
+    )
+
+
+def actuator_score(metrics: MetricValues, oracle: MetricValues) -> float:
+    """Score the actuator cost per day relative to the oracle's.
+
+    The cost is valve travel plus a fixed travel per motor start
+    (:func:`actuator_cost_per_day`), each taken per 24 h of the run, so a
+    run's length does not change the score of the same daily behaviour.
+    The yardstick is the oracle's cost (:func:`actuator_yardstick_per_day`).
+    At or below it the score is 1; above it the score falls with the
+    logarithm of the ratio of the two, each offset by
+    :data:`ACTUATOR_FLOOR_PCT_PER_DAY`, and reaches 0 where that ratio is
+    :data:`ACTUATOR_FAILURE_RATIO`. Halving the offset cost gains the
+    same share wherever it lies; well above the floor that is close to
+    halving the cost itself, so a controller that halves 4000 % a day
+    gains almost as much as one that halves 400 %.
 
     Parameters
     ----------
@@ -280,11 +339,13 @@ def actuator_score(metrics: MetricValues, oracle: MetricValues) -> float:
     float
         Actuator score in 0..1.
     """
-    candidate_per_day = valve_travel_per_day(metrics)
-    yardstick = min(valve_travel_per_day(oracle), ACTUATOR_CEILING_PCT_PER_DAY)
-    excess = max(0.0, candidate_per_day - yardstick)
-    scale = 4.0 * max(yardstick, ACTUATOR_FLOOR_PCT_PER_DAY)
-    return _clamp_01(1.0 - excess / scale)
+    cost = actuator_cost_per_day(metrics) + ACTUATOR_FLOOR_PCT_PER_DAY
+    yardstick = actuator_yardstick_per_day(oracle) + ACTUATOR_FLOOR_PCT_PER_DAY
+    if cost <= yardstick:
+        return 1.0
+    return _clamp_01(
+        1.0 - math.log(cost / yardstick) / math.log(ACTUATOR_FAILURE_RATIO)
+    )
 
 
 #: Room-temperature excess whose heat over the run makes the energy score

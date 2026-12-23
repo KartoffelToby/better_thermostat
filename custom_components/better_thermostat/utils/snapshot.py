@@ -23,6 +23,7 @@ from .helpers import (
     configured_calibration_output,
     convert_to_float,
     defers_to_bound_sensor,
+    regulation_target,
     round_by_step,
     state_is_live,
 )
@@ -176,7 +177,7 @@ def build_snapshot(self: BetterThermostat) -> WorldSnapshot:
         now_monotonic=now_monotonic,
         # The 0.01 grid convert_to_float puts the room temperature on, so a
         # room resting on its target compares equal to it.
-        heat_target_temperature=round_by_step(self.heat_target_temperature, 0.01),
+        heat_target_temperature=round_by_step(regulation_target(self), 0.01),
         cool_target_temperature=_as_float(self, self.cool_target_temperature),
         hvac_mode=parse_hvac_mode(self.bt_hvac_mode),
         # A snapshot can be asked for before startup has measured the room

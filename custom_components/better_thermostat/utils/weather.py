@@ -351,8 +351,7 @@ async def check_weather_prediction(
             cond_cur = damped_current is not None and damped_current < threshold
             cond_fc = forecast_mean is not None and forecast_mean < threshold
             return cond_cur or cond_fc
-        else:
-            raise TypeError
+        raise TypeError
     except TypeError, ServiceNotSupported, HomeAssistantError:
         _LOGGER.warning(
             "better_thermostat %s: no weather entity data found.", self.device_name
@@ -636,14 +635,14 @@ async def _check_ambient_air_temperature(self: BetterThermostat) -> None:
     """Decide call_for_heat from the outdoor sensor; callers hold the lock."""
     outdoor_sensor_entity_id = self.outdoor_sensor_entity_id
     if outdoor_sensor_entity_id is None:
-        return None
+        return
 
     if self.off_temperature is None or not isinstance(self.off_temperature, float):
         _LOGGER.warning(
             "better_thermostat %s: off_temperature not set or not a float.",
             self.device_name,
         )
-        return None
+        return
 
     # Check if outdoor sensor is available
     outdoor_state = self.hass.states.get(outdoor_sensor_entity_id)
@@ -659,7 +658,7 @@ async def _check_ambient_air_temperature(self: BetterThermostat) -> None:
         # Keep last known value or default to heating enabled
         if self.damped_outdoor_temperature is None:
             self.call_for_heat = True
-        return None
+        return
 
     unit = outdoor_state.attributes.get("unit_of_measurement")
 
@@ -686,7 +685,7 @@ async def _check_ambient_air_temperature(self: BetterThermostat) -> None:
         # Neither history nor the current state holds a usable reading.
         self.damped_outdoor_temperature = None
         self.call_for_heat = True
-        return None
+        return
 
     threshold = heat_threshold(self.off_temperature, self.call_for_heat)
     _LOGGER.debug(

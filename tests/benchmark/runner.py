@@ -46,7 +46,12 @@ from custom_components.better_thermostat.utils.anomaly_evidence import (
 
 from . import schedules
 from .actuator import Actuator, ActuatorParams, ActuatorProfile, least_opening
-from .adapters.base import BenchmarkContext, ControlCycleGate, ControllerAdapter
+from .adapters.base import (
+    BenchmarkContext,
+    ControlCycleGate,
+    ControllerAdapter,
+    radio_channel_of,
+)
 from .adapters.baselines import BangBangAdapter, LinearPAdapter
 from .adapters.heating_power_adapter import HeatingPowerAdapter
 from .adapters.indirect_trv import (
@@ -67,7 +72,7 @@ from .adapters.passive_modes import (
 from .adapters.pid_adapter import PidAdapter
 from .adapters.tpi_adapter import TpiAdapter
 from .bootstrap import ClusteredBootstrap
-from .cell_cache import DEFAULT_CACHE_DIR, CellCache, cache_from_env
+from .cell_cache import DEFAULT_CACHE_DIR, CellCache, cache_from_env, code_fingerprint
 from .input_stage import RoomTemperatureInput
 from .metrics import MetricValues, TimeSeries, compute_metrics
 from .multi_trv_plant import TRV_LAYOUTS
@@ -86,14 +91,15 @@ from .plant import (
     state_at_valve,
 )
 from .reporter import (
+    DAILY_COUNTS,
     ScenarioResult,
     ScoredResult,
     average_over_seeds,
+    render_daily_counts,
     render_headline,
     render_per_scenario,
     render_plant_sweep,
     render_score_matrix,
-    render_valve_writes,
     score_grids,
     score_results,
 )
@@ -176,6 +182,10 @@ ADAPTER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
         HeatingPowerAdapter(), SONOFF_TRVZB_PARAMS
     ),
 }
+
+#: The factories as the source registers them; the cache stores a label's
+#: runs only while the label still maps to its registered factory.
+_REGISTERED_FACTORIES = dict(ADAPTER_FACTORIES)
 
 PLANT_PROFILES: dict[str, PlantParams] = {
     "measured_p10": PROFILE_MEASURED_P10,
@@ -401,6 +411,14 @@ class PlantFacade(Protocol):
     @property
     def heat_to_room_K_per_min(self) -> float:
         """Heat all radiators currently deliver to the room, in room-K/min."""
+        ...
+
+    @property
+    def actuators(self) -> Sequence[Actuator]:
+        """The simulated valves, one per TRV, which hold their last position.
+
+        Empty for a plant that models no valve.
+        """
         ...
 
     def apply(
@@ -724,6 +742,10 @@ def _drive_adapter(
     T_setpoint_list: list[float] = []
     valve_percent_list: list[float] = []
     per_trv_list: list[tuple[float, ...] | None] = []
+    held_list: list[tuple[float, ...]] = []
+    radio_list: list[tuple[float, ...] | None] = []
+    radio_channel = radio_channel_of(adapter)
+    last_radio_command: tuple[float, ...] | None = None
     window_open_list: list[bool] = []
     heat_to_room_list: list[float] = []
     anomalies_list: list[tuple[str, ...]] = []
@@ -976,6 +998,14 @@ def _drive_adapter(
             ]
             valve_percent = sum(per_trv) / len(per_trv)
         last_valve_percent = valve_percent
+        if radio_channel == "valve":
+            # BT sends each TRV its own whole-percent command.
+            last_radio_command = tuple(
+                float(round(v))
+                for v in (per_trv if per_trv is not None else [valve_percent])
+            )
+        elif radio_channel == "setpoint" and out.sent_setpoint is not None:
+            last_radio_command = (out.sent_setpoint,)
 
         t_s_list.append(t)
         T_room_list.append(facade.T_room)
@@ -1013,6 +1043,10 @@ def _drive_adapter(
             heat_delivered=heat_delivered,
             valve_percent_per_trv=per_trv,
         )
+        held = tuple(a.applied_percent for a in facade.actuators)
+        if held:
+            held_list.append(held)
+        radio_list.append(last_radio_command)
         t += step_s
 
     return TimeSeries(
@@ -1024,7 +1058,30 @@ def _drive_adapter(
         window_open=window_open_list,
         valve_percent_per_trv=_rows_per_trv(valve_percent_list, per_trv_list),
         anomalies=anomalies_list if anomaly_tracker is not None else (),
+        # A plant without valves records no position; its commands stand
+        # for one.
+        held_valve_percent_per_trv=held_list if len(held_list) == len(t_s_list) else [],
+        radio_command_per_trv=_sent_throughout(radio_list),
     )
+
+
+def _sent_throughout(
+    commands: Sequence[tuple[float, ...] | None],
+) -> list[tuple[float, ...]]:
+    """Return what each TRV holds as sent at each sample, from BT's commands.
+
+    ``None`` marks a sample before the first command, as while a window is
+    open from the start; the TRV holds there what the first command then
+    confirms, so it counts no write. A sample with one command where
+    others hold one per TRV sent that command to every TRV. Empty where
+    nothing was sent.
+    """
+    first = next((c for c in commands if c is not None), None)
+    if first is None:
+        return []
+    n_trvs = max(len(c) for c in commands if c is not None)
+    rows = [first if c is None else c for c in commands]
+    return [row * n_trvs if len(row) == 1 else row for row in rows]
 
 
 def _rows_per_trv(
@@ -1052,6 +1109,8 @@ def run_scenario(
     learned_sensor: bool = False,
 ) -> ScenarioResult:
     """Drive a controller through one scenario and return measured metrics.
+
+    :func:`run_scenario_with_series` also returns the recorded time series.
 
     The plant starts from :func:`holding_start` and the actuator at the
     command that holds it there; the run lasts the scenario's duration in
@@ -1083,13 +1142,30 @@ def run_scenario(
     ValueError
         If ``step_s`` is not positive.
     """
+    return run_scenario_with_series(
+        adapter,
+        scenario,
+        step_s=step_s,
+        plant_params=plant_params,
+        learned_sensor=learned_sensor,
+    )[0]
+
+
+def run_scenario_with_series(
+    adapter: ControllerAdapter,
+    scenario: ScenarioConfig,
+    step_s: float = 30.0,
+    plant_params: PlantParams | None = None,
+    learned_sensor: bool = False,
+) -> tuple[ScenarioResult, TimeSeries]:
+    """:func:`run_scenario` together with the time series the run recorded."""
     actual_plant = plant_params if plant_params is not None else scenario.plant
     # The scenario with the simulated plant, so the anomaly evidence is
     # built from the envelope the room really has.
     effective_scenario = (
         scenario if plant_params is None else _replace_plant(scenario, actual_plant)
     )
-    return run_from_holding(
+    return run_from_holding_with_series(
         adapter,
         effective_scenario,
         lambda s: start_holding(s, actual_plant),
@@ -1123,6 +1199,28 @@ def run_from_holding(
         If ``step_s`` is not finite and positive, or the scenario starts
         with a day of holding that ``step_s`` does not divide.
     """
+    return run_from_holding_with_series(
+        adapter,
+        scenario,
+        start,
+        nominal_flow_temperature=nominal_flow_temperature,
+        losses=losses,
+        step_s=step_s,
+        learned_sensor=learned_sensor,
+    )[0]
+
+
+def run_from_holding_with_series(
+    adapter: ControllerAdapter,
+    scenario: ScenarioConfig,
+    start: StartHolding,
+    *,
+    nominal_flow_temperature: float,
+    losses: RoomLosses,
+    step_s: float = 30.0,
+    learned_sensor: bool = False,
+) -> tuple[ScenarioResult, TimeSeries]:
+    """:func:`run_from_holding` together with the time series the run recorded."""
     if not math.isfinite(step_s) or step_s <= 0.0:
         raise ValueError(f"step_s must be finite and > 0, got {step_s}")
     clock_offset_s = 0.0
@@ -1151,7 +1249,7 @@ def run_from_holding(
         start_adapter=not holds,
         clock_offset_s=clock_offset_s,
     )
-    return ScenarioResult(
+    result = ScenarioResult(
         controller=adapter.name,
         scenario=scenario.name,
         metrics=replace(
@@ -1163,8 +1261,8 @@ def run_from_holding(
             ),
             held_offset_K=held_offset_K,
         ),
-        series=series,
     )
+    return result, series
 
 
 def _replace_plant(scenario: ScenarioConfig, plant: PlantParams) -> ScenarioConfig:
@@ -1327,7 +1425,7 @@ def _run_cell(cell: _Cell) -> ScenarioResult:
         plant_params=plant_override,
         learned_sensor=cell.learned_sensor and objective is None,
     )
-    return replace(result, series=None)
+    return result
 
 
 def _quiet_worker() -> None:
@@ -1362,9 +1460,25 @@ def _run_cells(
     return cache.run(
         unique,
         lambda missing: _compute_cells(missing, jobs),
-        lambda cell: oracle_objective(cell.controller) is not None,
+        _cell_code,
         result_type=ScenarioResult,
     )
+
+
+def _cell_code(cell: _Cell) -> str | None:
+    """Return the fingerprint of the code a cell's run depends on.
+
+    A reference run builds no controller; a candidate run depends on its
+    own factory's code. A label added or replaced after the runner
+    registered its factories has no fingerprint, as the code of its
+    factory is unknown, and its runs bypass the cache.
+    """
+    if oracle_objective(cell.controller) is not None:
+        return code_fingerprint(None)
+    factory = ADAPTER_FACTORIES.get(cell.controller)
+    if factory is None or factory is not _REGISTERED_FACTORIES.get(cell.controller):
+        return None
+    return code_fingerprint(cell.controller)
 
 
 @dataclass(frozen=True)
@@ -1833,7 +1947,7 @@ def main(argv: list[str] | None = None) -> int:
             print(render_score_matrix(items, profile, ranks=ranks))
             if args.per_scenario:
                 print(render_per_scenario(items, profile))
-                print(render_valve_writes(items, title=_valve_writes_title(args)))
+                _print_daily_counts(items, args)
     else:
         single = [block for block in blocks if block.layout is None]
         labels = {block.label for block in single}
@@ -1908,7 +2022,7 @@ def _render_room_set(
         print(render_score_matrix(by_block[OWN_PLANTS], profile, ranks=False))
     if args.per_scenario:
         print(render_per_scenario(scored, profile))
-        print(render_valve_writes(scored, title=_valve_writes_title(args)))
+        _print_daily_counts(scored, args)
         if args.seeds > 1:
             print(
                 render_per_scenario(
@@ -1978,14 +2092,20 @@ def _render_multi_trv(
         if args.per_scenario:
             print(render_per_scenario(items, profile))
             # Every TRV of the group receives the group command, so the
-            # count is each TRV's own.
-            print(render_valve_writes(items, title=_valve_writes_title(args)))
+            # radio writes are each TRV's own; the motor starts are each
+            # TRV's, averaged over the group.
+            _print_daily_counts(items, args)
 
 
-def _valve_writes_title(args: argparse.Namespace) -> str:
-    """Return the valve-writes table's heading, naming the seeds it averages."""
-    title = "Valve writes per day per TRV"
-    return title if args.seeds == 1 else f"{title}, mean of {args.seeds} noise seeds"
+def _print_daily_counts(scored: list[ScoredResult], args: argparse.Namespace) -> None:
+    """Print the motor starts and radio writes per day, naming the seeds they average."""
+    for count, heading in DAILY_COUNTS.items():
+        title = (
+            heading
+            if args.seeds == 1
+            else f"{heading}, mean of {args.seeds} noise seeds"
+        )
+        print(render_daily_counts(scored, count, title=title))
 
 
 if __name__ == "__main__":

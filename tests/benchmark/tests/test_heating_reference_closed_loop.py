@@ -21,7 +21,7 @@ from custom_components.better_thermostat.utils.anomaly_evidence import (
 )
 
 from ..adapters.mpc_v2_adapter import MpcV2Adapter
-from ..runner import run_scenario
+from ..runner import run_scenario_with_series
 from ..scenarios import (
     S15_DAILY_CYCLE,
     S42_DOOR_OPENS_S,
@@ -65,8 +65,7 @@ def _cycles_of_the_run(scenario: ScenarioConfig) -> list[_Cycle]:
         )
 
     with patch.object(AnomalyEvidenceTracker, "commit_cycle", _spy):
-        res = run_scenario(MpcV2Adapter(), scenario)
-    series = res.series
+        _, series = run_scenario_with_series(MpcV2Adapter(), scenario)
     assert series is not None
     assert not any(
         AnomalyCode.UNEXPECTED_RAPID_LOSS.value in codes for codes in series.anomalies

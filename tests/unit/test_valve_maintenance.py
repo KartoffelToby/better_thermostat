@@ -26,13 +26,17 @@ from homeassistant.core import State
 from homeassistant.exceptions import HomeAssistantError
 import pytest
 
+from custom_components.better_thermostat.adapters.base import AdapterCapabilities
 from custom_components.better_thermostat.adapters.delegate import (
     set_temperature as delegate_set_temperature,
 )
 from custom_components.better_thermostat.model_fixes import default as default_quirk
 from custom_components.better_thermostat.model_fixes.types import ModelQuirks
 from custom_components.better_thermostat.trv import Trv
-from custom_components.better_thermostat.utils.entry_schema import parse_settings
+from custom_components.better_thermostat.utils.entry_schema import (
+    TrvAdvanced,
+    parse_settings,
+)
 from custom_components.better_thermostat.utils.valve_maintenance import (
     MaintenanceTrvInfo,
     build_trv_snapshots,
@@ -65,11 +69,18 @@ def _trv(
     valve_entity: str | None = None,
     valve_writable: bool = True,
     calibration: str | None = None,
+    calibration_mode: str | None = None,
 ) -> Trv:
     """Build a ``real_trvs[entity_id]`` entry for testing."""
+    advanced: TrvAdvanced = {
+        "valve_maintenance": maintenance,
+        "calibration": calibration,
+    }
+    if calibration_mode is not None:
+        advanced["calibration_mode"] = calibration_mode
     return trv_record(
         entity_id="climate.trv",
-        advanced={"valve_maintenance": maintenance, "calibration": calibration},
+        advanced=advanced,
         max_temp=max_temp,
         min_temp=min_temp,
         model_quirks=quirks,
@@ -544,6 +555,67 @@ class TestBuildTrvSnapshots:
                 maintenance=True,
                 valve_entity="number.valve",
                 calibration="direct_valve_based",
+            )
+        }
+        result = build_trv_snapshots(
+            trvs,
+            ["trv1"],
+            lambda _: _ha_state(),
+            "Test",
+            read_setpoint=_setpoint_on_a_celsius_system,
+        )
+        assert result[0].use_direct_valve is True
+
+    @pytest.mark.parametrize(
+        "calibration_mode", ["default", "fix_calibration", "no_calibration"]
+    )
+    def test_a_mode_that_only_sends_setpoints_keeps_the_valve_free(
+        self, calibration_mode
+    ):
+        """A direct-valve TRV whose mode only sends setpoints is swept by setpoint.
+
+        Under these modes the control loop never writes the valve, so a run
+        that ends on a valve close leaves the valve closed for good: a Sonoff
+        TRVZB keeps that 0 % as its opening limit and cannot heat the room
+        whatever setpoint it is sent afterwards.
+        """
+        trvs = {
+            "trv1": _trv(
+                maintenance=True,
+                valve_entity="number.valve",
+                calibration="direct_valve_based",
+                calibration_mode=calibration_mode,
+            )
+        }
+        result = build_trv_snapshots(
+            trvs,
+            ["trv1"],
+            lambda _: _ha_state(),
+            "Test",
+            read_setpoint=_setpoint_on_a_celsius_system,
+        )
+        assert result[0].use_direct_valve is False
+
+    def test_a_valve_only_device_keeps_its_valve_cycle_under_any_mode(self):
+        """A device whose only actuator is its valve is exercised through it.
+
+        It has no thermostat of its own to sweep, and the control loop
+        writes its valve under every mode, a 0 % one for a mode that
+        computes no opening.
+        """
+        trvs = {
+            "trv1": trv_record(
+                entity_id="climate.trv",
+                advanced={
+                    "valve_maintenance": True,
+                    "calibration": "direct_valve_based",
+                    "calibration_mode": "default",
+                },
+                adapter=SimpleNamespace(
+                    CAPABILITIES=AdapterCapabilities(valve_write=True, valve_only=True)
+                ),
+                valve_position_entity="number.valve",
+                valve_position_writable=True,
             )
         }
         result = build_trv_snapshots(

@@ -58,6 +58,9 @@ class ValveChannel(StrEnum):
     NONE = "none"
     NUMBER_ENTITY = "number_entity"
     MODEL_QUIRK = "model_quirk"
+    DEGREE_PAIR = "degree_pair"
+    """The Sonoff TRVZB's opening and closing degree numbers, which its
+    model quirk writes together."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -84,6 +87,8 @@ class DeviceProfile:
     it needs ``has_device_registry_entry`` to be readable at all.
     ``model_id`` is the model id the entry reports beside it, which Zigbee2MQTT
     fills with the model string and which takes precedence over ``model``.
+    ``sw_version`` is the firmware the entry reports, and ``None`` is a device
+    that reports none. A quirk that depends on the firmware reads it there.
 
     ``system_unit`` is the unit system of the Home Assistant instance, and
     ``None`` puts the instance on the device's own unit. A device on a system
@@ -159,6 +164,7 @@ class DeviceProfile:
     has_device_registry_entry: bool
     model: str | None = None
     model_id: str | None = None
+    sw_version: str | None = None
     entity_id: str = TRV_ID
     entity_name: str = "fake trv"
     hvac_modes: tuple[HVACMode, ...] = (HVACMode.HEAT, HVACMode.OFF)
@@ -262,6 +268,11 @@ def danfoss_ally_external_sensor_id(profile: DeviceProfile) -> str:
 def valve_number_id(profile: DeviceProfile) -> str:
     """Return the entity id of the valve number on this device."""
     return f"number.{profile.entity_id.split('.', 1)[1]}_valve_position"
+
+
+def valve_degree_id(profile: DeviceProfile, degree: str) -> str:
+    """Return the entity id of the ``valve_<degree>_degree`` number on this device."""
+    return f"number.{profile.entity_id.split('.', 1)[1]}_valve_{degree}_degree"
 
 
 def sensor_selector_id(profile: DeviceProfile) -> str:
@@ -514,6 +525,26 @@ Its offset number takes the -12.7 to 12.7 °C Matter allows, while the head
 applies only -5.0 to 5.0 °C; the model's quirk declares that narrower range.
 """
 
+MATTER_FIRMWARE_OFFSET_TRV = DeviceProfile(
+    name="matter_firmware_offset_trv",
+    integration="matter",
+    calibration="local_calibration_based",
+    has_device_registry_entry=True,
+    model="20480",
+    sw_version="1.1.12",
+    current_temperature=19.0,
+    offset_channel=OffsetChannel.NUMBER_ENTITY,
+    offset_translation_key="temperature_offset",
+    offset_device_class=NumberDeviceClass.TEMPERATURE_DELTA,
+    offset_unit=UnitOfTemperature.CELSIUS,
+    offset_range=(-12.7, 12.7, 0.1),
+)
+"""An IKEA LILJEBAGGE under Matter on the first firmware that applies its offset.
+
+Firmware 1.1.6 takes the offset and ignores it, 1.1.12 applies it from -2.5 to
+2.5 °C. The model's quirk reads the firmware off the device registry entry.
+"""
+
 TADO_OFFSET_TRV = DeviceProfile(
     name="tado_offset_trv",
     integration="tado",
@@ -619,6 +650,23 @@ Its valve is driven by the quirk module of its model rather than by anything
 the ecosystem publishes, so the ZHA adapter finds no valve entity and the
 valve channel comes from the quirk alone. The device registry model is the whole of what
 makes it this device: it is what selects the quirk.
+"""
+
+ZHA_TRVZB_VALVE_DEGREES = DeviceProfile(
+    name="zha_trvzb_valve_degrees",
+    integration="zha",
+    calibration="direct_valve_based",
+    calibration_mode="heating_power_calibration",
+    has_device_registry_entry=True,
+    model="TRVZB",
+    current_temperature=19.0,
+    valve_channel=ValveChannel.DEGREE_PAIR,
+)
+"""A Sonoff TRVZB under ZHA driven by its valve opening and closing degree.
+
+The opening degree holds the valve while the TRV's own controller heats, the
+closing degree while it idles. Only the TRVZB quirk writes them, the closing
+degree as the complement of the opening.
 """
 
 EXTERNAL_INPUT_TRVZB = DeviceProfile(
@@ -903,6 +951,7 @@ SINGLE_ROLE_PROFILES = (
     ZWAVE_CAPPED_TRV,
     ZWAVE_SPIRIT_OFFSET_TRV,
     MATTER_NARROW_OFFSET_TRV,
+    MATTER_FIRMWARE_OFFSET_TRV,
     TADO_OFFSET_TRV,
     VALVE_TRV,
     BOSCH_BTH_RA_VALVE_TRV,
@@ -947,6 +996,9 @@ SHAPES_FROM_REPORTS: dict[str, DeviceProfile | RoleScenario | GroupScenario] = {
     ),
     "a head that applies less of its offset than its number entity takes": (
         MATTER_NARROW_OFFSET_TRV
+    ),
+    "a head that applies its offset only from a later firmware on": (
+        MATTER_FIRMWARE_OFFSET_TRV
     ),
 }
 """The device shapes users have reported a bug against, by what they are.

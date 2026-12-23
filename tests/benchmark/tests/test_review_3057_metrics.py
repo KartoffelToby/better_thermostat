@@ -74,7 +74,7 @@ def test_the_last_sample_holds_up_to_the_end_of_the_span() -> None:
     assert metrics.run_duration_h == pytest.approx(60.0 / 3600.0)
     assert metrics.transient_duration_h == pytest.approx(60.0 / 3600.0)
     assert metrics.heat_per_kelvin_K == heat_to_hold_warmer_K(PROFILE_MEASURED_P50, 1.0)
-    assert metrics.valve_writes_per_day == pytest.approx(1.0 * 86400.0 / 60.0)
+    assert metrics.motor_starts_per_day == pytest.approx(1.0 * 86400.0 / 60.0)
 
 
 def test_a_span_ends_at_or_after_its_last_sample() -> None:
