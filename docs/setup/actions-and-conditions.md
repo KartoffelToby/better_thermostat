@@ -116,7 +116,7 @@ These conditions take the same targets as the triggers. You find them under **Ad
 | `better_thermostat.is_degraded` | The thermostat runs without one of its sensors. |
 | `better_thermostat.is_heating_blocked` | Something keeps the room from being heated. Takes `reason` like the trigger. |
 
-Every condition takes `behavior`, `any` (the default) or `all` thermostats of the target, and `for`, how long the state must have lasted. Thermostats that are unavailable are left out. If none is left, a condition with `any` fails and one with `all` passes, as with every condition of this kind in Home Assistant.
+Every condition takes `behavior` (`any`, the default, or `all` thermostats of the target) and `for` (how long the state must have lasted). Thermostats that are unavailable are left out. If none is left, a condition with `any` fails and one with `all` passes, as with every condition of this kind in Home Assistant.
 
 This condition passes once every room on the ground floor is warm:
 
