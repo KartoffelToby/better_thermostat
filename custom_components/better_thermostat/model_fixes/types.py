@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from homeassistant.core import Context, HomeAssistant, State
 
     from custom_components.better_thermostat.core.decide import KernelState
+    from custom_components.better_thermostat.core.write_log import TrvWriteLog
     from custom_components.better_thermostat.utils.const import CalibrationOutput
 
 
@@ -189,6 +190,11 @@ class ModelFixTrv(Protocol):
         """
         ...
 
+    @property
+    def write_log(self) -> TrvWriteLog:
+        """What went out to the TRV, channel by channel."""
+        ...
+
     def forget_valve_write(self) -> None:
         """Forget the valve opening last commanded, so the next cycle writes it."""
         ...
@@ -262,6 +268,11 @@ class ModelFixHost(Protocol):
     @property
     def entity_id(self) -> str:
         """Entity id of the Better Thermostat climate entity itself."""
+        ...
+
+    @property
+    def unique_id(self) -> str:
+        """Unique id of the thermostat, which its entity id's changes leave alone."""
         ...
 
     @property
@@ -502,6 +513,17 @@ class IgnoredOffsetQuirk(Protocol):
 
     def calibration_offset_ignored(self, host: RegistryHost, entity_id: str, /) -> bool:
         """Whether the device leaves every offset written to it unapplied."""
+        ...
+
+
+@runtime_checkable
+class PlausibleTemperatureQuirk(Protocol):
+    """A quirk that knows a value its device reports in place of a measurement."""
+
+    def is_plausible_trv_temperature(
+        self, host: ModelFixHost, entity_id: str, reading: float, /
+    ) -> bool:
+        """Whether ``reading``, in Celsius, can be a measurement of the device."""
         ...
 
 

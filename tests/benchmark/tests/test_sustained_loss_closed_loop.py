@@ -20,7 +20,7 @@ from custom_components.better_thermostat.utils.anomaly_evidence import (
     AnomalyEvidenceTracker,
 )
 
-from ..adapters.mpc_v2_adapter import MpcV2Adapter
+from ..adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
 from ..runner import run_scenario, run_scenario_with_series
 from ..scenarios import S40_BOILER_OUTAGE, S42_OPEN_INTERIOR_DOOR, ScenarioConfig
 
@@ -67,7 +67,7 @@ def _watches_of_the_run(scenario: ScenarioConfig) -> list[ParasiticLossWatch | N
         cycles.append((snapshot.now_monotonic, tracker.parasitic_loss_watch))
 
     with patch.object(AnomalyEvidenceTracker, "commit_cycle", _spy):
-        run_scenario(MpcV2Adapter(), scenario)
+        run_scenario(MpcV2ProductionAdapter(), scenario)
     return [watch for t, watch in cycles if t >= LOSS_START_SECONDS]
 
 
@@ -86,7 +86,7 @@ def test_a_loss_the_heating_cannot_cover_is_found_once_in_six_hours(
         loss_kelvin_per_min,
         trv_sensor_rad_fraction=S40_BOILER_OUTAGE.trv_sensor_rad_fraction,
     )
-    _, series = run_scenario_with_series(MpcV2Adapter(), scenario)
+    _, series = run_scenario_with_series(MpcV2ProductionAdapter(), scenario)
     assert series is not None
     found = [
         AnomalyCode.SUSTAINED_PARASITIC_LOSS.value in codes

@@ -11,7 +11,18 @@ The names below are the ones shown in the frontend. Where a device controls more
 
 The thermostat entity carries the name of the device. You set the target temperature, the HVAC mode and the preset on it, and it shows the room temperature from your temperature sensor and, if you configured one, the humidity.
 
-You can change the thermostat's entity ID in the entity settings. Better Thermostat then reloads the device and carries on under the new ID with the same targets, preset and learned state.
+You can change the thermostat's entity ID in the entity settings. Better Thermostat carries on under the new ID with the same targets, preset and learned state, without a reload.
+
+### Which TRVs it controls
+
+The thermostat's `trv_entity_ids` attribute lists the entity ids of its TRVs, so an automation or a template can use them without naming each one. TRVs you have released are listed too: `released_trvs` names the ones released one by one, and `devices_released` is `true` while all devices of the room are released. This template lists the TRVs of the living room whose `hvac_action` is `heating`. A TRV that does not publish `hvac_action` is left out, whether it heats or not:
+
+```jinja
+{{ expand(state_attr('climate.living_room', 'trv_entity_ids'))
+   | selectattr('attributes.hvac_action', 'defined')
+   | selectattr('attributes.hvac_action', 'eq', 'heating')
+   | map(attribute='entity_id') | list }}
+```
 
 The `trv_entities` attribute lists the entity IDs of the TRVs the thermostat controls. With a single TRV, the device page also shows that TRV's device under *Connected via*. Home Assistant links a device through one other device only, so a device with more than one TRV shows no *Connected via*, and the attribute is the place to see its TRVs. The attribute is not recorded in the history.
 
@@ -28,6 +39,8 @@ The thermostat's `heating_blocked_by` attribute names what keeps Better Thermost
 | `window` | A window is open and window detection is on. With a window and a door open, the window is named. |
 | `door` | A door is open and window detection is on. |
 | `no_call_for_heat` | The outdoor temperature or the weather forecast is above the *outdoor temperature when the thermostat should turn off*. See [Summer mode](/deep-explanations/summer-mode/). |
+
+The trigger `better_thermostat.heating_blocked` and the condition `better_thermostat.is_heating_blocked` use these values; see [Triggers](/setup/actions-and-conditions/#triggers).
 
 The attribute is empty (`null`) while Better Thermostat heats the room towards its target. That does not mean a valve is open: once the room is warm enough, the TRVs close on their own. The HVAC action shows whether the room is heating at the moment.
 
@@ -79,7 +92,7 @@ The Min number replaces the plain preset number, so a device with a cooler has *
 
 ### PID gains
 
-**PID Kp (Proportional)**, **PID Ki (Integral)** and **PID Kd (Derivative)** exist for each TRV that uses the PID Controller calibration mode. They show the gains the controller currently uses and let you set them. A value you set applies to the TRV at every target temperature. Switching the TRV to another calibration mode removes them. See [Auto-tuning and manual tuning](/calibration_algorithms/#auto-tuning-and-manual-tuning).
+**PID Kp (Proportional)**, **PID Ki (Integral)** and **PID Kd (Derivative)** exist for each TRV that uses the PID Controller calibration mode. They show the gains the controller currently uses and let you set them. A value you set applies to the TRV at every target temperature. Switching the TRV to another calibration mode removes them. See [Tuning](/calibration_algorithms/#tuning).
 
 ### Valve Max Opening
 
@@ -102,8 +115,6 @@ Set them from an automation to change several devices at once, for example to fo
 **Child Lock** exists for every TRV. It turns the *Ignore all inputs on the TRV like a child lock* option on and off and, where the TRV has a child lock entity of its own, that one too. While the devices or the TRV are released it cannot be changed. Better Thermostat looks for a switch or lock on the TRV's device named for the child lock first; only when there is none does it use one whose name merely contains "lock". The switch and the startup sync of the option pick the same entity.
 
 **Window Detection** exists for every device with a window or door sensor. It is on by default, and then an open window or door turns the heating off as described in [Window sensor](/faq/window-sensor/). Turned off, the window and door sensors no longer affect the heating, and a close delay that is still running is dropped, so heating resumes at once. The thermostat shows the setting in its `window_detection` attribute, and the switch keeps its state across restarts. See [Turning window detection off](/faq/window-sensor/#turning-window-detection-off).
-
-**PID Auto Tune** exists for each TRV that uses the PID Controller calibration mode. Turned on, the controller adjusts its gains itself; turned off, the gains the TRV uses at that moment stay as they are until you set them. The switch applies to the TRV at every target temperature, including one it has never run at.
 
 ## Sensors
 
@@ -273,17 +284,14 @@ The learned value survives a restart. [When Sustained heat loss starts, holds an
 | State | What it means |
 | --- | --- |
 | Additional loss | The room loses more heat than it usually does: an open window, a draught, an open door to a colder room. This state stands in front of the grade for as long as the loss lasts. |
-| Not learned | The room has taught no time constant yet. A new room stays here until its first idle cooling period with a known outdoor temperature has ended. A room without an **Outdoor temperature sensor** and without a **Weather entity** stays here until MPC v2 has accepted a fit of the room. |
+| Not learned | The room has taught no time constant yet. A new room stays here until its first idle cooling period with a known outdoor temperature has ended. A room without an **Outdoor temperature sensor** and without a **Weather entity** stays here. |
 | Poor | The room time constant is below 8 hours. The room follows the outdoor temperature quickly. |
 | Average | The room time constant is between 8 and 16 hours. |
 | Good | The room time constant is 16 hours or more. The room holds its heat for a long time. |
 
-The room time constant is the time the room takes to follow the outdoor temperature, so it holds the walls' heat capacity as well as the insulation: a light room and a heavy room with the same insulation get different grades. The measured rooms the limits come from range from about 4 to 22 hours. The sensor takes the time constant from one of two sources:
+The room time constant is the time the room takes to follow the outdoor temperature, so it holds the walls' heat capacity as well as the insulation: a light room and a heavy room with the same insulation get different grades. The measured rooms the limits come from range from about 4 to 22 hours. The sensor takes the time constant from the idle cooling of the room. Every room learns it from its idle cooling periods: the difference between room and outdoor temperature, divided by the rate the room fell at. Dividing by the difference takes the weather out of the cooling rate, so a cold week does not lower the grade. A period counts only when the outdoor temperature is known and the room stood at least 5 K above it. The value is rough: a radiator that is still warm and walls that give heat back both slow the fall and raise the grade.
 
-1. **The accepted fit of the room.** MPC v2 fits its room model to the recorded heating and cooling of a room with a single TRV whose **MPC v2 room size** is `Auto`. Once a fit is accepted, the grade reads it.
-2. **The idle cooling of the room.** Every room learns a time constant from its idle cooling periods: the difference between room and outdoor temperature, divided by the rate the room fell at. Dividing by the difference takes the weather out of the cooling rate, so a cold week does not lower the grade. A period counts only when the outdoor temperature is known and the room stood at least 5 K above it. This is the source for a room with several TRVs, for a room with a fixed room size, and for a single TRV until its first fit is accepted. It is the rougher of the two: a radiator that is still warm and walls that give heat back both slow the fall and raise the grade.
-
-The sensor shows the time constant behind its grade in two attributes. `time_constant_minutes` holds the time constant in whole minutes. `time_constant_source` names its source: `fit` for the accepted fit, `cooling` for the idle cooling. A room that has learned no time constant carries neither attribute.
+The sensor shows the time constant behind its grade in two attributes. `time_constant_minutes` holds the time constant in whole minutes. `time_constant_source` names its source, `cooling` for the idle cooling. A room that has learned no time constant carries neither attribute.
 
 ### Additional heat source
 
@@ -355,7 +363,7 @@ On new installations these sensors start disabled. Enable the ones you want to w
 | MPC v2 Coupling | none | How strongly the radiator heats the room, relative to how strongly the room loses heat to the outside. The room model starts at 1. |
 | MPC v2 Disturbance | K/min | Heat the room model does not explain, such as sun, people or cooking. Positive values mean extra heat, negative values extra loss. |
 | MPC v2 Predicted Disturbance | K/min | The gain the learned disturbance profile expects for the current step, including the solar part from the weather forecast. Empty while *Predictive disturbance learning* is off. |
-| MPC v2 Room Time Constant | min | How slowly the room follows a change in heating. A larger room, or one that holds its heat better, has a longer time constant. The *MPC v2 room size* option sets where it starts. Under `Auto`, re-identification can change it later; under `Small`, `Medium` or `Large` it stays fixed. |
+| MPC v2 Room Time Constant | min | How slowly the room follows a change in heating. A larger room, or one that holds its heat better, has a longer time constant. The *MPC v2 room size* option sets it, `Auto` to the `Medium` value; it stays fixed. |
 
 ### PID Controller
 
@@ -363,5 +371,9 @@ On new installations these sensors start disabled. Enable the ones you want to w
 | --- | --- | --- |
 | PID Output | % | The sum of the three PID terms. Better Thermostat limits it to the range from 0 % to the TRV's Valve Max Opening before it becomes the valve opening, so the sensor can show values outside that range. |
 | PID Error | K | The target temperature minus the room temperature. Positive while the room is too cold. |
+| PID I-Term | % | The integral term's share of the PID Output. It builds up while the room stays below the target and shrinks while it stays above. It holds its value while learning is paused, and while the output is at its limit and the error would push it further. In steady state it carries the opening the room needs to hold its target. |
+| PID D-Term | % | The derivative term's share of the PID Output. Negative while the room warms up, positive while it cools down. |
+
+The proportional term has no sensor of its own: it is Kp times the PID Error.
 
 The gains in use are shown by the PID gain numbers above, which also set them.

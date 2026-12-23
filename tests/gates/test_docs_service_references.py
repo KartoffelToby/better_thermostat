@@ -1,9 +1,10 @@
-"""Consistency checks between the documentation and the shipped service list.
+"""Consistency checks between the documentation and the names the integration ships.
 
 The published site is built straight from ``docs/``, so a service name that only
 exists in prose is a broken instruction for every reader. These checks tie the
-documentation to ``services.yaml``: a ``better_thermostat.<name>`` token in a doc
-page or a bundled blueprint has to name a service the integration registers.
+documentation to ``services.yaml``, ``triggers.yaml`` and ``conditions.yaml``: a
+``better_thermostat.<name>`` token in a doc page or a bundled blueprint has to
+name a service, a trigger or a condition the integration offers.
 
 ``RETIRED`` holds the names the integration does not register any more. They are
 allowed in exactly one file, the migration guide that tells readers what to call
@@ -58,9 +59,14 @@ def _declared_services() -> set[str]:
     return set(yaml.safe_load(SERVICES_YAML.read_text(encoding="utf-8")))
 
 
-def _declared_triggers() -> set[str]:
-    raw = yaml.safe_load(TRIGGERS_YAML.read_text(encoding="utf-8"))
-    return {key for key in raw if isinstance(key, str) and not key.startswith(".")}
+def _declared_automation_names() -> set[str]:
+    """Return the triggers and conditions the integration describes."""
+    return {
+        name
+        for file_name in ("triggers.yaml", "conditions.yaml")
+        for name in yaml.safe_load((COMPONENT / file_name).read_text(encoding="utf-8"))
+        if not name.startswith(".")
+    }
 
 
 def _referenced_services(path: Path) -> set[str]:
@@ -71,16 +77,16 @@ def _rel(path: Path) -> str:
     return path.relative_to(REPO).as_posix()
 
 
-def test_docs_reference_only_declared_services():
-    allowed = _declared_services() | _declared_triggers() | RETIRED
+def test_docs_reference_only_declared_names():
+    allowed = _declared_services() | _declared_automation_names() | RETIRED
     unknown = {
         _rel(path): sorted(_referenced_services(path) - allowed)
         for path in _documentation_files()
         if _referenced_services(path) - allowed
     }
     assert not unknown, (
-        f"documentation refers to services or triggers that are not in "
-        f"services.yaml or triggers.yaml: {unknown}"
+        "documentation refers to names that are no service, trigger or condition: "
+        f"{unknown}"
     )
 
 
@@ -126,7 +132,7 @@ def test_scanner_finds_a_declared_service_reference():
         found |= _referenced_services(path)
     assert found & declared, (
         "no documentation page names a service that services.yaml declares, so "
-        "test_docs_reference_only_declared_services compares the documentation "
+        "test_docs_reference_only_declared_names compares the documentation "
         "against an allow-list that nothing exercises and passes vacuously; "
         f"declared: {sorted(declared)}, found in the docs: {sorted(found)}"
     )

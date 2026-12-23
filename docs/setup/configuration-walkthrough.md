@@ -25,7 +25,7 @@ Choose **`Easy (recommended)`** on the first dialog to skip Screen 1 and Screen 
 2. **`The cooling device (optional)`**.
 3. **`Optional sensors`** (collapsed section): humidity, window, door, outdoor temperature and weather entity. Every field can stay empty.
 4. **`Room type`**: `Living room or office`, `Bedroom or nursery`, `Bathroom`, `Kitchen` or `Hallway or other`.
-5. **`Room size`**: `Small (under 12 m²)`, `Medium (12–25 m²)`, `Large (over 25 m²)` or `Learn automatically`. The preselected value is `Learn automatically`.
+5. **`Room size`**: `Small (under 12 m²)`, `Medium (12–25 m²)`, `Large (over 25 m²)` or `Not sure`. The preselected value is `Not sure`.
 
 Then a confirm step lists, per thermostat, the calibration type, the calibration mode and the `MPC v2 room size`. It also lists the tolerance, the window and door delays and the summer cutoff. When Easy selects MPC v2 for at least one thermostat in the room, the confirm step also offers **`Learn room behavior`** (off by default), which sets *Predictive disturbance learning* so Better Thermostat learns recurring heat gains such as sunlight, cooking, or occupancy and reduces heating ahead of time.
 
@@ -35,13 +35,13 @@ Better Thermostat reads what each thermostat can do. Each thermostat in the room
 
 | Case | `Calibration mode` | `Calibration type` | `MPC v2 room size` | `Overheating protection?` |
 |---|---|---|---|---|
-| Thermostat regulates on a bound sensor, or a Z-Wave Spirit whose offset selects the external sensor | `No Calibration` | `Target Temperature Based` for a bound sensor, else as detected | `Auto (use learned heat-loss rate)` | On |
-| `Bathroom`, thermostat detected as `Offset Based` (offset writable) or `Target Temperature Based` (neither offset nor valve writable) | `Aggressive` | As detected | `Auto (use learned heat-loss rate)` | On |
+| Thermostat regulates on a bound sensor, or a Z-Wave Spirit whose offset selects the external sensor | `No Calibration` | `Target Temperature Based` for a bound sensor, else as detected | `Auto (medium room model, adapts to disturbances)` | On |
+| `Bathroom`, thermostat detected as `Offset Based` (offset writable) or `Target Temperature Based` (neither offset nor valve writable) | `Aggressive` | As detected | `Auto (medium room model, adapts to disturbances)` | On |
 | `Bathroom`, thermostat detected as `Direct Valve Based` (valve writable, offset not) | `(AI) MPC v2 (QP + Kalman, experimental)` | `Direct Valve Based` | `Small room (~10 m², fast response)` | On |
 | Every other room | `(AI) MPC v2 (QP + Kalman, experimental)` | As detected | From `Room size` | On |
 
 - **As detected** means `Offset Based` when Better Thermostat can write the offset. Otherwise it means `Direct Valve Based` when Better Thermostat can write the valve. Otherwise it means `Target Temperature Based`.
-- `Room size` sets `MPC v2 room size`: `Small (under 12 m²)` gives `Small room (~10 m², fast response)`, `Medium (12–25 m²)` gives `Medium room (~20 m², standard)`, `Large (over 25 m²)` gives `Large room (~40 m², slow envelope)` and `Learn automatically` gives `Auto (use learned heat-loss rate)`.
+- `Room size` sets `MPC v2 room size`: `Small (under 12 m²)` gives `Small room (~10 m², fast response)`, `Medium (12–25 m²)` gives `Medium room (~20 m², standard)`, `Large (over 25 m²)` gives `Large room (~40 m², slow envelope)` and `Not sure` gives `Auto (medium room model, adapts to disturbances)`.
 - If Better Thermostat cannot identify a thermostat, setup still completes with `Target Temperature Based`. The calibration mode is `(AI) MPC v2 (QP + Kalman, experimental)`, except in a `Bathroom`, where it is `Aggressive`.
 
 These flags apply to every thermostat:
@@ -152,7 +152,7 @@ If you selected multiple TRVs on Screen 1, Screen 2 repeats once **for each TRV*
 - **(AI) Time Based (Default)**: **Recommended for most users.** A smart algorithm that learns and adjusts to keep the temperature stable.
 - **TPI Controller**: Turns the temperature error into a duty cycle and holds the valve open by that share.
 - **(AI) MPC v2 (QP + Kalman, experimental)**: An experimental predictive controller. It sets the valve directly with Direct Valve Based and otherwise steers through the target temperature or the offset.
-  *(Leave **`MPC v2 room size`** on `Auto`, which learns your room's model, unless you want a fixed `Small`, `Medium`, or `Large` model that is not learned.)*
+  *(Leave **`MPC v2 room size`** on `Auto`, the `Medium` room model, unless the room is small, large or heated from the floor.)*
 - **PID Controller**: A mathematical approach that constantly adjusts the valve. Best for advanced users.
 - **Aggressive**: Heats up faster by pushing the radiator harder while heating, but might overshoot your target temperature.
 - **External Sensor Offset Only**: Basic mode. It just syncs the temperature from your room sensor to the radiator.

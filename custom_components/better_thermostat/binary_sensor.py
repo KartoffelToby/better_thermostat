@@ -91,12 +91,6 @@ class _BtBinarySensor(FollowsThermostat, BinarySensorEntity):
         self._bt_climate = bt_climate
         self._attr_unique_id = f"{bt_climate.unique_id}_{self._unique_id_suffix}"
 
-    @override
-    async def async_added_to_hass(self) -> None:
-        """Run when entity about to be added."""
-        await super().async_added_to_hass()
-        self._follow_thermostat()
-
     @property
     @override
     def device_info(self) -> DeviceInfo:

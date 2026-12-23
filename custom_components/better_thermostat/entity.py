@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 import logging
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, Protocol, override
 
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import (
+    CALLBACK_TYPE,
     Event,
     EventStateChangedData,
     HomeAssistant,
@@ -41,6 +42,9 @@ LEARNED_STATE_SIGNAL = f"{DOMAIN}_learned_state_{{}}"
 # Sent with the thermostat's unique id at the end of each control cycle,
 # which is where the state of the thermostat's writes to its TRVs settles.
 CYCLE_DONE_SIGNAL = f"{DOMAIN}_cycle_done_{{}}"
+# Sent with the thermostat's unique id when its entity_id has changed and
+# before it publishes a state under the new one.
+THERMOSTAT_RENAMED_SIGNAL = f"{DOMAIN}_thermostat_renamed_{{}}"
 
 # The key the last state an entity published while available is saved under.
 LAST_AVAILABLE_STATE = "last_available_state"
@@ -81,6 +85,82 @@ def announce_cycle_done(hass: HomeAssistant, bt_unique_id: str) -> None:
     without changing the thermostat's own state.
     """
     async_dispatcher_send(hass, CYCLE_DONE_SIGNAL.format(bt_unique_id))
+
+
+def announce_thermostat_renamed(hass: HomeAssistant, bt_unique_id: str) -> None:
+    """Tell everything that follows the thermostat's state to follow its new id."""
+    async_dispatcher_send(hass, THERMOSTAT_RENAMED_SIGNAL.format(bt_unique_id))
+
+
+class NamedThermostat(Protocol):
+    """What following a thermostat's state needs to know about it."""
+
+    @property
+    def entity_id(self) -> str:
+        """The entity_id the thermostat publishes its state under."""
+        ...
+
+    @property
+    def unique_id(self) -> str:
+        """The id that stays the thermostat's own when its entity_id changes."""
+        ...
+
+
+@callback
+def async_track_thermostat_state(
+    hass: HomeAssistant,
+    thermostat: NamedThermostat,
+    action: Callable[[Event[EventStateChangedData]], None],
+    *,
+    also: Iterable[str] = (),
+) -> CALLBACK_TYPE:
+    """Call ``action`` on every state change of the thermostat.
+
+    The subscription moves along when the thermostat's entity_id changes, so
+    the first state published under the new id already reaches ``action``.
+
+    Parameters
+    ----------
+    hass : HomeAssistant
+        The running Home Assistant instance.
+    thermostat : NamedThermostat
+        The thermostat to follow.
+    action : Callable[[Event[EventStateChangedData]], None]
+        The callback that handles a state change.
+    also : Iterable[str]
+        Further entity ids whose state changes call ``action``.
+
+    Returns
+    -------
+    CALLBACK_TYPE
+        Ends the subscription.
+    """
+    others = list(also)
+
+    @callback
+    def subscribe() -> CALLBACK_TYPE:
+        return async_track_state_change_event(
+            hass, [thermostat.entity_id, *others], action
+        )
+
+    unsubscribe_state = subscribe()
+
+    @callback
+    def follow_new_id() -> None:
+        nonlocal unsubscribe_state
+        unsubscribe_state()
+        unsubscribe_state = subscribe()
+
+    unsubscribe_rename = async_dispatcher_connect(
+        hass, THERMOSTAT_RENAMED_SIGNAL.format(thermostat.unique_id), follow_new_id
+    )
+
+    @callback
+    def stop() -> None:
+        unsubscribe_rename()
+        unsubscribe_state()
+
+    return stop
 
 
 def remove_unclaimed_registry_entries(
@@ -156,6 +236,18 @@ class TrvNamedEntity(Entity):
 
     _trv_entity_id: str
 
+    @override
+    async def async_added_to_hass(self) -> None:
+        """Take the TRV's name and follow it."""
+        await super().async_added_to_hass()
+        self._follow_trv_name()
+
+    @callback
+    @override
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Run on under the new entity_id; the name follows the TRV's id."""
+        super().async_entity_id_changed(old_entity_id)
+
     def _follow_trv_name(self) -> None:
         """Name the entity after the TRV now and whenever the TRV reports."""
         if "trv_name" not in self.translation_placeholders:
@@ -193,17 +285,37 @@ class FollowsThermostat(Entity):
 
     Nothing is polled: the entity is published again whenever the thermostat
     publishes a new state and whenever its learned state is announced.
+
+    A subclass that takes back a setting after a restart does so in
+    ``_async_restore`` and keys nothing on its own entity_id, which can change
+    while the entity runs.
     """
 
     _attr_should_poll = False
     _bt_climate: BetterThermostat
 
+    @override
+    async def async_added_to_hass(self) -> None:
+        """Follow the thermostat and take back the saved setting."""
+        await super().async_added_to_hass()
+        self._follow_thermostat()
+        await self._async_restore()
+
+    async def _async_restore(self) -> None:
+        """Take back the setting the entity held before a restart, if any."""
+
+    @callback
+    @override
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Run on under the new entity_id; the values follow the thermostat's id."""
+        super().async_entity_id_changed(old_entity_id)
+
     def _follow_thermostat(self) -> None:
         """Publish this entity again whenever the thermostat's values change."""
         if self._bt_climate.entity_id:
             self.async_on_remove(
-                async_track_state_change_event(
-                    self.hass, [self._bt_climate.entity_id], self._on_thermostat_state
+                async_track_thermostat_state(
+                    self.hass, self._bt_climate, self._on_thermostat_state
                 )
             )
         self.async_on_remove(
@@ -284,6 +396,18 @@ class ControlsOneTrv(Entity):
         return super().available and is_trv_available(
             self._bt_climate, self._trv_entity_id
         )
+
+    @override
+    async def async_added_to_hass(self) -> None:
+        """Follow the TRV's availability."""
+        self._follow_trv_availability()
+        await super().async_added_to_hass()
+
+    @callback
+    @override
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Run on under the new entity_id; availability follows the TRV's id."""
+        super().async_entity_id_changed(old_entity_id)
 
     def _follow_trv_availability(self) -> None:
         """Publish the entity again whenever the TRV comes or goes."""

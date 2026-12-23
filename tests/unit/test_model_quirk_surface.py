@@ -58,6 +58,7 @@ REQUIRED = (
 OPTIONAL = (
     "override_set_valve",
     "initial_tweak",
+    "is_plausible_trv_temperature",
     "lowest_setpoint",
     "maybe_set_external_temperature",
     "trv_state_unknown_as_available",
@@ -77,6 +78,7 @@ CALL_CONTRACT = {
     "override_set_temperature": ((21.0,), bool),
     "override_set_valve": ((50,), bool),
     "initial_tweak": ((), type(None)),
+    "is_plausible_trv_temperature": ((40.0,), bool),
     "lowest_setpoint": ((4.0,), float),
     "trv_state_unknown_as_available": ((), bool),
     "local_calibration_shifts_setpoint": ((), bool),

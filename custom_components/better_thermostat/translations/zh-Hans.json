@@ -27,7 +27,7 @@
           "cooler": "可选。空调或其他 climate 实体，与温控器一起为此房间制冷。",
           "temperature_sensor": "Better Thermostat 用于控制室内温度的传感器。请远离暖气片放置。",
           "room_type": "房间的用途。\n***客厅或办公室***: 白天待的房间。\n***卧室或儿童房***: 睡觉的房间。\n***浴室***: 通风后需要快速回暖的房间。\n***厨房***: 做饭也会加热的房间。\n***走廊或其他***: 其他所有房间。",
-          "room_size": "大致的建筑面积。它决定 MPC v2 校准开始时使用的房间模型。\n***小（12 m² 以下）***: 升温快的房间。\n***中（12–25 m²）***: 普通房间。\n***大（25 m² 以上）***: 升温慢的房间。\n***自动学习***: Better Thermostat 会学习房间的升温方式。不确定时请选择此项。"
+          "room_size": "大致的建筑面积。它决定 MPC v2 校准开始时使用的房间模型。\n***小（12 m² 以下）***: 升温快的房间。\n***中（12–25 m²）***: 普通房间。\n***大（25 m² 以上）***: 升温慢的房间。\n***不确定***: Better Thermostat 使用中等房间的模型，并在运行中适应房间。不确定时请选择此项。"
         },
         "sections": {
           "sensors": {
@@ -38,6 +38,7 @@
               "window_sensors": "窗户传感器",
               "door_sensors": "门传感器",
               "outdoor_sensor": "室外温度传感器",
+              "flow_temperature_sensor": "供水温度传感器",
               "weather": "用于获取室外温度的天气实体"
             },
             "data_description": {
@@ -45,6 +46,7 @@
               "window_sensors": "可选。报告窗户打开的传感器或组；打开期间供暖会暂停。",
               "door_sensors": "可选。工作方式类似窗户传感器，但有自己的延迟设置。",
               "outdoor_sensor": "可选。为室外温度阈值提供室外温度，并优先于天气实体。",
+              "flow_temperature_sensor": "可选。仅由 MPC v2 校准模式使用。流向散热器的供暖热水温度，适用于供水温度会变化的供暖系统。供水温度恒定时不起作用。",
               "weather": "可选。未选择室外传感器时，由它提供室外温度。"
             }
           }
@@ -87,6 +89,7 @@
           "door_off_delay": "门打开后温控器关闭前的延迟",
           "door_off_delay_after": "门关闭后温控器开启前的延迟",
           "outdoor_sensor": "室外温度传感器",
+          "flow_temperature_sensor": "供水温度传感器",
           "weather": "用于获取室外温度的天气实体",
           "availability_guard": "可用性守护",
           "availability_guard_grace_seconds": "可用性守护开启后的宽限期",
@@ -111,6 +114,7 @@
           "door_off_delay": "门需要保持打开多久后供暖才暂停。",
           "door_off_delay_after": "所有门需要保持关闭多久后供暖才恢复。",
           "outdoor_sensor": "可选。为室外温度阈值提供室外温度，并优先于天气实体。",
+          "flow_temperature_sensor": "可选。仅由 MPC v2 校准模式使用。流向散热器的供暖热水温度，适用于供水温度会变化的供暖系统。供水温度恒定时不起作用。",
           "weather": "可选。未选择室外传感器时，由它提供室外温度。",
           "availability_guard": "可选。一个 binary sensor、switch 或 input boolean，温控器有电时为开启。它关闭时，不可用的温控器不会产生警告或修复提示。",
           "availability_guard_grace_seconds": "可用性守护开启后，温控器可保持不可用多久才被报告。",
@@ -143,9 +147,9 @@
           "homematicip": "降低命令发送频率，使 HomematicIP 设备保持在占空比限制内。",
           "valve_maintenance": "定期开关阀门，防止卡死。适用于自身没有维护程序的 TRV。",
           "calibration": "校准如何应用到 TRV\n***基于目标温度***：将校准应用于目标温度。\n***基于偏移***：将校准应用于温度偏移。仅当 TRV 有可写温度偏移时提供。\n***基于阀门直接控制***：直接设置阀门开度。仅当 TRV 有可写阀门位置，或 Better Thermostat 为其型号提供阀门控制时提供。不产生阀门开度的校准模式会改为发送目标温度。",
-          "calibration_mode": "校准如何计算\n***(AI) 基于时间（默认）***：随时间学习房间的供暖功率，并据此推导校准。\n***仅外部传感器偏移***：用外部温度传感器校正 TRV 的内部传感器。其上不运行控制器。\n***MPC 预测（Beta）***：预测房间温度并据此计算阀门开度。会学习房间的热行为。\n***(AI) MPC v2（QP + Kalman，实验性）***：用 Kalman 滤波器估计房间状态，并用模型预测控制器计算阀门开度。MPC v2 房间大小设置决定房间模型：从房间学习（自动），或按房间大小固定（小、中、大）。\n***激进***：房间升温时对校准增加助推并跳过容差延迟，使 TRV 更早开始供暖。适合房间升温较慢的情况。\n***TPI 控制器***：根据温差计算供暖占空比。\n***PID 控制器***：根据温度误差，用比例、积分和微分项计算阀门开度。\n***无校准***：将目标温度原样发送给 TRV，不做任何校正。",
+          "calibration_mode": "校准如何计算\n***(AI) 基于时间（默认）***：随时间学习房间的供暖功率，并据此推导校准。\n***仅外部传感器偏移***：用外部温度传感器校正 TRV 的内部传感器。其上不运行控制器。\n***MPC 预测（Beta）***：预测房间温度并据此计算阀门开度。会学习房间的热行为。\n***(AI) MPC v2（QP + Kalman，实验性）***：用 Kalman 滤波器估计房间状态，并用模型预测控制器计算阀门开度。MPC v2 房间大小设置决定房间模型：中等房间的模型（自动），或所选房间大小的模型（小、中、大）。\n***激进***：房间升温时对校准增加助推并跳过容差延迟，使 TRV 更早开始供暖。适合房间升温较慢的情况。\n***TPI 控制器***：根据温差计算供暖占空比。\n***PID 控制器***：根据温度误差，用比例、积分和微分项计算阀门开度。\n***无校准***：将目标温度原样发送给 TRV，不做任何校正。",
           "no_off_system_mode": "启用此选项后，Better Thermostat 会用最低温度代替“关闭”发送给 TRV。TRV 调到最低温度即视为关闭：房间所有 TRV 都关闭后，房间关闭；调高任一旋钮会重新开启。窗户或门打开时调高也算；此时供暖会等到所有窗户和门关闭。不提供“关闭”模式的 TRV 即使不启用此选项也会收到最低温度。对于“关闭”模式无效的 TRV，或没有“关闭”模式但希望用旋钮开关 Better Thermostat 的 TRV，请启用此项。",
-          "mpc_v2_plant_preset": "仅由 MPC v2 校准模式使用。\n***自动***：根据 Better Thermostat 已学习到的房间信息（例如热损失率）推导房间模型。\n***小、中或大房间***：从该房间大小对应的固定房间模型开始。",
+          "mpc_v2_plant_preset": "仅由 MPC v2 校准模式使用。\n***自动***：使用中等房间的模型，并适应模型未涵盖的热量得失，例如日照或敞开的门。它不会从房间数据中学习房间模型。\n***小、中或大房间***：从该房间大小对应的固定房间模型开始。",
           "keep_sensor_selection": "适用于可根据外部温度调节的 TRV（Sonoff TRVZB 和 TRV-ZBT、Aqara SRTS-A01）。关闭：Better Thermostat 会将 TRV 切换到它写入的外部温度，重置或重新配对后也会如此。开启：你在 TRV 上选择的传感器保持选中，室内温度仍会写入外部输入。此后回退到自身传感器的 TRV 不会被切回。",
           "predictive_disturbance": "关闭：MPC v2 预测时域仅使用当前的扰动估计进行规划。开启：Better Thermostat 以半小时为单位学习周期性的热增益（人员活动、烹饪、日照），并将未来两小时的预期增益纳入规划。日照部分需要天气实体的逐小时预报，且至少需要几天正常的 MPC v2 运行周期才能发挥作用。在预测效果得到验证之前默认关闭；当房间呈现可重复的白天热增益时再开启。"
         }
@@ -165,6 +169,7 @@
       "trv_not_found": "Home Assistant 找不到 {trv}。请选择一个存在的温控器。",
       "trv_is_better_thermostat": "{trv} 是一个 Better Thermostat。请改选真实温控器。",
       "trv_no_target_temperature": "{trv} 不接受目标温度。请选择一个接受目标温度的温控器。",
+      "ramses_requires_heating_zone": "RAMSES RF 实体 {trv} 不是 Evohome 供暖区域。Evohome 系统控制器和通风实体不能用作温控器。请选择单个供暖区域的 climate 实体。",
       "cooler_is_better_thermostat": "{cooler} 是一个 Better Thermostat。请改选真实制冷设备。",
       "cooler_no_target_temperature": "{cooler} 不接受目标温度。请选择一个接受目标温度的制冷设备。",
       "valve_only_calibration_mode": "此设备上的直接阀门控制需要能产生阀门位置的控制器。请选择 AI 基于时间、MPC、MPC v2、PID 或 TPI。",
@@ -195,6 +200,7 @@
           "door_off_delay": "门打开后温控器关闭的延迟",
           "door_off_delay_after": "门关闭后温控器开启的延迟",
           "outdoor_sensor": "室外温度传感器",
+          "flow_temperature_sensor": "供水温度传感器",
           "weather": "用于获取室外温度的天气实体",
           "availability_guard": "可用性守护",
           "availability_guard_grace_seconds": "可用性守护开启后的宽限期",
@@ -219,6 +225,7 @@
           "door_off_delay": "门需要保持打开多久后供暖才暂停。",
           "door_off_delay_after": "所有门需要保持关闭多久后供暖才恢复。",
           "outdoor_sensor": "可选。为室外温度阈值提供室外温度，并优先于天气实体。",
+          "flow_temperature_sensor": "可选。仅由 MPC v2 校准模式使用。流向散热器的供暖热水温度，适用于供水温度会变化的供暖系统。供水温度恒定时不起作用。",
           "weather": "可选。未选择室外传感器时，由它提供室外温度。",
           "availability_guard": "可选。一个 binary sensor、switch 或 input boolean，温控器有电时为开启。它关闭时，不可用的温控器不会产生警告或修复提示。",
           "availability_guard_grace_seconds": "可用性守护开启后，温控器可保持不可用多久才被报告。",
@@ -252,9 +259,9 @@
           "homematicip": "降低命令发送频率，使 HomematicIP 设备保持在占空比限制内。",
           "valve_maintenance": "定期开关阀门，防止卡死。适用于自身没有维护程序的 TRV。",
           "calibration": "校准如何应用到 TRV\n***基于目标温度***：将校准应用于目标温度。\n***基于偏移***：将校准应用于温度偏移。仅当 TRV 有可写温度偏移时提供。\n***基于阀门直接控制***：直接设置阀门开度。仅当 TRV 有可写阀门位置，或 Better Thermostat 为其型号提供阀门控制时提供。不产生阀门开度的校准模式会改为发送目标温度。",
-          "calibration_mode": "校准如何计算\n***(AI) 基于时间（默认）***：随时间学习房间的供暖功率，并据此推导校准。\n***仅外部传感器偏移***：用外部温度传感器校正 TRV 的内部传感器。其上不运行控制器。\n***MPC 预测（Beta）***：预测房间温度并据此计算阀门开度。会学习房间的热行为。\n***(AI) MPC v2（QP + Kalman，实验性）***：用 Kalman 滤波器估计房间状态，并用模型预测控制器计算阀门开度。MPC v2 房间大小设置决定房间模型：从房间学习（自动），或按房间大小固定（小、中、大）。\n***激进***：房间升温时对校准增加助推并跳过容差延迟，使 TRV 更早开始供暖。适合房间升温较慢的情况。\n***TPI 控制器***：根据温差计算供暖占空比。\n***PID 控制器***：根据温度误差，用比例、积分和微分项计算阀门开度。\n***无校准***：将目标温度原样发送给 TRV，不做任何校正。",
+          "calibration_mode": "校准如何计算\n***(AI) 基于时间（默认）***：随时间学习房间的供暖功率，并据此推导校准。\n***仅外部传感器偏移***：用外部温度传感器校正 TRV 的内部传感器。其上不运行控制器。\n***MPC 预测（Beta）***：预测房间温度并据此计算阀门开度。会学习房间的热行为。\n***(AI) MPC v2（QP + Kalman，实验性）***：用 Kalman 滤波器估计房间状态，并用模型预测控制器计算阀门开度。MPC v2 房间大小设置决定房间模型：中等房间的模型（自动），或所选房间大小的模型（小、中、大）。\n***激进***：房间升温时对校准增加助推并跳过容差延迟，使 TRV 更早开始供暖。适合房间升温较慢的情况。\n***TPI 控制器***：根据温差计算供暖占空比。\n***PID 控制器***：根据温度误差，用比例、积分和微分项计算阀门开度。\n***无校准***：将目标温度原样发送给 TRV，不做任何校正。",
           "no_off_system_mode": "启用此选项后，Better Thermostat 会用最低温度代替“关闭”发送给 TRV。TRV 调到最低温度即视为关闭：房间所有 TRV 都关闭后，房间关闭；调高任一旋钮会重新开启。窗户或门打开时调高也算；此时供暖会等到所有窗户和门关闭。不提供“关闭”模式的 TRV 即使不启用此选项也会收到最低温度。对于“关闭”模式无效的 TRV，或没有“关闭”模式但希望用旋钮开关 Better Thermostat 的 TRV，请启用此项。",
-          "mpc_v2_plant_preset": "仅由 MPC v2 校准模式使用。\n***自动***：根据 Better Thermostat 已学习到的房间信息（例如热损失率）推导房间模型。\n***小、中或大房间***：从该房间大小对应的固定房间模型开始。",
+          "mpc_v2_plant_preset": "仅由 MPC v2 校准模式使用。\n***自动***：使用中等房间的模型，并适应模型未涵盖的热量得失，例如日照或敞开的门。它不会从房间数据中学习房间模型。\n***小、中或大房间***：从该房间大小对应的固定房间模型开始。",
           "keep_sensor_selection": "适用于可根据外部温度调节的 TRV（Sonoff TRVZB 和 TRV-ZBT、Aqara SRTS-A01）。关闭：Better Thermostat 会将 TRV 切换到它写入的外部温度，重置或重新配对后也会如此。开启：你在 TRV 上选择的传感器保持选中，室内温度仍会写入外部输入。此后回退到自身传感器的 TRV 不会被切回。",
           "predictive_disturbance": "关闭：MPC v2 预测时域仅使用当前的扰动估计进行规划。开启：Better Thermostat 以半小时为单位学习周期性的热增益（人员活动、烹饪、日照），并将未来两小时的预期增益纳入规划。日照部分需要天气实体的逐小时预报，且至少需要几天正常的 MPC v2 运行周期才能发挥作用。在预测效果得到验证之前默认关闭；当房间呈现可重复的白天热增益时再开启。"
         }
@@ -268,6 +275,7 @@
       "trv_not_found": "Home Assistant 找不到 {trv}。请选择一个存在的温控器。",
       "trv_is_better_thermostat": "{trv} 是一个 Better Thermostat。请改选真实温控器。",
       "trv_no_target_temperature": "{trv} 不接受目标温度。请选择一个接受目标温度的温控器。",
+      "ramses_requires_heating_zone": "RAMSES RF 实体 {trv} 不是 Evohome 供暖区域。Evohome 系统控制器和通风实体不能用作温控器。请选择单个供暖区域的 climate 实体。",
       "cooler_is_better_thermostat": "{cooler} 是一个 Better Thermostat。请改选真实制冷设备。",
       "cooler_no_target_temperature": "{cooler} 不接受目标温度。请选择一个接受目标温度的制冷设备。",
       "valve_only_calibration_mode": "此设备上的直接阀门控制需要能产生阀门位置的控制器。请选择 AI 基于时间、MPC、MPC v2、PID 或 TPI。",
@@ -347,7 +355,7 @@
       "fields": {
         "apply_pid_defaults": {
           "name": "重置后应用 PID 默认值",
-          "description": "如果启用，将使用 PID 默认增益（kp/ki/kd）初始化当前目标桶。你可以在下方覆盖默认值。"
+          "description": "如果启用，重置后会将每个温控阀的 PID 增益（kp/ki/kd）设为默认值。你可以在下方覆盖默认值。"
         },
         "defaults_kp": {
           "name": "默认 kp",
@@ -365,6 +373,17 @@
     }
   },
   "selector": {
+    "heating_block_reason": {
+      "options": {
+        "devices_released": "设备已释放",
+        "valve_maintenance": "阀门维护",
+        "hvac_off": "温控器关闭",
+        "window": "窗户打开",
+        "door": "门打开",
+        "suspected_window": "疑似窗户打开",
+        "no_call_for_heat": "无供暖请求"
+      }
+    },
     "presets": {
       "options": {
         "eco": "节能",
@@ -500,7 +519,7 @@
     },
     "mpc_v2_plant_preset": {
       "options": {
-        "auto": "自动（使用学习到的热损失率）",
+        "auto": "自动（中等房间模型，适应扰动）",
         "small_room": "小房间（约 10 m²，快速响应）",
         "medium_room": "中等房间（约 20 m²，标准）",
         "large_room": "大房间（约 40 m²，慢速响应）"
@@ -520,7 +539,7 @@
         "small": "小（12 m² 以下）",
         "medium": "中（12–25 m²）",
         "large": "大（25 m² 以上）",
-        "auto": "自动学习"
+        "auto": "不确定"
       }
     },
     "heat_source_strength": {
@@ -682,12 +701,6 @@
       "release_trv_no_trv": {
         "name": "TRV 释放"
       },
-      "pid_auto_tune": {
-        "name": "{trv_name} PID 自动调参"
-      },
-      "pid_auto_tune_no_trv": {
-        "name": "PID 自动调参"
-      },
       "child_lock": {
         "name": "{trv_name} 童锁"
       },
@@ -729,10 +742,10 @@
           "anomaly_rapid_heat_loss_resolved": "快速热损失已结束",
           "anomaly_sustained_parasitic_loss": "检测到持续偏高的热损失",
           "anomaly_sustained_parasitic_loss_resolved": "持续偏高的热损失已结束",
-          "target_changed": "changed the target temperature",
-          "cooling_target_changed": "changed the cooling target",
-          "mode_changed": "switched the mode",
-          "preset_changed": "changed the preset"
+          "target_changed": "更改了目标温度",
+          "cooling_target_changed": "更改了制冷目标",
+          "mode_changed": "切换了模式",
+          "preset_changed": "更改了预设"
         }
       },
       "external_temp_ema": {
@@ -812,117 +825,123 @@
           "strong": "强"
         }
       },
+      "pid_i_term": {
+        "name": "PID 积分项"
+      },
+      "pid_d_term": {
+        "name": "PID 微分项"
+      },
       "target_change": {
-        "name": "Last target change",
+        "name": "上次目标更改",
         "state": {
-          "set_temperature": "Target set",
-          "set_hvac_mode": "Mode set",
-          "preset": "Preset",
-          "preset_temperature": "Preset temperature",
-          "trv": "Thermostat valve",
-          "cooler": "Cooler",
-          "range": "Device range",
+          "set_temperature": "已设置目标",
+          "set_hvac_mode": "已设置模式",
+          "preset": "预设",
+          "preset_temperature": "预设温度",
+          "trv": "温控阀",
+          "cooler": "制冷设备",
+          "range": "设备范围",
           "other": "Better Thermostat"
         },
         "state_attributes": {
           "actor": {
-            "name": "Changed by",
+            "name": "更改者",
             "state": {
-              "user": "User",
-              "automation": "Automation",
-              "service": "Service call",
-              "device": "Device",
+              "user": "用户",
+              "automation": "自动化",
+              "service": "服务调用",
+              "device": "设备",
               "better_thermostat": "Better Thermostat"
             }
           },
           "changed_at": {
-            "name": "Changed at"
+            "name": "更改时间"
           },
           "heat_target_before": {
-            "name": "Heating target before"
+            "name": "更改前的供暖目标"
           },
           "heat_target_after": {
-            "name": "Heating target after"
+            "name": "更改后的供暖目标"
           },
           "cool_target_before": {
-            "name": "Cooling target before"
+            "name": "更改前的制冷目标"
           },
           "cool_target_after": {
-            "name": "Cooling target after"
+            "name": "更改后的制冷目标"
           },
           "source_entity_id": {
-            "name": "Source device"
+            "name": "来源设备"
           },
           "user_id": {
-            "name": "User ID"
+            "name": "用户 ID"
           },
           "context_id": {
-            "name": "Context ID"
+            "name": "上下文 ID"
           },
           "temperature_unit": {
-            "name": "Temperature unit"
+            "name": "温度单位"
           }
         }
       },
       "mode_change": {
-        "name": "Last mode change",
+        "name": "上次模式更改",
         "state": {
-          "set_temperature": "Target set",
-          "set_hvac_mode": "Mode set",
-          "preset": "Preset",
-          "preset_temperature": "Preset temperature",
-          "trv": "Thermostat valve",
-          "cooler": "Cooler",
-          "range": "Device range",
+          "set_temperature": "已设置目标",
+          "set_hvac_mode": "已设置模式",
+          "preset": "预设",
+          "preset_temperature": "预设温度",
+          "trv": "温控阀",
+          "cooler": "制冷设备",
+          "range": "设备范围",
           "other": "Better Thermostat"
         },
         "state_attributes": {
           "actor": {
-            "name": "Changed by",
+            "name": "更改者",
             "state": {
-              "user": "User",
-              "automation": "Automation",
-              "service": "Service call",
-              "device": "Device",
+              "user": "用户",
+              "automation": "自动化",
+              "service": "服务调用",
+              "device": "设备",
               "better_thermostat": "Better Thermostat"
             }
           },
           "changed_at": {
-            "name": "Changed at"
+            "name": "更改时间"
           },
           "hvac_mode_before": {
-            "name": "Mode before"
+            "name": "更改前的模式"
           },
           "hvac_mode_after": {
-            "name": "Mode after"
+            "name": "更改后的模式"
           },
           "preset_before": {
-            "name": "Preset before"
+            "name": "更改前的预设"
           },
           "preset_after": {
-            "name": "Preset after"
+            "name": "更改后的预设"
           },
           "source_entity_id": {
-            "name": "Source device"
+            "name": "来源设备"
           },
           "user_id": {
-            "name": "User ID"
+            "name": "用户 ID"
           },
           "context_id": {
-            "name": "Context ID"
+            "name": "上下文 ID"
           }
         }
       },
       "trv_status": {
-        "name": "TRV status",
+        "name": "TRV 状态",
         "state": {
-          "offline": "Offline",
-          "write_failing": "Writes failing",
-          "setpoint_not_applied": "Setpoint not applied",
-          "valve_refused": "Valve position refused",
-          "offset_at_limit": "Offset at limit",
-          "initializing": "Initializing",
-          "released": "Released",
+          "offline": "离线",
+          "write_failing": "写入失败",
+          "setpoint_not_applied": "设定点未生效",
+          "valve_refused": "阀门位置被拒绝",
+          "offset_at_limit": "偏移达到极限",
+          "initializing": "正在初始化",
+          "released": "已释放",
           "ok": "OK"
         },
         "state_attributes": {
@@ -997,6 +1016,24 @@
     }
   },
   "exceptions": {
+    "ramses_invalid_zone": {
+      "message": "{entity} 不是 RAMSES RF 供暖区域。"
+    },
+    "ramses_missing_zone_config": {
+      "message": "RAMSES RF 区域 {entity} 没有区域配置。"
+    },
+    "ramses_invalid_zone_bounds": {
+      "message": "RAMSES RF 区域 {entity} 的温度范围无效。"
+    },
+    "ramses_service_unavailable": {
+      "message": "RAMSES RF 的 set_zone_mode 动作不可用。"
+    },
+    "ramses_unsupported_hvac_mode": {
+      "message": "RAMSES RF 区域 {entity} 不支持 HVAC 模式 {mode}。"
+    },
+    "ramses_invalid_setpoint": {
+      "message": "RAMSES RF 区域 {entity} 的设定点 {temperature} 无效。"
+    },
     "unsupported_hvac_mode": {
       "message": "{device_name} 不支持 HVAC 模式 {mode}。支持的模式：{modes}。"
     },
@@ -1014,9 +1051,6 @@
     },
     "pid_state_not_ready": {
       "message": "{device_name} 尚未加载其学习状态。请在其启动后重试。"
-    },
-    "pid_defaults_without_target": {
-      "message": "{device_name} 没有可应用 PID 默认值的目标温度。未重置任何内容。"
     },
     "pid_reset_failed": {
       "message": "重置 {device_name} 的 PID 学习数据失败。日志中有详细信息。"
@@ -1117,6 +1151,112 @@
         },
         "for": {
           "name": "持续至少"
+        }
+      }
+    },
+    "degraded_mode_entered": {
+      "name": "进入降级模式",
+      "description": "当一个或多个温控器失去传感器并以降级模式继续运行时触发。",
+      "fields": {
+        "behavior": {
+          "name": "触发条件"
+        },
+        "for": {
+          "name": "至少"
+        }
+      }
+    },
+    "device_error_detected": {
+      "name": "检测到设备错误",
+      "description": "当一个或多个温控器报告某个 TRV 不可用或不接受其设定点时触发。",
+      "fields": {
+        "behavior": {
+          "name": "触发条件"
+        },
+        "for": {
+          "name": "至少"
+        }
+      }
+    },
+    "heating_blocked": {
+      "name": "供暖受阻",
+      "description": "当某种原因开始阻止一个或多个温控器供暖时触发，例如窗户打开。",
+      "fields": {
+        "behavior": {
+          "name": "触发条件"
+        },
+        "for": {
+          "name": "至少"
+        },
+        "reason": {
+          "name": "原因",
+          "description": "触发的原因。未选择时，任何原因都算。"
+        }
+      }
+    },
+    "target_temperature_reached": {
+      "name": "达到目标温度",
+      "description": "当一个或多个温控器所在房间达到目标温度时触发。",
+      "fields": {
+        "behavior": {
+          "name": "触发条件"
+        },
+        "for": {
+          "name": "至少"
+        }
+      }
+    }
+  },
+  "conditions": {
+    "has_device_error": {
+      "name": "温控器存在设备错误",
+      "description": "测试一个或多个温控器是否报告某个 TRV 不可用或不接受其设定点。",
+      "fields": {
+        "behavior": {
+          "name": "条件通过，如果"
+        },
+        "for": {
+          "name": "至少"
+        }
+      }
+    },
+    "is_degraded": {
+      "name": "温控器处于降级模式",
+      "description": "测试一个或多个温控器是否因传感器不可用而以降级模式运行。",
+      "fields": {
+        "behavior": {
+          "name": "条件通过，如果"
+        },
+        "for": {
+          "name": "至少"
+        }
+      }
+    },
+    "is_heating_blocked": {
+      "name": "供暖正受阻",
+      "description": "测试是否有某种原因阻止一个或多个温控器供暖，例如窗户打开。",
+      "fields": {
+        "behavior": {
+          "name": "条件通过，如果"
+        },
+        "for": {
+          "name": "至少"
+        },
+        "reason": {
+          "name": "原因",
+          "description": "要测试的原因。未选择时，任何原因都算。"
+        }
+      }
+    },
+    "is_target_temperature_reached": {
+      "name": "房间已达目标温度",
+      "description": "测试一个或多个温控器所在房间是否达到或高于目标温度。",
+      "fields": {
+        "behavior": {
+          "name": "条件通过，如果"
+        },
+        "for": {
+          "name": "至少"
         }
       }
     }

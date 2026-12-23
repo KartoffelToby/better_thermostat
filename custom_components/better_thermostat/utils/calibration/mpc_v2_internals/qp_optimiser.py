@@ -217,7 +217,10 @@ class QpParams:
     step_s: float = 300.0
     w_comfort: float = 140.0
     w_effort: float = 0.03
-    w_smooth: float = 43.0
+    # Weight against valve moves. A heavier weight keeps the valve stiller
+    # and answers free heat later: the sun overheats the room further before
+    # the valve closes and leaves it colder after sunset.
+    w_smooth: float = 400.0
     w_integral: float = 0.02
     u_min: float = 0.0
     u_max: float = 1.0

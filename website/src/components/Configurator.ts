@@ -1198,13 +1198,13 @@ export class BtConfigurator extends LitElement {
       if (roomProfile === 'compact_bath' || isOversized) {
         return 'Small room (~10 m², fast response)';
       }
-      if (isUnderfloor || isMultiTrv) {
+      if (isUnderfloor) {
         return 'Large room (~40 m², slow envelope)';
       }
       if (priority === 'fast_heatup') {
         return 'Medium room (~20 m², standard)';
       }
-      return 'Auto (use learned heat-loss rate)';
+      return 'Auto (medium room model, adapts to disturbances)';
     };
 
     const setMpcV2 = (reason: string, alternative: string | null = 'TPI Controller') => {
@@ -1357,7 +1357,7 @@ export class BtConfigurator extends LitElement {
       priority === 'comfort_first'
     ) {
       setPid(
-        'Your room sees sudden external heat or cold spikes (cooking, sun, or door drafts) and has a fast 0.1–0.2 °C thermometer. PID’s derivative brake reacts rapidly to sudden slopes and auto-tunes Kp, Ki, and Kd during its first full heating cycle.',
+        'Your room sees sudden external heat or cold spikes (cooking, sun, or door drafts) and has a fast 0.1–0.2 °C thermometer. PID answers every change of the room temperature within one control cycle and runs with fixed gains you can adjust.',
         'TPI Controller'
       );
     } else if (

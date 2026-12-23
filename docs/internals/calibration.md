@@ -103,13 +103,11 @@ input dataclasses, PID as a `compute_pid()` argument. Unlike standby, a
 paused controller keeps actuating on the values it holds:
 
 - the trackers abort the cycle in progress and start none,
-- PID holds its integral and gains and restarts the auto-tune context,
+- PID holds its integral,
 - MPC skips adaptation, forced loss calibration and dead-zone, profile
   and performance-curve evidence, and restarts its learning interval
   every cycle,
-- MPC v2 holds the disturbance estimate and the error integral, records
-  one paused sample per pause that cuts the re-identification buffer,
-  starts no fit and discards one that completes during the pause.
+- MPC v2 holds the disturbance estimate and the error integral.
 
 State estimates (the EMA, the slope, the MPC virtual temperature, the
 MPC v2 observer, the PID measurement chain) keep tracking the room, so
@@ -122,10 +120,10 @@ anomaly is gating learning (`anomaly.gating_codes` non-empty while
 `anomaly_detection` is enabled), and turns off at the end of the first
 control cycle after all of them have ended. For a release that is the cycle the take-back requests, the
 one that writes the devices once, so neither PID, MPC nor MPC v2 learns
-over the released time and the re-identification buffer is cut there.
+over the released time.
 When `compute_control_cycle` commits an anomaly transition into a gating
 phase (`ACTIVE` or `RECOVERING`), it sets `learning_held` immediately so
-the learners and re-identification buffer hold on the onset cycle itself.
+the learners hold on the onset cycle itself.
 `learning_paused` stays the pause switch's own state; neither a release
 nor an anomaly sets it.
 

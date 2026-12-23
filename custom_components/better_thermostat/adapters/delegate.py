@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable, Mapping
 import contextlib
 from dataclasses import dataclass
@@ -23,6 +24,7 @@ from custom_components.better_thermostat.utils.helpers import (
     sibling_disabled_at_write,
 )
 
+from ..core.write_log import WriteEvent
 from ..model_fixes.model_quirks import (
     highest_applied_calibration_offset,
     local_calibration_inverted,
@@ -40,6 +42,8 @@ from ..utils.retry import (
     command_cancellation_as_disconnect,
     device_call_deadline,
 )
+from ..utils.write_log import log_quirk_write
+from . import ramses_cc
 from .types import TrvAdapter
 
 if TYPE_CHECKING:
@@ -333,11 +337,29 @@ def _onto_device_grid(
     except TypeError, ValueError, OverflowError:
         rounded = float(t)
 
-    # Clamp to the device range once startup has read its minimum
+    # Clamp to the device range once startup has read its minimum.
     trv = self.real_trvs.get(entity_id)
     if trv is not None and trv.min_temp is not None:
         low = float(trv.min_temp)
         high = float(trv.setpoint_ceiling)
+
+        if trv.integration == "ramses_cc":
+            try:
+                bounds = ramses_cc.resolve_zone_bounds(self.hass, entity_id)
+                low, high = bounds.min_heat, bounds.max_heat
+
+                # Preserve a learned ceiling for the current zone maximum.
+                ceiling = trv.held_ceiling
+                if (
+                    ceiling is not None
+                    and ceiling.published == high
+                    and ceiling.held >= low
+                ):
+                    high = min(high, ceiling.held)
+            except WriteWithheldError:
+                # Config (000A) is pending; the adapter will withhold the write.
+                pass
+
         if rounded < low:
             rounded = low
         elif rounded > high:
@@ -427,7 +449,13 @@ async def write_hvac_mode(self: AdapterHost, entity_id: str, hvac_mode: str) -> 
     """
     if device_released(self, entity_id):
         return False
-    if await override_set_hvac_mode(self, entity_id, hvac_mode) is not False:
+    quirk_wrote = await log_quirk_write(
+        self.real_trvs[entity_id].write_log,
+        "hvac_mode",
+        hvac_mode,
+        override_set_hvac_mode(self, entity_id, hvac_mode),
+    )
+    if quirk_wrote is not False:
         return True
     return await set_hvac_mode(self, entity_id, hvac_mode)
 
@@ -459,7 +487,19 @@ class WriteOutage:
     reported_at: float
 
 
-async def _write_on_channel[H: AdapterHost, T, R](
+def _went_out(channel: WritePath, answer: object) -> bool:
+    """Whether a write that returned put its value on the wire.
+
+    The offset write and a quirk's valve write answer that. Any other write
+    went out once it returns, unless the adapter told the write log that it
+    sent nothing.
+    """
+    if channel in ("offset", "valve override"):
+        return bool(answer)
+    return True
+
+
+async def _write_on_channel[H: AdapterHost, T: (str, int, float), R](
     self: H,
     entity_id: str,
     channel: WritePath,
@@ -491,6 +531,9 @@ async def _write_on_channel[H: AdapterHost, T, R](
     the rest of the retry chain: the device did not answer, and the room has
     already waited the full deadline for it.
 
+    A write that made at least one attempt goes into the TRV's write log with
+    its outcome.
+
     Parameters
     ----------
     self : BetterThermostat
@@ -515,17 +558,21 @@ async def _write_on_channel[H: AdapterHost, T, R](
     Raises
     ------
     WriteWithheldError
-        When the device is released before an attempt
+        When the device is released before an attempt, or the adapter
+        withholds the write
     Exception
         The write's own exception, once the attempts it gets are spent
     """
     outages = self.real_trvs[entity_id].unreachable_write_channels
+    write_log = self.real_trvs[entity_id].write_log
+    logged = write_log.begin(channel, value, dt_util.now())
     device_name = self.device_name
     outage = outages.get(channel)
 
     async def write_to_device(host: H, target: str, payload: T) -> R:
         # Every attempt asks: a retry, or the next valve channel, is a new
         # write, and none goes out once the device is the user's.
+        nonlocal logged
         if device_released(host, target):
             _LOGGER.debug(
                 "better_thermostat %s: device released, %s for %s not sent",
@@ -534,9 +581,23 @@ async def _write_on_channel[H: AdapterHost, T, R](
                 target,
             )
             raise WriteWithheldError(what)
-        async with device_call_deadline():
-            with command_cancellation_as_disconnect():
-                return await write(host, target, payload)
+        if logged.sent_nothing:
+            # The attempt before logged its commands itself and took the
+            # entry back, which says nothing about what this one sends.
+            logged = write_log.begin(channel, value, dt_util.now())
+        logged.attempts += 1
+        try:
+            async with device_call_deadline():
+                with command_cancellation_as_disconnect():
+                    return await write(host, target, payload)
+        except WriteWithheldError:
+            # The adapter raises it before its service call, so nothing was
+            # attempted.
+            logged.attempts -= 1
+            raise
+        except Exception as err:
+            logged.error = type(err).__name__
+            raise
 
     attempt = (
         write_to_device
@@ -548,8 +609,16 @@ async def _write_on_channel[H: AdapterHost, T, R](
     try:
         answer = await attempt(self, entity_id, value)
     except WriteWithheldError:
+        if logged.attempts:
+            write_log.finish(channel, logged, WriteEvent.FAILED, error=logged.error)
+        else:
+            write_log.discard(channel, logged)
         raise
-    except Exception:
+    except asyncio.CancelledError:
+        write_log.finish(channel, logged, WriteEvent.CANCELLED)
+        raise
+    except Exception as err:
+        write_log.finish(channel, logged, WriteEvent.FAILED, error=type(err).__name__)
         now = time.monotonic()
         if outage is None:
             outages[channel] = WriteOutage(since=dt_util.utcnow(), reported_at=now)
@@ -579,6 +648,10 @@ async def _write_on_channel[H: AdapterHost, T, R](
                 exc_info=True,
             )
         raise
+    if _went_out(channel, answer):
+        write_log.finish(channel, logged, WriteEvent.SENT)
+    else:
+        write_log.decline(channel, logged)
     if outage is not None:
         del outages[channel]
         _LOGGER.info(

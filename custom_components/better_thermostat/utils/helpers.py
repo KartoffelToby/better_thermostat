@@ -277,7 +277,7 @@ def entry_issue_id(
 
     The id starts with the config entry id, so a thermostat keeps its issues
     when it is renamed, two thermostats of the same name keep theirs apart,
-    and ``async_delete_entry_issues`` finds every issue of the entry. An issue
+    and unloading or removing the entry finds every issue of it. An issue
     about one entity of the entry carries that entity id as well.
 
     Parameters
@@ -302,31 +302,12 @@ def entry_issue_id(
 STANDING_ISSUE_KEYS: Final[frozenset[str]] = frozenset({"night_setback_detected"})
 
 
-def async_delete_entry_issues(hass: HomeAssistant, entry_id: str) -> None:
-    """Delete every repair issue ``entry_issue_id`` named for ``entry_id``.
-
-    Issues about thermostats shared between entries belong to no single entry
-    and are left alone.
-
-    Parameters
-    ----------
-    hass : HomeAssistant
-        The running Home Assistant instance.
-    entry_id : str
-        The config entry whose issues are deleted.
-    """
-    prefix = f"{entry_id}_"
-    for domain, issue_id in list(ir.async_get(hass).issues):
-        if domain == DOMAIN and issue_id.startswith(prefix):
-            ir.async_delete_issue(hass, DOMAIN, issue_id)
-
-
 def async_delete_entry_issues_on_unload(hass: HomeAssistant, entry_id: str) -> None:
     """Delete the repair issues of ``entry_id`` an unload ends.
 
     A standing issue stays: Home Assistant keeps the user's choice to ignore
     an issue on the issue itself, so deleting it would raise it afresh after
-    a reload. It goes with the entry, in ``async_delete_entry_issues``.
+    a reload. It goes when the entry is removed.
 
     Parameters
     ----------
@@ -586,6 +567,37 @@ def on_other_matter_endpoint(
     return bool(endpoint and other_endpoint and endpoint != other_endpoint)
 
 
+def is_switchbot_matter_trv(hass: HomeAssistant, trv_entity_id: str) -> bool:
+    """Whether a TRV is a SwitchBot device paired over Matter.
+
+    A SwitchBot radiator thermostat reaches Matter through a SwitchBot hub.
+    Home Assistant registers a bridged Matter device without a model id, so
+    no quirk module can be named after its product id, and the device is known
+    by its manufacturer.
+
+    Parameters
+    ----------
+    hass : HomeAssistant
+        The Home Assistant instance whose registries are searched.
+    trv_entity_id : str
+        The climate entity of the TRV.
+
+    Returns
+    -------
+    bool
+        True when the entity belongs to the Matter integration and its device
+        names SwitchBot as the manufacturer.
+    """
+    entry = er.async_get(hass).async_get(trv_entity_id)
+    if entry is None or entry.platform != "matter" or entry.device_id is None:
+        return False
+    device = dr.async_get(hass).async_get(entry.device_id)
+    return (
+        isinstance(device, dr.DeviceEntry)
+        and (device.manufacturer or "").strip().casefold() == "switchbot"
+    )
+
+
 def remote_sensing_entity(hass: HomeAssistant, trv_entity_id: str) -> str | None:
     """Return the remote-sensing binary sensor of a TRV's device, if it has one.
 
@@ -678,6 +690,28 @@ def defers_to_bound_sensor(hass: HomeAssistant, trv_entity_id: str) -> bool:
     return regulates_on_bound_sensor(hass, trv_entity_id) is not False
 
 
+def _temperature_input_unit(state: State | None) -> str:
+    """Return the temperature unit an input publishes, Celsius without one."""
+    declared = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) if state else None
+    if isinstance(declared, str) and declared in TemperatureConverter.VALID_UNITS:
+        return declared
+    return UnitOfTemperature.CELSIUS
+
+
+def external_temperature_input_celsius(state: State | None, value: float) -> float:
+    """Return the degrees Celsius a value of the external input stands for.
+
+    The inverse of the conversion :func:`external_temperature_input_value`
+    applies, to a hundredth of a degree.
+    """
+    return round(
+        TemperatureConverter.convert(
+            value, _temperature_input_unit(state), UnitOfTemperature.CELSIUS
+        ),
+        2,
+    )
+
+
 def external_temperature_input_value(
     state: State | None, celsius: float, fallback_min_c: float, fallback_max_c: float
 ) -> float:
@@ -705,13 +739,7 @@ def external_temperature_input_value(
         The value to write, in the input's published unit.
     """
     attributes: Mapping[str, object] = state.attributes if state is not None else {}
-    declared_unit = attributes.get(ATTR_UNIT_OF_MEASUREMENT)
-    unit = (
-        declared_unit
-        if isinstance(declared_unit, str)
-        and declared_unit in TemperatureConverter.VALID_UNITS
-        else UnitOfTemperature.CELSIUS
-    )
+    unit = _temperature_input_unit(state)
 
     def published(degrees: float) -> float:
         return TemperatureConverter.convert(degrees, UnitOfTemperature.CELSIUS, unit)
@@ -1364,6 +1392,12 @@ def group_all_members_off(self: BetterThermostat) -> bool:
     With at most one TRV under control there is no group to disagree, so the
     gate is open.
 
+    A device carrying both roles that Better Thermostat switched off in a room
+    that is on says nothing about the room: the heating channel rests it while
+    the room needs no heat. It keeps the gate closed rather than leaving the
+    vote, because the member that reports ``off`` would otherwise be the only
+    one asked in a room with one radiator.
+
     What makes one member count as off is :func:`member_counts_as_off`, which
     the startup path reads too so the two cannot drift apart.
     """
@@ -1383,9 +1417,25 @@ def group_all_members_off(self: BetterThermostat) -> bool:
         if not state_is_live(state):
             continue
         saw_member = True
+        if _rested_by_better_thermostat(self, entity_id):
+            return False
         if not member_counts_as_off(self, entity_id, state):
             return False
     return saw_member
+
+
+def _rested_by_better_thermostat(self: BetterThermostat, entity_id: str) -> bool:
+    """Whether Better Thermostat wants a dual-role device off in a room that is on.
+
+    A device switched off at its own controls while the room wants it to heat
+    or cool is not at rest, also when the write that would switch it on again
+    was refused. It counts as off like any other member.
+    """
+    return (
+        entity_id == dual_role_entity_id(self)
+        and self.bt_hvac_mode != HVACMode.OFF
+        and self.real_trvs[entity_id].rested
+    )
 
 
 def heating_power_valve_position(
@@ -1578,8 +1628,8 @@ def convert_to_float_celsius(
 ) -> float | None:
     """Convert value to float and ensure it is in Celsius.
 
-    If *unit_of_measurement* indicates Fahrenheit the value is converted to
-    Celsius after the initial float conversion.
+    If *unit_of_measurement* names Fahrenheit or Kelvin the value is converted
+    to Celsius after the initial float conversion.
 
     Parameters
     ----------
@@ -1598,9 +1648,12 @@ def convert_to_float_celsius(
             the value in Celsius, or None if conversion failed
     """
     result = convert_to_float(value, instance_name, context)
-    if result is not None and unit_of_measurement == UnitOfTemperature.FAHRENHEIT:
+    if result is not None and unit_of_measurement in (
+        UnitOfTemperature.FAHRENHEIT,
+        UnitOfTemperature.KELVIN,
+    ):
         result = TemperatureConverter.convert(
-            result, UnitOfTemperature.FAHRENHEIT, UnitOfTemperature.CELSIUS
+            result, unit_of_measurement, UnitOfTemperature.CELSIUS
         )
         result = round(result, 2)
     return result

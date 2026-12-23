@@ -33,8 +33,8 @@ SOURCE_SENSORS = [
 ]
 
 
-def _room(*, fitted: float | None = None, learned: float | None = None):
-    """Return an MPC v2 room with a fitted and a learned time constant."""
+def _room(*, learned: float | None = None):
+    """Return an MPC v2 room with a learned time constant."""
     debug = {
         "T_room_hat": 21.0,
         "T_rad_hat": 30.0,
@@ -44,8 +44,6 @@ def _room(*, fitted: float | None = None, learned: float | None = None):
         "group_valve_pct": 0.0,
         "distributed_valve_pct": 0.0,
         "controller_version": "v2",
-        "reid_tau_room": fitted,
-        "reid_gain": None,
     }
     bt = _make_bt_climate(
         real_trvs={
@@ -88,21 +86,15 @@ def test_a_reading_while_the_valve_is_open_is_held(sensor_type) -> None:
     assert sensor_type(bt).extra_state_attributes["reading"] == "held"
 
 
-@pytest.mark.parametrize(
-    ("fitted", "learned", "minutes", "source"),
-    [(1500.0, 300.0, 1500, "fit"), (None, 700.0, 700, "cooling")],
-)
-def test_insulation_names_the_time_constant_behind_its_grade(
-    fitted, learned, minutes, source
-) -> None:
-    """A fit wins over what the room's cooling taught, and the sensor says which."""
-    bt = _room(fitted=fitted, learned=learned)
+def test_insulation_names_the_time_constant_behind_its_grade() -> None:
+    """The sensor says which time constant grades the room."""
+    bt = _room(learned=700.0)
     record_at_rest(bt.anomaly_evidence, 0.0, until_monotonic=NOW)
 
     attributes = BetterThermostatInsulationSensor(bt).extra_state_attributes
 
-    assert attributes["time_constant_minutes"] == minutes
-    assert attributes["time_constant_source"] == source
+    assert attributes["time_constant_minutes"] == 700
+    assert attributes["time_constant_source"] == "cooling"
 
 
 def test_insulation_without_a_time_constant_names_none() -> None:

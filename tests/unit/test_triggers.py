@@ -49,6 +49,10 @@ EXPECTED_TRIGGERS = {
     "additional_heat_source_detected",
     "no_heat_delivery_detected",
     "sustained_heat_loss_detected",
+    "degraded_mode_entered",
+    "device_error_detected",
+    "heating_blocked",
+    "target_temperature_reached",
 }
 
 _IMPORT_PROBE = """

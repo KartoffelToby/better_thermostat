@@ -42,11 +42,11 @@ def _record(
     record_at_rest(tracker, disturbance, until_monotonic=now)
 
 
-def _room(fitted_room_time_constant: float | None = None):
+def _room(room_time_constant: float | None = None):
     """Return a climate stand-in on MPC v2 whose clock stands at the reading.
 
-    ``fitted_room_time_constant`` is the room time constant in minutes an
-    accepted fit has learned, or ``None`` for a room without one.
+    ``room_time_constant`` is the time constant in minutes the room's idle
+    cooling has taught, or ``None`` before it taught one.
     """
     debug = {
         "T_room_hat": 21.0,
@@ -57,8 +57,6 @@ def _room(fitted_room_time_constant: float | None = None):
         "group_valve_pct": 40.0,
         "distributed_valve_pct": 40.0,
         "controller_version": "v2",
-        "reid_tau_room": fitted_room_time_constant,
-        "reid_gain": None,
     }
     bt = _make_bt_climate(
         real_trvs={
@@ -68,7 +66,8 @@ def _room(fitted_room_time_constant: float | None = None):
                     CalibrationMode.MPC_V2_CALIBRATION, debug
                 ),
             )
-        }
+        },
+        cooling_time_constant_minutes=room_time_constant,
     )
     bt.clock = MagicMock(monotonic=lambda: 1000.0)
     return bt
@@ -78,7 +77,7 @@ class TestInsulationSensor:
     """One sensor says how well the room holds its heat."""
 
     @pytest.mark.parametrize(
-        ("fitted_room_time_constant", "state"),
+        ("room_time_constant", "state"),
         [
             (None, "not_learned"),
             (240.0, "poor"),
@@ -89,11 +88,9 @@ class TestInsulationSensor:
             (1500.0, "good"),
         ],
     )
-    def test_the_fitted_room_time_constant_grades_the_room(
-        self, fitted_room_time_constant, state
-    ):
+    def test_the_room_time_constant_grades_the_room(self, room_time_constant, state):
         """A room that holds its heat for sixteen hours is well insulated."""
-        bt = _room(fitted_room_time_constant)
+        bt = _room(room_time_constant)
         _record(bt.anomaly_evidence, 0.0)
 
         sensor = BetterThermostatInsulationSensor(bt)
@@ -101,12 +98,10 @@ class TestInsulationSensor:
         assert sensor.available is True
         assert sensor.native_value == state
 
-    @pytest.mark.parametrize("fitted_room_time_constant", [None, 240.0, 1500.0])
-    def test_a_loss_above_the_usual_one_overrides_the_grade(
-        self, fitted_room_time_constant
-    ):
+    @pytest.mark.parametrize("room_time_constant", [None, 240.0, 1500.0])
+    def test_a_loss_above_the_usual_one_overrides_the_grade(self, room_time_constant):
         """While the room loses more than usual the grade does not describe it."""
-        bt = _room(fitted_room_time_constant)
+        bt = _room(room_time_constant)
         _record(bt.anomaly_evidence, -0.006)
 
         assert BetterThermostatInsulationSensor(bt).native_value == "additional_loss"

@@ -35,6 +35,10 @@ class MpcV2Input:
     # It is deliberately the previous applied input, not this cycle's MPC
     # recommendation: writes can be deferred or fail after computation.
     applied_valve_percent: float | None = None
+    # Set while the valve is open and the last write it accepted was an
+    # opening. After a pause it says that the valve refused to close. A
+    # reported position alone does not say so, because it can lag the valve.
+    closure_refused: bool = False
     # While set, the disturbance estimate and the error integral are held and
     # the controller plans on them; the observer keeps tracking the room.
     learning_paused: bool = False
@@ -42,6 +46,9 @@ class MpcV2Input:
     # mean of the TRVs' own readings. Their steps say nothing about the room
     # sensor's reporting threshold, so each such reading counts as fresh.
     room_temperature_from_trvs: bool = False
+    # The flow temperature to model from this cycle on, in °C. ``None`` keeps
+    # the one of the plant prior.
+    flow_temperature: float | None = None
     bt_name: str | None = None
     entity_id: str | None = None
     # Learned gain expected at each future QP step, in K/min. When empty and

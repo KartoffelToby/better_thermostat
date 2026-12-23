@@ -21,6 +21,7 @@ from homeassistant.core import Context, State
 
 from custom_components.better_thermostat.core.calibrator import CalibratorHealth
 from custom_components.better_thermostat.core.offset_limit import OffsetAtLimit
+from custom_components.better_thermostat.core.write_log import TrvWriteLog
 from custom_components.better_thermostat.model_fixes.model_quirks import (
     quirk_writes_valve,
 )
@@ -60,6 +61,22 @@ type WriteChannel = Literal["setpoint", "offset", "valve", "mode"]
 # confirmed setpoint is held separately and is not counted against this bound,
 # which only trims the writes made since it.
 ECHO_SETPOINTS_LIMIT = 8
+
+# How long after Better Thermostat switches a TRV on from off the TRV's own
+# maximum counts as the setpoint it wakes with rather than as a press. A TRVZB
+# under ZHA was seen to move the room target to its maximum 21 s after a window
+# closed; 30 s covers that with margin. Any other setpoint is a press as usual.
+WAKE_UP_SETPOINT_SECONDS = 30.0
+
+# SwitchBot TRVs under Matter report 26 °C of their own accord after they were
+# switched on, seen between 2 and 37 s after it (#3128). For 60 s that value
+# counts as the setpoint such a TRV wakes with, like its maximum.
+SWITCHBOT_WAKE_UP_SETPOINT = 26.0
+SWITCHBOT_WAKE_UP_SECONDS = 60.0
+
+# How far a report may lie from the setpoint a TRV wakes with and still show
+# it. Takes in the 79 °F (26.1 °C) a Fahrenheit system shows 26 °C as.
+WAKE_UP_SETPOINT_TOLERANCE = 0.15
 
 
 @dataclass(frozen=True)
@@ -302,6 +319,19 @@ class Trv:
     # the write. ``trigger_trv_change`` reads such a report as BT's own write
     # coming back; after the deadline the same value is a press again.
     superseded_setpoints: list[SupersededSetpoint] = field(default_factory=list)
+    # Monotonic time Better Thermostat switched the device on from ``off``.
+    # For a while after it, a setpoint a TRV wakes with is no press.
+    # ``None`` when no such switch is on record.
+    woken_at: float | None = None
+    # The setpoint in °C the device woke with. It counts as a
+    # superseded setpoint for as long as the device holds it, however long the
+    # write budget defers the write that replaces it.
+    wake_up_setpoint: float | None = None
+    # The setpoint in °C of the last report a control cycle held off, when it
+    # was one a confirmation replaced as the report arrived. It counts as a
+    # superseded setpoint until the end of the cycle has read the report,
+    # however long the cycle runs.
+    held_echo: float | None = None
     # A setpoint in °C the device holds that no press at it put there: one BT
     # wrote to another TRV of the room that a system keeping one setpoint per
     # room copied onto this device, or the one the device held when it was
@@ -343,6 +373,10 @@ class Trv:
     # errors and carries a repair issue.
     setpoint_unapplied_reported: bool = False
     last_hvac_mode: str | None = None
+    # Whether the heating channel wants the device off, whatever the device
+    # reports. ``last_hvac_mode`` cannot tell: it also holds the mode the
+    # device was read in at startup or after a refused write.
+    rested: bool = False
     # The mode the last mode write sent, until the device is seen holding
     # it. Writing that mode again waits for the mode channel's write budget;
     # a different mode, or one the device took and left again, goes out at
@@ -448,6 +482,12 @@ class Trv:
         default_factory=dict
     )
 
+    # What was written to the TRV and what it answered; the entity hands in
+    # the log it keeps across restarts.
+    write_log: TrvWriteLog = field(
+        default_factory=TrvWriteLog, repr=False, compare=False
+    )
+
     # -- Calibration results -----------------------------------------------
     calibration_balance: CalibrationBalance | None = None
     # Per-TRV calibrator: the protocol adapter the
@@ -504,6 +544,7 @@ class Trv:
         then becomes the room's once it is taken back.
         """
         self.unread_report = None
+        self.held_echo = None
         self.held_turn = None
         self.temperature_moved_while_held = False
         self.switched_on_during_cycle = False
@@ -636,13 +677,79 @@ class Trv:
         Returns
         -------
         list[float]
-            the values in °C whose deadline lies after ``now``
+            the values in °C whose deadline lies after ``now``, the
+            setpoint the device woke with while it still holds it, and the
+            one a held report carried until that report is read
         """
-        return [
+        values = [
             superseded.value
             for superseded in self.superseded_setpoints
             if superseded.until > now
         ]
+        if self.wake_up_setpoint is not None:
+            values.append(self.wake_up_setpoint)
+        if self.held_echo is not None:
+            values.append(self.held_echo)
+        return values
+
+    def note_wake_up_setpoint(
+        self, reported: float, maximum: float, now: float, *, switchbot: bool = False
+    ) -> None:
+        """Record the setpoint a device wakes with.
+
+        That is its maximum, and on a SwitchBot TRV under Matter also
+        ``SWITCHBOT_WAKE_UP_SETPOINT``.
+
+        Any other setpoint shows the device past the one it woke with.
+
+        Parameters
+        ----------
+        reported : float
+            the setpoint in °C the device reports
+        maximum : float
+            the maximum in °C the device publishes
+        now : float
+            the monotonic time in seconds the report arrived at
+        switchbot : bool
+            whether the device is a SwitchBot TRV under Matter
+        """
+        if (
+            switchbot
+            and abs(reported - SWITCHBOT_WAKE_UP_SETPOINT) <= WAKE_UP_SETPOINT_TOLERANCE
+        ):
+            window = SWITCHBOT_WAKE_UP_SECONDS
+        elif abs(reported - maximum) <= SETPOINT_MATCH_TOLERANCE:
+            window = WAKE_UP_SETPOINT_SECONDS
+        else:
+            self.wake_up_setpoint = None
+            return
+        waking = self.woken_at is not None and now < self.woken_at + window
+        # Past the window, the setpoint the device woke with may still be
+        # reported a little off; the record follows what the device reports.
+        if waking or self.shows_wake_up_setpoint(reported):
+            self.wake_up_setpoint = reported
+        else:
+            self.wake_up_setpoint = None
+
+    def shows_wake_up_setpoint(self, value: float | None) -> bool:
+        """Return whether ``value`` is the setpoint the device woke with.
+
+        Parameters
+        ----------
+        value : float | None
+            the setpoint in °C the device reports, or None when it reports none
+
+        Returns
+        -------
+        bool
+            True when the device holds a setpoint it woke with and ``value``
+            is that setpoint
+        """
+        return (
+            value is not None
+            and self.wake_up_setpoint is not None
+            and abs(value - self.wake_up_setpoint) <= WAKE_UP_SETPOINT_TOLERANCE
+        )
 
     def holds_superseded_setpoint(
         self, value: float, window: float, now: float
@@ -783,6 +890,8 @@ class Trv:
         as well.
         """
         self.superseded_setpoints = []
+        self.wake_up_setpoint = None
+        self.held_echo = None
 
     def remember_setpoint_held(self, value: float) -> None:
         """Record a setpoint the device holds as the one BT wants it to hold.
@@ -888,6 +997,11 @@ class Trv:
             or not device_offers_mode(self.hvac_modes, HVACMode.OFF)
             or advanced_flag(self.advanced, CONF_NO_OFF_SYSTEM_MODE)
         )
+
+        # RAMSES RF always supports explicit OFF through its zone setpoint.
+        if self.integration == "ramses_cc":
+            no_off = False
+
         return TrvCapabilities(
             supports_offset_write=offset_write,
             supports_valve_write=valve_write or quirk_valve,

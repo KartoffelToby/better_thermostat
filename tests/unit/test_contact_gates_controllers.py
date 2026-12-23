@@ -50,7 +50,7 @@ from custom_components.better_thermostat.utils.const import (
     CalibrationOutput,
     MpcV2PlantPreset,
 )
-from custom_components.better_thermostat.utils.state_manager import MpcV2ReidRuntime
+from custom_components.better_thermostat.utils.weather import DampedSource
 from tests.factories import trv_record
 
 
@@ -63,8 +63,7 @@ class _InMemoryStateManager:
         self._mpc_v2: dict[str, MpcV2State] = {}
         self._tpi: dict[str, TpiState] = {}
         self._pid: dict[str, PIDState] = {}
-        self._mpc_v2_reid: dict[str, MpcV2ReidRuntime] = {}
-        self.state = SimpleNamespace(mpc=self._mpc, mpc_v2_reid={}, pid=self._pid)
+        self.state = SimpleNamespace(mpc=self._mpc, pid=self._pid)
 
     def get_mpc(self, key: str) -> MpcState:
         """Return the MPC v1 state for key, creating it on first use."""
@@ -82,14 +81,6 @@ class _InMemoryStateManager:
         """Store the live MPC v2 state for key."""
         self._mpc_v2[key] = state
 
-    def get_mpc_v2_reid(self, key: str) -> None:
-        """Report no persisted re-identification result."""
-        return
-
-    def get_mpc_v2_reid_runtime(self, key: str) -> MpcV2ReidRuntime:
-        """Return the re-ID collection state for key, creating it on first use."""
-        return self._mpc_v2_reid.setdefault(key, MpcV2ReidRuntime())
-
     def get_tpi(self, key: str) -> TpiState:
         """Return the TPI state for key, creating it on first use."""
         return self._tpi.setdefault(key, TpiState())
@@ -101,6 +92,13 @@ class _InMemoryStateManager:
     def set_pid(self, key: str, state: PIDState) -> None:
         """Store the PID state for key."""
         self._pid[key] = state
+
+    def reset_pid_states(self, prefix: str) -> int:
+        """Drop the PID states whose key starts with prefix."""
+        keys = [key for key in self._pid if key.startswith(prefix)]
+        for key in keys:
+            del self._pid[key]
+        return len(keys)
 
 
 def _valve_trv(entity_id: str, mode: CalibrationMode) -> Trv:
@@ -146,7 +144,11 @@ def _bt(
         heating_power=0.04,
         heat_loss_rate=0.02,
         outdoor_sensor_entity_id=None,
+        flow_sensor_entity_id=None,
         weather_entity_id=None,
+        outdoor_source=DampedSource(),
+        off_temperature=20.0,
+        weather_source=DampedSource(),
         hass=None,
         unique_id="bt_contact_gate",
         device_id="bt_contact_gate_device",

@@ -1,11 +1,53 @@
-.trigger_common_fields:
-  behavior: &trigger_behavior
+.trigger_common: &trigger_common
+  target: &thermostat_target
+    entity:
+      domain: climate
+      integration: better_thermostat
+  fields:
+    behavior: &trigger_behavior
+      required: true
+      default: each
+      selector:
+        automation_behavior:
+          mode: trigger
+    for: &trigger_for
+      required: true
+      default: "00:00:00"
+      selector:
+        duration:
+
+degraded_mode_entered: *trigger_common
+device_error_detected: *trigger_common
+target_temperature_reached: *trigger_common
+
+heating_blocked:
+  target: *thermostat_target
+  fields:
+    behavior: *trigger_behavior
+    for: *trigger_for
+    reason:
+      required: false
+      selector:
+        select:
+          multiple: true
+          translation_key: heating_block_reason
+          options:
+            - devices_released
+            - valve_maintenance
+            - hvac_off
+            - window
+            - door
+            - suspected_window
+            - no_call_for_heat
+
+.anomaly_trigger_fields:
+  behavior: &anomaly_behavior
     required: true
     default: each
     selector:
       automation_behavior:
         mode: trigger
-  for: &trigger_for
+  for: &anomaly_for
     required: true
     default: "00:00:00"
     selector:
@@ -21,8 +63,8 @@ heat_loss_detected:
           options:
             - additional_loss
   fields:
-    behavior: *trigger_behavior
-    for: *trigger_for
+    behavior: *anomaly_behavior
+    for: *anomaly_for
 
 suspected_open_window_detected:
   target:
@@ -30,8 +72,8 @@ suspected_open_window_detected:
       - integration: better_thermostat
         domain: climate
   fields:
-    behavior: *trigger_behavior
-    for: *trigger_for
+    behavior: *anomaly_behavior
+    for: *anomaly_for
 
 window_opened:
   target:
@@ -40,8 +82,8 @@ window_opened:
         domain: binary_sensor
         device_class: opening
   fields:
-    behavior: *trigger_behavior
-    for: *trigger_for
+    behavior: *anomaly_behavior
+    for: *anomaly_for
 
 window_closed:
   target:
@@ -50,8 +92,8 @@ window_closed:
         domain: binary_sensor
         device_class: opening
   fields:
-    behavior: *trigger_behavior
-    for: *trigger_for
+    behavior: *anomaly_behavior
+    for: *anomaly_for
 
 additional_heat_source_detected:
   target:
@@ -63,8 +105,8 @@ additional_heat_source_detected:
           options:
             - weak
   fields:
-    behavior: *trigger_behavior
-    for: *trigger_for
+    behavior: *anomaly_behavior
+    for: *anomaly_for
     strength:
       required: true
       default: any
@@ -82,8 +124,8 @@ no_heat_delivery_detected:
       - integration: better_thermostat
         domain: climate
   fields:
-    behavior: *trigger_behavior
-    for: *trigger_for
+    behavior: *anomaly_behavior
+    for: *anomaly_for
 
 sustained_heat_loss_detected:
   target:
@@ -95,5 +137,5 @@ sustained_heat_loss_detected:
           options:
             - detected
   fields:
-    behavior: *trigger_behavior
-    for: *trigger_for
+    behavior: *anomaly_behavior
+    for: *anomaly_for

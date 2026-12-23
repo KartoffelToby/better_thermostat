@@ -45,9 +45,7 @@ class TestPIDController:
     def test_basic_pid_calculation(self):
         """Test basic PID calculation without auto-tuning."""
         # Disable hold-time to allow immediate output changes
-        params = PIDParams(
-            auto_tune=False, kp=10.0, ki=1.0, kd=5.0, min_hold_time_s=0.0
-        )
+        params = PIDParams(kp=10.0, ki=1.0, kd=5.0, min_hold_time_s=0.0)
         # First call to initialize
         percent1, _, _ = self._compute(
             params=params,
@@ -86,7 +84,7 @@ class TestPIDController:
 
     def test_anti_windup(self):
         """Test anti-windup clamping."""
-        params = PIDParams(auto_tune=False, kp=100.0, ki=10.0, i_min=-10.0, i_max=10.0)
+        params = PIDParams(kp=100.0, ki=10.0, i_min=-10.0, i_max=10.0)
         # Large error to cause windup
         percent, _, _ = self._compute(
             params=params,
@@ -110,14 +108,7 @@ class TestPIDController:
         integral neither grows nor shrinks.
         """
         params = PIDParams(
-            auto_tune=False,
-            kp=60.0,
-            ki=0.01,
-            kd=2000.0,
-            i_min=-100.0,
-            i_max=100.0,
-            steady_state_band_K=0.1,
-            min_hold_time_s=0.0,
+            kp=60.0, ki=0.01, kd=2000.0, i_min=-100.0, i_max=100.0, min_hold_time_s=0.0
         )
         state = PIDState(
             pid_integral=100.0,
@@ -138,324 +129,9 @@ class TestPIDController:
         assert debug["anti_windup_blocked"] is True
         assert new_state.pid_integral == 100.0
 
-    def test_auto_tune_overshoot(self):
-        """Test auto-tuning on overshoot."""
-        params = PIDParams(
-            auto_tune=True,
-            tune_min_interval_s=0.0,  # Allow immediate tuning
-            overshoot_threshold_K=0.5,
-            kp_step_mul=0.9,
-            kd_step_mul=1.1,
-        )
-        key = "test_overshoot"
-
-        # First call: positive error > band
-        self._compute(
-            params=params,
-            inp_target_temperature=22.0,
-            inp_room_temperature=20.0,
-            inp_trv_temperature=21.0,
-            inp_temperature_slope_K_per_min=0.0,
-            key=key,
-        )
-
-        # Second call: the room crossed the target and ended up beyond it
-        self._compute(
-            params=params,
-            inp_target_temperature=22.0,
-            inp_room_temperature=22.6,  # error = -0.6, beyond the 0.5 K threshold
-            inp_trv_temperature=21.0,
-            inp_temperature_slope_K_per_min=0.0,
-            key=key,
-        )
-
-        state = self._state(key)
-        # kp should be reduced, kd increased
-        assert state.pid_kp is not None
-        assert state.pid_kp < params.kp
-        assert state.pid_kd is not None
-        assert state.pid_kd > params.kd
-
-    def test_auto_tune_starts_from_a_gain_set_to_zero(self):
-        """A gain of 0 is tuned from 0, not from the default it is not.
-
-        Kd 0 is a PI controller; an overshoot scales Kd, so it stays 0.
-        Ki 0 is raised to the lowest value auto-tuning keeps.
-        """
-        params = PIDParams(
-            auto_tune=True, tune_min_interval_s=0.0, overshoot_threshold_K=0.5
-        )
-        key = "test_zero_gains"
-        self._states[key] = PIDState(pid_kp=50.0, pid_ki=0.0, pid_kd=0.0)
-
-        for room_temperature in (20.0, 22.6):
-            self._compute(
-                params=params,
-                inp_target_temperature=22.0,
-                inp_room_temperature=room_temperature,
-                inp_trv_temperature=21.0,
-                inp_temperature_slope_K_per_min=0.0,
-                key=key,
-            )
-
-        state = self._state(key)
-        assert state.pid_kd == 0.0
-        assert state.pid_ki == pytest.approx(params.ki_min)
-
-    def test_auto_tune_sluggish(self):
-        """Test auto-tuning for sluggish response."""
-        params = PIDParams(
-            auto_tune=True,
-            tune_min_interval_s=0.0,
-            steady_state_band_K=0.05,
-            sluggish_slope_threshold_K_min=0.01,
-            ki_step_mul_up=1.2,
-        )
-        key = "test_sluggish"
-
-        # Large error < 1.0, small slope -> sluggish
-        self._compute(
-            params=params,
-            inp_target_temperature=20.8,  # error = 0.8 < 1.0
-            inp_room_temperature=20.0,  # error = 0.8 > band
-            inp_trv_temperature=21.0,
-            inp_temperature_slope_K_per_min=0.005,  # < threshold
-            key=key,
-        )
-
-        state = self._state(key)
-        # ki should be increased
-        assert state.pid_ki is not None
-        assert state.pid_ki > params.ki
-
-    def test_auto_tune_steady_state(self):
-        """Test auto-tuning in steady state."""
-        params = PIDParams(
-            auto_tune=True,
-            tune_min_interval_s=0.0,
-            steady_state_band_K=0.2,
-            ki_step_mul_down=0.8,
-        )
-        key = "test_steady"
-
-        # Small error, low percent -> steady state
-        self._compute(
-            params=params,
-            inp_target_temperature=20.1,
-            inp_room_temperature=20.0,  # error = 0.1 < band
-            inp_trv_temperature=21.0,
-            inp_temperature_slope_K_per_min=0.0,
-            key=key,
-        )
-
-        state = self._state(key)
-        # ki should be decreased
-        assert state.pid_ki is not None
-        assert state.pid_ki < params.ki
-
-    def test_auto_tune_no_tune_due_to_interval(self):
-        """Test that auto-tuning is skipped if interval is too short after a previous tune."""
-        params = PIDParams(
-            auto_tune=True,
-            tune_min_interval_s=10.0,  # Long interval
-            overshoot_threshold_K=0.5,
-            steady_state_band_K=0.1,
-            sluggish_slope_threshold_K_min=0.005,
-        )
-        key = "test_interval"
-
-        # First call: sluggish -> tune
-        self._compute(
-            params=params,
-            inp_target_temperature=20.8,  # error = 0.8 < 1.0
-            inp_room_temperature=20.0,
-            inp_trv_temperature=21.0,
-            inp_temperature_slope_K_per_min=0.0,  # < threshold
-            key=key,
-        )
-
-        state_after_first = self._state(key)
-        assert state_after_first is not None
-        kp_after_first = state_after_first.pid_kp
-        ki_after_first = state_after_first.pid_ki
-        kd_after_first = state_after_first.pid_kd
-        assert ki_after_first is not None
-        assert ki_after_first > params.ki  # Should have increased due to sluggish
-
-        # Immediate second call with sluggish again - should not tune due to interval
-        self._compute(
-            params=params,
-            inp_target_temperature=22.0,
-            inp_room_temperature=20.0,  # same error
-            inp_trv_temperature=21.0,
-            inp_temperature_slope_K_per_min=0.0,
-            key=key,
-        )
-
-        state_after_second = self._state(key)
-        assert state_after_second is not None
-        # Gains should remain the same as after first tune
-        assert state_after_second.pid_kp == kp_after_first
-        assert state_after_second.pid_ki == ki_after_first
-        assert state_after_second.pid_kd == kd_after_first
-
-    def test_auto_tune_gain_clamping(self):
-        """Test that gains are clamped to min/max values."""
-        params = PIDParams(
-            auto_tune=True,
-            tune_min_interval_s=0.0,
-            overshoot_threshold_K=0.1,  # Low threshold to trigger easily
-            kp_min=5.0,
-            kp_max=20.0,
-            kd_min=50.0,
-            kd_max=200.0,
-            kp_step_mul=0.5,  # Aggressive reduction
-            kd_step_mul=2.0,  # Aggressive increase
-        )
-        key = "test_clamp"
-
-        # Initial gains within range
-        initial_kp = 15.0
-        initial_kd = 100.0
-        params.kp = initial_kp
-        params.kd = initial_kd
-
-        # Trigger overshoot multiple times to push gains to limits
-        for _ in range(5):
-            # Positive error
-            self._compute(
-                params=params,
-                inp_target_temperature=22.0,
-                inp_room_temperature=20.0,
-                inp_trv_temperature=21.0,
-                inp_temperature_slope_K_per_min=0.0,
-                key=key,
-            )
-            # Overshoot
-            self._compute(
-                params=params,
-                inp_target_temperature=22.0,
-                inp_room_temperature=22.2,  # error = -0.2 > threshold
-                inp_trv_temperature=21.0,
-                inp_temperature_slope_K_per_min=0.0,
-                key=key,
-            )
-
-        state = self._state(key)
-        # kp should be clamped to min, kd to max
-        assert state is not None
-        assert state.pid_kp is not None
-        assert state.pid_kp >= params.kp_min
-        assert state.pid_kd is not None
-        assert state.pid_kd <= params.kd_max
-
-    def test_auto_tune_combined_conditions(self):
-        """Test auto-tuning with overlapping conditions (overshoot and sluggish)."""
-        params = PIDParams(
-            auto_tune=True,
-            tune_min_interval_s=0.0,
-            overshoot_threshold_K=0.5,
-            steady_state_band_K=0.05,
-            sluggish_slope_threshold_K_min=0.01,
-            kp_step_mul=0.9,
-            ki_step_mul_up=1.2,
-            ki_step_mul_down=1.0,  # No change in steady_state
-            kp=100.0,
-        )
-        key = "test_combined"
-
-        # First: sluggish (error <1.0, small slope)
-        self._compute(
-            params=params,
-            inp_target_temperature=20.8,  # error = 0.8
-            inp_room_temperature=20.0,
-            inp_trv_temperature=21.0,
-            inp_temperature_slope_K_per_min=0.005,  # sluggish
-            key=key,
-        )
-
-        state_after_sluggish = self._state(key)
-        assert state_after_sluggish is not None
-        ki_after_sluggish = state_after_sluggish.pid_ki
-        assert ki_after_sluggish is not None
-        assert ki_after_sluggish > params.ki  # Increased
-
-        # Second: overshoot (crossing the target to beyond the threshold)
-        self._compute(
-            params=params,
-            inp_target_temperature=20.8,  # error = 0.8 > band
-            inp_room_temperature=20.0,
-            inp_trv_temperature=21.0,
-            inp_temperature_slope_K_per_min=0.02,  # > threshold, no sluggish
-            key=key,
-        )
-        self._compute(
-            params=params,
-            inp_target_temperature=20.8,
-            inp_room_temperature=21.4,  # error = -0.6, beyond the 0.5 K threshold
-            inp_trv_temperature=21.0,
-            inp_temperature_slope_K_per_min=0.0,
-            key=key,
-        )
-
-        state_after_combined = self._state(key)
-        assert state_after_combined is not None
-        assert state_after_combined.pid_ki is not None
-        assert state_after_combined.pid_kp is not None
-        assert (
-            state_after_combined.pid_ki == ki_after_sluggish
-        )  # No further change to ki
-        assert state_after_combined.pid_kp < params.kp  # Decreased due to overshoot
-
-    def test_auto_tune_damps_a_sustained_oscillation(self):
-        """Every swing across the target beyond the threshold damps the gains.
-
-        Kp never rises and Kd never falls while the room keeps swinging, and
-        both stay inside their tuning limits.
-        """
-        params = PIDParams(
-            auto_tune=True,
-            tune_min_interval_s=0.0,
-            overshoot_threshold_K=0.3,
-            steady_state_band_K=0.1,
-            kp_step_mul=0.95,
-            ki_step_mul_up=1.05,
-            ki_step_mul_down=0.95,
-        )
-        key = "test_oscillation"
-
-        kp_values = []
-        kd_values = []
-        for i in range(10):
-            error = 2.0 if i % 2 == 0 else -0.5
-            self._compute(
-                params=params,
-                inp_target_temperature=22.0,
-                inp_room_temperature=22.0 - error,
-                inp_trv_temperature=21.0,
-                # A swinging room moves fast: the sluggish rule stays out.
-                inp_temperature_slope_K_per_min=0.05,
-                key=key,
-            )
-            state = self._state(key)
-            assert state is not None
-            assert state.pid_kp is not None
-            assert state.pid_kd is not None
-            kp_values.append(state.pid_kp)
-            kd_values.append(state.pid_kd)
-
-        assert all(b <= a for a, b in zip(kp_values, kp_values[1:]))
-        assert all(b >= a for a, b in zip(kd_values, kd_values[1:]))
-        # Nine crossings after the first cycle set the side.
-        assert kp_values[-1] == pytest.approx(params.kp * 0.95**9)
-        assert params.kp_min <= kp_values[-1]
-        assert kd_values[-1] <= params.kd_max
-
     def test_derivative_on_measurement(self):
         """Test derivative on measurement with smoothing."""
-        params = PIDParams(
-            auto_tune=False, d_on_measurement=True, d_smoothing_alpha=0.5
-        )
+        params = PIDParams(d_on_measurement=True, d_smoothing_alpha=0.5)
         # First call to initialize
         self._compute(
             params=params,
@@ -488,9 +164,7 @@ class TestPIDController:
         reconstructing the error from the *current* target instead would cancel
         the setpoint term and collapse the mode to derivative-on-measurement.
         """
-        params = PIDParams(
-            auto_tune=False, kd=5.0, min_hold_time_s=0.0, d_on_measurement=False
-        )
+        params = PIDParams(kd=5.0, min_hold_time_s=0.0, d_on_measurement=False)
         # First call initializes pid_last_error (= 2.0); no derivative yet.
         self._compute(
             params=params,
@@ -519,7 +193,7 @@ class TestPIDController:
         Otherwise a later switch back to derivative-on-error would pair a stale
         error with a fresh pid_last_time and compute a spurious derivative.
         """
-        params = PIDParams(auto_tune=False, d_on_measurement=True)
+        params = PIDParams(d_on_measurement=True)
         _, _, state = self._compute(
             params=params,
             inp_target_temperature=22.0,
@@ -535,7 +209,6 @@ class TestPIDController:
         """Test that hold-time blocks small output changes within the hold period."""
         # Use short hold time for testing, but long enough to block
         params = PIDParams(
-            auto_tune=False,
             kp=10.0,
             ki=0.0,
             kd=0.0,
@@ -570,7 +243,6 @@ class TestPIDController:
     def test_hold_time_allows_big_changes(self):
         """Test that big changes bypass the hold-time restriction."""
         params = PIDParams(
-            auto_tune=False,
             kp=10.0,
             ki=0.0,
             kd=0.0,
@@ -605,7 +277,6 @@ class TestPIDController:
     def test_hold_time_allows_target_temperature_change(self):
         """Test that target temperature changes bypass the hold-time restriction."""
         params = PIDParams(
-            auto_tune=False,
             kp=10.0,
             ki=0.0,
             kd=0.0,
@@ -640,7 +311,6 @@ class TestPIDController:
     def test_hold_time_zero_disables_blocking(self):
         """Test that min_hold_time_s=0 disables hold-time blocking."""
         params = PIDParams(
-            auto_tune=False,
             kp=10.0,
             ki=0.0,
             kd=0.0,
@@ -687,9 +357,7 @@ class TestPidTimeHandling:
 
     def test_injected_now_yields_deterministic_dt_without_wall_clock(self):
         """Passing ``now`` drives dt directly; the wall clock is never read."""
-        params = PIDParams(
-            auto_tune=False, kp=10.0, ki=1.0, kd=0.0, min_hold_time_s=0.0
-        )
+        params = PIDParams(kp=10.0, ki=1.0, kd=0.0, min_hold_time_s=0.0)
         state = PIDState()
         with patch(
             "custom_components.better_thermostat.utils.calibration.pid.monotonic",
@@ -706,9 +374,7 @@ class TestPidTimeHandling:
 
     def test_stale_last_time_bounds_the_integral_step(self):
         """An hours-old ``pid_last_time`` integrates at most MAX_DT_S seconds."""
-        params = PIDParams(
-            auto_tune=False, kp=0.0, ki=0.001, kd=0.0, min_hold_time_s=0.0
-        )
+        params = PIDParams(kp=0.0, ki=0.001, kd=0.0, min_hold_time_s=0.0)
         state = PIDState()
         state.pid_last_time = 100.0
         stale_now = 100.0 + 6 * 3600.0
@@ -728,12 +394,7 @@ class TestPidDerivativeSmoothing:
     def test_smoothing_factor_weights_the_new_measurement(self):
         """A valid smoothing factor sets the weight of the new reading."""
         params = PIDParams(
-            auto_tune=False,
-            kp=0.0,
-            ki=0.0,
-            kd=100.0,
-            d_smoothing_alpha=0.25,
-            min_hold_time_s=0.0,
+            kp=0.0, ki=0.0, kd=100.0, d_smoothing_alpha=0.25, min_hold_time_s=0.0
         )
         state = PIDState(pid_last_meas=20.0, pid_last_time=1000.0)
 
@@ -761,7 +422,7 @@ class TestPidDerivativeSmoothing:
         three more cycles follow seconds apart with the reading unchanged,
         as a TRV report right after a sensor report produces them.
         """
-        params = PIDParams(auto_tune=False, kd=kd, min_hold_time_s=0.0)
+        params = PIDParams(kd=kd, min_hold_time_s=0.0)
         state = PIDState()
         now = 1000.0
         for _ in range(40):
@@ -794,7 +455,7 @@ class TestPidDerivativeSmoothing:
         Cycles closer together than a second advance the smoothing by the
         fraction of a second that passed, not by a whole second each.
         """
-        params = PIDParams(auto_tune=False, min_hold_time_s=0.0)
+        params = PIDParams(min_hold_time_s=0.0)
         one_cycle = PIDState(pid_last_meas=20.0, pid_last_time=1000.0)
         many_cycles = PIDState(pid_last_meas=20.0, pid_last_time=1000.0)
 

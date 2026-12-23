@@ -47,15 +47,12 @@ from .entity import (
     CYCLE_DONE_SIGNAL,
     FollowsThermostat,
     TrvNamedEntity,
+    async_track_thermostat_state,
     current_trv_name,
     remove_unclaimed_registry_entries,
 )
 from .number import BetterThermostatPIDNumber, BetterThermostatPresetNumber
-from .switch import (
-    BetterThermostatChildLockSwitch,
-    BetterThermostatPIDAutoTuneSwitch,
-    BetterThermostatReleaseTrvSwitch,
-)
+from .switch import BetterThermostatChildLockSwitch, BetterThermostatReleaseTrvSwitch
 from .tracked_entities import (
     PidNumberRef,
     PresetNumberRef,
@@ -104,12 +101,12 @@ INSULATION_GOOD_FROM_MINUTES: Final = 960.0
 class RoomTimeConstant(NamedTuple):
     """The room time constant that grades the insulation, and its origin.
 
-    ``source`` is ``fit`` for an accepted fit of the room and ``cooling``
-    for what the room's idle cooling taught the heat loss tracker.
+    ``source`` is ``cooling``: the time constant the room's idle cooling
+    taught the heat loss tracker.
     """
 
     minutes: float
-    source: Literal["fit", "cooling"]
+    source: Literal["cooling"]
 
 
 # The algorithms that bring diagnostic sensors of their own; only these are
@@ -267,6 +264,8 @@ async def _setup_algorithm_sensors(
             [
                 BetterThermostatPidOutputSensor(bt_climate),
                 BetterThermostatPidErrorSensor(bt_climate),
+                BetterThermostatPidITermSensor(bt_climate),
+                BetterThermostatPidDTermSensor(bt_climate),
             ],
         )
         algorithm_sensors.extend(pid_sensors)
@@ -514,8 +513,8 @@ async def _cleanup_unused_number_entities(
     # Cleanup unused PID number entities
     await _cleanup_pid_number_entities(hass, entity_registry, tracked, bt_climate)
 
-    # Cleanup unused switch entities (PID Auto-Tune switches)
-    await _cleanup_pid_switch_entities(hass, entity_registry, tracked, bt_climate)
+    # Cleanup the switch entities of removed TRVs
+    await _cleanup_trv_switch_entities(hass, entity_registry, tracked, bt_climate)
 
 
 async def _cleanup_preset_number_entities(
@@ -628,25 +627,21 @@ async def _cleanup_pid_number_entities(
         )
 
 
-async def _cleanup_pid_switch_entities(
+async def _cleanup_trv_switch_entities(
     hass: HomeAssistant,
     entity_registry: EntityRegistry,
     tracked: TrackedEntities,
     bt_climate: BetterThermostat,
 ) -> None:
-    """Remove the per-TRV switch entities of TRVs that changed or were removed."""
+    """Remove the per-TRV switch entities of TRVs that were removed."""
     tracked_switches = tracked.switches
-    current_pid_trvs = _get_pid_trvs(bt_climate)
 
     # Find switch entities to remove using stored metadata
     entities_to_remove = []
     for switch_unique_id, ref in tracked_switches.items():
         should_remove = False
 
-        if ref.kind is SwitchKind.PID_AUTO_TUNE:
-            if ref.trv not in current_pid_trvs:
-                should_remove = True
-        elif ref.kind in (SwitchKind.CHILD_LOCK, SwitchKind.RELEASE_TRV):
+        if ref.kind in (SwitchKind.CHILD_LOCK, SwitchKind.RELEASE_TRV):
             # Remove the switches of TRVs that no longer exist
             if not bt_climate.real_trvs or ref.trv not in bt_climate.real_trvs:
                 should_remove = True
@@ -680,13 +675,6 @@ async def _cleanup_pid_switch_entities(
                 )
 
     # Merge new entries without wiping failed removals
-    # Add PID Auto-Tune switches for current PID TRVs
-    for trv_entity_id in current_pid_trvs:
-        uid = BetterThermostatPIDAutoTuneSwitch.build_unique_id(
-            bt_climate.unique_id, trv_entity_id
-        )
-        tracked_switches[uid] = SwitchRef(trv_entity_id, SwitchKind.PID_AUTO_TUNE)
-
     # Add the Child Lock and Release switches (always present for all TRVs)
     if bt_climate.real_trvs:
         for trv_entity_id in bt_climate.real_trvs:
@@ -741,6 +729,10 @@ class _BtSensorBase(SensorEntity):
     Every sensor reports what the thermostat computes; the room is read and
     controlled through the climate entity, so a sensor is a diagnostic
     unless it is a finding a user acts on.
+
+    A subclass with more to restore or to follow does so in
+    ``_async_prepare`` and keys nothing on its own entity_id, which can
+    change while the sensor runs.
     """
 
     _attr_has_entity_name = True
@@ -762,11 +754,13 @@ class _BtSensorBase(SensorEntity):
 
     @override
     async def async_added_to_hass(self) -> None:
-        """Register callbacks."""
+        """Prepare the sensor, follow the thermostat and read the first value."""
+        await super().async_added_to_hass()
+        await self._async_prepare()
         if self._bt_climate.entity_id:
             self.async_on_remove(
-                async_track_state_change_event(
-                    self.hass, [self._bt_climate.entity_id], self._on_climate_update
+                async_track_thermostat_state(
+                    self.hass, self._bt_climate, self._on_climate_update
                 )
             )
         else:
@@ -776,6 +770,15 @@ class _BtSensorBase(SensorEntity):
             )
         # Also update initially
         self._update_state()
+
+    async def _async_prepare(self) -> None:
+        """Restore and follow what the sensor needs besides the thermostat."""
+
+    @callback
+    @override
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Run on under the new entity_id; the value follows the thermostat's id."""
+        super().async_entity_id_changed(old_entity_id)
 
     @callback
     def _on_climate_update(self, event: Event[EventStateChangedData]) -> None:
@@ -788,6 +791,32 @@ class _BtSensorBase(SensorEntity):
         raise NotImplementedError
 
 
+class _FollowsCycleEnd(_BtSensorBase):
+    """A sensor whose value a control cycle can change on its own.
+
+    A cycle need not change the thermostat's state, so the sensor follows
+    the end of every control cycle as well.
+    """
+
+    @override
+    async def _async_prepare(self) -> None:
+        """Follow the end of the thermostat's control cycles."""
+        await super()._async_prepare()
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass,
+                CYCLE_DONE_SIGNAL.format(self._bt_climate.unique_id),
+                self._on_cycle_done,
+            )
+        )
+
+    @callback
+    def _on_cycle_done(self) -> None:
+        """Publish the value the cycle left behind."""
+        self._update_state()
+        self.async_write_ha_state()
+
+
 type MpcSensorKey = Literal["mpc_virtual_temp", "mpc_gain", "mpc_loss", "mpc_ka"]
 type MpcV2SensorKey = Literal[
     "T_room_hat",
@@ -796,7 +825,7 @@ type MpcV2SensorKey = Literal[
     "tau_room_min",
     "predicted_disturbance_kelvin_per_min",
 ]
-type PidSensorKey = Literal["u", "e_K"]
+type PidSensorKey = Literal["u", "e_K", "i", "d"]
 
 
 class _BtMpcSensorBase(_BtSensorBase):
@@ -1053,7 +1082,7 @@ class _BtMpcV2SensorBase(_BtMpcSensorBase):
         return None
 
 
-class _BtPidSensorBase(_BtMpcSensorBase):
+class _BtPidSensorBase(_FollowsCycleEnd, _BtMpcSensorBase):
     """Base class for PID diagnostic sensors."""
 
     _pid_debug_key: PidSensorKey
@@ -1162,6 +1191,12 @@ class BetterThermostatSustainedHeatLossDetectionSensor(
         """
         self._follow_thermostat()
 
+    @callback
+    @override
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Run on under the new entity_id; the value follows the thermostat's id."""
+        super().async_entity_id_changed(old_entity_id)
+
     @property
     @override
     def available(self) -> bool:
@@ -1220,6 +1255,12 @@ class BetterThermostatHeatSupplySensor(_BtSensorBase, FollowsThermostat):
         """Follow the thermostat and the announcements of the night setback."""
         self._follow_thermostat()
 
+    @callback
+    @override
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Run on under the new entity_id; the value follows the thermostat's id."""
+        super().async_entity_id_changed(old_entity_id)
+
     @property
     @override
     def available(self) -> bool:
@@ -1274,6 +1315,12 @@ class _BtObserverEnumSensor(_BtSensorBase, FollowsThermostat):
         """Follow the thermostat, whose announcements carry each observer reading."""
         self._follow_thermostat()
 
+    @callback
+    @override
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Run on under the new entity_id; the value follows the thermostat's id."""
+        super().async_entity_id_changed(old_entity_id)
+
     @property
     @override
     def available(self) -> bool:
@@ -1298,11 +1345,9 @@ class BetterThermostatInsulationSensor(_BtObserverEnumSensor):
     """Sensor that says how well the room holds its heat.
 
     The grade comes from the room time constant: the longer the room takes
-    to follow the outdoor temperature, the better it holds its heat. An
-    accepted fit of the room names it best. A room without one, such as a
-    new room, a room with several TRVs, and a room whose plant preset fixes
-    the time constant, is graded by the time constant its idle cooling
-    taught the heat loss tracker; that needs an outdoor temperature. While
+    to follow the outdoor temperature, the better it holds its heat. The
+    idle cooling of the room teaches it to the heat loss tracker, which needs
+    an outdoor temperature. While
     the room loses more heat than it usually does, as through a draught or
     an open door, the grade does not describe it and the sensor names the
     additional loss instead.
@@ -1312,22 +1357,8 @@ class BetterThermostatInsulationSensor(_BtObserverEnumSensor):
     _unique_id_suffix = "insulation"
     _attr_options = ["additional_loss", "not_learned", "poor", "average", "good"]
 
-    def _fitted_room_time_constant_minutes(self) -> float | None:
-        """Return the room time constant of the accepted fit, if there is one."""
-        for trv in self._bt_climate.real_trvs.values():
-            balance = trv.calibration_balance
-            if (
-                balance is not None
-                and balance["controller"] == CalibrationMode.MPC_V2_CALIBRATION
-            ):
-                return balance["debug"]["reid_tau_room"]
-        return None
-
     def _room_time_constant(self) -> RoomTimeConstant | None:
         """Return the time constant that grades the room, or ``None``."""
-        fitted = self._fitted_room_time_constant_minutes()
-        if fitted is not None:
-            return RoomTimeConstant(fitted, "fit")
         learned = self._bt_climate.cooling_time_constant_minutes
         if learned is not None:
             return RoomTimeConstant(learned, "cooling")
@@ -1400,6 +1431,26 @@ class BetterThermostatPidErrorSensor(_BtPidSensorBase):
     _unique_id_suffix = "pid_error"
 
 
+class BetterThermostatPidITermSensor(_BtPidSensorBase):
+    """Representation of the integral term's share of the PID output."""
+
+    _attr_translation_key = "pid_i_term"
+    _attr_device_class = None
+    _attr_native_unit_of_measurement = "%"
+    _pid_debug_key = "i"
+    _unique_id_suffix = "pid_i_term"
+
+
+class BetterThermostatPidDTermSensor(_BtPidSensorBase):
+    """Representation of the derivative term's share of the PID output."""
+
+    _attr_translation_key = "pid_d_term"
+    _attr_device_class = None
+    _attr_native_unit_of_measurement = "%"
+    _pid_debug_key = "d"
+    _unique_id_suffix = "pid_d_term"
+
+
 _CHANGE_CAUSES: tuple[str, ...] = tuple(cause.value for cause in ChangeCause)
 
 
@@ -1426,8 +1477,8 @@ class BetterThermostatTargetChangeSensor(_BtSensorBase, RestoreSensor):
         self._attr_extra_state_attributes = {}
 
     @override
-    async def async_added_to_hass(self) -> None:
-        """Take back the change published before a restart, then follow."""
+    async def _async_prepare(self) -> None:
+        """Take back the change published before a restart."""
         last = await self.async_get_last_state()
         if (
             last is not None
@@ -1445,7 +1496,6 @@ class BetterThermostatTargetChangeSensor(_BtSensorBase, RestoreSensor):
                 self._on_target_changed,
             )
         )
-        await super().async_added_to_hass()
 
     @callback
     def _on_target_changed(self) -> None:
@@ -1517,8 +1567,8 @@ class BetterThermostatModeChangeSensor(_BtSensorBase, RestoreSensor):
         self._attr_extra_state_attributes = {}
 
     @override
-    async def async_added_to_hass(self) -> None:
-        """Take back the change published before a restart, then follow."""
+    async def _async_prepare(self) -> None:
+        """Take back the change published before a restart."""
         last = await self.async_get_last_state()
         if (
             last is not None
@@ -1531,7 +1581,6 @@ class BetterThermostatModeChangeSensor(_BtSensorBase, RestoreSensor):
                 for key in MODE_CHANGE_ATTRIBUTES
                 if key in last.attributes
             }
-        await super().async_added_to_hass()
 
     @callback
     @override
@@ -1556,38 +1605,15 @@ _TRV_STATUSES: tuple[str, ...] = tuple(status.value for status in TrvStatus)
 _TRV_ACTIONS: tuple[str, ...] = tuple(action.value for action in HVACAction)
 
 
-class _FollowsControlCycles(_BtSensorBase):
-    """Sensor that also publishes at the end of every control cycle.
-
-    A cycle can change how the thermostat's writes to its TRVs stand
-    without changing the thermostat's own state.
-    """
-
-    @override
-    async def async_added_to_hass(self) -> None:
-        """Follow the thermostat and the end of its control cycles."""
-        self.async_on_remove(
-            async_dispatcher_connect(
-                self.hass,
-                CYCLE_DONE_SIGNAL.format(self._bt_climate.unique_id),
-                self._on_cycle_done,
-            )
-        )
-        await super().async_added_to_hass()
-
-    @callback
-    def _on_cycle_done(self) -> None:
-        """Publish the state the cycle left the TRVs in."""
-        self._update_state()
-        self.async_write_ha_state()
-
-
-class BetterThermostatTrvStatusSensor(_FollowsControlCycles):
+class BetterThermostatTrvStatusSensor(_FollowsCycleEnd):
     """Whether the room's TRVs take what Better Thermostat writes.
 
     The state is the most severe state among the TRVs; the ``trvs``
     attribute holds each TRV's state and what it rests on. The sensor
     follows the thermostat's state and the end of every control cycle.
+
+    A cycle can change how the thermostat's writes to its TRVs stand
+    without changing the thermostat's own state.
     """
 
     _attr_translation_key = "trv_status"
@@ -1711,13 +1737,13 @@ class _BtTrvSensorBase(_BtSensorBase, TrvNamedEntity):
         )
 
     @override
-    async def async_added_to_hass(self) -> None:
-        """Follow the thermostat and the TRV's name."""
-        await super().async_added_to_hass()
+    async def _async_prepare(self) -> None:
+        """Follow the TRV's name."""
+        await super()._async_prepare()
         self._follow_trv_name()
 
 
-class BetterThermostatTrvOperatingStatusSensor(_FollowsControlCycles, _BtTrvSensorBase):
+class BetterThermostatTrvOperatingStatusSensor(_FollowsCycleEnd, _BtTrvSensorBase):
     """Current HVAC action reported by one TRV (heating, idle, off, and similar)."""
 
     _base_translation_key = "trv_operating_status"
@@ -1733,9 +1759,9 @@ class BetterThermostatTrvOperatingStatusSensor(_FollowsControlCycles, _BtTrvSens
         return is_trv_available(self._bt_climate, self._trv_entity_id)
 
     @override
-    async def async_added_to_hass(self) -> None:
-        """Follow the thermostat, control cycles, and the TRV's own state."""
-        await super().async_added_to_hass()
+    async def _async_prepare(self) -> None:
+        """Follow control cycles, the TRV's name, and the TRV's own state."""
+        await super()._async_prepare()
         self.async_on_remove(
             async_track_state_change_event(
                 self.hass, [self._trv_entity_id], self._on_trv_update

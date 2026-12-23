@@ -9,6 +9,7 @@ form here must come out with the facts the advanced step acts on.
 
 from dataclasses import replace
 
+from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.helpers import entity_registry as er
 import pytest
 
@@ -188,3 +189,12 @@ async def test_a_trv_of_a_homematic_integration_is_homematic(
 
 async def test_a_trv_without_a_state_offers_no_off_mode(hass):
     assert _offers_off_mode(hass, "climate.not_there") is False
+
+
+async def test_an_unavailable_ramses_zone_offers_the_off_mode(hass):
+    entry = er.async_get(hass).async_get_or_create(
+        "climate", "ramses_cc", "01:048459_00"
+    )
+    hass.states.async_set(entry.entity_id, STATE_UNAVAILABLE)
+
+    assert _offers_off_mode(hass, entry.entity_id) is True

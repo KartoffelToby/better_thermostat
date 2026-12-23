@@ -17,7 +17,7 @@ from custom_components.better_thermostat.utils.anomaly_evidence import (
     AnomalyEvidenceTracker,
 )
 
-from ..adapters.mpc_v2_adapter import MpcV2Adapter
+from ..adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
 from ..runner import run_scenario
 from ..scenarios import ScenarioConfig
 
@@ -62,7 +62,7 @@ def committed_cycles(scenario: ScenarioConfig) -> list[CommittedCycle]:
         )
 
     with patch.object(AnomalyEvidenceTracker, "commit_cycle", _spy):
-        run_scenario(MpcV2Adapter(), scenario)
+        run_scenario(MpcV2ProductionAdapter(), scenario)
     return cycles
 
 

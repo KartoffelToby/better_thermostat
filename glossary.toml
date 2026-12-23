@@ -190,6 +190,12 @@ definition = "Entity id of the outdoor temperature sensor."
 rejected = ["outdoor_sensor"]
 
 [[term]]
+name = "flow_sensor_entity_id"
+zone = "A"
+definition = "Entity id of the sensor on the heating water flowing to the radiators."
+rejected = ["supply_sensor_entity_id"]
+
+[[term]]
 name = "availability_guard_entity_id"
 zone = "A"
 definition = "Entity id of the entity that says whether the TRVs are expected to have power: on while they are, off while the heating system that feeds them is switched off."
@@ -313,6 +319,13 @@ zone = "C"
 definition = "The tier of the decision cascade that keeps the room from being heated, as the kernel's latest decision names it; None while the room is heated."
 rejected = []
 note = "A `HeatingBlock` value on `DesiredState`, published as `ATTR_STATE_HEATING_BLOCKED_BY`. The window, door and no-call-for-heat blocks share their word with the `Suppression` on the TRV intents."
+
+[[term]]
+name = "trv_entity_ids"
+zone = "C"
+definition = "The entity ids of the TRVs a Better Thermostat controls, sorted, the released ones included."
+rejected = []
+note = "Published as `ATTR_STATE_TRV_ENTITY_IDS`; the keys of `real_trvs`."
 
 [[term]]
 name = "released_trvs"

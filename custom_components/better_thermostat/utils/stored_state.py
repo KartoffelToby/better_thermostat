@@ -2,10 +2,10 @@
 
 Each section of the store is described by a TypedDict whose keys are the
 names the store file carries. Several of them predate the field names of
-the in-memory dataclasses (``last_target_C``, ``rmse_prior_K``,
-``external_temp_ema``, ``temp_slope``) and must stay as they are, because
-every release that reads the file, including the 1.9 line after a
-downgrade, looks them up by these strings. The functional syntax keeps
+the in-memory dataclasses (``last_target_C``, ``external_temp_ema``,
+``temp_slope``) and must stay as they are, because every release that
+reads the file, including the 1.9 line after a downgrade, looks them up by
+these strings. The functional syntax keeps
 them as strings rather than identifiers, so the naming checks never see a
 legacy store name as a new attribute.
 
@@ -71,19 +71,6 @@ StoredMpcV2State = TypedDict(  # noqa: UP013
         # The controller snapshot is stored as it is held: a snapshot of a
         # version this release cannot read is written back unchanged.
         "snapshot": dict[str, object],
-    },
-)
-
-StoredMpcV2Reid = TypedDict(  # noqa: UP013
-    "StoredMpcV2Reid",
-    {
-        "tau_room_min": float,
-        "gain_heater": float,
-        "fitted_ts": float,
-        "n_segments": int,
-        "rmse_prior_K": float,
-        "rmse_fit_K": float,
-        "flow_temperature": float,
     },
 )
 
@@ -160,13 +147,17 @@ StoredHeatingShortfall = TypedDict(  # noqa: UP013
     "StoredHeatingShortfall", {"kelvin_per_min": float, "heating_seconds": float}
 )
 
+StoredFlowReference = TypedDict(  # noqa: UP013
+    "StoredFlowReference",
+    {"mean": float | None, "observed_seconds": float | None, "source": str | None},
+)
+
 StoredRuntimeState = TypedDict(  # noqa: UP013
     "StoredRuntimeState",
     {
         "version": int,
         "mpc": dict[str, StoredMpcState],
         "mpc_v2": dict[str, StoredMpcV2State],
-        "mpc_v2_reid": dict[str, StoredMpcV2Reid],
         "disturbance_profile": dict[str, StoredDisturbanceProfile],
         "pid": dict[str, StoredPidState],
         "tpi": dict[str, StoredTpiState],
@@ -174,5 +165,6 @@ StoredRuntimeState = TypedDict(  # noqa: UP013
         "filters": StoredFilterState,
         "night_setback": StoredNightSetback,
         "heating_shortfall": StoredHeatingShortfall,
+        "flow_reference": StoredFlowReference,
     },
 )

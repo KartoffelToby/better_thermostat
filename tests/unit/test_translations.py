@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Mapping
+import importlib
 import json
 from pathlib import Path
 import re
@@ -16,7 +17,10 @@ import yaml
 
 from custom_components.better_thermostat.climate import BetterThermostat
 from custom_components.better_thermostat.core.desired import HeatingBlock
-from custom_components.better_thermostat.utils.calibration.pid import PIDParams
+from custom_components.better_thermostat.utils.automation_state import (
+    SELECTABLE_HEATING_BLOCKS,
+)
+from custom_components.better_thermostat.utils.calibration.pid import PID_GAIN_LIMITS
 from custom_components.better_thermostat.utils.const import (
     ATTR_STATE_ACTIVE_OVERRIDES,
     ATTR_STATE_HEATING_BLOCKED_BY,
@@ -59,6 +63,8 @@ ENTITY_TRANSLATION_KEYS = {
         "additional_heat_source",
         "pid_output",
         "pid_error",
+        "pid_i_term",
+        "pid_d_term",
         "target_change",
         "mode_change",
         "trv_status",
@@ -96,8 +102,6 @@ ENTITY_TRANSLATION_KEYS = {
         "release_devices",
         "release_trv",
         "release_trv_no_trv",
-        "pid_auto_tune",
-        "pid_auto_tune_no_trv",
         "child_lock",
         "child_lock_no_trv",
         "pause_learning",
@@ -198,18 +202,10 @@ def test_no_unknown_keys(lang: str):
 
 @pytest.mark.parametrize("lang", LANGUAGES)
 def test_all_keys_translated(lang: str):
-    """Catalogs cover runtime keys except those awaiting translation."""
+    """Every catalog must cover every key of the English one."""
     english = _load(TRANSLATIONS / "en.json")
     translated = _load(TRANSLATIONS / f"{lang}.json")
-    # These errors and repair ship in English until translators add them.
-    # Other completeness checks still apply.
-    pending_translation = {
-        "config.error.valve_only_calibration_mode",
-        "options.error.valve_only_calibration_mode",
-        "issues.invalid_valve_calibration.title",
-        "issues.invalid_valve_calibration.description",
-    }
-    missing = sorted(english.keys() - translated.keys() - pending_translation)
+    missing = sorted(english.keys() - translated.keys())
     assert not missing, f"{lang}.json is missing keys: {missing}"
 
 
@@ -321,6 +317,73 @@ def test_services_yaml_covered():
         )
 
 
+@pytest.mark.parametrize("kind", ["trigger", "condition"])
+def test_triggers_and_conditions_are_covered(kind: str):
+    """Every trigger and condition, and every field of one, has its strings.
+
+    The names in the YAML description, the catalog and the icons are those the
+    platform module offers.
+    """
+    platform = importlib.import_module(f"custom_components.better_thermostat.{kind}")
+    offered = set(getattr(platform, f"{kind.upper()}S"))
+    described = {
+        name: spec
+        for name, spec in yaml.safe_load(
+            (COMPONENT / f"{kind}s.yaml").read_text(encoding="utf-8")
+        ).items()
+        if not name.startswith(".")
+    }
+    catalog = _section(_load_json(TRANSLATIONS / "en.json"), f"{kind}s")
+    icons = _section(_load_json(COMPONENT / "icons.json"), f"{kind}s")
+
+    assert set(described) == set(catalog) == set(icons) == offered
+    for name, spec in described.items():
+        assert set(_section(catalog, name, "fields")) == set(spec["fields"]), name
+        assert _is_mdi_icon(_section(icons, name)[kind]), name
+
+
+@pytest.mark.parametrize(
+    ("lang", "phrase"),
+    [
+        ("ar", "صمام TRV"),
+        ("ar", "نقطة الضبط"),
+        ("bg", "температура"),
+        ("el", "τη θερμοκρασία στόχου"),
+        ("es", "un TRV que"),
+        ("sk", "TRV, ktorý"),
+        ("sk", "cieľovú teplotu"),
+        ("sr", "циљну температуру"),
+        ("sr-Latn", "ciljnu temperaturu"),
+        ("tr", "hedef sıcaklığı"),
+        ("zh-Hans", "设定点"),
+        ("zh-Hant", "設定點"),
+    ],
+)
+def test_the_device_error_texts_speak_like_their_catalog(lang: str, phrase: str):
+    """The device-error texts name the TRV and its setpoint as the catalog does.
+
+    The same fault shows in the TRV status sensor and in a repair issue, so
+    the automation editor must not give it a word of its own.
+    """
+    catalog = _load_json(TRANSLATIONS / f"{lang}.json")
+    texts = [
+        _section(catalog, "triggers", "device_error_detected")["description"],
+        _section(catalog, "conditions", "has_device_error")["description"],
+    ]
+    elsewhere = json.dumps(
+        {
+            section: strings
+            for section, strings in catalog.items()
+            if section not in ("triggers", "conditions")
+        },
+        ensure_ascii=False,
+    )
+
+    assert phrase in elsewhere
+    for text in texts:
+        assert phrase in str(text)
+
+
 # Sensors whose icon comes from their device class.
 DEVICE_CLASS_ICON_KEYS = {
     "external_temp_ema",
@@ -403,6 +466,7 @@ def test_selector_catalog_covers_every_option():
 
     catalog = _section(_load_json(TRANSLATIONS / "en.json"), "selector")
     expected = {
+        "heating_block_reason": set(SELECTABLE_HEATING_BLOCKS),
         "calibration_mode": {member.value for member in CalibrationMode},
         "calibration_output": {member.value for member in CalibrationOutput},
         "mpc_v2_plant_preset": {member.value for member in MpcV2PlantPreset},
@@ -617,16 +681,18 @@ def test_option_help_text_explains_every_option(
     )
 
 
-def test_reset_pid_learnings_gain_selectors_reach_the_pid_limits():
-    """The action UI accepts every gain the PID controller can learn."""
+def test_reset_pid_learnings_gain_selectors_stay_within_the_pid_limits():
+    """The action UI offers only gains the store keeps as set.
+
+    A gain outside the limits is read as a poisoned state and goes back to
+    its default.
+    """
     services = yaml.safe_load((COMPONENT / "services.yaml").read_text(encoding="utf-8"))
     fields = services["reset_pid_learnings"]["fields"]
-    limits = PIDParams()
 
-    for gain in ("kp", "ki", "kd"):
+    for gain, (low, high) in PID_GAIN_LIMITS.items():
         number = fields[f"defaults_{gain}"]["selector"]["number"]
-        assert number["min"] <= getattr(limits, f"{gain}_min")
-        assert number["max"] >= getattr(limits, f"{gain}_max"), gain
+        assert low <= number["min"] <= number["max"] <= high, gain
 
 
 @pytest.mark.parametrize("lang", ALL_LANGUAGES)

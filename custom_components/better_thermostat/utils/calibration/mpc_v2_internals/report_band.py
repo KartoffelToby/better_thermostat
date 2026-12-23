@@ -75,9 +75,11 @@ class ReportBand:
         A sensor with a threshold ``r`` times the finest one tells the
         controller about the room ``r`` times less often, and each report
         moves the estimate by ``r`` times as much. The weight grows with
-        ``r²`` so the valve answers such a report as calmly as a fine sensor's.
+        ``r``, so the valve answers such a report more calmly than a fine
+        sensor's without holding it still while the room drifts across the
+        wider band.
         """
-        return (self.threshold_K / MIN_REPORT_THRESHOLD_K) ** 2
+        return self.threshold_K / MIN_REPORT_THRESHOLD_K
 
     def observe(self, reading: float) -> float | None:
         """Record ``reading`` and return its band half-width if it is a repeat.

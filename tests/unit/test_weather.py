@@ -29,7 +29,11 @@ from sqlalchemy.exc import OperationalError
 from custom_components.better_thermostat.climate import BetterThermostat
 from custom_components.better_thermostat.core.clock import FakeClock
 from custom_components.better_thermostat.core.containers import BtConfig, BtRuntime
-from custom_components.better_thermostat.core.outdoor import add_reading, start_damping
+from custom_components.better_thermostat.core.outdoor import (
+    add_reading,
+    damped_value_at,
+    start_damping,
+)
 from custom_components.better_thermostat.utils.calibration.disturbance_forecast import (
     HourlyForecastPoint,
 )
@@ -1544,6 +1548,54 @@ class TestForecastOutage:
             "summer_mode_on",
             "weather_forecast_missing",
         ]
+
+    @pytest.mark.asyncio
+    async def test_the_weather_filter_follows_the_reading_without_a_forecast(self):
+        """MPC v2 must not plan a frosty day with the mild one before the outage."""
+        cold = make_state("cloudy", {"temperature": -5.0, "temperature_unit": "°C"})
+        bt = make_bt(make_hass({WEATHER_ID: cold}), weather_entity_id=WEATHER_ID)
+        bt.weather_source.damping = start_damping(
+            5.0, (NOW - timedelta(hours=1)).timestamp()
+        )
+
+        await check_weather(bt)
+
+        damping = bt.weather_source.damping
+        assert damping is not None
+        assert damped_value_at(
+            damping, (NOW + timedelta(hours=24)).timestamp()
+        ) == pytest.approx(-5.0 + 10.0 * math.exp(-1))
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "state",
+        [
+            make_state("cloudy"),
+            make_state("unavailable", {"temperature": -5.0, "temperature_unit": "°C"}),
+        ],
+        ids=["no-temperature", "unavailable-with-its-last-temperature"],
+    )
+    async def test_an_entity_that_reports_nothing_leaves_the_filter_alone(self, state):
+        """An outage of the whole weather service adds no reading."""
+        bt = make_bt(make_hass({WEATHER_ID: state}), weather_entity_id=WEATHER_ID)
+        started = start_damping(5.0, (NOW - timedelta(hours=1)).timestamp())
+        bt.weather_source.damping = started
+
+        await check_weather(bt)
+
+        assert bt.weather_source.damping == started
+
+    @pytest.mark.asyncio
+    async def test_a_filter_without_history_does_not_start_on_one_reading(self):
+        """The first forecast fills the filter from the recorder instead."""
+        bt = make_bt(
+            make_hass({WEATHER_ID: make_state("cloudy", {"temperature": -5.0})}),
+            weather_entity_id=WEATHER_ID,
+        )
+
+        await check_weather(bt)
+
+        assert bt.weather_source.damping is None
 
     async def test_a_short_outage_keeps_summer_mode(self):
         """An outage within the hold leaves the room resting."""

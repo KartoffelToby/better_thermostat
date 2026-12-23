@@ -151,13 +151,12 @@ def test_tpi_emits_zero_during_an_open_window():
     assert out is not None and out.duty_cycle_percent == 0.0
 
 
-def test_anomaly_hold_freezes_learners_and_cuts_reid_buffer():
+def test_anomaly_hold_freezes_learners():
     """Active or recovering anomalies set learning_held and freeze all learners.
 
     The onset cycle commits ``learning_held = True`` inside
     ``compute_control_cycle``, freezing MPC, MPC v2, PID, TPI, and the thermal
-    trackers while cutting the MPC v2 re-identification buffer with a paused
-    sample.
+    trackers.
     """
     trvs = {ENTITY_ID: _valve_trv(ENTITY_ID, CalibrationMode.MPC_V2_CALIBRATION)}
     bt = _bt(trvs, window_open=False, door_open=False)
@@ -166,12 +165,9 @@ def test_anomaly_hold_freezes_learners_and_cuts_reid_buffer():
     bt.room_temperature = 19.5
     bt.real_trvs[ENTITY_ID].valve_position = 40.0
 
-    # Normal step records an unpaused re-id sample and warms MPC v2.
+    # A normal step warms MPC v2.
     out_normal, _ = _compute_mpc_v2_balance(bt, ENTITY_ID)
     assert out_normal is not None
-    (reid_runtime,) = bt.state_mgr._mpc_v2_reid.values()
-    assert len(reid_runtime.buffer.samples) == 1
-    assert reid_runtime.buffer.samples[-1].learning_paused is False
     (v2_state,) = bt.state_mgr._mpc_v2.values()
     assert v2_state.controller is not None
     held_before = (
@@ -222,8 +218,6 @@ def test_anomaly_hold_freezes_learners_and_cuts_reid_buffer():
         v2_state.controller.dob.D_hat_K_per_min,
         v2_state.controller.optimiser.e_integral_K_min,
     ) == pytest.approx(held_before)
-    assert len(reid_runtime.buffer.samples) == 2
-    assert reid_runtime.buffer.samples[-1].learning_paused is True
 
     # MPC v1 holds gain/loss and restarts its learning interval.
     mpc_state = MpcState(

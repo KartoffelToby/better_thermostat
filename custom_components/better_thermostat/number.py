@@ -47,7 +47,8 @@ from .utils.calibration.pid import (
     PidGain,
     build_pid_key,
     build_pid_loop_key,
-    effective_pid_gain,
+    pid_bucket_prefix,
+    pid_gain_in_use,
     pid_loop_state,
     set_pid_gain,
 )
@@ -299,10 +300,8 @@ class BetterThermostatTargetOffsetNumber(
         return round(self._bt_climate.target_offset * self._per_kelvin, 2)
 
     @override
-    async def async_added_to_hass(self) -> None:
+    async def _async_restore(self) -> None:
         """Restore the last valid offset and request a control cycle."""
-        await super().async_added_to_hass()
-        self._follow_thermostat()
         last_state = await self.async_get_last_state()
         if last_state is None:
             return
@@ -409,10 +408,8 @@ class BetterThermostatPresetNumber(FollowsThermostat, NumberEntity, RestoreEntit
         return self._bt_climate.target_temperature_step or 0.1
 
     @override
-    async def async_added_to_hass(self) -> None:
-        """Run when entity about to be added."""
-        await super().async_added_to_hass()
-        self._follow_thermostat()
+    async def _async_restore(self) -> None:
+        """Restore the preset's temperature and the target it stands for."""
         last_state = await self.async_get_last_state()
         if last_state is None or last_state.state in (None, "unknown", "unavailable"):
             return
@@ -422,7 +419,7 @@ class BetterThermostatPresetNumber(FollowsThermostat, NumberEntity, RestoreEntit
         val_celsius = convert_to_float_celsius(
             last_state.state,
             self._bt_climate.device_name,
-            "BetterThermostatPresetNumber.async_added_to_hass",
+            "BetterThermostatPresetNumber._async_restore",
             unit_of_measurement=saved_unit,
         )
         if val_celsius is None:
@@ -519,7 +516,7 @@ class BetterThermostatPresetCoolNumber(BetterThermostatPresetNumber):
         self._attr_translation_key = _PRESET_MAX_TRANSLATION_KEYS[preset_mode]
 
     @override
-    async def async_added_to_hass(self) -> None:
+    async def _async_restore(self) -> None:
         """Restore the last persisted cooling preset value.
 
         The restored Home Assistant state is converted to Celsius before it is
@@ -530,11 +527,8 @@ class BetterThermostatPresetCoolNumber(BetterThermostatPresetNumber):
         None
             This method only updates internal state.
         """
-        # Skip BetterThermostatPresetNumber.async_added_to_hass (heating-only preset
-        # restore into preset_mgr) and call the RestoreEntity/NumberEntity bases; this
-        # entity restores into the cooling map below instead.
-        await super(BetterThermostatPresetNumber, self).async_added_to_hass()
-        self._follow_thermostat()
+        # The heating number restores into preset_mgr, this one into the
+        # cooling map, so the inherited restore is not called.
         last_state = await self.async_get_last_state()
         if last_state is None or last_state.state in (None, "unknown", "unavailable"):
             return
@@ -542,7 +536,7 @@ class BetterThermostatPresetCoolNumber(BetterThermostatPresetNumber):
         val_celsius = convert_to_float_celsius(
             last_state.state,
             self._bt_climate.device_name,
-            "BetterThermostatPresetCoolNumber.async_added_to_hass",
+            "BetterThermostatPresetCoolNumber._async_restore",
             unit_of_measurement=saved_unit,
         )
         if val_celsius is None:
@@ -673,13 +667,6 @@ class BetterThermostatPIDNumber(
         self._attr_native_max_value = setting.maximum
         self._attr_native_step = setting.step
 
-    @override
-    async def async_added_to_hass(self) -> None:
-        """Run when entity about to be added."""
-        await super().async_added_to_hass()
-        self._follow_trv_name()
-        self._follow_thermostat()
-
     @property
     @override
     def device_info(self) -> DeviceInfo:
@@ -693,15 +680,12 @@ class BetterThermostatPIDNumber(
         state_mgr = self._bt_climate.state_mgr
         if not self._bt_climate.state_loaded:
             return _PID_GAIN_SETTINGS[self._parameter].default
-        states = state_mgr.state.pid
-        bucket_key = build_pid_key(self._bt_climate, self._trv_entity_id)
-        return effective_pid_gain(
+        return pid_gain_in_use(
             pid_loop_state(
-                states,
+                state_mgr.state.pid,
                 build_pid_loop_key(self._bt_climate, self._trv_entity_id),
-                bucket_key,
+                build_pid_key(self._bt_climate, self._trv_entity_id),
             ),
-            states.get(bucket_key),
             self._parameter,
         )
 
@@ -721,26 +705,25 @@ class BetterThermostatPIDNumber(
             )
             return
 
-        # The TRV's loop entry keeps the value for every target. The bucket
-        # of the current target takes it too, so auto-tuning adjusts from it
-        # here; the gains learned at other targets stay as they are.
+        # The TRV's loop entry keeps the value for every target.
         loop_key = build_pid_loop_key(self._bt_climate, self._trv_entity_id)
-        bucket_key = build_pid_key(self._bt_climate, self._trv_entity_id)
-        loop = pid_loop_state(state_mgr.state.pid, loop_key, bucket_key)
-        bucket = state_mgr.get_pid(bucket_key)
+        loop = pid_loop_state(
+            state_mgr.state.pid,
+            loop_key,
+            build_pid_key(self._bt_climate, self._trv_entity_id),
+        )
 
         _LOGGER.debug(
-            "Updating PID %s of %s at %s: %s -> %s",
+            "Updating PID %s of %s: %s -> %s",
             self._parameter,
             loop_key,
-            bucket_key,
-            effective_pid_gain(loop, bucket, self._parameter),
+            pid_gain_in_use(loop, self._parameter),
             value,
         )
         set_pid_gain(loop, self._parameter, value)
-        set_pid_gain(bucket, self._parameter, value)
+        loop.auto_tune = False
         state_mgr.set_pid(loop_key, loop)
-        state_mgr.set_pid(bucket_key, bucket)
+        state_mgr.reset_pid_states(pid_bucket_prefix(loop_key))
 
         self._bt_climate.schedule_save_state()
         self.async_write_ha_state()
@@ -786,12 +769,8 @@ class BetterThermostatValveMaxOpeningNumber(
         self._attr_native_step = 1.0
 
     @override
-    async def async_added_to_hass(self) -> None:
-        """Run when entity about to be added."""
-        await super().async_added_to_hass()
-        self._follow_trv_name()
-        self._follow_trv_availability()
-        self._follow_thermostat()
+    async def _async_restore(self) -> None:
+        """Restore the limit the valve was last given."""
         last_state = await self.async_get_last_available_state()
         if last_state is not None and last_state.state not in (
             None,
@@ -898,12 +877,6 @@ class BetterThermostatOffTemperatureNumber(FollowsThermostat, NumberEntity):
         """Return the temperature device class."""
         return NumberDeviceClass.TEMPERATURE
 
-    @override
-    async def async_added_to_hass(self) -> None:
-        """Run when entity about to be added."""
-        await super().async_added_to_hass()
-        self._follow_thermostat()
-
     @property
     @override
     def device_info(self) -> DeviceInfo:
@@ -978,12 +951,6 @@ class BetterThermostatToleranceNumber(FollowsThermostat, NumberEntity):
     def device_class(self) -> NumberDeviceClass:
         """Return the temperature difference device class."""
         return NumberDeviceClass.TEMPERATURE_DELTA
-
-    @override
-    async def async_added_to_hass(self) -> None:
-        """Run when entity about to be added."""
-        await super().async_added_to_hass()
-        self._follow_thermostat()
 
     @property
     @override

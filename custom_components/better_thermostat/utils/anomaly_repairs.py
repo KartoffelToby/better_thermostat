@@ -130,6 +130,7 @@ def _sync_room_repairs_and_logbook(
             ir.async_create_issue(
                 hass=self.hass,
                 domain=DOMAIN,
+                config_entry_id=self._config_entry_id,
                 issue_id=entry_issue_id(config_entry_id, "heating_supply_failure"),
                 is_fixable=False,
                 is_persistent=False,
@@ -237,6 +238,7 @@ def _sync_night_setback_issue(
     ir.async_create_issue(
         hass=self.hass,
         domain=DOMAIN,
+        config_entry_id=self._config_entry_id,
         issue_id=issue_id,
         is_fixable=False,
         is_persistent=False,
@@ -275,6 +277,7 @@ def _sync_trv_repairs_and_actions(
                 ir.async_create_issue(
                     hass=self.hass,
                     domain=DOMAIN,
+                    config_entry_id=self._config_entry_id,
                     issue_id=entry_issue_id(
                         config_entry_id, "trv_no_heat_response", entity_id
                     ),
@@ -323,6 +326,7 @@ def _sync_trv_repairs_and_actions(
                 ir.async_create_issue(
                     hass=self.hass,
                     domain=DOMAIN,
+                    config_entry_id=self._config_entry_id,
                     issue_id=entry_issue_id(
                         config_entry_id, "valve_leak_detected", entity_id
                     ),

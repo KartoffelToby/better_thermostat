@@ -6,7 +6,8 @@ sidebar:
 ---
 
 Of what Better Thermostat stores itself, only state with learning value
-persists. Everything that can be re-derived from live observations is
+persists, and next to it the write log that bug reports draw on.
+Everything that can be re-derived from live observations is
 rebuilt after a restart instead of restored, because a persisted
 conclusion could only pin stale knowledge whose inputs are gone. The
 user inputs Home Assistant restores on its own sit outside that line.
@@ -18,12 +19,13 @@ user inputs Home Assistant restores on its own sit outside that line.
 | Controller state (PID/MPC/TPI), thermal stats, filters | learned, persists | `StateManager` (HA Store) |
 | Night setback (the setback window, its last confirmation, the supply episodes of the last two days) | learned, persists | `StateManager` (HA Store), section `night_setback` |
 | Heating shortfall of the anomaly evidence tracker and the heating time it learned from | learned, persists | `StateManager` (HA Store), section `heating_shortfall` |
-| PID parameters and the PID auto-tune switch | persists | `StateManager` (HA Store), inside the PID controller state |
+| PID parameters | persists | `StateManager` (HA Store), inside the PID controller state |
 | Climate target and HVAC mode | persists | `RestoreEntity` (HA-owned) |
 | Release devices switch | persists | `RestoreEntity` of the climate entity, as its `devices_released` attribute, read before startup writes to any device |
 | Release switch of each TRV | persists | `RestoreEntity` of the climate entity, as its `released_trvs` attribute (a list of entity ids), read before startup writes to any device; a TRV no longer configured drops out |
 | Room switched off by a TRV without an off mode reporting its minimum | persists | `RestoreEntity` of the climate entity, as its `off_from_reported_minimum` attribute (that minimum, in the system unit), read only when the restored mode is off |
 | User inputs on the other helper entities (preset temperatures, valve max opening, child-lock switch) | persists | `RestoreEntity` (HA-owned) |
+| Write log of each TRV | evidence for bug reports, persists | `RoomWriteLogs` (a HA Store of its own) |
 
 The discrete mode flags (window open, startup, maintenance, degraded)
 live in the kernel's regions and are exposed as derived read-only
@@ -74,10 +76,10 @@ bound, or a heating time that is not a finite, non-negative number loads
 the same way and is named. The tracker's baseline is not stored and
 starts again at 0 after a restart.
 
-The PID parameter numbers and the PID auto-tune switch read their value
-from the PID controller state in the store and write changes back
-through it; they do not restore Home Assistant's last state, so their
-values come back once the climate entity has loaded the store.
+The PID parameter numbers read their value from the PID controller state
+in the store and write changes back through it; they do not restore Home
+Assistant's last state, so their values come back once the climate entity
+has loaded the store.
 
 `RestoreEntity` remains only for data Home Assistant owns itself:
 the climate entity's target/mode and the user inputs on the preset,
@@ -94,14 +96,13 @@ Controller state is keyed `<unique_id>:<segment>:t<bucket>`: the entry's
 unique id, the thermostat's entity id (or `group` for state the room's
 thermostats share), and the 0.5 °C target bucket. A key without a bucket
 whose last part is an entity id, `<unique_id>:<entity_id>`, names that
-thermostat too; a shared key such as `<unique_id>:reid` names none and is
-left alone by both rules below. Because the entity id is
-part of the key, two rules keep the state attached to the device rather
+thermostat too; a key that names no thermostat is left alone by both
+rules below. Because the entity id is part of the key, these rules keep the state attached to the device rather
 than to the id:
 
 - When the user gives a configured thermostat a new entity id, every key
   that names the old id moves to the new one, in each section (PID, MPC,
-  MPC v2 and its re-identification results, TPI), before the entry
+  MPC v2, TPI), before the entry
   reloads under the new id. A running thermostat moves the state it holds
   in memory, which its unload then saves. Otherwise the move is recorded
   and applied by whichever loads the stored state next under the entry's
@@ -110,6 +111,9 @@ than to the id:
   reading the store until it holds the state in memory, so neither reads a
   store the other is about to replace. The thermostat's own entities move
   their registry rows to unique ids built from the new id as well.
+- The write log is keyed by the entity id alone. It moves along when the
+  thermostat is running during the rename; otherwise the log of the renamed
+  TRV starts empty.
 - At load, after the legacy-store import, every key whose segment is
   neither a configured thermostat nor `group` is dropped. State learned
   for a removed thermostat would otherwise come back for whichever device
@@ -124,9 +128,9 @@ layers:
    individually: it keeps its default and a warning names it. A
    non-finite value, or a stored null where the field's type has no
    `None`, poisons the whole stored entry, which then falls back to its
-   defaults; a section or entry of the wrong shape and a
-   re-identification result outside its plausible band are discarded
-   the same way.
+   defaults; a section or entry of the wrong shape is discarded the same
+   way. A section this release no longer keeps is not read, and the next
+   save leaves it out.
 2. **Per store at load:** if deserialization itself breaks on an
    unexpected shape, the store starts fresh with a warning instead of
    killing the startup task, since relearning replaces anything a

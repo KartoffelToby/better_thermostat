@@ -254,6 +254,7 @@ async def trigger_contact_change(
         ir.async_create_issue(
             hass=self.hass,
             domain=DOMAIN,
+            config_entry_id=self._config_entry_id,
             issue_id=_issue_id(self, role),
             is_fixable=False,
             is_persistent=False,

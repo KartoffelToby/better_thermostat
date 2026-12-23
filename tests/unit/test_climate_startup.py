@@ -145,6 +145,7 @@ def bt():
     }
     mock.cooler_entity_id = None
     mock.outdoor_sensor_entity_id = None
+    mock.flow_sensor_entity_id = None
     mock.humidity_sensor_entity_id = None
     mock.window_sensor_entity_id = None
     mock.door_sensor_entity_id = None
@@ -402,6 +403,26 @@ class TestStartupUnloadBailout:
         await BetterThermostat.async_will_remove_from_hass(bt)
 
         assert bt.kernel_state.lifecycle.startup_running is False
+
+    @pytest.mark.asyncio
+    async def test_will_remove_from_hass_stops_the_offset_return_watch(self, bt):
+        """A TRV held back for its offset entity stops watching it on unload."""
+        bt._control_task = None
+        bt._window_task = None
+        bt._door_task = None
+        bt.plateau_timer_cancel = None
+        bt._owned_tasks = set()
+        bt._final_flush_task = None
+        stop = MagicMock()
+        bt.real_trvs = {
+            "climate.held": trv_record(
+                entity_id="climate.held", stop_offset_return_watch=stop
+            )
+        }
+
+        await BetterThermostat.async_will_remove_from_hass(bt)
+
+        stop.assert_called_once_with()
 
 
 # ---------------------------------------------------------------------------
@@ -3661,6 +3682,7 @@ class TestFinalizeStartupBatteryScan:
         """A configured outdoor sensor is asked for its battery entity."""
         bt.cooler_entity_id = None
         bt.outdoor_sensor_entity_id = OUTDOOR_ID
+        bt.flow_sensor_entity_id = None
         bt.devices_states = dict[str, dict[str, str | None]]()
 
         scanned = await self._scan(bt)
@@ -3675,6 +3697,7 @@ class TestFinalizeStartupBatteryScan:
         """Nothing is registered for a cooler or outdoor sensor that is absent."""
         bt.cooler_entity_id = None
         bt.outdoor_sensor_entity_id = None
+        bt.flow_sensor_entity_id = None
         bt.devices_states = dict[str, dict[str, str | None]]()
 
         scanned = await self._scan(bt)
@@ -3687,6 +3710,7 @@ class TestFinalizeStartupBatteryScan:
         """One sensor configured for two roles is asked for its battery once."""
         bt.cooler_entity_id = None
         bt.outdoor_sensor_entity_id = OUTDOOR_ID
+        bt.flow_sensor_entity_id = None
         bt.all_entities = dict.fromkeys([OUTDOOR_ID])
         bt.devices_states = dict[str, BatteryReading]()
 
@@ -3898,6 +3922,7 @@ class TestFinalizeStartupOnADualRoleEntity:
         bt.all_trvs = None
         bt.entity_ids = [TRV_ID]
         bt.outdoor_sensor_entity_id = None
+        bt.flow_sensor_entity_id = None
         bt._async_unsub_state_changed = None
         bt._post_grace_recheck = MagicMock()
         bt._external_temperature_keepalive = MagicMock()
@@ -4334,10 +4359,12 @@ class TestTheOffsetThatHeldATrvBackReturns:
         assert stop_first is not None
         stop_first()
         first_unsubscribe.assert_called_once()
-        removal = bt.async_on_remove.call_args.args[0]
+        removal = trv.stop_offset_return_watch
+        assert removal is not None
         removal()
         removal()
         second_unsubscribe.assert_called_once()
+        bt.async_on_remove.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_another_failing_tweak_still_lets_startup_drive_the_trv(self, bt):

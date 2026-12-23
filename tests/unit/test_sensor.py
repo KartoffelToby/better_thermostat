@@ -33,7 +33,9 @@ from custom_components.better_thermostat.sensor import (
     BetterThermostatMpcV2PredictedDisturbanceSensor,
     BetterThermostatMpcV2RoomTimeConstantSensor,
     BetterThermostatMpcV2VirtualTempSensor,
+    BetterThermostatPidDTermSensor,
     BetterThermostatPidErrorSensor,
+    BetterThermostatPidITermSensor,
     BetterThermostatPidOutputSensor,
     BetterThermostatSustainedHeatLossDetectionSensor,
     BetterThermostatTempSlopeSensor,
@@ -42,9 +44,9 @@ from custom_components.better_thermostat.sensor import (
     _BtSensorBase,
     _BtSimpleAttributeSensor,
     _cleanup_pid_number_entities,
-    _cleanup_pid_switch_entities,
     _cleanup_preset_number_entities,
     _cleanup_stale_algorithm_entities,
+    _cleanup_trv_switch_entities,
     _debug_number,
     _get_active_algorithms,
     _get_filtered_temperature,
@@ -587,8 +589,6 @@ class TestMpcV2SensorState:
             "group_valve_pct": 40.0,
             "distributed_valve_pct": 40.0,
             "controller_version": "v2",
-            "reid_tau_room": None,
-            "reid_gain": None,
         }
         return cls._trv(name, CalibrationMode.MPC_V2_CALIBRATION, **(debug | overrides))
 
@@ -672,6 +672,8 @@ class TestPidSensorState:
         [
             (BetterThermostatPidOutputSensor, "u", 42.5),
             (BetterThermostatPidErrorSensor, "e_K", -0.3),
+            (BetterThermostatPidITermSensor, "i", 12.5),
+            (BetterThermostatPidDTermSensor, "d", -4.2),
         ],
     )
     def test_reads_value_from_debug(self, sensor_class, debug_key, value):
@@ -697,13 +699,54 @@ class TestPidSensorState:
 
     @pytest.mark.parametrize(
         "sensor_class",
-        [BetterThermostatPidOutputSensor, BetterThermostatPidErrorSensor],
+        [
+            BetterThermostatPidOutputSensor,
+            BetterThermostatPidErrorSensor,
+            BetterThermostatPidITermSensor,
+            BetterThermostatPidDTermSensor,
+        ],
     )
     def test_unavailable_when_hvac_off(self, sensor_class):
         """PID sensors are unavailable when the thermostat is off."""
         bt = _make_bt_climate(hvac_mode="off")
         sensor = sensor_class(bt)
         assert sensor.available is False
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("sensor_class", "debug_key"),
+        [
+            (BetterThermostatPidOutputSensor, "u"),
+            (BetterThermostatPidErrorSensor, "e_K"),
+            (BetterThermostatPidITermSensor, "i"),
+            (BetterThermostatPidDTermSensor, "d"),
+        ],
+    )
+    async def test_a_cycle_that_leaves_the_thermostat_alone_is_published(
+        self, sensor_class, debug_key
+    ):
+        """The value a cycle computes is published without a climate state change."""
+        from custom_components.better_thermostat import sensor as sensor_module
+
+        bt = _make_bt_climate(real_trvs=self._make_trv_with_debug(**{debug_key: 1.0}))
+        sensor = sensor_class(bt)
+        sensor.hass = MagicMock()
+        sensor.async_write_ha_state = MagicMock()
+        connect = MagicMock()
+        with (
+            patch.object(sensor_module, "async_dispatcher_connect", connect),
+            patch.object(sensor_module, "async_track_thermostat_state"),
+        ):
+            await sensor.async_added_to_hass()
+        assert sensor._attr_native_value == 1.0
+        bt.real_trvs = self._make_trv_with_debug(**{debug_key: 2.0})
+
+        (_hass, signal, on_cycle_done) = connect.call_args.args
+        on_cycle_done()
+
+        assert signal == sensor_module.CYCLE_DONE_SIGNAL.format(bt.unique_id)
+        assert sensor._attr_native_value == 2.0
+        sensor.async_write_ha_state.assert_called_once()
 
 
 # ===========================================================================
@@ -1346,6 +1389,8 @@ class TestDynamicAlgorithmSensors:
         assert {type(s) for s in added} == {
             BetterThermostatPidOutputSensor,
             BetterThermostatPidErrorSensor,
+            BetterThermostatPidITermSensor,
+            BetterThermostatPidDTermSensor,
         }
         assert set(tracked.algorithm_sensors) == {
             CalibrationMode.MPC_CALIBRATION,
@@ -1559,35 +1604,12 @@ class TestCleanupPidNumberEntities:
 
 
 # ===========================================================================
-# 13. _cleanup_pid_switch_entities
+# 13. _cleanup_trv_switch_entities
 # ===========================================================================
 
 
-class TestCleanupPidSwitchEntities:
-    """Tests for _cleanup_pid_switch_entities."""
-
-    @pytest.mark.asyncio
-    async def test_removes_pid_autotune_for_non_pid_trv(self):
-        """Removes pid autotune for non pid trv."""
-        tracked = TrackedEntities()
-        reg = _make_entity_registry()
-        reg.async_get_entity_id.return_value = "switch.pid_auto_tune"
-
-        tracked.switches = {
-            "uid_autotune": SwitchRef("trv_1", SwitchKind.PID_AUTO_TUNE)
-        }
-        bt = _make_bt_climate(
-            real_trvs={
-                "trv_1": trv_record(
-                    entity_id="trv_1",
-                    advanced={CONF_CALIBRATION_MODE: CalibrationMode.DEFAULT},
-                )
-            }
-        )
-        await _cleanup_pid_switch_entities(
-            hass=MagicMock(), entity_registry=reg, tracked=tracked, bt_climate=bt
-        )
-        reg.async_remove.assert_called_once()
+class TestCleanupTrvSwitchEntities:
+    """Tests for _cleanup_trv_switch_entities."""
 
     @pytest.mark.asyncio
     async def test_removes_child_lock_for_removed_trv(self):
@@ -1605,7 +1627,7 @@ class TestCleanupPidSwitchEntities:
                 )
             }
         )
-        await _cleanup_pid_switch_entities(
+        await _cleanup_trv_switch_entities(
             hass=MagicMock(), entity_registry=reg, tracked=tracked, bt_climate=bt
         )
         reg.async_remove.assert_called_once()
@@ -1628,7 +1650,7 @@ class TestCleanupPidSwitchEntities:
                 )
             }
         )
-        await _cleanup_pid_switch_entities(
+        await _cleanup_trv_switch_entities(
             hass=MagicMock(), entity_registry=reg, tracked=tracked, bt_climate=bt
         )
         assert reg.async_remove.called is removed
@@ -1647,7 +1669,7 @@ class TestCleanupPidSwitchEntities:
                 )
             }
         )
-        await _cleanup_pid_switch_entities(
+        await _cleanup_trv_switch_entities(
             hass=MagicMock(), entity_registry=reg, tracked=tracked, bt_climate=bt
         )
         reg.async_remove.assert_not_called()
@@ -1665,17 +1687,13 @@ class TestCleanupPidSwitchEntities:
                 )
             }
         )
-        await _cleanup_pid_switch_entities(
+        await _cleanup_trv_switch_entities(
             hass=MagicMock(), entity_registry=reg, tracked=tracked, bt_climate=bt
         )
         tracked_switches = tracked.switches
-        # Should have pid_auto_tune + child_lock + release for trv_1
+        # A PID TRV has the child lock and release switches, as every TRV has
         kinds = {v.kind for v in tracked_switches.values() if v.trv == "trv_1"}
-        assert kinds == {
-            SwitchKind.PID_AUTO_TUNE,
-            SwitchKind.CHILD_LOCK,
-            SwitchKind.RELEASE_TRV,
-        }
+        assert kinds == {SwitchKind.CHILD_LOCK, SwitchKind.RELEASE_TRV}
 
     @pytest.mark.asyncio
     async def test_child_lock_for_no_real_trvs(self):
@@ -1686,7 +1704,7 @@ class TestCleanupPidSwitchEntities:
 
         tracked.switches = {"uid_lock": SwitchRef("trv_1", SwitchKind.CHILD_LOCK)}
         bt = _make_bt_climate(real_trvs=None)
-        await _cleanup_pid_switch_entities(
+        await _cleanup_trv_switch_entities(
             hass=MagicMock(), entity_registry=reg, tracked=tracked, bt_climate=bt
         )
         reg.async_remove.assert_called_once()

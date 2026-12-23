@@ -164,14 +164,18 @@ async def set_temperature(
     self: AdapterHost, entity_id: str, temperature: float
 ) -> None:
     """Set the device target only while BT controls its thermostat."""
-    if self.real_trvs[entity_id].uses_valve_only_control:
+    trv = self.real_trvs[entity_id]
+    if trv.uses_valve_only_control:
+        trv.write_log.nothing_sent("temperature")
         return
     await generic_set_temperature(self, entity_id, temperature)
 
 
 async def set_hvac_mode(self: AdapterHost, entity_id: str, hvac_mode: str) -> None:
     """Leave the device thermostat disabled while BT controls its valve."""
-    if self.real_trvs[entity_id].uses_valve_only_control:
+    trv = self.real_trvs[entity_id]
+    if trv.uses_valve_only_control:
+        trv.write_log.nothing_sent("hvac_mode")
         return
     await generic_set_hvac_mode(self, entity_id, hvac_mode)
 

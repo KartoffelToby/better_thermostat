@@ -3,7 +3,7 @@
 The heat loss tracker learns it from cycles that take hours, so a restart
 must not throw it away. The store keeps it next to the two learned rates,
 the thermostat hands it to the tracker and back, and the insulation sensor
-grades a room without an accepted fit by it.
+grades a room by it.
 """
 
 from __future__ import annotations
@@ -171,8 +171,8 @@ class TestTheThermostatCarriesTheTimeConstant:
         assert bt._loss_tracker.update.call_args.kwargs["outdoor_temperature"] == 4.5
 
 
-def _room(*, fitted: float | None, learned: float | None):
-    """Return an observed MPC v2 room with the two time constants, in minutes."""
+def _room(*, learned: float | None):
+    """Return an observed MPC v2 room with its cooling time constant, in minutes."""
     debug = {
         "T_room_hat": 21.0,
         "T_rad_hat": 30.0,
@@ -182,8 +182,6 @@ def _room(*, fitted: float | None, learned: float | None):
         "group_valve_pct": 40.0,
         "distributed_valve_pct": 40.0,
         "controller_version": "v2",
-        "reid_tau_room": fitted,
-        "reid_gain": None,
     }
     bt = _make_bt_climate(
         real_trvs={
@@ -215,26 +213,20 @@ def _room(*, fitted: float | None, learned: float | None):
     return bt
 
 
-class TestTheGradeFallsBackToTheCoolingTimeConstant:
-    """A room without an accepted fit is graded by what its cooling taught."""
+class TestTheGradeReadsTheCoolingTimeConstant:
+    """A room is graded by what its idle cooling taught."""
 
     @pytest.mark.parametrize(
         ("learned", "state"), [(300.0, "poor"), (700.0, "average"), (1200.0, "good")]
     )
-    def test_a_room_without_a_fit_is_graded_by_its_cooling(self, learned, state):
-        """A room with several TRVs gets no fit, and still gets a grade."""
-        sensor = BetterThermostatInsulationSensor(_room(fitted=None, learned=learned))
+    def test_a_room_is_graded_by_its_cooling(self, learned, state):
+        """A longer time constant gives a better grade."""
+        sensor = BetterThermostatInsulationSensor(_room(learned=learned))
 
         assert sensor.native_value == state
 
-    def test_an_accepted_fit_wins(self):
-        """The fit reads heating and cooling, so it is the better source."""
-        sensor = BetterThermostatInsulationSensor(_room(fitted=1200.0, learned=300.0))
-
-        assert sensor.native_value == "good"
-
-    def test_a_room_that_learned_neither_is_not_graded(self):
+    def test_a_room_that_learned_nothing_is_not_graded(self):
         """Without an outdoor temperature no cooling cycle teaches the room."""
-        sensor = BetterThermostatInsulationSensor(_room(fitted=None, learned=None))
+        sensor = BetterThermostatInsulationSensor(_room(learned=None))
 
         assert sensor.native_value == "not_learned"

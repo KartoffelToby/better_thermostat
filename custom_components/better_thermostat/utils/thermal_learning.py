@@ -11,11 +11,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import logging
 import math
-from typing import NamedTuple, TypedDict
+from typing import Final, NamedTuple, TypedDict
 
 from homeassistant.components.climate.const import HVACAction
 
-from .calibration.mpc_v2_internals.plant import TAU_ROOM_BOUNDS_MIN
 from .const import MAX_HEAT_LOSS, MAX_HEATING_POWER, MIN_HEAT_LOSS, MIN_HEATING_POWER
 
 _LOGGER = logging.getLogger(__name__)
@@ -32,6 +31,7 @@ _ALPHA_MAX: float = 0.25
 # plus one report interval of a sensor that reports every five minutes.
 _COOLER_SETTLE_MIN: float = 10.0
 _MIN_OUTDOOR_DELTA_KELVIN: float = 5.0
+COOLING_TIME_CONSTANT_BOUNDS_MINUTES: Final = (60.0, 2000.0)
 
 # Telemetry deque sizes
 _STATS_MAXLEN: int = 10
@@ -574,7 +574,7 @@ class HeatLossTracker:
         cycle teaches it only when the outdoor temperature is known at its
         start and at its end and the room stood at least
         ``_MIN_OUTDOOR_DELTA_KELVIN`` above it. A sample is taken no further
-        than the time constants the room model allows. Returns whether the
+        than ``COOLING_TIME_CONSTANT_BOUNDS_MINUTES``. Returns whether the
         learned value changed.
         """
         start_outdoor = self._start_outdoor_temperature
@@ -584,7 +584,7 @@ class HeatLossTracker:
         delta_kelvin = room_temperature - (start_outdoor + end_outdoor) / 2.0
         if delta_kelvin < _MIN_OUTDOOR_DELTA_KELVIN:
             return False
-        sample = clamp(delta_kelvin / loss_rate, *TAU_ROOM_BOUNDS_MIN)
+        sample = clamp(delta_kelvin / loss_rate, *COOLING_TIME_CONSTANT_BOUNDS_MINUTES)
         learned = self.cooling_time_constant_minutes
         self.cooling_time_constant_minutes = (
             sample if learned is None else ema_smooth(learned, sample, alpha)

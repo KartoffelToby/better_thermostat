@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.helpers import issue_registry as ir
 import pytest
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.better_thermostat.core.fsm.anomaly import (
     AnomalyState,
@@ -59,6 +60,11 @@ def _configured_bt(hass):
     bt.entity_id = "climate.test_bt"
     bt.is_removed = False
     bt._owned_tasks = set()
+    bt._config_entry_id = DEFAULT_CONFIG_ENTRY_ID
+    if hass.config_entries.async_get_entry(DEFAULT_CONFIG_ENTRY_ID) is None:
+        MockConfigEntry(domain=DOMAIN, entry_id=DEFAULT_CONFIG_ENTRY_ID).add_to_hass(
+            hass
+        )
     return bt
 
 

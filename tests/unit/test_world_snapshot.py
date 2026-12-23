@@ -60,6 +60,7 @@ def _make_bt() -> MagicMock:
     bt.preset_mode = "eco"
     bt.tolerance = 0.3
     bt.outdoor_sensor_entity_id = None
+    bt.flow_sensor_entity_id = None
     bt.weather_entity_id = None
     bt.startup_running = False
     bt.in_maintenance = False

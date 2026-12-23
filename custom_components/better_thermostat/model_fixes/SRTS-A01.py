@@ -51,9 +51,10 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Event, EventStateChangedData, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.event import async_call_later, async_track_state_change_event
+from homeassistant.helpers.event import async_call_later
 
 from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
+from custom_components.better_thermostat.entity import async_track_thermostat_state
 from custom_components.better_thermostat.model_fixes.default import (
     initial_tweak as default_initial_tweak,
 )
@@ -66,10 +67,12 @@ from custom_components.better_thermostat.model_fixes.types import (
 )
 from custom_components.better_thermostat.utils.helpers import (
     device_released,
+    external_temperature_input_celsius,
     external_temperature_input_value,
     find_keyed_device_entity,
     keeps_sensor_selection,
 )
+from custom_components.better_thermostat.utils.write_log import log_quirk_write
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -462,7 +465,12 @@ async def _keep_selector_once(self: ModelFixHost, entity_id: str) -> None:
             return
         target = _input_number(self, entity_id)
         if reading is not None and target is not None:
-            await _write_input(self, entity_id, target, reading)
+            await log_quirk_write(
+                self.real_trvs[entity_id].write_log,
+                "external_temperature",
+                reading,
+                _write_input(self, entity_id, target, reading),
+            )
     except (HomeAssistantError, OSError, TypeError, ValueError, KeyError) as ex:
         # The device is asleep or out of reach. The next change of the
         # thermostat or the selector, or the next write, tries again.
@@ -546,7 +554,6 @@ def _watch_selector(self: ModelFixHost, entity_id: str) -> None:
             entity_id,
         )
         return
-    watched = [self.entity_id, selector]
 
     @callback
     def _on_change(event: Event[EventStateChangedData]) -> None:
@@ -576,13 +583,16 @@ def _watch_selector(self: ModelFixHost, entity_id: str) -> None:
         )
         _start_keeping(self, entity_id)
 
-    unsubscribe = async_track_state_change_event(self.hass, watched, _on_change)
+    unsubscribe = async_track_thermostat_state(
+        self.hass, self, _on_change, also=[selector]
+    )
     _SELECTOR_WATCHES[entity_id] = (self, unsubscribe)
     _LOGGER.debug(
-        "better_thermostat %s: SRTS-A01 watching %s to keep the sensor selector "
-        "of %s in line",
+        "better_thermostat %s: SRTS-A01 watching %s and %s to keep the sensor "
+        "selector of %s in line",
         self.device_name,
-        ", ".join(watched),
+        self.entity_id,
+        selector,
         entity_id,
     )
 
@@ -640,13 +650,20 @@ def _input_number(self: ModelFixHost, entity_id: str) -> str | None:
 
 async def _write_input(
     self: ModelFixHost, entity_id: str, target: str, celsius: float
-) -> None:
-    """Write ``celsius`` into the external temperature input ``target``."""
+) -> bool:
+    """Write ``celsius`` into the external temperature input ``target``.
+
+    Returns
+    -------
+    bool
+        True once the write went out; a refused one raises.
+    """
+    target_state = self.hass.states.get(target)
     value = external_temperature_input_value(
-        self.hass.states.get(target),
-        celsius,
-        _EXTERNAL_TEMPERATURE_MIN_C,
-        _EXTERNAL_TEMPERATURE_MAX_C,
+        target_state, celsius, _EXTERNAL_TEMPERATURE_MIN_C, _EXTERNAL_TEMPERATURE_MAX_C
+    )
+    self.real_trvs[entity_id].write_log.went_out_as(
+        "external_temperature", external_temperature_input_celsius(target_state, value)
     )
     await self.hass.services.async_call(
         "number",
@@ -662,6 +679,7 @@ async def _write_input(
         target,
         entity_id,
     )
+    return True
 
 
 async def maybe_set_external_temperature(
@@ -728,8 +746,7 @@ async def maybe_set_external_temperature(
             )
             return False
 
-        await _write_input(self, entity_id, target, celsius)
-        return True
+        return await _write_input(self, entity_id, target, celsius)
     except (
         HomeAssistantError,
         OSError,

@@ -136,7 +136,7 @@ target:
     - climate.bedroom
 ```
 
-It fails for a thermostat with no TRV that has maintenance enabled; see [Actions and conditions](/setup/actions-and-conditions/#better_thermostatrun_valve_maintenance).
+It fails for a thermostat with no TRV that has maintenance enabled; see [Actions, triggers and conditions](/setup/actions-and-conditions/#better_thermostatrun_valve_maintenance).
 
 ## Run the devices yourself for a while
 

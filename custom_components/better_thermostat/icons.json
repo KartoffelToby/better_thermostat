@@ -67,6 +67,12 @@
           "strong": "mdi:fire-alert"
         }
       },
+      "pid_i_term": {
+        "default": "mdi:math-integral"
+      },
+      "pid_d_term": {
+        "default": "mdi:chart-line-variant"
+      },
       "target_change": {
         "default": "mdi:thermometer-check"
       },
@@ -182,12 +188,6 @@
           "off": "mdi:account-lock-open"
         }
       },
-      "pid_auto_tune": {
-        "default": "mdi:magic-staff"
-      },
-      "pid_auto_tune_no_trv": {
-        "default": "mdi:magic-staff"
-      },
       "pause_learning": {
         "default": "mdi:school",
         "state": {
@@ -241,6 +241,32 @@
     },
     "sustained_heat_loss_detected": {
       "trigger": "mdi:alert-circle-outline"
+    },
+    "degraded_mode_entered": {
+      "trigger": "mdi:thermometer-alert"
+    },
+    "device_error_detected": {
+      "trigger": "mdi:alert-circle-outline"
+    },
+    "heating_blocked": {
+      "trigger": "mdi:radiator-off"
+    },
+    "target_temperature_reached": {
+      "trigger": "mdi:thermometer-check"
+    }
+  },
+  "conditions": {
+    "has_device_error": {
+      "condition": "mdi:alert-circle-outline"
+    },
+    "is_degraded": {
+      "condition": "mdi:thermometer-alert"
+    },
+    "is_heating_blocked": {
+      "condition": "mdi:radiator-off"
+    },
+    "is_target_temperature_reached": {
+      "condition": "mdi:thermometer-check"
     }
   }
 }

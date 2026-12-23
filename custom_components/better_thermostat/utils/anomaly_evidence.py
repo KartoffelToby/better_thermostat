@@ -1421,8 +1421,6 @@ class AnomalyEvidenceTracker:
 
 
 __all__ = [
-    "AnomalyDiagnosticsExport",
-    "AnomalyEvidenceTracker",
     "DEFAULT_ARM_SAMPLES",
     "DEFAULT_BASELINE_TAU_SECONDS",
     "DEFAULT_INNOVATION_HOLD_TAU_SECONDS",
@@ -1432,12 +1430,14 @@ __all__ = [
     "DEFAULT_TRV_MAX_GAP_SECONDS",
     "DEFAULT_TRV_MIN_DT_SECONDS",
     "DEFAULT_TRV_TAU_SECONDS",
+    "UNREAD_ROOM_BLOCKS",
+    "AnomalyDiagnosticsExport",
+    "AnomalyEvidenceTracker",
     "FaultSlotExport",
     "HeatSourceStrength",
     "HeatingReferenceState",
     "HeatingShortfall",
     "TrvFaultExport",
-    "UNREAD_ROOM_BLOCKS",
     "compute_expected_passive_slope",
     "compute_rc2_model_slope",
     "compute_slope_residual",

@@ -66,7 +66,15 @@ ANOMALY_CLIMATE_TRIGGERS = {
     f"{DOMAIN}.suspected_open_window_detected",
     f"{DOMAIN}.no_heat_delivery_detected",
 }
-ALL_BT_TRIGGERS = MPC_V2_TRIGGERS | CONTACT_TRIGGERS | ANOMALY_CLIMATE_TRIGGERS
+THERMOSTAT_TRIGGERS = {
+    f"{DOMAIN}.degraded_mode_entered",
+    f"{DOMAIN}.device_error_detected",
+    f"{DOMAIN}.heating_blocked",
+    f"{DOMAIN}.target_temperature_reached",
+}
+ALL_BT_TRIGGERS = (
+    MPC_V2_TRIGGERS | CONTACT_TRIGGERS | ANOMALY_CLIMATE_TRIGGERS | THERMOSTAT_TRIGGERS
+)
 
 SPARE_MPC_V2_TRV: DeviceProfile = replace(
     MPC_V2_VALVE_TRV,
@@ -193,7 +201,7 @@ async def test_target_discovery_hides_mpc_v2_and_contact_triggers_when_absent(
     offered = await async_get_triggers_for_target(
         hass, {"device_id": [device_id]}, expand_group=False
     )
-    assert _bt_triggers_from(offered) == ANOMALY_CLIMATE_TRIGGERS
+    assert _bt_triggers_from(offered) == ANOMALY_CLIMATE_TRIGGERS | THERMOSTAT_TRIGGERS
 
 
 async def test_target_discovery_shows_contact_triggers_without_mpc_v2(
@@ -210,7 +218,9 @@ async def test_target_discovery_shows_contact_triggers_without_mpc_v2(
     offered = await async_get_triggers_for_target(
         hass, {"device_id": [device_id]}, expand_group=False
     )
-    assert _bt_triggers_from(offered) == ANOMALY_CLIMATE_TRIGGERS | CONTACT_TRIGGERS
+    assert _bt_triggers_from(offered) == (
+        ANOMALY_CLIMATE_TRIGGERS | CONTACT_TRIGGERS | THERMOSTAT_TRIGGERS
+    )
 
 
 async def test_target_discovery_offers_none_for_foreign_device(

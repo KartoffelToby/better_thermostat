@@ -131,14 +131,14 @@ async def set_calibration_offset(
     calibration_offset = max(
         await get_min_calibration_offset(self, entity_id), calibration_offset
     )
+    counts = round(calibration_offset * OFFSET_UNITS_PER_KELVIN)
+    self.real_trvs[entity_id].write_log.went_out_as(
+        "offset", counts / OFFSET_UNITS_PER_KELVIN
+    )
     await self.hass.services.async_call(
         "deconz",
         "configure",
-        {
-            "entity": entity_id,
-            "field": "/config",
-            "data": {"offset": round(calibration_offset * OFFSET_UNITS_PER_KELVIN)},
-        },
+        {"entity": entity_id, "field": "/config", "data": {"offset": counts}},
         blocking=True,
         context=self.context,
     )

@@ -13,7 +13,7 @@ from custom_components.better_thermostat.utils.anomaly_evidence import (
 )
 
 from ..adapters.mpc_adapter import MpcAdapter
-from ..adapters.mpc_v2_adapter import MpcV2Adapter
+from ..adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
 from ..adapters.pid_adapter import PidAdapter
 from ..adapters.tpi_adapter import TpiAdapter
 from ..plant import PROFILE_MEASURED_P10, PROFILE_MEASURED_P90, PROFILE_PIPE_DELAY
@@ -57,7 +57,7 @@ def _first_clear_time_seconds(
 
 
 @pytest.mark.parametrize(
-    "adapter_factory", [MpcV2Adapter, MpcAdapter, PidAdapter, TpiAdapter]
+    "adapter_factory", [MpcV2ProductionAdapter, MpcAdapter, PidAdapter, TpiAdapter]
 )
 def test_s10_unmonitored_window_detected_under_six_minutes(
     adapter_factory: type,
@@ -83,7 +83,7 @@ def test_s21_stochastic_unmonitored_windows_protect_mpc_v2_learning() -> None:
     scenario = replace(
         S21_STOCHASTIC_WINDOWS, controller_sees_window=False, anomaly_detection=True
     )
-    adapter = MpcV2Adapter()
+    adapter = MpcV2ProductionAdapter()
     _, series = run_scenario_with_series(adapter, scenario)
     assert series is not None
     onset = _first_onset_time_seconds(
@@ -96,7 +96,7 @@ def test_s21_stochastic_unmonitored_windows_protect_mpc_v2_learning() -> None:
 
 def test_s40_boiler_outage_detected_and_clears_upon_recovery() -> None:
     """Verify boiler supply outage triggers NO_HEAT_DELIVERY and clears after recovery."""
-    _, series = run_scenario_with_series(MpcV2Adapter(), S40_BOILER_OUTAGE)
+    _, series = run_scenario_with_series(MpcV2ProductionAdapter(), S40_BOILER_OUTAGE)
     assert series is not None
     t_s = list(series.t_s)
     anomalies = list(series.anomalies)
@@ -122,7 +122,9 @@ def test_s40_boiler_outage_detected_and_clears_upon_recovery() -> None:
 
 def test_s41_stuck_open_valve_detected_while_solar_gain_stays_clear() -> None:
     """Verify a mechanically stuck-open valve triggers VALVE_STUCK_OPEN while solar gain does not."""
-    _, series_stuck = run_scenario_with_series(MpcV2Adapter(), S41_STUCK_OPEN_VALVE)
+    _, series_stuck = run_scenario_with_series(
+        MpcV2ProductionAdapter(), S41_STUCK_OPEN_VALVE
+    )
     assert series_stuck is not None
     onset = _first_onset_time_seconds(
         list(series_stuck.t_s),
@@ -133,7 +135,7 @@ def test_s41_stuck_open_valve_detected_while_solar_gain_stays_clear() -> None:
     assert onset is not None
 
     solar_scenario = replace(S11_SOLAR_GAIN_MORNING, anomaly_detection=True)
-    _, series_solar = run_scenario_with_series(MpcV2Adapter(), solar_scenario)
+    _, series_solar = run_scenario_with_series(MpcV2ProductionAdapter(), solar_scenario)
     assert series_solar is not None
     for codes in series_solar.anomalies:
         assert AnomalyCode.VALVE_STUCK_OPEN.value not in codes
@@ -166,7 +168,7 @@ def test_baseline_scenarios_have_zero_false_positives(scenario, plant) -> None:
     """
     monitored_scenario = replace(scenario, anomaly_detection=True)
     _, series = run_scenario_with_series(
-        MpcV2Adapter(), monitored_scenario, plant_params=plant
+        MpcV2ProductionAdapter(), monitored_scenario, plant_params=plant
     )
     assert series is not None
     non_empty = [
