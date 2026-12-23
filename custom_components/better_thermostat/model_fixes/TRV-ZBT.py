@@ -10,13 +10,17 @@ one it holds while idle. Better Thermostat writes its position into both,
 so the valve holds that position whichever state the controller is in.
 The TRVZB write handles the pair; the close bump the TRVZB motor needs is
 left out.
+
+With both openings on one position the TRV's own setpoint has no say in how
+far the valve opens. The TRV therefore keeps the room target as its setpoint
+while Better Thermostat drives the valve: the display shows the target, and
+a turn of the knob starts from it.
 """
 
 from __future__ import annotations
 
 from custom_components.better_thermostat.model_fixes.default import (
     fix_local_calibration,
-    fix_target_temperature_calibration,
     initial_tweak,
     override_set_hvac_mode,
     override_set_temperature,
@@ -36,6 +40,7 @@ from custom_components.better_thermostat.model_fixes.types import (
     ValveQuirk,
     ValveReadingsQuirk,
 )
+from custom_components.better_thermostat.utils.helpers import regulation_target
 
 __all__ = [
     "fix_local_calibration",
@@ -48,6 +53,34 @@ __all__ = [
     "override_set_valve",
     "valve_readings",
 ]
+
+
+def fix_target_temperature_calibration(
+    self: ModelFixHost, entity_id: str, temperature: float
+) -> float:
+    """Return the room target while Better Thermostat drives the valve.
+
+    Parameters
+    ----------
+    self : ModelFixHost
+        Host providing the room target and the per-TRV records
+    entity_id : str
+        Entity ID of the TRV the setpoint is for
+    temperature : float
+        Setpoint the calibration computed, in degrees Celsius
+
+    Returns
+    -------
+    float
+        The target the calibration regulates to while it commands the valve
+        and both openings take the command, ``temperature`` otherwise.
+    """
+    command = self.real_trvs[entity_id].calibration_balance
+    if command is None or not command["apply_valve"]:
+        return temperature
+    if not has_valve_channel(self, entity_id):
+        return temperature
+    return regulation_target(self)
 
 
 async def override_set_valve(self: ModelFixHost, entity_id: str, percent: int) -> bool:
