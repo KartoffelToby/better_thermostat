@@ -664,8 +664,21 @@ def _compute_mpc_v2_balance(
     # be group-stable: derive it from a deterministic representative (first
     # TRV by entity_id) rather than whichever TRV is currently being
     # dispatched, otherwise mixed per-TRV settings re-parameterize the shared
-    # controller.
-    preset_source_id = min(self.real_trvs) if is_multi_trv else entity_id
+    # controller. The representative runs MPC v2 itself, because only such a
+    # TRV shows the preset in its settings.
+    preset_source_id = (
+        min(
+            (
+                candidate
+                for candidate, trv in self.real_trvs.items()
+                if configured_calibration_mode(trv.advanced)
+                is CalibrationMode.MPC_V2_CALIBRATION
+            ),
+            default=entity_id,
+        )
+        if is_multi_trv
+        else entity_id
+    )
     advanced = self.real_trvs[preset_source_id].advanced
     preset_raw = advanced.get(CONF_MPC_V2_PLANT_PRESET, MpcV2PlantPreset.AUTO)
     try:
