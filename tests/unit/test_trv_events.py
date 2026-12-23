@@ -7471,13 +7471,14 @@ class TestTheTimeAReadingWasReported:
         )
         assert trv.internal_temperature_reported == first
 
+    @pytest.mark.parametrize("own", [False, True])
     @pytest.mark.parametrize("between", [21.0, 30.0, None])
-    async def test_a_reading_that_comes_back_is_a_new_one(self, mock_bt, between):
+    async def test_a_reading_that_comes_back_is_a_new_one(self, mock_bt, between, own):
         """The head moved away from it, or was without one, in the meantime."""
         trv = self._prepare(mock_bt, last_change=dt_util.now())
         await self._report(mock_bt, self.REPORTED)
         first = trv.internal_temperature_reported
-        await self._report(mock_bt, between)
+        await self._report(mock_bt, between, own=own)
 
         await self._report(mock_bt, self.REPORTED)
 

@@ -720,7 +720,11 @@ def _take_temperature_of_own_report(
     reading = attr_to_celsius(
         self, state, "current_temperature", None, "TRV_current_temp"
     )
-    if reading is None or not is_plausible_trv_temperature(self, entity_id, reading):
+    if reading is None:
+        # A reading that returns after the gap is a new one.
+        trv.internal_temperature_stamped = None
+        return
+    if not is_plausible_trv_temperature(self, entity_id, reading):
         return
     _stamp_reported_temperature(trv, reading)
     if reading == trv.current_temperature or (
