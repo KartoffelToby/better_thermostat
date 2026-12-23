@@ -200,4 +200,4 @@ On **Homematic(IP) Local for OpenCCU**, Better Thermostat supports dropdown `sel
 
 If you rename any entity ID that Better Thermostat uses in Home Assistant (a TRV, cooler, room sensor, window/door sensor, or outdoor sensor), **Better Thermostat detects the registry rename automatically**, migrates all per-TRV options, helper entities, and learned thermal/PID/MPC data to the new entity ID, and reloads itself cleanly. Removing a TRV from a room purges its learned state so reusing that entity ID later starts fresh.
 
-Renaming one of Better Thermostat's own entities, such as the thermostat itself or one of its sensors, takes effect while it runs. Heating control continues without a reload.
+Renaming one of Better Thermostat's own entities, such as the thermostat itself or one of its sensors, takes effect while the thermostat is running. Heating control continues without a reload.
