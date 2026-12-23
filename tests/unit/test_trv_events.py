@@ -7410,3 +7410,113 @@ class TestHeldSetpointCeiling:
 
         assert trv.min_temp == 7.0
         assert trv.setpoint_ceiling == self.HELD
+
+
+class TestTheTimeAReadingWasReported:
+    """The report time belongs to the first report that carries a reading."""
+
+    STORED = 21.0
+    REPORTED = 34.0
+
+    async def _report(
+        self, mock_bt, reading: float | None, *, own: bool = False, mode: str = "heat"
+    ) -> None:
+        """Hand the handler one report with ``reading`` and an unmoved setpoint."""
+        state = _make_state(mode, {"current_temperature": reading})
+        mock_bt.hass.states.get.side_effect = None
+        mock_bt.hass.states.get.return_value = state
+        event = _make_event(mock_bt, new_state=state, old_state=_make_state(mode))
+        if own:
+            event.context = mock_bt.context
+        with (
+            patch(
+                "custom_components.better_thermostat.events.trv.convert_inbound_states",
+                return_value=HVACMode.HEAT,
+            ),
+            patch(
+                "custom_components.better_thermostat.events.trv.request_control_cycle"
+            ),
+        ):
+            await trigger_trv_change(mock_bt, event)
+
+    def _prepare(self, mock_bt, *, last_change: datetime) -> Trv:
+        """Hold a head with a stored reading and a reread that never runs."""
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        trv.current_temperature = self.STORED
+        trv.last_internal_sensor_change = last_change
+
+        def _drop(coro, **_kwargs):
+            coro.close()
+            return MagicMock()
+
+        mock_bt.task_manager.create_task = MagicMock(side_effect=_drop)
+        return trv
+
+    @pytest.mark.parametrize("interval_over", [False, True])
+    async def test_a_repeat_keeps_the_time_of_the_first_report(
+        self, mock_bt, interval_over
+    ):
+        """A repeat is no newer reading, held back or taken."""
+        trv = self._prepare(mock_bt, last_change=dt_util.now())
+        await self._report(mock_bt, self.REPORTED)
+        first = trv.internal_temperature_reported
+        assert first is not None
+        if interval_over:
+            trv.last_internal_sensor_change = dt_util.now() - timedelta(minutes=1)
+
+        await self._report(mock_bt, self.REPORTED)
+
+        assert trv.current_temperature == (
+            self.REPORTED if interval_over else self.STORED
+        )
+        assert trv.internal_temperature_reported == first
+
+    @pytest.mark.parametrize("between", [21.0, 30.0, None])
+    async def test_a_reading_that_comes_back_is_a_new_one(self, mock_bt, between):
+        """The head moved away from it, or was without one, in the meantime."""
+        trv = self._prepare(mock_bt, last_change=dt_util.now())
+        await self._report(mock_bt, self.REPORTED)
+        first = trv.internal_temperature_reported
+        await self._report(mock_bt, between)
+
+        await self._report(mock_bt, self.REPORTED)
+
+        again = trv.internal_temperature_reported
+        assert first is not None
+        assert again is not None
+        assert again > first
+
+    async def test_the_stored_reading_reported_again_is_not_stamped(self, mock_bt):
+        """The reading of the startup is as old as the startup found it."""
+        trv = self._prepare(mock_bt, last_change=dt_util.now())
+        await self._report(mock_bt, self.STORED)
+        assert trv.internal_temperature_reported is None
+
+    async def test_a_new_reading_under_bts_context_is_read_later(self, mock_bt):
+        """The echo of a write is skipped, the reading that came with it is not."""
+        trv = self._prepare(mock_bt, last_change=dt_util.now())
+        await self._report(mock_bt, self.REPORTED, own=True)
+        assert trv.internal_temperature_reported is not None
+        assert trv.internal_reread_pending is True
+
+    async def test_a_reading_that_confirms_an_offset_is_left_to_the_next_report(
+        self, mock_bt
+    ):
+        """That report takes the reading and settles the write with it."""
+        trv = self._prepare(mock_bt, last_change=dt_util.now())
+        trv.calibration = CalibrationOutput.LOCAL_BASED
+        trv.calibration_received = False
+        await self._report(mock_bt, self.REPORTED, own=True)
+        assert trv.internal_temperature_reported is not None
+        assert trv.internal_reread_pending is False
+
+    @pytest.mark.parametrize("reading", [None, 126.5, 21.0])
+    async def test_no_new_reading_under_bts_context_is_read_later(
+        self, mock_bt, reading
+    ):
+        """A missing, implausible or unmoved reading arms nothing."""
+        trv = self._prepare(mock_bt, last_change=dt_util.now())
+        await self._report(mock_bt, reading, own=True)
+        assert trv.internal_temperature_reported is None
+        assert trv.internal_reread_pending is False
+        assert trv.current_temperature == self.STORED

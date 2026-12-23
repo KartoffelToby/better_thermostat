@@ -297,6 +297,9 @@ class Trv:
     # debounce hands in later keeps the time it was reported at. ``None``
     # means none has been reported since the startup.
     internal_temperature_reported: datetime | None = None
+    # The reading that time belongs to. A device repeats its reading with every
+    # other attribute it reports, and a repeat is no newer reading.
+    internal_temperature_stamped: float | None = None
     # Whether a reading turned away by that debounce is due to be read again
     # once the interval is over.
     internal_reread_pending: bool = False

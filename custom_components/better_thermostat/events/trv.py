@@ -682,6 +682,57 @@ def _report_of_held_state(
     )
 
 
+def _internal_temperature_interval(trv: Trv) -> float:
+    """Return the seconds between two internal temperatures taken from a TRV.
+
+    A HomematicIP valve is radio-duty-cycle limited and is therefore read
+    far apart; every other integration only needs the short anti-flicker
+    window.
+    """
+    return 600 if advanced_flag(trv.advanced, CONF_HOMEMATICIP) else 5
+
+
+def _stamp_reported_temperature(trv: Trv, reading: float) -> None:
+    """Note when a TRV first reported a reading other than the one stored.
+
+    A device repeats its reading with every other attribute it reports, so a
+    reading the debounce holds back keeps the time of its first report.
+    """
+    if reading == trv.current_temperature:
+        trv.internal_temperature_stamped = None
+        return
+    if reading == trv.internal_temperature_stamped:
+        return
+    trv.internal_temperature_stamped = reading
+    trv.internal_temperature_reported = dt_util.utcnow()
+
+
+def _take_temperature_of_own_report(
+    self: BetterThermostat, trv: Trv, entity_id: str, state: State
+) -> None:
+    """Have the internal temperature read that arrives under BT's own context.
+
+    Home Assistant stamps the device's own reports with BT's context for a few
+    seconds after a write, so a new reading can come with the echo of one.
+    While an offset write is unconfirmed the reading is left to the next
+    report, which confirms the write with it.
+    """
+    reading = attr_to_celsius(
+        self, state, "current_temperature", None, "TRV_current_temp"
+    )
+    if reading is None or not is_plausible_trv_temperature(self, entity_id, reading):
+        return
+    _stamp_reported_temperature(trv, reading)
+    if reading == trv.current_temperature or (
+        trv.calibration_received is False
+        and trv.calibration is CalibrationOutput.LOCAL_BASED
+    ):
+        return
+    _read_internal_temperature_later(
+        self, trv, entity_id, _internal_temperature_interval(trv)
+    )
+
+
 def _read_internal_temperature_later(
     self: BetterThermostat, trv: Trv, entity_id: str, interval_seconds: float
 ) -> None:
@@ -1078,6 +1129,7 @@ async def trigger_trv_change(
                     self.clock.monotonic(),
                 )
         _note_copied_report(self, trv, entity_id, new_state)
+        _take_temperature_of_own_report(self, trv, entity_id, _org_trv_state)
         if (_range_changed or _holds_superseded) and request_cycle:
             self.async_write_ha_state()
             request_control_cycle(self)
@@ -1095,6 +1147,7 @@ async def trigger_trv_change(
                 _org_trv_state.state,
             )
             trv.current_temperature = None
+        trv.internal_temperature_stamped = None
         # The next valid reading is the first live data after the
         # outage and must not be dropped by the debounce below.
         trv.accept_next_internal_temperature = True
@@ -1147,12 +1200,12 @@ async def trigger_trv_change(
         )
         _new_current_temperature = None
 
-    # A HomematicIP valve is radio-duty-cycle limited and is therefore read
-    # far apart; every other integration only needs the short anti-flicker
-    # window. Both the interval and the stamp it is measured against belong to
+    # Both the interval and the stamp it is measured against belong to
     # the device this event came from, so a duty-cycle limit on one valve does
     # not hold back the internal temperature of the other valves in the room.
-    _time_diff = 600 if advanced_flag(advanced, CONF_HOMEMATICIP) else 5
+    _time_diff = _internal_temperature_interval(trv)
+    if _new_current_temperature is not None:
+        _stamp_reported_temperature(trv, _new_current_temperature)
     _last_internal_change = trv.last_internal_sensor_change
     if _reports_no_temperature:
         # A report without an internal temperature leaves no live value to
@@ -1167,6 +1220,7 @@ async def trigger_trv_change(
                 trv.current_temperature,
             )
             trv.current_temperature = None
+            trv.internal_temperature_stamped = None
             # The next valid reading is the first live data after the gap
             # and must not be dropped by the debounce below.
             trv.accept_next_internal_temperature = True
@@ -1186,7 +1240,6 @@ async def trigger_trv_change(
     ):
         _old_temperature = trv.current_temperature
         trv.current_temperature = _new_current_temperature
-        trv.internal_temperature_reported = dt_util.utcnow()
         _LOGGER.debug(
             "better_thermostat %s: TRV %s sends new internal temperature from %s to %s",
             self.device_name,
@@ -1229,7 +1282,6 @@ async def trigger_trv_change(
     ):
         # Turned away by the debounce alone: the reading is read again once
         # the interval is over.
-        trv.internal_temperature_reported = dt_util.utcnow()
         _read_internal_temperature_later(self, trv, entity_id, _time_diff)
 
     if self.ignore_states:

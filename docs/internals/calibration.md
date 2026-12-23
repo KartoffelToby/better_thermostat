@@ -32,7 +32,8 @@ the startup's reset to zero is echoed only after the offset was read, or when
 the device drops its offset; the reported offset is then the base
 (`utils/held_offset.py`). Offset and reading can arrive in separate
 reports, so no new offset is computed until a reading follows the change,
-for at most six minutes.
+for at most six minutes. While the debounce holds a newer reading back, the
+wait lasts until that reading is taken, which can be longer.
 
 ## The traits table
 
