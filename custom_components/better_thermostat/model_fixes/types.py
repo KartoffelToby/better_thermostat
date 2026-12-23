@@ -271,6 +271,11 @@ class ModelFixHost(Protocol):
         ...
 
     @property
+    def unique_id(self) -> str:
+        """Unique id of the thermostat, which its entity id's changes leave alone."""
+        ...
+
+    @property
     def kernel_state(self) -> KernelState:
         """Controller-side state of the thermostat.
 

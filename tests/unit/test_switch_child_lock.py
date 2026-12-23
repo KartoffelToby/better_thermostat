@@ -128,7 +128,7 @@ async def test_a_restored_off_matching_a_stored_false_sends_nothing():
     switch.async_get_last_extra_data = AsyncMock(return_value=None)
     switch._set_child_lock = AsyncMock()
 
-    await switch._restore_child_lock()
+    await switch._async_restore()
 
     assert trv.advanced["child_lock"] is False
     switch._set_child_lock.assert_not_awaited()
@@ -214,7 +214,7 @@ async def test_a_restored_lock_is_not_sent_to_a_released_device(
     switch.async_get_last_extra_data = AsyncMock(return_value=None)
     switch._set_child_lock = AsyncMock()
 
-    await switch._restore_child_lock()
+    await switch._async_restore()
 
     assert trv.advanced["child_lock"] is True
     assert switch._set_child_lock.await_count == sends
