@@ -285,6 +285,70 @@ async def test_the_entities_of_a_renamed_thermostat_follow_it(
     assert hass.states.get(pid_output_entity_id).state == STATE_UNAVAILABLE
 
 
+async def test_every_switch_of_a_renamed_thermostat_follows_it(
+    hass, entity_registry_enabled_by_default
+):
+    """Each kind of switch reads its position off a state under the new id."""
+    trv, _entry, bt = await _started_pid_room(hass)
+    registry = er.async_get(hass)
+    switch_ids = {
+        unique_id: registry.async_get_entity_id("switch", DOMAIN, unique_id)
+        for unique_id in (
+            f"{bt.unique_id}_release_devices",
+            f"{bt.unique_id}_window_detection",
+            switch.BetterThermostatReleaseTrvSwitch.build_unique_id(
+                bt.unique_id, trv.entity_id
+            ),
+            switch.BetterThermostatChildLockSwitch.build_unique_id(
+                bt.unique_id, trv.entity_id
+            ),
+        )
+    }
+    before = {
+        entity_id: hass.states.get(entity_id).state for entity_id in switch_ids.values()
+    }
+    assert set(before.values()) == {"on", "off"}
+    await _rename(hass, BT_ENTITY, RENAMED)
+
+    bt.devices_released = True
+    bt.released_trvs.add(trv.entity_id)
+    bt.kernel_state = replace(bt.kernel_state, window_detection=False)
+    bt.real_trvs[trv.entity_id].advanced["child_lock"] = True
+    bt.async_write_ha_state()
+    await hass.async_block_till_done()
+
+    assert {entity_id: hass.states.get(entity_id).state for entity_id in before} == {
+        entity_id: "off" if state == "on" else "on"
+        for entity_id, state in before.items()
+    }
+
+
+async def test_a_renamed_child_lock_switch_is_restored(
+    hass, entity_registry_enabled_by_default
+):
+    """The lock set before the switch was renamed is back after a reload."""
+    trv, entry, bt = await _started_pid_room(hass)
+    lock_id = er.async_get(hass).async_get_entity_id(
+        "switch",
+        DOMAIN,
+        switch.BetterThermostatChildLockSwitch.build_unique_id(
+            bt.unique_id, trv.entity_id
+        ),
+    )
+    assert lock_id is not None
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": lock_id}, blocking=True
+    )
+    renamed = "switch.living_room_lock"
+    await _rename(hass, lock_id, renamed)
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await wait_for_startup(hass, entry)
+
+    assert hass.states.get(renamed).state == "on"
+    assert hass.states.get(lock_id) is None
+
+
 async def test_a_stranger_under_the_old_id_does_not_move_the_entities(
     hass, entity_registry_enabled_by_default
 ):
