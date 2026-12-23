@@ -969,10 +969,10 @@ def _mapping_seconds(duration: Mapping[str, object]) -> int | None:
     negative one is none.
     """
     try:
-        seconds = int(cv.time_period_dict(duration).total_seconds())
+        seconds = cv.time_period_dict(duration).total_seconds()
     except vol.Invalid, TypeError, ValueError, OverflowError:
         return None
-    return seconds if seconds >= 0 else None
+    return int(seconds) if seconds >= 0 else None
 
 
 def _duration_dict_to_seconds(duration: object) -> int:

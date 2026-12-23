@@ -186,7 +186,7 @@ def test_a_stored_duration_mapping_is_converted(minutes, seconds):
 
 @pytest.mark.parametrize(
     "stored",
-    ["soon", "nan", float("inf"), -5, [30], {"minutes": "soon"}, {"minutes": -2}],
+    ["soon", "nan", float("inf"), -5, [30], {"minutes": "soon"}, {"seconds": -0.5}],
 )
 def test_a_stored_duration_that_cannot_be_read_takes_the_default(stored):
     """The draft replaces an unusable duration the form did not submit."""
