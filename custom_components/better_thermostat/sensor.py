@@ -23,13 +23,16 @@ from homeassistant.helpers.entity_registry import (
     EntityRegistry,
     async_get as async_get_entity_registry,
 )
-from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util.unit_conversion import TemperatureConverter
 
 from . import BetterThermostatConfigEntry
 from .core.target_change import ChangeCause, ModeChange, TargetChange
 from .core.trv_status import TrvStatus
-from .entity import CYCLE_DONE_SIGNAL, remove_unclaimed_registry_entries
+from .entity import (
+    CYCLE_DONE_SIGNAL,
+    async_track_thermostat_state,
+    remove_unclaimed_registry_entries,
+)
 from .number import BetterThermostatPIDNumber, BetterThermostatPresetNumber
 from .switch import BetterThermostatChildLockSwitch, BetterThermostatReleaseTrvSwitch
 from .tracked_entities import (
@@ -679,6 +682,10 @@ class _BtSensorBase(SensorEntity):
 
     Every sensor reports what the thermostat computes; the room is read and
     controlled through the climate entity, so the sensors are diagnostics.
+
+    A subclass with more to restore or to follow does so in
+    ``_async_prepare`` and keys nothing on its own entity_id, which can
+    change while the sensor runs.
     """
 
     _attr_has_entity_name = True
@@ -700,11 +707,13 @@ class _BtSensorBase(SensorEntity):
 
     @override
     async def async_added_to_hass(self) -> None:
-        """Register callbacks."""
+        """Prepare the sensor, follow the thermostat and read the first value."""
+        await super().async_added_to_hass()
+        await self._async_prepare()
         if self._bt_climate.entity_id:
             self.async_on_remove(
-                async_track_state_change_event(
-                    self.hass, [self._bt_climate.entity_id], self._on_climate_update
+                async_track_thermostat_state(
+                    self.hass, self._bt_climate, self._on_climate_update
                 )
             )
         else:
@@ -714,6 +723,15 @@ class _BtSensorBase(SensorEntity):
             )
         # Also update initially
         self._update_state()
+
+    async def _async_prepare(self) -> None:
+        """Restore and follow what the sensor needs besides the thermostat."""
+
+    @callback
+    @override
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Run on under the new entity_id; the value follows the thermostat's id."""
+        super().async_entity_id_changed(old_entity_id)
 
     @callback
     def _on_climate_update(self, event: Event[EventStateChangedData]) -> None:
@@ -734,8 +752,8 @@ class _FollowsCycleEnd(_BtSensorBase):
     """
 
     @override
-    async def async_added_to_hass(self) -> None:
-        """Follow the thermostat and the end of its control cycles."""
+    async def _async_prepare(self) -> None:
+        """Follow the end of the thermostat's control cycles."""
         self.async_on_remove(
             async_dispatcher_connect(
                 self.hass,
@@ -743,7 +761,6 @@ class _FollowsCycleEnd(_BtSensorBase):
                 self._on_cycle_done,
             )
         )
-        await super().async_added_to_hass()
 
     @callback
     def _on_cycle_done(self) -> None:
@@ -1137,8 +1154,8 @@ class BetterThermostatTargetChangeSensor(_BtSensorBase, RestoreSensor):
         self._attr_extra_state_attributes = {}
 
     @override
-    async def async_added_to_hass(self) -> None:
-        """Take back the change published before a restart, then follow."""
+    async def _async_prepare(self) -> None:
+        """Take back the change published before a restart."""
         last = await self.async_get_last_state()
         if (
             last is not None
@@ -1156,7 +1173,6 @@ class BetterThermostatTargetChangeSensor(_BtSensorBase, RestoreSensor):
                 self._on_target_changed,
             )
         )
-        await super().async_added_to_hass()
 
     @callback
     def _on_target_changed(self) -> None:
@@ -1228,8 +1244,8 @@ class BetterThermostatModeChangeSensor(_BtSensorBase, RestoreSensor):
         self._attr_extra_state_attributes = {}
 
     @override
-    async def async_added_to_hass(self) -> None:
-        """Take back the change published before a restart, then follow."""
+    async def _async_prepare(self) -> None:
+        """Take back the change published before a restart."""
         last = await self.async_get_last_state()
         if (
             last is not None
@@ -1242,7 +1258,6 @@ class BetterThermostatModeChangeSensor(_BtSensorBase, RestoreSensor):
                 for key in MODE_CHANGE_ATTRIBUTES
                 if key in last.attributes
             }
-        await super().async_added_to_hass()
 
     @callback
     @override

@@ -51,9 +51,10 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Event, EventStateChangedData, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.event import async_call_later, async_track_state_change_event
+from homeassistant.helpers.event import async_call_later
 
 from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
+from custom_components.better_thermostat.entity import async_track_thermostat_state
 from custom_components.better_thermostat.model_fixes.default import (
     initial_tweak as default_initial_tweak,
 )
@@ -553,7 +554,6 @@ def _watch_selector(self: ModelFixHost, entity_id: str) -> None:
             entity_id,
         )
         return
-    watched = [self.entity_id, selector]
 
     @callback
     def _on_change(event: Event[EventStateChangedData]) -> None:
@@ -583,13 +583,16 @@ def _watch_selector(self: ModelFixHost, entity_id: str) -> None:
         )
         _start_keeping(self, entity_id)
 
-    unsubscribe = async_track_state_change_event(self.hass, watched, _on_change)
+    unsubscribe = async_track_thermostat_state(
+        self.hass, self, _on_change, also=[selector]
+    )
     _SELECTOR_WATCHES[entity_id] = (self, unsubscribe)
     _LOGGER.debug(
-        "better_thermostat %s: SRTS-A01 watching %s to keep the sensor selector "
-        "of %s in line",
+        "better_thermostat %s: SRTS-A01 watching %s and %s to keep the sensor "
+        "selector of %s in line",
         self.device_name,
-        ", ".join(watched),
+        self.entity_id,
+        selector,
         entity_id,
     )
 
