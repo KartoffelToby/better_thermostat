@@ -36,6 +36,7 @@ from custom_components.better_thermostat.utils.calibration.tpi import (
     TpiState,
     build_tpi_key,
 )
+from custom_components.better_thermostat.utils.weather import DampedSource
 from tests.factories import ThermostatStandIn, make_state, trv_record
 
 
@@ -112,6 +113,9 @@ def _make_bt(state_mgr: _StateStub, trv_temperature: float | None) -> Thermostat
     bt.outdoor_sensor_entity_id = None
     bt.flow_sensor_entity_id = None
     bt.weather_entity_id = None
+    bt.outdoor_source = DampedSource()
+    bt.off_temperature = 20.0
+    bt.weather_source = DampedSource()
     bt.heating_power = None
     bt.heat_loss_rate = None
     bt.clock = FakeClock(monotonic_value=100.0)

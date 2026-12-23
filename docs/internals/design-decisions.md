@@ -84,8 +84,8 @@ counts as the 65 °C source. The mean weights every second equally until it
 covers three days of heating. From then on it has a time constant of three
 days. A constant flow temperature is therefore 65 °C by construction, and a
 configured value would either be 65 °C too or, taken literally, be wrong: on
-S39 and S40 it scores 0.819 and 0.848, against 0.893 and 0.886 for the
-default and 0.921 and 0.915 for the sensor. Readings below 25 °C are water
+S39 and S40 it scores 0.903 and 0.916, against 0.953 and 0.924 for the
+default and 0.973 and 0.939 for the sensor. Readings below 25 °C are water
 standing in the pipe of a heat source that is off. They do not enter the
 mean, so against an existing mean they are modelled as colder than the
 source. Before the first warmer reading there is no mean, and the 65 °C
@@ -101,7 +101,7 @@ against 840 %/day. One stage of 30 min lets more of a 20 min cycle through
 the same, the oracle included. To revisit the scores, run
 `uv run python -m tests.benchmark.runner --controller mpc_v2 --controller mpc_v2+flow_sensor --controller mpc_v2+flow_temperature --per-scenario --scenario S29_heatpump_steady_state --scenario S33_ufh_asymmetric --scenario S39_heat_pump_heating_curve --scenario S40_heat_pump_hot_water`.
 The burner-cycle figures come from a separate simulation that is not part of
-the benchmark.
+the benchmark. It ran without MPC v2's 3 % write threshold.
 
 ## Chosen constants
 
@@ -122,6 +122,8 @@ the benchmark.
 | **4 reversals / ≥20-point swings / 10 samples** | oscillation detector | catching thrash ↔ false positives | Biased toward quiet (annunciation-only makes a miss cheap and a false alarm noisy). To be tightened against benchmark data. |
 | **Per-gain plausibility bands** | runaway-gain reset (PID) | accepting any gain a user may set ↔ catching a corrupt stored value | Each gain has a fixed min–max band (`PID_GAIN_LIMITS` in `utils/calibration/pid.py`), the same range its number entity accepts, so a value set by hand cannot leave it; a stored gain outside its band resets the gains to defaults. |
 | **5 min** | startup degraded-mode grace | alarming on real outages ↔ alarming on slow cloud integrations at boot | Weather/cloud entities routinely need minutes to come online after a restart. |
+| **3 %, or a smaller change for 1 h** | valve opening MPC v2 sends | motor starts and radio messages ↔ following the plan | Shares the 3 % with PID. In the measured rooms the hour changes no score. In a noise-free simulated room the 3 % alone lets the valve jump back and forth around the right opening, 31 motor starts in 18 h against 2 with the hour and 8 without a threshold. A held change can add about 0.05 K of overshoot. |
+| **24 h** | smoothing of the outdoor temperature MPC v2 plans with | reacting to weather ↔ reacting before the room does | The room model has no wall that stores heat, so an unsmoothed reading moves the valve hours too early. In the training rooms 12 h and 24 h score the same and 3 h slightly lower; 24 h is the value summer mode already keeps and refills from the recorder. Revisit if the model gains a wall. |
 | **50 entries** | flight-recorder ring | covering the window around an incident ↔ diagnostics download size | With background ticks every 5 minutes, 50 tuples span hours around the moment a user hits "download diagnostics". |
 
 When one of these constants changes, the table entry is the review

@@ -291,6 +291,7 @@ class MpcV2Controller:
         self._next_mpc_t_s: float | None = None
         self._last_mpc_t_s: float | None = None
         self._initialised: bool = False
+        self._planned = False
         self._paused: bool = False
 
     @property
@@ -352,6 +353,7 @@ class MpcV2Controller:
         device that reports its position late would otherwise turn its old
         position into a new command.
         """
+        self._planned = False
         if not self._initialised:
             T_rad_init = T_rad if T_rad is not None else T_room
             self.kalman.initialise(np.array([T_room, T_rad_init]))
@@ -470,8 +472,14 @@ class MpcV2Controller:
         self._u_times.append(t_s)
         self._last_mpc_t_s = t_s
         self._next_mpc_t_s = t_s + self.params.qp.step_s
+        self._planned = True
 
         return u, self._diagnostics()
+
+    @property
+    def planned(self) -> bool:
+        """Return whether the last cycle made a new plan, not repeated a command."""
+        return self._planned
 
     @property
     def paused(self) -> bool:

@@ -7,7 +7,9 @@ production functions:
 2. The live controller state of the target's 0.5 °C bucket, keyed with
    ``bucket_tag_of`` as ``build_bucket_key`` keys it: a bucket seen for the
    first time starts cold, a bucket seen before resumes its own state.
-3. ``compute_mpc_v2``.
+3. The outdoor temperature damped over a day, as the summer-mode decision
+   keeps it.
+4. ``compute_mpc_v2``.
 
 The thermal learners a control cycle runs before the controller feed no
 input of MPC v2, so the adapter leaves them out.
@@ -27,6 +29,11 @@ from itertools import count
 import math
 from typing import Any, NamedTuple, override
 
+from custom_components.better_thermostat.core.outdoor import (
+    DampedOutdoorTemperature,
+    add_reading,
+    damped_value_at,
+)
 from custom_components.better_thermostat.utils.calibration.flow_reference import (
     FlowReference,
 )
@@ -152,6 +159,7 @@ class MpcV2ProductionAdapter(ControlCycleGate):
             self.name = f"{self.name}+flow_sensor"
         self._unique_id = f"bench{next(_UNIQUE_ID_COUNTER)}"
         self._sensor_report_step: float | None = None
+        self._outdoor: DampedOutdoorTemperature | None = None
         self.reset()
 
     @classmethod
@@ -198,8 +206,12 @@ class MpcV2ProductionAdapter(ControlCycleGate):
         """Start a new thermostat, or restart one from a prior export.
 
         A restart keeps what production persists: the controller state of
-        every bucket, restored through the same reader.
+        every bucket, restored through the same reader. The damped outdoor
+        temperature carries over as well: production refills it from the
+        recorder's history.
         """
+        if not prior:
+            self._outdoor = None
         self._held = None
         self._live: dict[str, MpcV2State] = {}
         self._flow_reference = FlowReference()
@@ -257,6 +269,12 @@ class MpcV2ProductionAdapter(ControlCycleGate):
             plant = replace(plant, T_water=flow_temperature)
         params = MpcV2Params(plant=plant)
 
+        self._outdoor = add_reading(self._outdoor, ctx.outdoor_temperature, ctx.t)
+        outdoor_temperature = (
+            ctx.outdoor_temperature
+            if self._outdoor is None
+            else damped_value_at(self._outdoor, ctx.t)
+        )
         key = self._state_key(ctx.target_temperature)
         if key not in self._live and key not in self._stored:
             self._unseeded.add(key)
@@ -271,7 +289,7 @@ class MpcV2ProductionAdapter(ControlCycleGate):
                 heating_allowed=True,
                 bt_name="benchmark",
                 entity_id=_TRV_ENTITY_ID,
-                outdoor_temperature=ctx.outdoor_temperature,
+                outdoor_temperature=outdoor_temperature,
                 flow_temperature=(
                     self._flow_reference.update(ctx.flow_temperature, ctx.t)
                     if self._flow_sensor

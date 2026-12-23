@@ -14,9 +14,11 @@ import pytest
 from custom_components.better_thermostat.calibration import (
     _compute_mpc_v2_balance,
     _confirmed_valve_percent,
+    _damped_outdoor_temperature,
 )
 from custom_components.better_thermostat.core.clock import FakeClock
 from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
+from custom_components.better_thermostat.core.outdoor import start_damping
 from custom_components.better_thermostat.trv import Trv
 from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
     MpcV2Input,
@@ -39,6 +41,7 @@ from custom_components.better_thermostat.utils.const import (
 )
 from custom_components.better_thermostat.utils.entry_schema import StoredChoice
 from custom_components.better_thermostat.utils.state_manager import StateManager
+from custom_components.better_thermostat.utils.weather import DampedSource
 from tests.factories import make_entity_registry, trv_record
 
 
@@ -87,6 +90,9 @@ def _make_bt(preset: StoredChoice = MpcV2PlantPreset.AUTO) -> Any:
         outdoor_sensor_entity_id=None,
         flow_sensor_entity_id=None,
         weather_entity_id=None,
+        outdoor_source=DampedSource(),
+        off_temperature=20.0,
+        weather_source=DampedSource(),
         hass=None,
         unique_id=None,
         state_mgr=_make_manager(),
@@ -295,3 +301,100 @@ def test_the_valve_feedback_reads_the_first_usable_value(
 def test_no_trv_has_no_valve_feedback() -> None:
     """Without a TRV record the valve input is unknown, not closed."""
     assert _confirmed_valve_percent(None) is None
+
+
+def _outdoor_states(**temperatures: float | None) -> Any:
+    """Build a hass stub with an outdoor sensor and a weather entity.
+
+    ``None`` makes the entity unavailable.
+    """
+    states: dict[str, Any] = {}
+    if "sensor" in temperatures:
+        reading = temperatures["sensor"]
+        states["sensor.outdoor"] = SimpleNamespace(
+            state="unavailable" if reading is None else str(reading),
+            attributes={"unit_of_measurement": "°C"},
+        )
+    if "weather" in temperatures:
+        states["weather.home"] = SimpleNamespace(
+            state="cloudy",
+            attributes={
+                "temperature": temperatures["weather"],
+                "temperature_unit": "°C",
+            },
+        )
+    return SimpleNamespace(states=SimpleNamespace(get=states.get))
+
+
+def _bt_outdoors(
+    *,
+    sensor_damped: tuple[float, float] | None = None,
+    weather_damped: tuple[float, float] | None = None,
+    **temperatures: float | None,
+) -> Any:
+    """Build a BT with both outdoor sources; ``*_damped`` is (value, age in h)."""
+    bt = _make_bt()
+    bt.outdoor_sensor_entity_id = "sensor.outdoor"
+    bt.weather_entity_id = "weather.home"
+    bt.hass = _outdoor_states(**temperatures)
+    now = bt.clock.utcnow().timestamp()
+    for source, damped in (
+        (bt.outdoor_source, sensor_damped),
+        (bt.weather_source, weather_damped),
+    ):
+        if damped is not None:
+            value, age_h = damped
+            source.damping = start_damping(value, now - age_h * 3600.0)
+    return bt
+
+
+def test_mpc_v2_reads_the_sensor_once_the_summer_mode_is_removed() -> None:
+    """The filter stands still from then on and must not outlive the weather."""
+    bt = _bt_outdoors(sensor=-5.0, sensor_damped=(5.0, 1.0))
+    bt.off_temperature = None
+
+    assert _damped_outdoor_temperature(bt) == -5.0
+
+
+@pytest.mark.parametrize(
+    ("bt", "expected"),
+    [
+        pytest.param(
+            _bt_outdoors(sensor=12.0, sensor_damped=(4.0, 0.0), weather=9.0),
+            4.0,
+            id="sensor",
+        ),
+        pytest.param(
+            _bt_outdoors(
+                sensor=None,
+                sensor_damped=(4.0, 2.0),
+                weather=9.0,
+                weather_damped=(6.0, 0.0),
+            ),
+            6.0,
+            id="weather-stands-in-for-the-sensor",
+        ),
+        pytest.param(_bt_outdoors(sensor=12.0), 12.0, id="nothing-damped-yet"),
+        pytest.param(
+            _bt_outdoors(sensor=None, sensor_damped=(4.0, 23.0)),
+            4.0,
+            id="sensor-gone-for-hours",
+        ),
+        pytest.param(
+            _bt_outdoors(sensor=None, sensor_damped=(4.0, 25.0)),
+            None,
+            id="sensor-gone-for-over-a-day",
+        ),
+    ],
+)
+def test_mpc_v2_plans_with_the_outdoor_temperature_of_the_last_day(
+    bt: Any, expected: float | None
+) -> None:
+    """A warm afternoon must not close the valve of a room whose walls are cold."""
+    with patch(
+        "custom_components.better_thermostat.calibration.compute_mpc_v2",
+        wraps=compute_mpc_v2,
+    ) as compute:
+        _compute_mpc_v2_balance(bt, "climate.x")
+
+    assert compute.call_args.args[0].outdoor_temperature == expected
