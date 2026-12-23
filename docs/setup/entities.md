@@ -38,6 +38,8 @@ The thermostat's `heating_blocked_by` attribute names what keeps Better Thermost
 | `door` | A door is open and window detection is on. |
 | `no_call_for_heat` | The outdoor temperature or the weather forecast is above the *outdoor temperature when the thermostat should turn off*. See [Summer mode](/deep-explanations/summer-mode/). |
 
+The trigger `better_thermostat.heating_blocked` and the condition `better_thermostat.is_heating_blocked` use these values; see [Triggers](/setup/actions-and-conditions/#triggers).
+
 The attribute is empty (`null`) while Better Thermostat heats the room towards its target. That does not mean a valve is open: once the room is warm enough, the TRVs close on their own. The HVAC action shows whether the room is heating at the moment.
 
 The `active_overrides` attribute lists the switches that are away from their default, whether or not they block the heating at the moment. It is an empty list when none is:

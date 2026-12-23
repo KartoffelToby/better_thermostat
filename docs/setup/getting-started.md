@@ -22,7 +22,7 @@ Every algorithm is only as good as the temperature it reads:
 - Place the sensor at **sitting or chest height (1.2–1.5 m)** on an interior wall or shelf.
 - Keep it **away from radiator heat plumes, direct sunlight, drafty window frames, and warm electronics** (TVs, routers, PCs).
 - Pick a sensor that reports changes of **`0.1–0.2 °C`** promptly (sensors that only send updates on `0.5–1.0 °C` jumps make smooth control much harder).
-- Once a learning algorithm has adapted to the room, avoid moving the sensor to a new spot without resetting learned data ([Actions and conditions](/setup/actions-and-conditions/)).
+- Once a learning algorithm has adapted to the room, avoid moving the sensor to a new spot without resetting learned data ([Actions, triggers and conditions](/setup/actions-and-conditions/)).
 :::
 
 :::tip[Prepare your physical TRVs once before wrapping them]

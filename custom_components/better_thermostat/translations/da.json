@@ -341,6 +341,16 @@
     }
   },
   "selector": {
+    "heating_block_reason": {
+      "options": {
+        "devices_released": "Enheder frigivet",
+        "valve_maintenance": "Ventilvedligeholdelse",
+        "hvac_off": "Termostat slukket",
+        "window": "Vindue åbent",
+        "door": "Dør åben",
+        "no_call_for_heat": "Intet varmebehov"
+      }
+    },
     "presets": {
       "options": {
         "eco": "Eco",
@@ -910,6 +920,114 @@
     },
     "trv_released": {
       "message": "Disse TRV'er for {device_name} er frigivet: {entity}. Slå deres frigivelseskontakt fra, så Better Thermostat styrer dem igen."
+    }
+  },
+  "triggers": {
+    "degraded_mode_entered": {
+      "name": "Nedsat tilstand startet",
+      "description": "Udløses, når en eller flere termostater mister en sensor og fortsætter i nedsat tilstand.",
+      "fields": {
+        "behavior": {
+          "name": "Udløs når"
+        },
+        "for": {
+          "name": "I mindst"
+        }
+      }
+    },
+    "device_error_detected": {
+      "name": "Enhedsfejl registreret",
+      "description": "Udløses, når en eller flere termostater melder om en TRV, der er utilgængelig eller ikke accepterer sit setpunkt.",
+      "fields": {
+        "behavior": {
+          "name": "Udløs når"
+        },
+        "for": {
+          "name": "I mindst"
+        }
+      }
+    },
+    "heating_blocked": {
+      "name": "Opvarmning blokeret",
+      "description": "Udløses, når noget begynder at forhindre en eller flere termostater i at varme, for eksempel et åbent vindue.",
+      "fields": {
+        "behavior": {
+          "name": "Udløs når"
+        },
+        "for": {
+          "name": "I mindst"
+        },
+        "reason": {
+          "name": "Årsager",
+          "description": "De årsager, der skal udløse. Uden et valg tæller alle årsager."
+        }
+      }
+    },
+    "target_temperature_reached": {
+      "name": "Måltemperatur nået",
+      "description": "Udløses, når rummet for en eller flere termostater når måltemperaturen.",
+      "fields": {
+        "behavior": {
+          "name": "Udløs når"
+        },
+        "for": {
+          "name": "I mindst"
+        }
+      }
+    }
+  },
+  "conditions": {
+    "has_device_error": {
+      "name": "Termostaten har en enhedsfejl",
+      "description": "Tester, om en eller flere termostater melder om en TRV, der er utilgængelig eller ikke accepterer sit setpunkt.",
+      "fields": {
+        "behavior": {
+          "name": "Betingelsen er opfyldt, hvis"
+        },
+        "for": {
+          "name": "I mindst"
+        }
+      }
+    },
+    "is_degraded": {
+      "name": "Termostaten er i nedsat tilstand",
+      "description": "Tester, om en eller flere termostater kører i nedsat tilstand, fordi en sensor er utilgængelig.",
+      "fields": {
+        "behavior": {
+          "name": "Betingelsen er opfyldt, hvis"
+        },
+        "for": {
+          "name": "I mindst"
+        }
+      }
+    },
+    "is_heating_blocked": {
+      "name": "Opvarmningen er blokeret",
+      "description": "Tester, om noget forhindrer en eller flere termostater i at varme, for eksempel et åbent vindue.",
+      "fields": {
+        "behavior": {
+          "name": "Betingelsen er opfyldt, hvis"
+        },
+        "for": {
+          "name": "I mindst"
+        },
+        "reason": {
+          "name": "Årsager",
+          "description": "De årsager, der skal testes for. Uden et valg tæller alle årsager."
+        }
+      }
+    },
+    "is_target_temperature_reached": {
+      "name": "Måltemperaturen er nået",
+      "description": "Tester, om rummet for en eller flere termostater er på eller over måltemperaturen.",
+      "fields": {
+        "behavior": {
+          "name": "Betingelsen er opfyldt, hvis"
+        },
+        "for": {
+          "name": "I mindst"
+        }
+      }
     }
   }
 }

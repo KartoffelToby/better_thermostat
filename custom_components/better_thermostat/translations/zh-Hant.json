@@ -341,6 +341,16 @@
     }
   },
   "selector": {
+    "heating_block_reason": {
+      "options": {
+        "devices_released": "裝置已釋放",
+        "valve_maintenance": "閥門維護",
+        "hvac_off": "溫控器關閉",
+        "window": "窗戶開啟",
+        "door": "門開啟",
+        "no_call_for_heat": "無供熱需求"
+      }
+    },
     "presets": {
       "options": {
         "eco": "節能",
@@ -910,6 +920,114 @@
     },
     "trv_released": {
       "message": "{device_name} 的這些 TRV 已釋放：{entity}。關閉其釋放開關即可讓 Better Thermostat 重新控制它們。"
+    }
+  },
+  "triggers": {
+    "degraded_mode_entered": {
+      "name": "進入降級模式",
+      "description": "當一個或多個溫控器失去感測器並以降級模式繼續運作時觸發。",
+      "fields": {
+        "behavior": {
+          "name": "觸發條件"
+        },
+        "for": {
+          "name": "持續至少"
+        }
+      }
+    },
+    "device_error_detected": {
+      "name": "偵測到裝置錯誤",
+      "description": "當一個或多個溫控器回報某個 TRV 無法使用或不接受其設定點時觸發。",
+      "fields": {
+        "behavior": {
+          "name": "觸發條件"
+        },
+        "for": {
+          "name": "持續至少"
+        }
+      }
+    },
+    "heating_blocked": {
+      "name": "暖氣受阻",
+      "description": "當某種原因開始阻止一個或多個溫控器供熱時觸發，例如窗戶開啟。",
+      "fields": {
+        "behavior": {
+          "name": "觸發條件"
+        },
+        "for": {
+          "name": "持續至少"
+        },
+        "reason": {
+          "name": "原因",
+          "description": "觸發的原因。未選擇時，任何原因都算。"
+        }
+      }
+    },
+    "target_temperature_reached": {
+      "name": "已達到目標溫度",
+      "description": "當一個或多個溫控器所在房間達到目標溫度時觸發。",
+      "fields": {
+        "behavior": {
+          "name": "觸發條件"
+        },
+        "for": {
+          "name": "持續至少"
+        }
+      }
+    }
+  },
+  "conditions": {
+    "has_device_error": {
+      "name": "溫控器有裝置錯誤",
+      "description": "測試一個或多個溫控器是否回報某個 TRV 無法使用或不接受其設定點。",
+      "fields": {
+        "behavior": {
+          "name": "如果成立、判斷式通過"
+        },
+        "for": {
+          "name": "持續至少"
+        }
+      }
+    },
+    "is_degraded": {
+      "name": "溫控器處於降級模式",
+      "description": "測試一個或多個溫控器是否因感測器無法使用而以降級模式運作。",
+      "fields": {
+        "behavior": {
+          "name": "如果成立、判斷式通過"
+        },
+        "for": {
+          "name": "持續至少"
+        }
+      }
+    },
+    "is_heating_blocked": {
+      "name": "暖氣正受阻",
+      "description": "測試是否有某種原因阻止一個或多個溫控器供熱，例如窗戶開啟。",
+      "fields": {
+        "behavior": {
+          "name": "如果成立、判斷式通過"
+        },
+        "for": {
+          "name": "持續至少"
+        },
+        "reason": {
+          "name": "原因",
+          "description": "要測試的原因。未選擇時，任何原因都算。"
+        }
+      }
+    },
+    "is_target_temperature_reached": {
+      "name": "房間已達目標溫度",
+      "description": "測試一個或多個溫控器所在房間是否達到或高於目標溫度。",
+      "fields": {
+        "behavior": {
+          "name": "如果成立、判斷式通過"
+        },
+        "for": {
+          "name": "持續至少"
+        }
+      }
     }
   }
 }

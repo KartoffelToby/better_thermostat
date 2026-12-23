@@ -341,6 +341,16 @@
     }
   },
   "selector": {
+    "heating_block_reason": {
+      "options": {
+        "devices_released": "Geräte freigegeben",
+        "valve_maintenance": "Ventilwartung",
+        "hvac_off": "Thermostat aus",
+        "window": "Fenster offen",
+        "door": "Tür offen",
+        "no_call_for_heat": "Kein Heizbedarf"
+      }
+    },
     "presets": {
       "options": {
         "eco": "Eco",
@@ -910,6 +920,114 @@
     },
     "trv_released": {
       "message": "Diese TRVs von {device_name} sind freigegeben: {entity}. Schalte ihren Freigabe-Schalter aus, damit Better Thermostat sie wieder steuert."
+    }
+  },
+  "triggers": {
+    "degraded_mode_entered": {
+      "name": "Eingeschränkter Modus begonnen",
+      "description": "Wird ausgelöst, sobald ein oder mehrere Thermostate einen Sensor verlieren und im eingeschränkten Modus weiterlaufen.",
+      "fields": {
+        "behavior": {
+          "name": "Auslösen, sobald"
+        },
+        "for": {
+          "name": "Für mindestens"
+        }
+      }
+    },
+    "device_error_detected": {
+      "name": "Gerätefehler erkannt",
+      "description": "Wird ausgelöst, sobald ein oder mehrere Thermostate ein TRV melden, das nicht verfügbar ist oder seinen Sollwert nicht annimmt.",
+      "fields": {
+        "behavior": {
+          "name": "Auslösen, sobald"
+        },
+        "for": {
+          "name": "Für mindestens"
+        }
+      }
+    },
+    "heating_blocked": {
+      "name": "Heizen blockiert",
+      "description": "Wird ausgelöst, sobald etwas ein oder mehrere Thermostate am Heizen hindert, etwa ein offenes Fenster.",
+      "fields": {
+        "behavior": {
+          "name": "Auslösen, sobald"
+        },
+        "for": {
+          "name": "Für mindestens"
+        },
+        "reason": {
+          "name": "Gründe",
+          "description": "Die Gründe, bei denen ausgelöst wird. Ohne Auswahl zählt jeder Grund."
+        }
+      }
+    },
+    "target_temperature_reached": {
+      "name": "Zieltemperatur erreicht",
+      "description": "Wird ausgelöst, sobald der Raum eines oder mehrerer Thermostate die Zieltemperatur erreicht.",
+      "fields": {
+        "behavior": {
+          "name": "Auslösen, sobald"
+        },
+        "for": {
+          "name": "Für mindestens"
+        }
+      }
+    }
+  },
+  "conditions": {
+    "has_device_error": {
+      "name": "Thermostat hat einen Gerätefehler",
+      "description": "Prüft, ob ein oder mehrere Thermostate ein TRV melden, das nicht verfügbar ist oder seinen Sollwert nicht annimmt.",
+      "fields": {
+        "behavior": {
+          "name": "Bedingung erfüllt, wenn"
+        },
+        "for": {
+          "name": "Für mindestens"
+        }
+      }
+    },
+    "is_degraded": {
+      "name": "Thermostat ist im eingeschränkten Modus",
+      "description": "Prüft, ob ein oder mehrere Thermostate im eingeschränkten Modus laufen, weil ein Sensor nicht verfügbar ist.",
+      "fields": {
+        "behavior": {
+          "name": "Bedingung erfüllt, wenn"
+        },
+        "for": {
+          "name": "Für mindestens"
+        }
+      }
+    },
+    "is_heating_blocked": {
+      "name": "Heizen ist blockiert",
+      "description": "Prüft, ob etwas ein oder mehrere Thermostate am Heizen hindert, etwa ein offenes Fenster.",
+      "fields": {
+        "behavior": {
+          "name": "Bedingung erfüllt, wenn"
+        },
+        "for": {
+          "name": "Für mindestens"
+        },
+        "reason": {
+          "name": "Gründe",
+          "description": "Die Gründe, die geprüft werden. Ohne Auswahl zählt jeder Grund."
+        }
+      }
+    },
+    "is_target_temperature_reached": {
+      "name": "Zieltemperatur ist erreicht",
+      "description": "Prüft, ob der Raum eines oder mehrerer Thermostate die Zieltemperatur erreicht oder überschritten hat.",
+      "fields": {
+        "behavior": {
+          "name": "Bedingung erfüllt, wenn"
+        },
+        "for": {
+          "name": "Für mindestens"
+        }
+      }
     }
   }
 }

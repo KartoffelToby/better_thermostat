@@ -341,6 +341,16 @@
     }
   },
   "selector": {
+    "heating_block_reason": {
+      "options": {
+        "devices_released": "Dispositivi rilasciati",
+        "valve_maintenance": "Manutenzione valvole",
+        "hvac_off": "Termostato spento",
+        "window": "Finestra aperta",
+        "door": "Porta aperta",
+        "no_call_for_heat": "Nessuna richiesta di calore"
+      }
+    },
     "presets": {
       "options": {
         "eco": "Eco",
@@ -910,6 +920,114 @@
     },
     "trv_released": {
       "message": "Questi TRV di {device_name} sono rilasciati: {entity}. Disattiva il loro interruttore di rilascio perché Better Thermostat li controlli di nuovo."
+    }
+  },
+  "triggers": {
+    "degraded_mode_entered": {
+      "name": "Modalità degradata iniziata",
+      "description": "Si attiva quando uno o più termostati perdono un sensore e continuano in modalità degradata.",
+      "fields": {
+        "behavior": {
+          "name": "Attiva quando"
+        },
+        "for": {
+          "name": "Per almeno"
+        }
+      }
+    },
+    "device_error_detected": {
+      "name": "Errore dispositivo rilevato",
+      "description": "Si attiva quando uno o più termostati segnalano una TRV non disponibile o che non accetta il suo setpoint.",
+      "fields": {
+        "behavior": {
+          "name": "Attiva quando"
+        },
+        "for": {
+          "name": "Per almeno"
+        }
+      }
+    },
+    "heating_blocked": {
+      "name": "Riscaldamento bloccato",
+      "description": "Si attiva quando qualcosa inizia a impedire a uno o più termostati di riscaldare, ad esempio una finestra aperta.",
+      "fields": {
+        "behavior": {
+          "name": "Attiva quando"
+        },
+        "for": {
+          "name": "Per almeno"
+        },
+        "reason": {
+          "name": "Motivi",
+          "description": "I motivi che attivano. Senza una scelta, contano tutti."
+        }
+      }
+    },
+    "target_temperature_reached": {
+      "name": "Temperatura target raggiunta",
+      "description": "Si attiva quando la stanza di uno o più termostati raggiunge la temperatura target.",
+      "fields": {
+        "behavior": {
+          "name": "Attiva quando"
+        },
+        "for": {
+          "name": "Per almeno"
+        }
+      }
+    }
+  },
+  "conditions": {
+    "has_device_error": {
+      "name": "Il termostato ha un errore dispositivo",
+      "description": "Verifica se uno o più termostati segnalano una TRV non disponibile o che non accetta il suo setpoint.",
+      "fields": {
+        "behavior": {
+          "name": "La condizione è soddisfatta se"
+        },
+        "for": {
+          "name": "Per almeno"
+        }
+      }
+    },
+    "is_degraded": {
+      "name": "Il termostato è in modalità degradata",
+      "description": "Verifica se uno o più termostati funzionano in modalità degradata perché un sensore non è disponibile.",
+      "fields": {
+        "behavior": {
+          "name": "La condizione è soddisfatta se"
+        },
+        "for": {
+          "name": "Per almeno"
+        }
+      }
+    },
+    "is_heating_blocked": {
+      "name": "Il riscaldamento è bloccato",
+      "description": "Verifica se qualcosa impedisce a uno o più termostati di riscaldare, ad esempio una finestra aperta.",
+      "fields": {
+        "behavior": {
+          "name": "La condizione è soddisfatta se"
+        },
+        "for": {
+          "name": "Per almeno"
+        },
+        "reason": {
+          "name": "Motivi",
+          "description": "I motivi da verificare. Senza una scelta, contano tutti."
+        }
+      }
+    },
+    "is_target_temperature_reached": {
+      "name": "La temperatura target è raggiunta",
+      "description": "Verifica se la stanza di uno o più termostati è alla temperatura target o al di sopra.",
+      "fields": {
+        "behavior": {
+          "name": "La condizione è soddisfatta se"
+        },
+        "for": {
+          "name": "Per almeno"
+        }
+      }
     }
   }
 }
