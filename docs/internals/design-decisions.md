@@ -101,7 +101,7 @@ against 840 %/day. One stage of 30 min lets more of a 20 min cycle through
 the same, the oracle included. To revisit the scores, run
 `uv run python -m tests.benchmark.runner --controller mpc_v2 --controller mpc_v2+flow_sensor --controller mpc_v2+flow_temperature --per-scenario --scenario S29_heatpump_steady_state --scenario S33_ufh_asymmetric --scenario S39_heat_pump_heating_curve --scenario S40_heat_pump_hot_water`.
 The burner-cycle figures come from a separate simulation that is not part of
-the benchmark.
+the benchmark. It ran without MPC v2's 3 % write threshold.
 
 ## Chosen constants
 
