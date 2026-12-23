@@ -692,19 +692,32 @@ def _internal_temperature_interval(trv: Trv) -> float:
     return 600 if advanced_flag(trv.advanced, CONF_HOMEMATICIP) else 5
 
 
-def _stamp_reported_temperature(trv: Trv, reading: float) -> None:
-    """Note when a TRV first reported a reading other than the one stored.
+def _note_reported_temperature(trv: Trv, reading: float) -> None:
+    """Note when a TRV first reported a reading, until the reading is stored.
 
     A device repeats its reading with every other attribute it reports, so a
-    reading the debounce holds back keeps the time of its first report.
+    repeat keeps the time of the first report. A device back at the stored
+    reading has reported that one anew.
     """
+    held_back = trv.internal_temperature_held_back
     if reading == trv.current_temperature:
-        trv.internal_temperature_stamped = None
+        if held_back is not None:
+            trv.internal_temperature_reported = dt_util.utcnow()
+            trv.internal_temperature_held_back = None
         return
-    if reading == trv.internal_temperature_stamped:
-        return
-    trv.internal_temperature_stamped = reading
-    trv.internal_temperature_reported = dt_util.utcnow()
+    if held_back is None or held_back[0] != reading:
+        trv.internal_temperature_held_back = (reading, dt_util.utcnow())
+
+
+def _store_reported_temperature(trv: Trv, reading: float) -> None:
+    """Store a TRV's reading together with the time it was first reported."""
+    held_back = trv.internal_temperature_held_back
+    trv.current_temperature = reading
+    trv.internal_temperature_reported = (
+        held_back[1] if held_back is not None and held_back[0] == reading else None
+    )
+    trv.internal_temperature_held_back = None
+    trv.last_internal_sensor_change = dt_util.now()
 
 
 def _take_temperature_of_own_report(
@@ -722,11 +735,11 @@ def _take_temperature_of_own_report(
     )
     if reading is None:
         # A reading that returns after the gap is a new one.
-        trv.internal_temperature_stamped = None
+        trv.internal_temperature_held_back = None
         return
     if not is_plausible_trv_temperature(self, entity_id, reading):
         return
-    _stamp_reported_temperature(trv, reading)
+    _note_reported_temperature(trv, reading)
     if reading == trv.current_temperature or (
         trv.calibration_received is False
         and trv.calibration is CalibrationOutput.LOCAL_BASED
@@ -814,8 +827,7 @@ def _read_internal_temperature_later(
             trv.current_temperature,
             _reading,
         )
-        trv.current_temperature = _reading
-        trv.last_internal_sensor_change = dt_util.now()
+        _store_reported_temperature(trv, _reading)
         # The reading is the one the state carries, so the cycle answers
         # that state's report as it would have answered it on arrival.
         request_control_cycle(self, origin=None if _state is None else _state.context)
@@ -1151,7 +1163,7 @@ async def trigger_trv_change(
                 _org_trv_state.state,
             )
             trv.current_temperature = None
-        trv.internal_temperature_stamped = None
+        trv.internal_temperature_held_back = None
         # The next valid reading is the first live data after the
         # outage and must not be dropped by the debounce below.
         trv.accept_next_internal_temperature = True
@@ -1209,7 +1221,7 @@ async def trigger_trv_change(
     # not hold back the internal temperature of the other valves in the room.
     _time_diff = _internal_temperature_interval(trv)
     if _new_current_temperature is not None:
-        _stamp_reported_temperature(trv, _new_current_temperature)
+        _note_reported_temperature(trv, _new_current_temperature)
     _last_internal_change = trv.last_internal_sensor_change
     if _reports_no_temperature:
         # A report without an internal temperature leaves no live value to
@@ -1224,7 +1236,7 @@ async def trigger_trv_change(
                 trv.current_temperature,
             )
             trv.current_temperature = None
-            trv.internal_temperature_stamped = None
+            trv.internal_temperature_held_back = None
             # The next valid reading is the first live data after the gap
             # and must not be dropped by the debounce below.
             trv.accept_next_internal_temperature = True
@@ -1243,7 +1255,7 @@ async def trigger_trv_change(
         )
     ):
         _old_temperature = trv.current_temperature
-        trv.current_temperature = _new_current_temperature
+        _store_reported_temperature(trv, _new_current_temperature)
         _LOGGER.debug(
             "better_thermostat %s: TRV %s sends new internal temperature from %s to %s",
             self.device_name,
@@ -1251,7 +1263,6 @@ async def trigger_trv_change(
             _old_temperature,
             _new_current_temperature,
         )
-        trv.last_internal_sensor_change = dt_util.now()
         _main_change = True
 
         # async def in controlling? (left as note)

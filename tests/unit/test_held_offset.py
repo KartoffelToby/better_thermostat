@@ -171,20 +171,6 @@ def test_a_reading_that_came_with_or_after_the_change_is_used(reading_seconds_ag
     assert calculate_calibration_local(host, ENTITY_ID) == pytest.approx(3.0)
 
 
-@pytest.mark.parametrize(
-    ("stamped", "awaited"), [(RAW_READING, True), (34.0, False), (None, False)]
-)
-def test_the_report_time_of_a_reading_not_stored_yet_ends_no_wait(stamped, awaited):
-    """The stored reading is older than the one the report time belongs to."""
-    host = _host(
-        changed_seconds_ago=10.0,
-        reading_seconds_ago=5.0,
-        reading=34.0,
-        internal_temperature_stamped=stamped,
-    )
-    assert reading_awaits_offset(host, host.real_trvs[ENTITY_ID]) is awaited
-
-
 def test_the_wait_for_a_reading_ends():
     host = _host(
         changed_seconds_ago=READING_FOLLOWS_OFFSET_TIMEOUT_SECONDS + 1.0,

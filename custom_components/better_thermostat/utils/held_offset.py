@@ -174,10 +174,6 @@ def reading_awaits_offset(self: BetterThermostat, trv: Trv) -> bool:
         seconds=READING_FOLLOWS_OFFSET_TIMEOUT_SECONDS
     ):
         return False
-    stamped = trv.internal_temperature_stamped
-    if stamped is not None and stamped != trv.current_temperature:
-        # The report time belongs to a reading that is not stored yet.
-        return True
     last_reading = trv.internal_temperature_reported
     return last_reading is None or last_reading < changed - timedelta(
         seconds=SAME_REPORT_SECONDS

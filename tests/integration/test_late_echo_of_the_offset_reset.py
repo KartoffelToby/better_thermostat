@@ -148,8 +148,8 @@ async def test_a_reading_the_debounce_held_back_keeps_the_time_it_was_reported(
         head.report_reading(held_back)
         await hass.async_block_till_done()
         assert trv.internal_reread_pending
-        reported = trv.internal_temperature_reported
-        assert reported is not None
+        assert trv.internal_temperature_held_back is not None
+        _, reported = trv.internal_temperature_held_back
 
         # The echo comes later than one report spreads over its entities.
         with patch(

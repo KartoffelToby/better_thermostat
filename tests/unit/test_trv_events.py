@@ -7452,6 +7452,12 @@ class TestTheTimeAReadingWasReported:
         mock_bt.task_manager.create_task = MagicMock(side_effect=_drop)
         return trv
 
+    @staticmethod
+    def _held_back_since(trv: Trv) -> datetime:
+        """Return when the reading held back was first reported."""
+        assert trv.internal_temperature_held_back is not None
+        return trv.internal_temperature_held_back[1]
+
     @pytest.mark.parametrize("interval_over", [False, True])
     async def test_a_repeat_keeps_the_time_of_the_first_report(
         self, mock_bt, interval_over
@@ -7459,17 +7465,19 @@ class TestTheTimeAReadingWasReported:
         """A repeat is no newer reading, held back or taken."""
         trv = self._prepare(mock_bt, last_change=dt_util.now())
         await self._report(mock_bt, self.REPORTED)
-        first = trv.internal_temperature_reported
-        assert first is not None
+        first = self._held_back_since(trv)
         if interval_over:
             trv.last_internal_sensor_change = dt_util.now() - timedelta(minutes=1)
 
         await self._report(mock_bt, self.REPORTED)
 
-        assert trv.current_temperature == (
-            self.REPORTED if interval_over else self.STORED
-        )
-        assert trv.internal_temperature_reported == first
+        if interval_over:
+            assert trv.current_temperature == self.REPORTED
+            assert trv.internal_temperature_reported == first
+            assert trv.internal_temperature_held_back is None
+        else:
+            assert trv.current_temperature == self.STORED
+            assert self._held_back_since(trv) == first
 
     @pytest.mark.parametrize("own", [False, True])
     @pytest.mark.parametrize("between", [21.0, 30.0, None])
@@ -7477,39 +7485,58 @@ class TestTheTimeAReadingWasReported:
         """The head moved away from it, or was without one, in the meantime."""
         trv = self._prepare(mock_bt, last_change=dt_util.now())
         await self._report(mock_bt, self.REPORTED)
-        first = trv.internal_temperature_reported
+        first = self._held_back_since(trv)
         await self._report(mock_bt, between, own=own)
 
         await self._report(mock_bt, self.REPORTED)
 
-        again = trv.internal_temperature_reported
-        assert first is not None
+        taken = trv.current_temperature == self.REPORTED
+        again = (
+            trv.internal_temperature_reported if taken else self._held_back_since(trv)
+        )
         assert again is not None
         assert again > first
 
-    async def test_the_stored_reading_reported_again_is_not_stamped(self, mock_bt):
+    @pytest.mark.parametrize("own", [False, True])
+    async def test_a_reading_held_back_leaves_the_time_of_the_stored_one(
+        self, mock_bt, own
+    ):
+        """The stored reading is no newer for one that is not stored."""
+        trv = self._prepare(mock_bt, last_change=dt_util.now())
+        reported = dt_util.utcnow() - timedelta(minutes=5)
+        trv.internal_temperature_reported = reported
+        await self._report(mock_bt, self.REPORTED, own=own)
+        assert trv.internal_temperature_reported == reported
+        await self._report(mock_bt, None, own=True)
+        assert trv.internal_temperature_reported == reported
+        assert trv.internal_temperature_held_back is None
+
+    async def test_a_head_back_at_the_stored_reading_reported_it_anew(self, mock_bt):
+        """The stored reading is confirmed by the report that returns to it."""
+        trv = self._prepare(mock_bt, last_change=dt_util.now())
+        await self._report(mock_bt, self.REPORTED)
+        first = self._held_back_since(trv)
+        await self._report(mock_bt, self.STORED)
+        assert trv.internal_temperature_reported is not None
+        assert trv.internal_temperature_reported > first
+
+    async def test_the_stored_reading_reported_again_keeps_its_time(self, mock_bt):
         """The reading of the startup is as old as the startup found it."""
         trv = self._prepare(mock_bt, last_change=dt_util.now())
         await self._report(mock_bt, self.STORED)
         assert trv.internal_temperature_reported is None
 
-    async def test_a_new_reading_under_bts_context_is_read_later(self, mock_bt):
-        """The echo of a write is skipped, the reading that came with it is not."""
-        trv = self._prepare(mock_bt, last_change=dt_util.now())
-        await self._report(mock_bt, self.REPORTED, own=True)
-        assert trv.internal_temperature_reported is not None
-        assert trv.internal_reread_pending is True
-
-    async def test_a_reading_that_confirms_an_offset_is_left_to_the_next_report(
-        self, mock_bt
+    @pytest.mark.parametrize("unconfirmed", [False, True])
+    async def test_a_new_reading_under_bts_context_is_not_lost(
+        self, mock_bt, unconfirmed
     ):
-        """That report takes the reading and settles the write with it."""
+        """It is read later, or left to the report that confirms an offset."""
         trv = self._prepare(mock_bt, last_change=dt_util.now())
         trv.calibration = CalibrationOutput.LOCAL_BASED
-        trv.calibration_received = False
+        trv.calibration_received = not unconfirmed
         await self._report(mock_bt, self.REPORTED, own=True)
-        assert trv.internal_temperature_reported is not None
-        assert trv.internal_reread_pending is False
+        assert trv.internal_temperature_held_back is not None
+        assert trv.internal_reread_pending is not unconfirmed
 
     @pytest.mark.parametrize("reading", [None, 126.5, 21.0])
     async def test_no_new_reading_under_bts_context_is_read_later(
@@ -7518,6 +7545,6 @@ class TestTheTimeAReadingWasReported:
         """A missing, implausible or unmoved reading arms nothing."""
         trv = self._prepare(mock_bt, last_change=dt_util.now())
         await self._report(mock_bt, reading, own=True)
-        assert trv.internal_temperature_reported is None
+        assert trv.internal_temperature_held_back is None
         assert trv.internal_reread_pending is False
         assert trv.current_temperature == self.STORED
