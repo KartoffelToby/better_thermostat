@@ -11,6 +11,7 @@ from homeassistant.core import Event, EventStateChangedData, State
 from homeassistant.exceptions import HomeAssistantError
 import pytest
 
+from custom_components.better_thermostat import entity as entity_module
 from custom_components.better_thermostat.core.fsm.control_mode import (
     ControlMode,
     ControlModeState,
@@ -78,6 +79,7 @@ def _make_self(
     mock_self.released_trvs = set()
     mock_self.real_trvs = {TRV: make_trv(TRV)}
     mock_self.entity_id = BT
+    mock_self.unique_id = "bt_unique_id"
     mock_self.room_temperature = room
     mock_self.sensor_entity_id = room_sensor
     mock_self.kernel_state = make_state(control_mode=ControlModeState(mode=mode))
@@ -128,7 +130,19 @@ def _make_self(
         listeners.append(listener)
         return MagicMock(side_effect=lambda: unsubscribed.append(listener))
 
-    monkeypatch.setattr(quirk, "async_track_state_change_event", _track)
+    monkeypatch.setattr(entity_module, "async_track_state_change_event", _track)
+
+    rename_listeners: list[Callable[[], None]] = []
+    mock_self.rename_listeners = rename_listeners
+
+    def _connect(hass, signal, listener):
+        assert signal == entity_module.THERMOSTAT_RENAMED_SIGNAL.format(
+            mock_self.unique_id
+        )
+        rename_listeners.append(listener)
+        return MagicMock()
+
+    monkeypatch.setattr(entity_module, "async_dispatcher_connect", _connect)
 
     timers: list[tuple[float, Callable[[datetime], None]]] = []
     mock_self.timers = timers
@@ -337,6 +351,20 @@ class TestSelectorKeeping:
         quirk._watch_selector(mock_self, TRV)
 
         assert mock_self.watched == [[BT, SELECTOR]]
+
+    async def test_a_renamed_thermostat_is_watched_under_its_new_id(self, monkeypatch):
+        """The selector stays in line when the user renames the thermostat."""
+        mock_self = _make_self(monkeypatch, selected="external")
+        quirk._watch_selector(mock_self, TRV)
+        (first,) = mock_self.listeners
+
+        mock_self.entity_id = "climate.renamed"
+        (follow_rename,) = mock_self.rename_listeners
+        follow_rename()
+
+        assert mock_self.watched[-1] == ["climate.renamed", SELECTOR]
+        assert len(mock_self.watched) == 2
+        assert mock_self.unsubscribed == [first]
 
     async def test_the_watch_is_registered_once_per_thermostat(self, monkeypatch):
         """The initial tweak and every write share one listener."""

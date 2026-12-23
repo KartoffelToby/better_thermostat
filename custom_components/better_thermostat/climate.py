@@ -111,6 +111,7 @@ from .device_binding import async_bind_trv_device, async_unbind_trv_device
 from .entity import (
     RestoresLastAvailableState,
     announce_learned_state,
+    announce_thermostat_renamed,
     publish_when_availability_changed,
 )
 from .events.contact import CLOSED_WORDS, INACTIVE_WORDS, OPEN_WORDS
@@ -1780,7 +1781,6 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         # TRVs startup went ahead without whose initialisation is running now.
         self._trvs_initializing: set[str] = set()
         self.is_removed = False
-        self._recovery_reload_scheduled = False
         # Valve maintenance control
         # If control actions are requested during valve maintenance, defer them and
         # trigger one control cycle once maintenance finishes.
@@ -1892,30 +1892,6 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         -------
         None
         """
-        if self.is_removed:
-            # Home Assistant removes an entity whose entity_id changes in the
-            # registry and adds the same object again under the new id. The
-            # removal ended the control loop, closed the task manager and the
-            # state store, and the startup already shaped the mode list, so
-            # this object cannot run a second time. Reloading the entry builds
-            # a new entity, which the registry hands the new id.
-            #
-            # The reload is started once this method has returned: Home
-            # Assistant then marks this object as added and writes its state,
-            # still holding the targets and preset, under the new id. The
-            # reload removes the object after that, which saves that state
-            # under the new id for the new entity to restore, and the new
-            # entity's state is the last one written.
-            # A second entity_id change before that reload runs adds this
-            # object once more; the reload already scheduled serves it too.
-            if self._recovery_reload_scheduled:
-                return
-            self._recovery_reload_scheduled = True
-            self.hass.loop.call_soon(
-                self.hass.config_entries.async_schedule_reload, self._config_entry_id
-            )
-            return
-
         self.task_manager.hass = self.hass
 
         # Home Assistant writes its restore cache once it has started and
@@ -6667,6 +6643,19 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 e,
                 exc_info=True,
             )
+
+    @callback
+    @override
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Keep regulating under the new entity_id.
+
+        The control loop, the learned state and the listeners on the devices
+        and sensors are keyed on the config entry and on the devices' ids.
+        Only what follows the thermostat's own state has to change over, and
+        it does so before the first state is published under the new id.
+        """
+        super().async_entity_id_changed(old_entity_id)
+        announce_thermostat_renamed(self.hass, self._unique_id)
 
     @override
     async def async_will_remove_from_hass(self) -> None:

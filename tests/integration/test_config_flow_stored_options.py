@@ -120,7 +120,7 @@ CREATED_OPTIONS = {
             "adapter": None,
             "advanced": {
                 "calibration": "target_temp_based",
-                "calibration_mode": "heating_power_calibration",
+                "calibration_mode": "mpc_v2_calibration",
                 "mpc_v2_plant_preset": "small_room",
                 "protect_overheating": False,
                 "no_off_system_mode": False,
@@ -170,7 +170,11 @@ async def test_the_create_flow_writes_the_frozen_options(hass):
                 "calibration_mode": "pid_calibration",
                 "keep_sensor_selection": True,
             },
-            {"protect_overheating": False, "mpc_v2_plant_preset": "small_room"},
+            {
+                "protect_overheating": False,
+                "calibration_mode": "mpc_v2_calibration",
+                "mpc_v2_plant_preset": "small_room",
+            },
         ],
     )
 
@@ -263,7 +267,7 @@ UPDATED_OPTIONS = {
     ],
     "custom_top_level": [1, 2],
     "temperature_sensor": SENSOR_ID,
-    "window_sensors": None,
+    "window_sensors": WINDOW_ID,
     "window_off_delay": 60,
     "model": "Generic",
     "tolerance": 0.2,
@@ -277,10 +281,7 @@ UPDATED_OPTIONS = {
     "flow_temperature_sensor": None,
     "weather": None,
     "availability_guard": None,
-    "availability_guard_grace_seconds": 600,
     "window_off_delay_after": 0,
-    "door_off_delay": 0,
-    "door_off_delay_after": 0,
     "target_temp_min": "-1.0",
     "target_temp_max": "25.0",
     "distribute_valve_by_trv_temperature": False,
@@ -300,6 +301,7 @@ async def _update(hass, *, in_data: bool):
             "name": "Renamed Room",
             "thermostat": [TRV_ID, SPARE_TRV_ID],
             "temperature_sensor": SENSOR_ID,
+            "window_sensors": WINDOW_ID,
             "window_off_delay": {"hours": 0, "minutes": 1, "seconds": 0},
             "tolerance": 0.2,
             "target_temp_max": "min_max_25",
@@ -344,7 +346,11 @@ async def test_a_refused_first_submission_leaves_nothing_behind(hass):
                 "calibration_mode": "pid_calibration",
                 "keep_sensor_selection": True,
             },
-            {"protect_overheating": False, "mpc_v2_plant_preset": "small_room"},
+            {
+                "protect_overheating": False,
+                "calibration_mode": "mpc_v2_calibration",
+                "mpc_v2_plant_preset": "small_room",
+            },
         ],
         refused_first=CREATE_USER_INPUT
         | {"target_temp_min": "min_max_30", "tolerance": 1.5, "presets": ["away"]},

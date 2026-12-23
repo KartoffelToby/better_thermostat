@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import partial
 import logging
+import math
 from typing import Final, Literal, NotRequired, TypedDict, cast, override
 
 from homeassistant import config_entries
@@ -29,7 +30,7 @@ from homeassistant.const import (
     UnitOfTemperature,
 )
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.data_entry_flow import section
+from homeassistant.data_entry_flow import Optional, section
 from homeassistant.helpers import (
     config_validation as cv,
     entity_registry as er,
@@ -37,6 +38,7 @@ from homeassistant.helpers import (
     translation,
 )
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.field_visibility import ConditionOperator, FieldCondition
 from homeassistant.util.unit_conversion import (
     TemperatureConverter,
     TemperatureDeltaConverter,
@@ -853,8 +855,12 @@ def _build_advanced_fields(
     )
 
     ordered[
-        vol.Optional(
+        Optional(
             CONF_MPC_V2_PLANT_PRESET,
+            visible={
+                "field": CONF_CALIBRATION_MODE,
+                "value": CalibrationMode.MPC_V2_CALIBRATION.value,
+            },
             default=get_choice(
                 CONF_MPC_V2_PLANT_PRESET,
                 _MPC_V2_PLANT_PRESET_CHOICES,
@@ -909,7 +915,15 @@ def _normalize_advanced_submission(
     homematic: bool,
     ramses: bool = False,
     has_auto: bool,
+    stored: Mapping[str, object] | None = None,
 ) -> _AdvancedDraft:
+    """Return the advanced step's settings from a submission.
+
+    The room size is hidden, and so not submitted, unless the calibration mode
+    is MPC v2. The room size in ``stored`` is kept then, ``auto`` when it holds
+    none the step offers, so it is still there when the thermostat returns to
+    MPC v2.
+    """
     normalized: _AdvancedDraft = {
         CONF_CALIBRATION: _submitted_choice(
             data.get(CONF_CALIBRATION, default_calibration), default_calibration
@@ -936,10 +950,30 @@ def _normalize_advanced_submission(
         normalized[CONF_MPC_V2_PLANT_PRESET] = _submitted_choice(
             data[CONF_MPC_V2_PLANT_PRESET], MpcV2PlantPreset.AUTO
         )
+    elif stored is not None:
+        preset = stored.get(CONF_MPC_V2_PLANT_PRESET)
+        normalized[CONF_MPC_V2_PLANT_PRESET] = (
+            str(preset)
+            if preset in _MPC_V2_PLANT_PRESET_CHOICES
+            else MpcV2PlantPreset.AUTO.value
+        )
 
     _LOGGER.debug("Normalized advanced submission: %s", normalized)
 
     return normalized
+
+
+def _mapping_seconds(duration: Mapping[str, object]) -> int | None:
+    """Return a duration mapping in seconds, or ``None`` if it is not usable.
+
+    A mapping whose parts do not read as numbers has no duration, and a
+    negative one is none.
+    """
+    try:
+        seconds = cv.time_period_dict(duration).total_seconds()
+    except vol.Invalid, TypeError, ValueError, OverflowError:
+        return None
+    return int(seconds) if seconds >= 0 else None
 
 
 def _duration_dict_to_seconds(duration: object) -> int:
@@ -951,16 +985,33 @@ def _duration_dict_to_seconds(duration: object) -> int:
         except OverflowError, ValueError:
             return 0
     if is_json_object(duration):
-        try:
-            return int(cv.time_period_dict(duration).total_seconds()) or 0
-        except vol.Invalid, TypeError, ValueError:
-            return 0
+        return _mapping_seconds(duration) or 0
     return 0
 
 
+def _duration_replacement(stored: object, fallback: int) -> int | None:
+    """Return the seconds to store in place of a duration the setup cannot use.
+
+    ``None`` means ``stored`` can stay as it is: it is empty, or it reads as a
+    finite number that is not negative. A readable duration mapping is
+    converted, and anything else becomes ``fallback``.
+    """
+    if stored is None or stored == "":
+        return None
+    if is_json_object(stored):
+        seconds = _mapping_seconds(stored)
+        return fallback if seconds is None else seconds
+    return None if 0 <= _float_or(stored, -1.0) < math.inf else fallback
+
+
 def _seconds_to_duration_dict(value: object) -> dict[str, int]:
-    total = _int_or(value or 0, 0)
-    total = max(total, 0)
+    """Return stored seconds as the duration selector's mapping.
+
+    Numbers read as the setup reads them, in any notation ``float()`` takes.
+    One that is not finite or negative is shown as no duration.
+    """
+    seconds_stored = _float_or(value or 0, 0.0)
+    total = max(int(seconds_stored), 0) if math.isfinite(seconds_stored) else 0
     hours, remainder = divmod(total, 3600)
     minutes, seconds = divmod(remainder, 60)
     return {"hours": hours, "minutes": minutes, "seconds": seconds}
@@ -971,6 +1022,22 @@ _OUTDOOR_SENSOR_DOMAINS: Final = ["sensor", "input_number", "number"]
 _CONTACT_SENSOR_DOMAINS: Final = ["group", "sensor", "input_boolean", "binary_sensor"]
 _NEW_ENTRY_PRESETS: Final = (PRESET_ECO,)
 _NO_VALUE: Final = "–"
+
+type _DurationKey = Literal[
+    "window_off_delay",
+    "window_off_delay_after",
+    "door_off_delay",
+    "door_off_delay_after",
+    "availability_guard_grace_seconds",
+]
+# What the setup runs on, in seconds, when the stored duration is unusable.
+_DURATION_FALLBACKS: Final[tuple[tuple[_DurationKey, int], ...]] = (
+    (CONF_WINDOW_OFF_DELAY, 0),
+    (CONF_WINDOW_OFF_DELAY_AFTER, 0),
+    (CONF_DOOR_OFF_DELAY, 0),
+    (CONF_DOOR_OFF_DELAY_AFTER, 0),
+    (CONF_AVAILABILITY_GUARD_GRACE_SECONDS, DEFAULT_AVAILABILITY_GUARD_GRACE_SECONDS),
+)
 
 
 def _entity_selector(
@@ -987,6 +1054,13 @@ def _entity_selector(
     if exclude_entities:
         selector_config["exclude_entities"] = exclude_entities
     return selector.EntitySelector(selector_config)
+
+
+def _shown_with(key: str | None) -> FieldCondition | None:
+    """Return the condition that shows a field while ``key`` is filled in."""
+    if key is None:
+        return None
+    return {"field": key, "operator": ConditionOperator.EXISTS}
 
 
 def _build_user_fields(
@@ -1011,9 +1085,18 @@ def _build_user_fields(
         return fallback
 
     def add_field(
-        key: str, field_type: object, *, required: bool = False, default: object = None
+        key: str,
+        field_type: object,
+        *,
+        required: bool = False,
+        default: object = None,
+        shown_with: str | None = None,
     ) -> None:
-        """Add a field to the form schema with appropriate validation."""
+        """Add a field to the form schema with appropriate validation.
+
+        A field with ``shown_with`` is shown while the field of that key is
+        filled in.
+        """
         description = None
         use_default = default is not None
 
@@ -1031,13 +1114,17 @@ def _build_user_fields(
                 else vol.Required(key)
             ] = field_type
         elif use_default:
-            fields[vol.Optional(key, default=default)] = field_type
+            fields[Optional(key, default=default, visible=_shown_with(shown_with))] = (
+                field_type
+            )
         else:
             fields[
                 (
-                    vol.Optional(key, description=description)
+                    Optional(
+                        key, description=description, visible=_shown_with(shown_with)
+                    )
                     if description
-                    else vol.Optional(key)
+                    else Optional(key, visible=_shown_with(shown_with))
                 )
             ] = field_type
 
@@ -1114,11 +1201,11 @@ def _build_user_fields(
     add_entity_selector(CONF_DOOR_SENSORS, domain=_CONTACT_SENSOR_DOMAINS)
     add_entity_selector(CONF_WEATHER, domain="weather")
 
-    for key in (
-        CONF_WINDOW_OFF_DELAY,
-        CONF_WINDOW_OFF_DELAY_AFTER,
-        CONF_DOOR_OFF_DELAY,
-        CONF_DOOR_OFF_DELAY_AFTER,
+    for key, sensor_key in (
+        (CONF_WINDOW_OFF_DELAY, CONF_WINDOW_SENSORS),
+        (CONF_WINDOW_OFF_DELAY_AFTER, CONF_WINDOW_SENSORS),
+        (CONF_DOOR_OFF_DELAY, CONF_DOOR_SENSORS),
+        (CONF_DOOR_OFF_DELAY_AFTER, CONF_DOOR_SENSORS),
     ):
         if key in user_input and user_input[key] is not None:
             duration_default = user_input[key]
@@ -1130,7 +1217,12 @@ def _build_user_fields(
                 duration_default = _seconds_to_duration_dict(stored)
             else:
                 duration_default = None
-        add_field(key, selector.DurationSelector(), default=duration_default)
+        add_field(
+            key,
+            selector.DurationSelector(),
+            default=duration_default,
+            shown_with=sensor_key,
+        )
 
     add_entity_selector(
         CONF_AVAILABILITY_GUARD, domain=["binary_sensor", "switch", "input_boolean"]
@@ -1142,6 +1234,7 @@ def _build_user_fields(
         CONF_AVAILABILITY_GUARD_GRACE_SECONDS,
         selector.DurationSelector(),
         default=grace if isinstance(grace, dict) else _seconds_to_duration_dict(grace),
+        shown_with=CONF_AVAILABILITY_GUARD,
     )
 
     suggested_off_temperature = _off_temperature_default(system_unit)
@@ -1529,6 +1622,15 @@ def _normalize_user_submission(
         normalized[CONF_AVAILABILITY_GUARD_GRACE_SECONDS] = (
             DEFAULT_AVAILABILITY_GUARD_GRACE_SECONDS
         )
+
+    # A hidden duration is not submitted and keeps its stored value. The user
+    # cannot correct it in the form, so one the setup cannot use is replaced.
+    for key, fallback in _DURATION_FALLBACKS:
+        if key in user_input or key not in base:
+            continue
+        replacement = _duration_replacement(base[key], fallback)
+        if replacement is not None:
+            normalized[key] = replacement
 
     if CONF_PRESETS in user_input:
         normalized[CONF_PRESETS] = _submitted_presets(user_input[CONF_PRESETS])
@@ -2022,6 +2124,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 homematic=ctx.homematic,
                 ramses=trv.integration == "ramses_cc",
                 has_auto=ctx.has_auto,
+                stored=existing_adv or {},
             )
             errors = _bound_sensor_errors(ctx, advanced_data) | _valve_only_errors(
                 ctx, advanced_data
@@ -2312,6 +2415,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 homematic=ctx.homematic,
                 ramses=trv.integration == "ramses_cc",
                 has_auto=ctx.has_auto,
+                stored=existing_adv or {},
             )
             errors = _bound_sensor_errors(ctx, advanced_data) | _valve_only_errors(
                 ctx, advanced_data

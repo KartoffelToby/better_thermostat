@@ -345,6 +345,16 @@
     }
   },
   "selector": {
+    "heating_block_reason": {
+      "options": {
+        "devices_released": "Urządzenia zwolnione",
+        "valve_maintenance": "Konserwacja zaworów",
+        "hvac_off": "Termostat wyłączony",
+        "window": "Okno otwarte",
+        "door": "Drzwi otwarte",
+        "no_call_for_heat": "Brak zapotrzebowania na ciepło"
+      }
+    },
     "presets": {
       "options": {
         "eco": "Eko",
@@ -915,6 +925,114 @@
     },
     "trv_released": {
       "message": "Te TRV {device_name} są zwolnione: {entity}. Wyłącz ich przełącznik zwolnienia, aby Better Thermostat znów nimi sterował."
+    }
+  },
+  "triggers": {
+    "degraded_mode_entered": {
+      "name": "Rozpoczęto tryb ograniczony",
+      "description": "Uruchamia się, gdy jeden lub więcej termostatów traci czujnik i działa dalej w trybie ograniczonym.",
+      "fields": {
+        "behavior": {
+          "name": "Uruchom, gdy"
+        },
+        "for": {
+          "name": "Przez co najmniej"
+        }
+      }
+    },
+    "device_error_detected": {
+      "name": "Wykryto błąd urządzenia",
+      "description": "Uruchamia się, gdy jeden lub więcej termostatów zgłasza głowicę TRV, która jest niedostępna lub nie przyjmuje swojej nastawy.",
+      "fields": {
+        "behavior": {
+          "name": "Uruchom, gdy"
+        },
+        "for": {
+          "name": "Przez co najmniej"
+        }
+      }
+    },
+    "heating_blocked": {
+      "name": "Ogrzewanie zablokowane",
+      "description": "Uruchamia się, gdy coś zaczyna uniemożliwiać grzanie jednemu lub większej liczbie termostatów, na przykład otwarte okno.",
+      "fields": {
+        "behavior": {
+          "name": "Uruchom, gdy"
+        },
+        "for": {
+          "name": "Przez co najmniej"
+        },
+        "reason": {
+          "name": "Powody",
+          "description": "Powody, które uruchamiają. Bez wyboru liczy się każdy powód."
+        }
+      }
+    },
+    "target_temperature_reached": {
+      "name": "Docelowa temperatura osiągnięta",
+      "description": "Uruchamia się, gdy pomieszczenie jednego lub większej liczby termostatów osiąga temperaturę docelową.",
+      "fields": {
+        "behavior": {
+          "name": "Uruchom, gdy"
+        },
+        "for": {
+          "name": "Przez co najmniej"
+        }
+      }
+    }
+  },
+  "conditions": {
+    "has_device_error": {
+      "name": "Termostat ma błąd urządzenia",
+      "description": "Sprawdza, czy jeden lub więcej termostatów zgłasza głowicę TRV, która jest niedostępna lub nie przyjmuje swojej nastawy.",
+      "fields": {
+        "behavior": {
+          "name": "Warunek spełniony, jeśli"
+        },
+        "for": {
+          "name": "Przez co najmniej"
+        }
+      }
+    },
+    "is_degraded": {
+      "name": "Termostat jest w trybie ograniczonym",
+      "description": "Sprawdza, czy jeden lub więcej termostatów działa w trybie ograniczonym, ponieważ czujnik jest niedostępny.",
+      "fields": {
+        "behavior": {
+          "name": "Warunek spełniony, jeśli"
+        },
+        "for": {
+          "name": "Przez co najmniej"
+        }
+      }
+    },
+    "is_heating_blocked": {
+      "name": "Ogrzewanie jest zablokowane",
+      "description": "Sprawdza, czy coś uniemożliwia grzanie jednemu lub większej liczbie termostatów, na przykład otwarte okno.",
+      "fields": {
+        "behavior": {
+          "name": "Warunek spełniony, jeśli"
+        },
+        "for": {
+          "name": "Przez co najmniej"
+        },
+        "reason": {
+          "name": "Powody",
+          "description": "Sprawdzane powody. Bez wyboru liczy się każdy powód."
+        }
+      }
+    },
+    "is_target_temperature_reached": {
+      "name": "Temperatura docelowa jest osiągnięta",
+      "description": "Sprawdza, czy pomieszczenie jednego lub większej liczby termostatów ma temperaturę docelową lub wyższą.",
+      "fields": {
+        "behavior": {
+          "name": "Warunek spełniony, jeśli"
+        },
+        "for": {
+          "name": "Przez co najmniej"
+        }
+      }
     }
   }
 }

@@ -5,6 +5,8 @@ from unittest.mock import MagicMock, patch
 from custom_components.better_thermostat.entity import (
     LEARNED_STATE_SIGNAL,
     FollowsThermostat,
+    announce_thermostat_renamed,
+    async_track_thermostat_state,
 )
 from tests.factories import ThermostatStandIn
 
@@ -49,3 +51,27 @@ def test_a_thermostat_without_an_entity_id_still_announces_to_the_entity():
     track.assert_not_called()
     assert connect.call_args.args[1] == LEARNED_STATE_SIGNAL.format("test_bt")
     assert on_remove.call_count == 1
+
+
+async def test_a_subscription_ended_after_a_rename_is_silent(hass, caplog):
+    """Ending the subscription ends it under every id the thermostat has had."""
+    thermostat = ThermostatStandIn()
+    thermostat.unique_id = "test_bt"
+    thermostat.entity_id = "climate.old"
+    action = MagicMock()
+    stop = async_track_thermostat_state(hass, thermostat, action, also=["select.trv"])
+    thermostat.entity_id = "climate.new"
+    announce_thermostat_renamed(hass, "test_bt")
+    hass.states.async_set("climate.new", "heat")
+    hass.states.async_set("select.trv", "external")
+    await hass.async_block_till_done()
+    assert action.call_count == 2
+
+    stop()
+    announce_thermostat_renamed(hass, "test_bt")
+    for entity_id in ("climate.old", "climate.new", "select.trv"):
+        hass.states.async_set(entity_id, "changed")
+    await hass.async_block_till_done()
+
+    assert action.call_count == 2
+    assert [r for r in caplog.records if r.levelname == "ERROR"] == []

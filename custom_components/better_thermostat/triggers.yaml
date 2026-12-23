@@ -1,0 +1,40 @@
+.trigger_common: &trigger_common
+  target: &thermostat_target
+    entity:
+      domain: climate
+      integration: better_thermostat
+  fields:
+    behavior: &trigger_behavior
+      required: true
+      default: each
+      selector:
+        automation_behavior:
+          mode: trigger
+    for: &trigger_for
+      required: true
+      default: "00:00:00"
+      selector:
+        duration:
+
+degraded_mode_entered: *trigger_common
+device_error_detected: *trigger_common
+target_temperature_reached: *trigger_common
+
+heating_blocked:
+  target: *thermostat_target
+  fields:
+    behavior: *trigger_behavior
+    for: *trigger_for
+    reason:
+      required: false
+      selector:
+        select:
+          multiple: true
+          translation_key: heating_block_reason
+          options:
+            - devices_released
+            - valve_maintenance
+            - hvac_off
+            - window
+            - door
+            - no_call_for_heat

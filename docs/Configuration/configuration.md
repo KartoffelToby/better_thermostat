@@ -52,6 +52,7 @@ Screen 1 configures the room, its sensors, its comfort deadband (`Tolerance`), a
 
 #### `Window sensor` *(Optional)*
 - **What it does:** A `binary_sensor` (or Binary Sensor Group Helper combining all windows in the room) that turns every TRV in the room off while airing, without altering your saved HVAC mode or target temperature.
+- **Delays:** The form shows the two delays of the window sensor once a window sensor is selected, and those of the door sensor once a door sensor is. Delays you saved earlier are kept while no sensor is selected.
 - **Offline safety:** If a contact sensor battery dies (`unavailable` or `unknown`), Better Thermostat 2.0 treats it as **closed** so the room never freezes ([Window sensor](/faq/window-sensor/)).
 
 #### `Delay before the thermostat should turn off when the window is opened` *(Default: `0 s` — Recommended: `120–180 s`)*
@@ -116,7 +117,7 @@ For the full explanation of 24-hour exponential smoothing and hysteresis, read *
 - **What they do:** Bound the range and `+`/`−` step size users and voice assistants can set on Better Thermostat. `Target temperature step` offers **`Auto`**, **`Auto (legacy)`** (which may be the default on new forms), **`0.1 °C`**, **`0.2 °C`**, **`0.25 °C`**, **`0.5 °C`**, and **`1.0 °C`** (labeled `1 °C` in the dropdown). Leave min, max, and step on **`Auto`** to inherit the limits and grid your physical TRVs support.
 
 #### `Availability guard` & `Grace period after the availability guard turns on` *(Default grace: `10 min`)*
-- **What they do:** Optional `binary_sensor`, `switch`, or `input_boolean` that is `on` when your thermostats have mains power and `off` when powered down (for example, wired floor/wall thermostats powered directly by a heat pump or boiler circuit). While the guard is `off`—and for `10 minutes` after power returns—offline TRVs suppress log warnings and [Missing entity](/faq/missing-entity/) repair alerts while booting up.
+- **What they do:** The guard is an optional `binary_sensor`, `switch`, or `input_boolean` that is `on` when your thermostats have mains power and `off` when powered down (for example, wired floor/wall thermostats powered directly by a heat pump or boiler circuit). While the guard is `off`—and for `10 minutes` after power returns—offline TRVs suppress log warnings and [Missing entity](/faq/missing-entity/) repair alerts while booting up. The form shows the grace period once a guard is selected.
 
 #### `Split the valve opening by each TRV's own temperature` *(Default: `Off`)*
 - **What it does:** Only applies in rooms with **two or more TRVs** running **`MPC Predictive`** or **`(AI) MPC v2`**. Both modes run one room-wide controller on your room temperature sensor and, by default, send the same computed valve opening to every TRV in the room (each capped by its own **`Valve Max Opening`**). With this option turned on, any participating TRV whose own radiator thermometer reads colder than the warmest TRV in the room receives an extra **`+8 %` per `°C` (`4.4 %` per `°F`)** of valve opening. The warmest TRV receives the room's base opening unchanged, no TRV receives less than the room opening, each TRV's **`Valve Max Opening`** still caps the result afterwards, and a closed (`0 %`) command stays closed for every TRV.
@@ -151,7 +152,7 @@ Chooses one of the **8 control algorithms**—see **[Calibration types & algorit
 - **`No Calibration`** — Sends target temperatures unchanged and calibrates no offset (an offset entity whose id contains `calibration` is still set to 0 at startup) while keeping window pause, Summer Mode, presets, and grouping.
 
 #### `MPC v2 room size` *(Default: `Auto`)*
-- **What it does:** Only used when `Calibration mode` is `(AI) MPC v2 (QP + Kalman, experimental)`. `Small`, `Medium`, and `Large` use a fixed room model with approximate **3-hour**, **8-hour**, and **12-hour** room time constants (`tau_room_min = 180`, `480`, and `720` minutes), respectively. `Auto` runs the `Medium` model. None of them learns the room model from the room's data; the disturbance estimate and the controller's error integral adapt under each. See [Calibration algorithms](/calibration_algorithms/) for details.
+- **What it does:** Shown and used only when `Calibration mode` is `(AI) MPC v2 (QP + Kalman, experimental)`. A room size you saved earlier is kept while the thermostat runs another mode. `Small`, `Medium`, and `Large` use a fixed room model with approximate **3-hour**, **8-hour**, and **12-hour** room time constants (`tau_room_min = 180`, `480`, and `720` minutes), respectively. `Auto` runs the `Medium` model. None of them learns the room model from the room's data; the disturbance estimate and the controller's error integral adapt under each. See [Calibration algorithms](/calibration_algorithms/) for details.
 
 #### `Overheating protection?` *(Default: `On`)*
 - **What happens when enabled:** Only active in **`(AI) Time Based (Default)`** (non-direct-valve) and **`Aggressive`** modes. If residual radiator heat pushes the room above `target + tolerance` while Better Thermostat is already `idle`, it multiplies the excess temperature by **`8×`** in the closing direction to help leaky or sluggish TRV pins close. *(TPI, PID, and MPC handle overshoot natively and ignore this checkbox.)*
@@ -200,3 +201,5 @@ On **Homematic(IP) Local for OpenCCU**, Better Thermostat supports dropdown `sel
 ## Renaming entities safely
 
 If you rename any entity ID that Better Thermostat uses in Home Assistant (a TRV, cooler, room sensor, window/door sensor, or outdoor sensor), **Better Thermostat detects the registry rename automatically**, migrates all per-TRV options, helper entities, and learned thermal/PID/MPC data to the new entity ID, and reloads itself cleanly. Removing a TRV from a room purges its learned state so reusing that entity ID later starts fresh.
+
+Renaming one of Better Thermostat's own entities, such as the thermostat itself or one of its sensors, takes effect while the thermostat is running. Heating control continues without a reload.

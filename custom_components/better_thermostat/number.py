@@ -300,10 +300,8 @@ class BetterThermostatTargetOffsetNumber(
         return round(self._bt_climate.target_offset * self._per_kelvin, 2)
 
     @override
-    async def async_added_to_hass(self) -> None:
+    async def _async_restore(self) -> None:
         """Restore the last valid offset and request a control cycle."""
-        await super().async_added_to_hass()
-        self._follow_thermostat()
         last_state = await self.async_get_last_state()
         if last_state is None:
             return
@@ -410,10 +408,8 @@ class BetterThermostatPresetNumber(FollowsThermostat, NumberEntity, RestoreEntit
         return self._bt_climate.target_temperature_step or 0.1
 
     @override
-    async def async_added_to_hass(self) -> None:
-        """Run when entity about to be added."""
-        await super().async_added_to_hass()
-        self._follow_thermostat()
+    async def _async_restore(self) -> None:
+        """Restore the preset's temperature and the target it stands for."""
         last_state = await self.async_get_last_state()
         if last_state is None or last_state.state in (None, "unknown", "unavailable"):
             return
@@ -423,7 +419,7 @@ class BetterThermostatPresetNumber(FollowsThermostat, NumberEntity, RestoreEntit
         val_celsius = convert_to_float_celsius(
             last_state.state,
             self._bt_climate.device_name,
-            "BetterThermostatPresetNumber.async_added_to_hass",
+            "BetterThermostatPresetNumber._async_restore",
             unit_of_measurement=saved_unit,
         )
         if val_celsius is None:
@@ -520,7 +516,7 @@ class BetterThermostatPresetCoolNumber(BetterThermostatPresetNumber):
         self._attr_translation_key = _PRESET_MAX_TRANSLATION_KEYS[preset_mode]
 
     @override
-    async def async_added_to_hass(self) -> None:
+    async def _async_restore(self) -> None:
         """Restore the last persisted cooling preset value.
 
         The restored Home Assistant state is converted to Celsius before it is
@@ -531,11 +527,8 @@ class BetterThermostatPresetCoolNumber(BetterThermostatPresetNumber):
         None
             This method only updates internal state.
         """
-        # Skip BetterThermostatPresetNumber.async_added_to_hass (heating-only preset
-        # restore into preset_mgr) and call the RestoreEntity/NumberEntity bases; this
-        # entity restores into the cooling map below instead.
-        await super(BetterThermostatPresetNumber, self).async_added_to_hass()
-        self._follow_thermostat()
+        # The heating number restores into preset_mgr, this one into the
+        # cooling map, so the inherited restore is not called.
         last_state = await self.async_get_last_state()
         if last_state is None or last_state.state in (None, "unknown", "unavailable"):
             return
@@ -543,7 +536,7 @@ class BetterThermostatPresetCoolNumber(BetterThermostatPresetNumber):
         val_celsius = convert_to_float_celsius(
             last_state.state,
             self._bt_climate.device_name,
-            "BetterThermostatPresetCoolNumber.async_added_to_hass",
+            "BetterThermostatPresetCoolNumber._async_restore",
             unit_of_measurement=saved_unit,
         )
         if val_celsius is None:
@@ -674,13 +667,6 @@ class BetterThermostatPIDNumber(
         self._attr_native_max_value = setting.maximum
         self._attr_native_step = setting.step
 
-    @override
-    async def async_added_to_hass(self) -> None:
-        """Run when entity about to be added."""
-        await super().async_added_to_hass()
-        self._follow_trv_name()
-        self._follow_thermostat()
-
     @property
     @override
     def device_info(self) -> DeviceInfo:
@@ -783,12 +769,8 @@ class BetterThermostatValveMaxOpeningNumber(
         self._attr_native_step = 1.0
 
     @override
-    async def async_added_to_hass(self) -> None:
-        """Run when entity about to be added."""
-        await super().async_added_to_hass()
-        self._follow_trv_name()
-        self._follow_trv_availability()
-        self._follow_thermostat()
+    async def _async_restore(self) -> None:
+        """Restore the limit the valve was last given."""
         last_state = await self.async_get_last_available_state()
         if last_state is not None and last_state.state not in (
             None,
@@ -895,12 +877,6 @@ class BetterThermostatOffTemperatureNumber(FollowsThermostat, NumberEntity):
         """Return the temperature device class."""
         return NumberDeviceClass.TEMPERATURE
 
-    @override
-    async def async_added_to_hass(self) -> None:
-        """Run when entity about to be added."""
-        await super().async_added_to_hass()
-        self._follow_thermostat()
-
     @property
     @override
     def device_info(self) -> DeviceInfo:
@@ -975,12 +951,6 @@ class BetterThermostatToleranceNumber(FollowsThermostat, NumberEntity):
     def device_class(self) -> NumberDeviceClass:
         """Return the temperature difference device class."""
         return NumberDeviceClass.TEMPERATURE_DELTA
-
-    @override
-    async def async_added_to_hass(self) -> None:
-        """Run when entity about to be added."""
-        await super().async_added_to_hass()
-        self._follow_thermostat()
 
     @property
     @override

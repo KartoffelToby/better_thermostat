@@ -345,6 +345,16 @@
     }
   },
   "selector": {
+    "heating_block_reason": {
+      "options": {
+        "devices_released": "Appareils libérés",
+        "valve_maintenance": "Entretien des vannes",
+        "hvac_off": "Thermostat éteint",
+        "window": "Fenêtre ouverte",
+        "door": "Porte ouverte",
+        "no_call_for_heat": "Aucun besoin de chauffage"
+      }
+    },
     "presets": {
       "options": {
         "eco": "Éco",
@@ -915,6 +925,114 @@
     },
     "trv_released": {
       "message": "Ces TRV de {device_name} sont libérés : {entity}. Désactivez leur interrupteur de libération pour que Better Thermostat les contrôle à nouveau."
+    }
+  },
+  "triggers": {
+    "degraded_mode_entered": {
+      "name": "Passage en mode dégradé",
+      "description": "Se déclenche quand un ou plusieurs thermostats perdent un capteur et continuent en mode dégradé.",
+      "fields": {
+        "behavior": {
+          "name": "Déclencher lorsque"
+        },
+        "for": {
+          "name": "Pendant au moins"
+        }
+      }
+    },
+    "device_error_detected": {
+      "name": "Erreur de périphérique détectée",
+      "description": "Se déclenche quand un ou plusieurs thermostats signalent une TRV indisponible ou qui n'accepte pas sa consigne.",
+      "fields": {
+        "behavior": {
+          "name": "Déclencher lorsque"
+        },
+        "for": {
+          "name": "Pendant au moins"
+        }
+      }
+    },
+    "heating_blocked": {
+      "name": "Chauffage bloqué",
+      "description": "Se déclenche quand quelque chose commence à empêcher un ou plusieurs thermostats de chauffer, par exemple une fenêtre ouverte.",
+      "fields": {
+        "behavior": {
+          "name": "Déclencher lorsque"
+        },
+        "for": {
+          "name": "Pendant au moins"
+        },
+        "reason": {
+          "name": "Raisons",
+          "description": "Les raisons qui déclenchent. Sans choix, toutes les raisons comptent."
+        }
+      }
+    },
+    "target_temperature_reached": {
+      "name": "Température cible atteinte",
+      "description": "Se déclenche quand la pièce d'un ou plusieurs thermostats atteint la température cible.",
+      "fields": {
+        "behavior": {
+          "name": "Déclencher lorsque"
+        },
+        "for": {
+          "name": "Pendant au moins"
+        }
+      }
+    }
+  },
+  "conditions": {
+    "has_device_error": {
+      "name": "Le thermostat a une erreur de périphérique",
+      "description": "Vérifie si un ou plusieurs thermostats signalent une TRV indisponible ou qui n'accepte pas sa consigne.",
+      "fields": {
+        "behavior": {
+          "name": "Condition remplie pour"
+        },
+        "for": {
+          "name": "Pendant au moins"
+        }
+      }
+    },
+    "is_degraded": {
+      "name": "Le thermostat est en mode dégradé",
+      "description": "Vérifie si un ou plusieurs thermostats fonctionnent en mode dégradé parce qu'un capteur est indisponible.",
+      "fields": {
+        "behavior": {
+          "name": "Condition remplie pour"
+        },
+        "for": {
+          "name": "Pendant au moins"
+        }
+      }
+    },
+    "is_heating_blocked": {
+      "name": "Le chauffage est bloqué",
+      "description": "Vérifie si quelque chose empêche un ou plusieurs thermostats de chauffer, par exemple une fenêtre ouverte.",
+      "fields": {
+        "behavior": {
+          "name": "Condition remplie pour"
+        },
+        "for": {
+          "name": "Pendant au moins"
+        },
+        "reason": {
+          "name": "Raisons",
+          "description": "Les raisons à vérifier. Sans choix, toutes les raisons comptent."
+        }
+      }
+    },
+    "is_target_temperature_reached": {
+      "name": "La température cible est atteinte",
+      "description": "Vérifie si la pièce d'un ou plusieurs thermostats est à la température cible ou au-dessus.",
+      "fields": {
+        "behavior": {
+          "name": "Condition remplie pour"
+        },
+        "for": {
+          "name": "Pendant au moins"
+        }
+      }
     }
   }
 }

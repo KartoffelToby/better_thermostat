@@ -345,6 +345,16 @@
     }
   },
   "selector": {
+    "heating_block_reason": {
+      "options": {
+        "devices_released": "Dispositivos liberados",
+        "valve_maintenance": "Mantenimiento de la válvula",
+        "hvac_off": "Termostato apagado",
+        "window": "Ventana abierta",
+        "door": "Puerta abierta",
+        "no_call_for_heat": "Sin demanda de calor"
+      }
+    },
     "presets": {
       "options": {
         "eco": "Eco",
@@ -915,6 +925,114 @@
     },
     "trv_released": {
       "message": "Estos TRV de {device_name} están liberados: {entity}. Desactiva su interruptor de liberación para que Better Thermostat vuelva a controlarlos."
+    }
+  },
+  "triggers": {
+    "degraded_mode_entered": {
+      "name": "Modo degradado iniciado",
+      "description": "Se dispara cuando uno o más termostatos pierden un sensor y siguen en modo degradado.",
+      "fields": {
+        "behavior": {
+          "name": "Disparar cuando"
+        },
+        "for": {
+          "name": "Durante al menos"
+        }
+      }
+    },
+    "device_error_detected": {
+      "name": "Error de dispositivo detectado",
+      "description": "Se dispara cuando uno o más termostatos informan de un TRV que no está disponible o no acepta su consigna.",
+      "fields": {
+        "behavior": {
+          "name": "Disparar cuando"
+        },
+        "for": {
+          "name": "Durante al menos"
+        }
+      }
+    },
+    "heating_blocked": {
+      "name": "Calefacción bloqueada",
+      "description": "Se dispara cuando algo empieza a impedir que uno o más termostatos calienten, por ejemplo una ventana abierta.",
+      "fields": {
+        "behavior": {
+          "name": "Disparar cuando"
+        },
+        "for": {
+          "name": "Durante al menos"
+        },
+        "reason": {
+          "name": "Motivos",
+          "description": "Los motivos que disparan. Sin elegir ninguno, cuentan todos."
+        }
+      }
+    },
+    "target_temperature_reached": {
+      "name": "Temperatura objetivo alcanzada",
+      "description": "Se dispara cuando la habitación de uno o más termostatos alcanza la temperatura objetivo.",
+      "fields": {
+        "behavior": {
+          "name": "Disparar cuando"
+        },
+        "for": {
+          "name": "Durante al menos"
+        }
+      }
+    }
+  },
+  "conditions": {
+    "has_device_error": {
+      "name": "El termostato tiene un error de dispositivo",
+      "description": "Comprueba si uno o más termostatos informan de un TRV que no está disponible o no acepta su consigna.",
+      "fields": {
+        "behavior": {
+          "name": "La condición se cumple si"
+        },
+        "for": {
+          "name": "Durante al menos"
+        }
+      }
+    },
+    "is_degraded": {
+      "name": "El termostato está en modo degradado",
+      "description": "Comprueba si uno o más termostatos funcionan en modo degradado porque un sensor no está disponible.",
+      "fields": {
+        "behavior": {
+          "name": "La condición se cumple si"
+        },
+        "for": {
+          "name": "Durante al menos"
+        }
+      }
+    },
+    "is_heating_blocked": {
+      "name": "La calefacción está bloqueada",
+      "description": "Comprueba si algo impide que uno o más termostatos calienten, por ejemplo una ventana abierta.",
+      "fields": {
+        "behavior": {
+          "name": "La condición se cumple si"
+        },
+        "for": {
+          "name": "Durante al menos"
+        },
+        "reason": {
+          "name": "Motivos",
+          "description": "Los motivos que se comprueban. Sin elegir ninguno, cuentan todos."
+        }
+      }
+    },
+    "is_target_temperature_reached": {
+      "name": "La temperatura objetivo está alcanzada",
+      "description": "Comprueba si la habitación de uno o más termostatos está a la temperatura objetivo o por encima.",
+      "fields": {
+        "behavior": {
+          "name": "La condición se cumple si"
+        },
+        "for": {
+          "name": "Durante al menos"
+        }
+      }
     }
   }
 }

@@ -345,6 +345,16 @@
     }
   },
   "selector": {
+    "heating_block_reason": {
+      "options": {
+        "devices_released": "Zariadenia uvoľnené",
+        "valve_maintenance": "Údržba ventilov",
+        "hvac_off": "Termostat vypnutý",
+        "window": "Okno otvorené",
+        "door": "Dvere otvorené",
+        "no_call_for_heat": "Žiadna požiadavka na teplo"
+      }
+    },
     "presets": {
       "options": {
         "eco": "Eko",
@@ -915,6 +925,114 @@
     },
     "trv_released": {
       "message": "Tieto TRV {device_name} sú uvoľnené: {entity}. Vypnite ich prepínač uvoľnenia, aby ich Better Thermostat znova ovládal."
+    }
+  },
+  "triggers": {
+    "degraded_mode_entered": {
+      "name": "Začal sa obmedzený režim",
+      "description": "Spustí sa, keď jeden alebo viac termostatov stratí snímač a pokračuje v obmedzenom režime.",
+      "fields": {
+        "behavior": {
+          "name": "Spustiť, keď"
+        },
+        "for": {
+          "name": "Aspoň"
+        }
+      }
+    },
+    "device_error_detected": {
+      "name": "Zistená chyba zariadenia",
+      "description": "Spustí sa, keď jeden alebo viac termostatov hlási TRV, ktorý je nedostupný alebo neprijíma svoju cieľovú teplotu.",
+      "fields": {
+        "behavior": {
+          "name": "Spustiť, keď"
+        },
+        "for": {
+          "name": "Aspoň"
+        }
+      }
+    },
+    "heating_blocked": {
+      "name": "Kúrenie zablokované",
+      "description": "Spustí sa, keď niečo začne brániť jednému alebo viacerým termostatom v kúrení, napríklad otvorené okno.",
+      "fields": {
+        "behavior": {
+          "name": "Spustiť, keď"
+        },
+        "for": {
+          "name": "Aspoň"
+        },
+        "reason": {
+          "name": "Dôvody",
+          "description": "Dôvody, pri ktorých sa spustí. Bez výberu platí každý dôvod."
+        }
+      }
+    },
+    "target_temperature_reached": {
+      "name": "Cieľová teplota dosiahnutá",
+      "description": "Spustí sa, keď miestnosť jedného alebo viacerých termostatov dosiahne cieľovú teplotu.",
+      "fields": {
+        "behavior": {
+          "name": "Spustiť, keď"
+        },
+        "for": {
+          "name": "Aspoň"
+        }
+      }
+    }
+  },
+  "conditions": {
+    "has_device_error": {
+      "name": "Termostat má chybu zariadenia",
+      "description": "Testuje, či jeden alebo viac termostatov hlási TRV, ktorý je nedostupný alebo neprijíma svoju cieľovú teplotu.",
+      "fields": {
+        "behavior": {
+          "name": "Podmienka splnená, ak"
+        },
+        "for": {
+          "name": "Aspoň"
+        }
+      }
+    },
+    "is_degraded": {
+      "name": "Termostat je v obmedzenom režime",
+      "description": "Testuje, či jeden alebo viac termostatov beží v obmedzenom režime, pretože snímač je nedostupný.",
+      "fields": {
+        "behavior": {
+          "name": "Podmienka splnená, ak"
+        },
+        "for": {
+          "name": "Aspoň"
+        }
+      }
+    },
+    "is_heating_blocked": {
+      "name": "Kúrenie je zablokované",
+      "description": "Testuje, či niečo bráni jednému alebo viacerým termostatom v kúrení, napríklad otvorené okno.",
+      "fields": {
+        "behavior": {
+          "name": "Podmienka splnená, ak"
+        },
+        "for": {
+          "name": "Aspoň"
+        },
+        "reason": {
+          "name": "Dôvody",
+          "description": "Dôvody, ktoré sa testujú. Bez výberu platí každý dôvod."
+        }
+      }
+    },
+    "is_target_temperature_reached": {
+      "name": "Cieľová teplota je dosiahnutá",
+      "description": "Testuje, či má miestnosť jedného alebo viacerých termostatov cieľovú alebo vyššiu teplotu.",
+      "fields": {
+        "behavior": {
+          "name": "Podmienka splnená, ak"
+        },
+        "for": {
+          "name": "Aspoň"
+        }
+      }
     }
   }
 }

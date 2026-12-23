@@ -345,6 +345,16 @@
     }
   },
   "selector": {
+    "heating_block_reason": {
+      "options": {
+        "devices_released": "Cihazlar serbest bırakıldı",
+        "valve_maintenance": "Vana bakımı",
+        "hvac_off": "Termostat kapalı",
+        "window": "Pencere açık",
+        "door": "Kapı açık",
+        "no_call_for_heat": "Isı talebi yok"
+      }
+    },
     "presets": {
       "options": {
         "eco": "Eko",
@@ -915,6 +925,114 @@
     },
     "trv_released": {
       "message": "{device_name} cihazının şu TRV'leri serbest bırakıldı: {entity}. Better Thermostat'ın onları yeniden kontrol etmesi için serbest bırakma anahtarlarını kapatın."
+    }
+  },
+  "triggers": {
+    "degraded_mode_entered": {
+      "name": "Düşük performans moduna geçildi",
+      "description": "Bir veya daha fazla termostat bir sensörü kaybedip düşük performans modunda devam ettiğinde tetiklenir.",
+      "fields": {
+        "behavior": {
+          "name": "Tetikleme zamanı"
+        },
+        "for": {
+          "name": "En az şu süreyle"
+        }
+      }
+    },
+    "device_error_detected": {
+      "name": "Cihaz hatası tespit edildi",
+      "description": "Bir veya daha fazla termostat, kullanılamayan ya da hedef sıcaklığını kabul etmeyen bir TRV bildirdiğinde tetiklenir.",
+      "fields": {
+        "behavior": {
+          "name": "Tetikleme zamanı"
+        },
+        "for": {
+          "name": "En az şu süreyle"
+        }
+      }
+    },
+    "heating_blocked": {
+      "name": "Isıtma engellendi",
+      "description": "Açık bir pencere gibi bir şey bir veya daha fazla termostatın ısıtmasını engellemeye başladığında tetiklenir.",
+      "fields": {
+        "behavior": {
+          "name": "Tetikleme zamanı"
+        },
+        "for": {
+          "name": "En az şu süreyle"
+        },
+        "reason": {
+          "name": "Nedenler",
+          "description": "Tetikleyen nedenler. Seçim yapılmazsa her neden geçerlidir."
+        }
+      }
+    },
+    "target_temperature_reached": {
+      "name": "Hedef sıcaklığa ulaşıldı",
+      "description": "Bir veya daha fazla termostatın odası hedef sıcaklığa ulaştığında tetiklenir.",
+      "fields": {
+        "behavior": {
+          "name": "Tetikleme zamanı"
+        },
+        "for": {
+          "name": "En az şu süreyle"
+        }
+      }
+    }
+  },
+  "conditions": {
+    "has_device_error": {
+      "name": "Termostatta cihaz hatası var",
+      "description": "Bir veya daha fazla termostatın, kullanılamayan ya da hedef sıcaklığını kabul etmeyen bir TRV bildirip bildirmediğini test eder.",
+      "fields": {
+        "behavior": {
+          "name": "Koşulun sağlanması için"
+        },
+        "for": {
+          "name": "En az şu süreyle"
+        }
+      }
+    },
+    "is_degraded": {
+      "name": "Termostat düşük performans modunda",
+      "description": "Bir sensör kullanılamadığı için bir veya daha fazla termostatın düşük performans modunda çalışıp çalışmadığını test eder.",
+      "fields": {
+        "behavior": {
+          "name": "Koşulun sağlanması için"
+        },
+        "for": {
+          "name": "En az şu süreyle"
+        }
+      }
+    },
+    "is_heating_blocked": {
+      "name": "Isıtma engelleniyor",
+      "description": "Açık bir pencere gibi bir şeyin bir veya daha fazla termostatın ısıtmasını engelleyip engellemediğini test eder.",
+      "fields": {
+        "behavior": {
+          "name": "Koşulun sağlanması için"
+        },
+        "for": {
+          "name": "En az şu süreyle"
+        },
+        "reason": {
+          "name": "Nedenler",
+          "description": "Test edilen nedenler. Seçim yapılmazsa her neden geçerlidir."
+        }
+      }
+    },
+    "is_target_temperature_reached": {
+      "name": "Oda hedef sıcaklıkta",
+      "description": "Bir veya daha fazla termostatın odasının hedef sıcaklıkta veya üzerinde olup olmadığını test eder.",
+      "fields": {
+        "behavior": {
+          "name": "Koşulun sağlanması için"
+        },
+        "for": {
+          "name": "En az şu süreyle"
+        }
+      }
     }
   }
 }
