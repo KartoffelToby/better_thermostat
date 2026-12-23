@@ -725,7 +725,7 @@ class TestPidSensorState:
         connect = MagicMock()
         with (
             patch.object(sensor_module, "async_dispatcher_connect", connect),
-            patch.object(sensor_module, "track_thermostat_state"),
+            patch.object(sensor_module, "async_track_thermostat_state"),
         ):
             await sensor.async_added_to_hass()
         assert sensor._attr_native_value == 1.0

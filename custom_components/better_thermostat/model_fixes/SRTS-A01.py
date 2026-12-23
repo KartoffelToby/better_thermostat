@@ -54,7 +54,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_call_later
 
 from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
-from custom_components.better_thermostat.entity import track_thermostat_state
+from custom_components.better_thermostat.entity import async_track_thermostat_state
 from custom_components.better_thermostat.model_fixes.default import (
     initial_tweak as default_initial_tweak,
 )
@@ -583,7 +583,9 @@ def _watch_selector(self: ModelFixHost, entity_id: str) -> None:
         )
         _start_keeping(self, entity_id)
 
-    unsubscribe = track_thermostat_state(self.hass, self, _on_change, also=[selector])
+    unsubscribe = async_track_thermostat_state(
+        self.hass, self, _on_change, also=[selector]
+    )
     _SELECTOR_WATCHES[entity_id] = (self, unsubscribe)
     _LOGGER.debug(
         "better_thermostat %s: SRTS-A01 watching %s and %s to keep the sensor "

@@ -6,7 +6,7 @@ from custom_components.better_thermostat.entity import (
     LEARNED_STATE_SIGNAL,
     FollowsThermostat,
     announce_thermostat_renamed,
-    track_thermostat_state,
+    async_track_thermostat_state,
 )
 from tests.factories import ThermostatStandIn
 
@@ -59,7 +59,7 @@ async def test_a_subscription_ended_after_a_rename_is_silent(hass, caplog):
     thermostat.unique_id = "test_bt"
     thermostat.entity_id = "climate.old"
     action = MagicMock()
-    stop = track_thermostat_state(hass, thermostat, action, also=["select.trv"])
+    stop = async_track_thermostat_state(hass, thermostat, action, also=["select.trv"])
     thermostat.entity_id = "climate.new"
     announce_thermostat_renamed(hass, "test_bt")
     hass.states.async_set("climate.new", "heat")

@@ -106,7 +106,7 @@ class NamedThermostat(Protocol):
 
 
 @callback
-def track_thermostat_state(
+def async_track_thermostat_state(
     hass: HomeAssistant,
     thermostat: NamedThermostat,
     action: Callable[[Event[EventStateChangedData]], None],
@@ -313,7 +313,7 @@ class FollowsThermostat(Entity):
         """Publish this entity again whenever the thermostat's values change."""
         if self._bt_climate.entity_id:
             self.async_on_remove(
-                track_thermostat_state(
+                async_track_thermostat_state(
                     self.hass, self._bt_climate, self._on_thermostat_state
                 )
             )

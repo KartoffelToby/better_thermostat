@@ -30,8 +30,8 @@ from .core.target_change import ChangeCause, ModeChange, TargetChange
 from .core.trv_status import TrvStatus
 from .entity import (
     CYCLE_DONE_SIGNAL,
+    async_track_thermostat_state,
     remove_unclaimed_registry_entries,
-    track_thermostat_state,
 )
 from .number import BetterThermostatPIDNumber, BetterThermostatPresetNumber
 from .switch import BetterThermostatChildLockSwitch, BetterThermostatReleaseTrvSwitch
@@ -712,7 +712,7 @@ class _BtSensorBase(SensorEntity):
         await self._async_prepare()
         if self._bt_climate.entity_id:
             self.async_on_remove(
-                track_thermostat_state(
+                async_track_thermostat_state(
                     self.hass, self._bt_climate, self._on_climate_update
                 )
             )
