@@ -172,7 +172,22 @@ def test_a_stored_duration_that_can_be_read_is_left_alone(stored):
     assert CONF_AVAILABILITY_GUARD_GRACE_SECONDS not in normalized
 
 
-@pytest.mark.parametrize("stored", ["soon", "nan", float("inf"), -5, [30]])
+@pytest.mark.parametrize(("minutes", "seconds"), [(0, 0), (2, 120)])
+def test_a_stored_duration_mapping_is_converted(minutes, seconds):
+    """The draft keeps the length of a readable mapping, zero included."""
+    base = _base_with_cooler() | {
+        CONF_AVAILABILITY_GUARD_GRACE_SECONDS: {"minutes": minutes}
+    }
+    normalized = _normalize_user_submission(
+        {}, mode="update", base=base, system_unit=UnitOfTemperature.CELSIUS
+    )
+    assert normalized[CONF_AVAILABILITY_GUARD_GRACE_SECONDS] == seconds
+
+
+@pytest.mark.parametrize(
+    "stored",
+    ["soon", "nan", float("inf"), -5, [30], {"minutes": "soon"}, {"minutes": -2}],
+)
 def test_a_stored_duration_that_cannot_be_read_takes_the_default(stored):
     """The draft replaces an unusable duration the form did not submit."""
     base = _base_with_cooler() | {

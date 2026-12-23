@@ -91,6 +91,8 @@ def test_a_missing_flag_takes_the_default():
         (float("inf"), 0),
         ({"minutes": 2, "seconds": 5}, 125),
         ({"minutes": "two"}, 0),
+        ({"minutes": -2}, 0),
+        ({"minutes": float("inf")}, 0),
         ("ninety", 0),
     ],
 )
@@ -547,8 +549,20 @@ def test_resaving_an_entry_in_the_same_mode_changes_no_algorithm(stored):
     ) == OptionsFlowHandler._get_active_algorithms(new)
 
 
-def test_a_delay_stored_as_text_is_offered_as_no_delay():
-    assert _seconds_to_duration_dict("soon") == {"hours": 0, "minutes": 0, "seconds": 0}
+@pytest.mark.parametrize(
+    "stored", ["soon", "", None, -5, "-5", float("inf"), "inf", "nan"]
+)
+def test_a_delay_that_is_no_duration_is_offered_as_no_delay(stored):
+    assert _seconds_to_duration_dict(stored) == {"hours": 0, "minutes": 0, "seconds": 0}
+
+
+@pytest.mark.parametrize("stored", [100, 100.7, "100", "100.7", "1e2"])
+def test_a_delay_is_offered_as_the_setup_reads_it(stored):
+    """Saving the form unchanged keeps the whole seconds the setup runs on."""
+    offered = _seconds_to_duration_dict(stored)
+
+    assert offered == {"hours": 0, "minutes": 1, "seconds": 40}
+    assert _duration_dict_to_seconds(offered) == 100
 
 
 def test_a_range_bound_that_is_not_a_number_raises_no_range_error():

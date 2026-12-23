@@ -962,6 +962,19 @@ def _normalize_advanced_submission(
     return normalized
 
 
+def _mapping_seconds(duration: Mapping[str, object]) -> int | None:
+    """Return a duration mapping in seconds, or ``None`` if it is not usable.
+
+    A mapping whose parts do not read as numbers has no duration, and a
+    negative one is none.
+    """
+    try:
+        seconds = int(cv.time_period_dict(duration).total_seconds())
+    except vol.Invalid, TypeError, ValueError, OverflowError:
+        return None
+    return seconds if seconds >= 0 else None
+
+
 def _duration_dict_to_seconds(duration: object) -> int:
     if duration is None:
         return 0
@@ -971,10 +984,7 @@ def _duration_dict_to_seconds(duration: object) -> int:
         except OverflowError, ValueError:
             return 0
     if is_json_object(duration):
-        try:
-            return int(cv.time_period_dict(duration).total_seconds()) or 0
-        except vol.Invalid, TypeError, ValueError:
-            return 0
+        return _mapping_seconds(duration) or 0
     return 0
 
 
@@ -982,19 +992,25 @@ def _duration_replacement(stored: object, fallback: int) -> int | None:
     """Return the seconds to store in place of a duration the setup cannot use.
 
     ``None`` means ``stored`` can stay as it is: it is empty, or it reads as a
-    finite number that is not negative. A duration mapping is converted, and
-    anything else becomes ``fallback``.
+    finite number that is not negative. A readable duration mapping is
+    converted, and anything else becomes ``fallback``.
     """
     if stored is None or stored == "":
         return None
     if is_json_object(stored):
-        return _duration_dict_to_seconds(stored)
+        seconds = _mapping_seconds(stored)
+        return fallback if seconds is None else seconds
     return None if 0 <= _float_or(stored, -1.0) < math.inf else fallback
 
 
 def _seconds_to_duration_dict(value: object) -> dict[str, int]:
-    total = _int_or(value or 0, 0)
-    total = max(total, 0)
+    """Return stored seconds as the duration selector's mapping.
+
+    Numbers read as the setup reads them, in any notation ``float()`` takes.
+    One that is not finite or negative is shown as no duration.
+    """
+    seconds_stored = _float_or(value or 0, 0.0)
+    total = max(int(seconds_stored), 0) if math.isfinite(seconds_stored) else 0
     hours, remainder = divmod(total, 3600)
     minutes, seconds = divmod(remainder, 60)
     return {"hours": hours, "minutes": minutes, "seconds": seconds}
