@@ -55,7 +55,12 @@ from custom_components.better_thermostat.adapters.valve_entity import (
     valve_entity_range,
     valve_entity_value,
 )
-from custom_components.better_thermostat.calibration import effective_room_temperature
+from custom_components.better_thermostat.calibration import (
+    effective_room_temperature,
+    hybrid_offset_channel_open,
+    hybrid_setpoint_for_held_offset,
+    refresh_hybrid_offset_metadata,
+)
 from custom_components.better_thermostat.core.decide import decide, is_boost_heating
 from custom_components.better_thermostat.core.desired import (
     DesiredState,
@@ -126,6 +131,7 @@ from custom_components.better_thermostat.utils.helpers import (
     SentCommand,
     as_published_setpoint,
     attr_to_celsius,
+    calibration_output_writes_offset,
     clamp_valve_percent,
     configured_calibration_mode,
     configured_calibration_output,
@@ -168,8 +174,10 @@ from custom_components.better_thermostat.utils.snapshot import build_snapshot
 from custom_components.better_thermostat.utils.stored_values import finite_or_none
 from custom_components.better_thermostat.utils.watcher import (
     UNAVAILABLE_OR_UNKNOWN_STATES,
+    clear_calibration_offset_at_limit,
     clear_unapplied_setpoint,
     follow_calibration_offset_at_limit,
+    follow_hybrid_compensation_at_limit,
     report_invalid_valve_calibration,
     report_unapplied_setpoint,
 )
@@ -1009,9 +1017,9 @@ def _offset_diverges(self: BetterThermostat, trv: Trv) -> bool:
     """
     if not trv.capabilities().supports_offset_write:
         return False
-    if trv.calibration is not CalibrationOutput.LOCAL_BASED:
-        # Only the offset calibration commands an offset; any other TRV's
-        # offset is the device's own and no control cycle writes to it.
+    if not calibration_output_writes_offset(trv.calibration):
+        # Only offset and hybrid calibration command an offset; any other
+        # TRV's offset is the device's own and no control cycle writes to it.
         return False
     if trv.local_temperature_calibration_entity is None:
         # Service-call ecosystems have no readable calibration entity;
@@ -1414,6 +1422,22 @@ async def reconcile_tick(self: BetterThermostat, now: datetime | None = None) ->
         _LOGGER.exception(
             "better_thermostat %s: reconcile tick failed", self.device_name
         )
+
+
+def _snapshot_with_offset_bounds(
+    snapshot: WorldSnapshot, entity_id: str, trv: Trv
+) -> WorldSnapshot:
+    """Return ``snapshot`` with this TRV's refreshed offset bounds."""
+    reported = snapshot.trvs.get(entity_id)
+    if reported is None:
+        return snapshot
+    trvs = dict(snapshot.trvs)
+    trvs[entity_id] = replace(
+        reported,
+        min_local_calibration=trv.min_local_calibration,
+        max_local_calibration=trv.max_local_calibration,
+    )
+    return replace(snapshot, trvs=trvs)
 
 
 def _through_safety_hull(
@@ -2118,6 +2142,7 @@ def _end_offset_at_limit_runs(
         trv = self.real_trvs.get(entity_id)
         if trv is not None:
             trv.calibration_offset_at_limit = None
+            trv.hybrid_compensation_at_limit = None
 
 
 def _maintenance_hold_left_seconds(self: BetterThermostat) -> float | None:
@@ -3227,6 +3252,9 @@ async def control_trv(
             # if this cycle follows the offset again below.
             _offset_at_limit = self.real_trvs[entity_id].calibration_offset_at_limit
             self.real_trvs[entity_id].calibration_offset_at_limit = None
+            _hybrid_at_limit = self.real_trvs[entity_id].hybrid_compensation_at_limit
+            self.real_trvs[entity_id].hybrid_compensation_at_limit = None
+            self.real_trvs[entity_id].hybrid_setpoint_limit = None
             advance_hvac_action(self)
             _trv = self.hass.states.get(entity_id)
 
@@ -3262,6 +3290,17 @@ async def control_trv(
             _current_set_temperatures = get_current_set_temperatures(
                 self, _trv, "controlling()"
             )
+
+            _trv_before_convert = self.real_trvs[entity_id]
+            if (
+                _trv_before_convert.calibration is CalibrationOutput.HYBRID
+                and not _trv_before_convert.offset_metadata_loaded
+                and hybrid_offset_channel_open(self, entity_id)
+            ):
+                if await refresh_hybrid_offset_metadata(self, entity_id):
+                    snapshot = _snapshot_with_offset_bounds(
+                        snapshot, entity_id, _trv_before_convert
+                    )
 
             _remapped_states = convert_outbound_states(
                 self, entity_id, self.bt_hvac_mode
@@ -3789,6 +3828,22 @@ async def control_trv(
                     )
                     trv.calibration_received = True
 
+                if (
+                    _calibration is not None
+                    and trv.calibration_received is not True
+                    and _calibration_output is CalibrationOutput.HYBRID
+                    and trv_desired.hvac_mode != HVACMode.OFF
+                    and _current_calibration is not None
+                ):
+                    _held_setpoint = hybrid_setpoint_for_held_offset(
+                        self,
+                        entity_id,
+                        float(_current_calibration),
+                        trv.hybrid_unlimited_offset,
+                    )
+                    if _held_setpoint is not None:
+                        _temperature = _held_setpoint
+
                 if _calibration is not None and trv.calibration_received is True:
                     # INTENT: the value asked for before the adapter's own
                     # clamp. A device resting at a limit it declared keeps
@@ -3828,12 +3883,46 @@ async def control_trv(
                                     ),
                                     name=f"bt_check_calibration_{entity_id}",
                                 )
+                            elif (
+                                _calibration_output is CalibrationOutput.HYBRID
+                                and trv_desired.hvac_mode != HVACMode.OFF
+                            ):
+                                _held_offset = (
+                                    float(_current_calibration)
+                                    if _current_calibration is not None
+                                    else float(trv.last_calibration)
+                                )
+                                _held_setpoint = hybrid_setpoint_for_held_offset(
+                                    self,
+                                    entity_id,
+                                    _held_offset,
+                                    trv.hybrid_unlimited_offset,
+                                )
+                                if _held_setpoint is not None:
+                                    _temperature = _held_setpoint
                         else:
                             _schedule_budget_retry(
                                 self,
                                 entity_id,
                                 _budget_remaining(self, entity_id, "offset"),
                             )
+                            if (
+                                _calibration_output is CalibrationOutput.HYBRID
+                                and trv_desired.hvac_mode != HVACMode.OFF
+                            ):
+                                _held_offset = (
+                                    float(_current_calibration)
+                                    if _current_calibration is not None
+                                    else float(trv.last_calibration)
+                                )
+                                _held_setpoint = hybrid_setpoint_for_held_offset(
+                                    self,
+                                    entity_id,
+                                    _held_offset,
+                                    trv.hybrid_unlimited_offset,
+                                )
+                                if _held_setpoint is not None:
+                                    _temperature = _held_setpoint
                     elif _command_confirmed and _offset_entity_reports_an_offset(
                         _offset_state
                     ):
@@ -3849,6 +3938,21 @@ async def control_trv(
                     resolve_offset_bounds(snapshot.trvs.get(entity_id)),
                     effective_room_temperature(self),
                     _offset_at_limit,
+                )
+
+            # Hybrid holds the offset at its limit on purpose and moves the
+            # remainder onto the setpoint, so the offset-at-limit repair does
+            # not apply. The repair for a setpoint the target range cannot
+            # hold is raised on its own run.
+            if _calibration_output is CalibrationOutput.HYBRID:
+                clear_calibration_offset_at_limit(self, entity_id)
+                _hybrid_limit = self.real_trvs[entity_id].hybrid_setpoint_limit
+                if self.kernel_state.control_mode.mode == ControlMode.HOLD or (
+                    HVACMode.OFF in (_new_hvac_mode, trv_desired.hvac_mode)
+                ):
+                    _hybrid_limit = None
+                follow_hybrid_compensation_at_limit(
+                    self, entity_id, _hybrid_limit, _hybrid_at_limit
                 )
 
             # set new target temperature

@@ -15,6 +15,7 @@ from homeassistant.components.number.const import SERVICE_SET_VALUE
 from ..model_fixes.model_quirks import offset_from_device
 from ..utils.const import CalibrationOutput
 from ..utils.helpers import (
+    calibration_output_writes_offset,
     celsius_to_system_temperature,
     find_local_calibration_entity,
     normalize_hvac_mode,
@@ -129,14 +130,26 @@ async def discover_calibration_entity(self: AdapterHost, entity_id: str) -> None
         self.device_name,
         trv.local_temperature_calibration_entity,
     )
-    if trv.calibration is not CalibrationOutput.LOCAL_BASED:
+    if not calibration_output_writes_offset(trv.calibration):
         return
     if trv.local_temperature_calibration_entity is None:
-        _LOGGER.warning(
-            "better_thermostat %s: no local calibration entity found for '%s', skipping calibration init",
-            self.device_name,
-            entity_id,
-        )
+        if trv.calibration is CalibrationOutput.HYBRID:
+            adapter = trv.adapter
+            needs_entity = adapter is None or adapter.CAPABILITIES.offset_needs_entity
+            if not needs_entity:
+                return
+            _LOGGER.info(
+                "better_thermostat %s: no local calibration entity found for '%s'; "
+                "hybrid calibration uses the target temperature for this TRV",
+                self.device_name,
+                entity_id,
+            )
+        else:
+            _LOGGER.warning(
+                "better_thermostat %s: no local calibration entity found for '%s', skipping calibration init",
+                self.device_name,
+                entity_id,
+            )
         return
 
     await wait_for_calibration_entity_or_timeout(

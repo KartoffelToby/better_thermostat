@@ -103,6 +103,10 @@ export const sidebar = [
         label: "Calibration offset at its limit",
         link: "/faq/calibration-offset-at-limit/",
       },
+      {
+        label: "Hybrid calibration",
+        link: "/faq/hybrid-calibration/",
+      },
       { label: "Debugging & diagnostics", link: "/faq/debugging/" },
     ],
   },

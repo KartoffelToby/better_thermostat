@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 import logging
@@ -12,8 +13,19 @@ from typing import TYPE_CHECKING, Final
 from homeassistant.components.climate.const import HVACAction, HVACMode
 from homeassistant.helpers import entity_registry as er
 
+from custom_components.better_thermostat.adapters.delegate import (
+    calibration_entity_disabled,
+    get_calibration_offset,
+    get_calibration_offset_step,
+    get_max_calibration_offset,
+    get_min_calibration_offset,
+)
 from custom_components.better_thermostat.core.calibrator import CalibratorHealth
 from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
+from custom_components.better_thermostat.core.hybrid import (
+    setpoint_past_range,
+    split_hybrid_compensation,
+)
 from custom_components.better_thermostat.core.outdoor import (
     OUTDOOR_DAMPING_TIME_CONSTANT,
     damped_value_at,
@@ -79,6 +91,7 @@ from custom_components.better_thermostat.utils.const import (
 )
 from custom_components.better_thermostat.utils.helpers import (
     Rounding,
+    calibration_output_writes_offset,
     clamp_valve_percent,
     configured_calibration_mode,
     configured_calibration_output,
@@ -90,6 +103,7 @@ from custom_components.better_thermostat.utils.helpers import (
     published_setpoint_grid,
     regulation_target,
     round_by_step,
+    state_is_live,
 )
 from custom_components.better_thermostat.utils.telemetry import (
     HeatingPowerBalance,
@@ -447,7 +461,7 @@ def _distribution_temperatures(self: BetterThermostat) -> dict[str, float | None
             continue
         temperatures[eid] = (
             None
-            if trv.calibration is CalibrationOutput.LOCAL_BASED
+            if calibration_output_writes_offset(trv.calibration)
             else reachable_trv_temperature(self, eid)
         )
     return temperatures
@@ -1102,7 +1116,13 @@ def _balance_calibrator(
     return calibrator
 
 
-def calculate_calibration_local(self: BetterThermostat, entity_id: str) -> float | None:
+def calculate_calibration_local(
+    self: BetterThermostat,
+    entity_id: str,
+    *,
+    hold_within_tolerance: bool = True,
+    current_offset: float | None = None,
+) -> float | None:
     """Calculate local delta to adjust the setpoint of the TRV based on the air temperature of the external sensor.
 
     This calibration is for devices with local calibration option, it syncs the current temperature of the TRV to the target temperature of
@@ -1114,6 +1134,15 @@ def calculate_calibration_local(self: BetterThermostat, entity_id: str) -> float
             self instance of better_thermostat
     entity_id :
             entity id of the TRV to calibrate
+    hold_within_tolerance :
+            Whether the tolerance band holds the last written offset.
+            Hybrid calibration turns this off only when a remainder still
+            has to go onto the setpoint.
+    current_offset :
+            The offset the stored TRV reading already includes. ``None``
+            uses ``last_calibration``. Hybrid passes the offset from the
+            last accepted reading so a write the reading has not caught
+            up with is not counted twice.
 
     Returns
     -------
@@ -1132,7 +1161,7 @@ def calculate_calibration_local(self: BetterThermostat, entity_id: str) -> float
     _cur_external_temperature = effective_room_temperature(self)
     _cur_target_temperature = regulation_target(self)
 
-    if traits.uses_tolerance_band:
+    if hold_within_tolerance and traits.uses_tolerance_band:
         # Add tolerance check – use asymmetric band [target - tol, target]
         # so the TRV stops receiving a heating-promoting calibration once
         # the room reaches the set temperature (not target + tolerance).
@@ -1156,6 +1185,8 @@ def calculate_calibration_local(self: BetterThermostat, entity_id: str) -> float
     _cur_trv_temperature = _convert_to_float(_cur_trv_temperature_raw)
     _current_trv_calibration = _convert_to_float(
         self.real_trvs[entity_id].last_calibration
+        if current_offset is None
+        else current_offset
     )
 
     if (
@@ -1341,6 +1372,332 @@ def calculate_calibration_local(self: BetterThermostat, entity_id: str) -> float
     if _shifts_setpoint:
         return -_new_trv_calibration
     return _new_trv_calibration
+
+
+def hybrid_offset_channel_open(self: BetterThermostat, entity_id: str) -> bool:
+    """Whether hybrid calibration can write this TRV's local offset.
+
+    A TRV that ignores its offset, or whose adapter needs a calibration
+    entity it does not have, or whose calibration entity is disabled,
+    unavailable or unknown, has no offset channel. Hybrid calibration then
+    uses the target temperature alone. An adapter that writes the offset
+    through a service call does not need the entity.
+    """
+    trv = self.real_trvs[entity_id]
+    try:
+        if not trv.capabilities().supports_offset_write:
+            return False
+    except AttributeError:
+        return False
+    entity = trv.local_temperature_calibration_entity
+    if entity is None:
+        return True
+    if calibration_entity_disabled(self, entity_id):
+        return False
+    return state_is_live(self.hass.states.get(entity))
+
+
+def _hybrid_reading_offset(self: BetterThermostat, entity_id: str) -> float:
+    """Return the offset the stored TRV reading already includes.
+
+    A device that adds the offset to its setpoint reports the reading
+    without it, so the offset in force is the one last written. A device
+    that offsets its reading keeps the previous offset in that reading
+    until a new temperature arrives.
+    """
+    trv = self.real_trvs[entity_id]
+    if local_calibration_shifts_setpoint(self, entity_id):
+        return float(trv.last_calibration)
+    return float(trv.calibration_in_reading)
+
+
+def _hybrid_target_fallback(self: BetterThermostat, entity_id: str) -> float | None:
+    """Return the target-only setpoint Hybrid uses without a split.
+
+    A device that adds its offset to the setpoint still holds that offset
+    when Hybrid cannot write a new one. The fallback subtracts the offset
+    the device keeps, so the two are not applied together. A device whose
+    reading already includes its offset needs no such correction.
+    """
+    setpoint = calculate_calibration_setpoint(self, entity_id)
+    if setpoint is None:
+        return None
+    trv = self.real_trvs[entity_id]
+    if local_calibration_shifts_setpoint(self, entity_id):
+        return float(setpoint) - float(trv.last_calibration)
+    # The stored reading still includes ``calibration_in_reading``. If the
+    # device already holds a different offset, shift the fallback by that
+    # difference so the old reading is not corrected twice.
+    return (
+        float(setpoint)
+        - float(trv.calibration_in_reading)
+        + float(trv.last_calibration)
+    )
+
+
+def _snap_select_offset(
+    self: BetterThermostat, entity_id: str, calibration_offset: float
+) -> float:
+    """Return the offset a select-backed channel will actually send."""
+    entity = self.real_trvs[entity_id].local_temperature_calibration_entity
+    if entity is None or not entity.startswith("select."):
+        return calibration_offset
+    state = self.hass.states.get(entity)
+    options = [] if state is None else list(state.attributes.get("options") or [])
+    parsed: list[float] = []
+    for option in options:
+        text = str(option).removesuffix("k")
+        try:
+            parsed.append(float(text))
+        except ValueError:
+            continue
+    if not parsed:
+        return calibration_offset
+    return min(parsed, key=lambda candidate: abs(candidate - calibration_offset))
+
+
+def _hybrid_pair_for_applied_offset(
+    self: BetterThermostat,
+    entity_id: str,
+    applied: float,
+    unlimited: float,
+    target: float,
+    *,
+    shifts_setpoint: bool,
+) -> tuple[float, float]:
+    """Pair ``applied`` with the setpoint left by the first unlimited correction."""
+    trv = self.real_trvs[entity_id]
+    applied = _snap_select_offset(self, entity_id, applied)
+    unlimited_split = -unlimited if shifts_setpoint else unlimited
+    applied_split = -applied if shifts_setpoint else applied
+    residual = unlimited_split - applied_split
+    setpoint = float(target) - residual
+    trv.hybrid_setpoint_limit = None
+    if abs(residual) > 0.01:
+        trv.hybrid_setpoint_limit = setpoint_past_range(
+            setpoint, trv.min_temp, trv.max_temp
+        )
+    return applied, setpoint
+
+
+def _hybrid_unlimited_offset(
+    self: BetterThermostat, entity_id: str, *, hold_within_tolerance: bool
+) -> float | None:
+    """Return the local offset Hybrid would write, from the reading in hand."""
+    return calculate_calibration_local(
+        self,
+        entity_id,
+        hold_within_tolerance=hold_within_tolerance,
+        current_offset=_hybrid_reading_offset(self, entity_id),
+    )
+
+
+async def refresh_hybrid_offset_metadata(
+    self: BetterThermostat, entity_id: str
+) -> bool:
+    """Read the offset, bounds and step Hybrid needs after a late channel.
+
+    Startup leaves those values at the defaults while the offset entity is
+    not live. The first cycle after the entity returns calls this before
+    split control, so a ±5 device is not clamped to the default ±7.
+
+    Returns
+    -------
+    bool
+            ``True`` when the metadata was read.
+    """
+    trv = self.real_trvs[entity_id]
+    try:
+        async with asyncio.timeout(10):
+            trv.last_calibration = await get_calibration_offset(self, entity_id)
+            trv.min_local_calibration = await get_min_calibration_offset(
+                self, entity_id
+            )
+            trv.max_local_calibration = await get_max_calibration_offset(
+                self, entity_id
+            )
+            trv.local_calibration_step = await get_calibration_offset_step(
+                self, entity_id
+            )
+    except TimeoutError, Exception:
+        _LOGGER.error(
+            "better_thermostat %s: could not refresh Hybrid offset metadata for TRV %s",
+            self.device_name,
+            entity_id,
+            exc_info=True,
+        )
+        return False
+    trv.calibration_in_reading = float(trv.last_calibration)
+    trv.offset_metadata_loaded = True
+    return True
+
+
+def hybrid_setpoint_for_held_offset(
+    self: BetterThermostat,
+    entity_id: str,
+    held_offset: float,
+    unlimited_offset: float | None = None,
+) -> float | None:
+    """Return the Hybrid setpoint that pairs with the offset the TRV holds.
+
+    The split that asked for a new offset assumes that offset will be
+    written. When the write is refused, the device still holds
+    ``held_offset``, and the setpoint has to carry the correction that
+    offset does not.
+    """
+    trv = self.real_trvs[entity_id]
+    unlimited = (
+        unlimited_offset
+        if unlimited_offset is not None
+        else trv.hybrid_unlimited_offset
+    )
+    if unlimited is None:
+        unlimited = _hybrid_unlimited_offset(
+            self, entity_id, hold_within_tolerance=False
+        )
+    target = regulation_target(self)
+    if unlimited is None or not isinstance(target, (int, float)):
+        return None
+    if not math.isfinite(float(target)):
+        return None
+    shifts_setpoint = local_calibration_shifts_setpoint(self, entity_id)
+    unlimited_offset = float(unlimited)
+    held = float(held_offset)
+    if shifts_setpoint:
+        unlimited_offset = -unlimited_offset
+        held = -held
+    residual = unlimited_offset - held
+    setpoint = float(target) - residual
+    trv.hybrid_setpoint_limit = None
+    if abs(residual) > 0.01:
+        trv.hybrid_setpoint_limit = setpoint_past_range(
+            setpoint, trv.min_temp, trv.max_temp
+        )
+    return setpoint
+
+
+def calculate_hybrid_calibration(
+    self: BetterThermostat, entity_id: str
+) -> tuple[float | None, float | None]:
+    """Calculate the offset and the setpoint hybrid calibration writes.
+
+    The offset is what local calibration would write, held inside the TRV's
+    range. The setpoint is the room target shifted by the part of that
+    offset the range could not hold. A TRV with no working offset channel
+    is calibrated by its target temperature alone, and the offset is
+    ``None``.
+
+    Parameters
+    ----------
+    self :
+            self instance of better_thermostat
+    entity_id :
+            entity id of the TRV to calibrate
+
+    Returns
+    -------
+    tuple[float | None, float | None]
+            ``(calibration_offset, setpoint)``. Either one is ``None`` when
+            it cannot be calculated.
+    """
+    trv = self.real_trvs[entity_id]
+    trv.hybrid_setpoint_limit = None
+    trv.hybrid_unlimited_offset = None
+    if (
+        not hybrid_offset_channel_open(self, entity_id)
+        or not trv.offset_metadata_loaded
+    ):
+        return None, _hybrid_target_fallback(self, entity_id)
+
+    unlimited = _hybrid_unlimited_offset(self, entity_id, hold_within_tolerance=False)
+    target = regulation_target(self)
+    if unlimited is None:
+        return None, _hybrid_target_fallback(self, entity_id)
+    trv.hybrid_unlimited_offset = float(unlimited)
+    if not isinstance(target, (int, float)) or not math.isfinite(target):
+        return None, None
+
+    # The split works in the convention of a device that offsets its
+    # reading. A device that adds the offset to its setpoint uses the
+    # opposite sign, so the correction, the bounds and the previous offset
+    # are taken into the split's convention and the applied offset is
+    # returned in the device's.
+    shifts_setpoint = local_calibration_shifts_setpoint(self, entity_id)
+    unlimited_offset = float(unlimited)
+    previous_offset = trv.last_calibration
+    min_offset = float(trv.min_local_calibration)
+    max_offset = float(trv.max_local_calibration)
+    if shifts_setpoint:
+        unlimited_offset = -unlimited_offset
+        previous_offset = -previous_offset
+        min_offset, max_offset = -max_offset, -min_offset
+
+    split = split_hybrid_compensation(
+        unlimited_calibration_offset=unlimited_offset,
+        heat_target_temperature=float(target),
+        min_calibration_offset=min_offset,
+        max_calibration_offset=max_offset,
+        calibration_offset_step=float(trv.local_calibration_step),
+        previous_calibration_offset=previous_offset,
+        min_setpoint=trv.min_temp,
+        max_setpoint=trv.max_temp,
+    )
+    # Inside the tolerance band, hold the last offset when that offset can
+    # still carry the whole correction. Skip the hold only when a remainder
+    # has to go onto the setpoint. The first pass already ran the
+    # controller, so the hold is applied here without computing again.
+    if abs(split.residual) <= 0.01:
+        traits = _traits_for(
+            configured_calibration_mode(self.real_trvs[entity_id].advanced)
+        )
+        room = effective_room_temperature(self)
+        if (
+            traits.uses_tolerance_band
+            and isinstance(room, (int, float))
+            and float(room) >= float(target) - self.tolerance
+            and float(room) < float(target)
+        ):
+            held = float(trv.last_calibration)
+            snapped = _snap_select_offset(self, entity_id, held)
+            if snapped == held:
+                return held, float(target)
+            return _hybrid_pair_for_applied_offset(
+                self,
+                entity_id,
+                snapped,
+                float(unlimited),
+                float(target),
+                shifts_setpoint=shifts_setpoint,
+            )
+        return _hybrid_pair_for_applied_offset(
+            self,
+            entity_id,
+            -split.calibration_offset if shifts_setpoint else split.calibration_offset,
+            float(unlimited),
+            float(target),
+            shifts_setpoint=shifts_setpoint,
+        )
+
+    applied = -split.calibration_offset if shifts_setpoint else split.calibration_offset
+    applied, setpoint = _hybrid_pair_for_applied_offset(
+        self,
+        entity_id,
+        applied,
+        float(unlimited),
+        float(target),
+        shifts_setpoint=shifts_setpoint,
+    )
+    _LOGGER.debug(
+        "better_thermostat %s: %s - hybrid calibration: offset %s, setpoint %s "
+        "(unlimited offset %s, residual %s)",
+        self.device_name,
+        entity_id,
+        round(applied, 2),
+        round(setpoint, 2),
+        round(float(unlimited), 2),
+        round(float(unlimited) - (-applied if shifts_setpoint else applied), 2),
+    )
+    return applied, setpoint
 
 
 def calculate_calibration_setpoint(

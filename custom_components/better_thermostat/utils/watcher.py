@@ -60,7 +60,12 @@ from custom_components.better_thermostat.utils.helpers import (
 )
 from custom_components.better_thermostat.utils.scheduler import request_control_cycle
 
-from .const import CONF_CALIBRATION_MODE, DOMAIN, VALVE_CALIBRATION_MODES
+from .const import (
+    CONF_CALIBRATION_MODE,
+    DOMAIN,
+    VALVE_CALIBRATION_MODES,
+    CalibrationOutput,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -825,6 +830,12 @@ def follow_calibration_offset_at_limit(
         The run before this cycle, ``None`` when there is none
     """
     trv = self.real_trvs[entity_id]
+    if trv.calibration is CalibrationOutput.HYBRID:
+        # Hybrid keeps the offset at the limit on purpose and moves the
+        # remainder onto the setpoint. The offset-at-limit repair describes
+        # a correction that has nowhere left to go.
+        clear_calibration_offset_at_limit(self, entity_id)
+        return
     trv_reading = trv.current_temperature
     if (
         calibration_offset is None
@@ -942,6 +953,125 @@ def clear_calibration_offset_at_limit(self: BetterThermostat, entity_id: str) ->
         self.hass,
         DOMAIN,
         entry_issue_id(self._config_entry_id, "calibration_offset_at_limit", entity_id),
+    )
+
+
+def follow_hybrid_compensation_at_limit(
+    self: BetterThermostat,
+    entity_id: str,
+    setpoint_limit: float | None,
+    run: OffsetAtLimit | None,
+) -> None:
+    """Follow a hybrid setpoint that the TRV's target range cannot hold.
+
+    Hybrid calibration absorbs an offset past its range by shifting the
+    target temperature. A cycle whose shift still lies past the TRV's
+    target range continues the run; a cycle whose shift fits ends it and
+    takes a raised report back. A run that has lasted
+    ``CALIBRATION_OFFSET_AT_LIMIT_WINDOW_SECONDS`` is reported. The run is
+    kept on the TRV between cycles; the caller takes it off at the start of
+    each cycle and hands it in here.
+
+    Parameters
+    ----------
+    self : BetterThermostat
+        The Better Thermostat climate entity instance
+    entity_id : str
+        Entity id of the TRV
+    setpoint_limit : float | None
+        The target-temperature bound in °C the setpoint lies past, ``None``
+        when this cycle's shift fits in the range or hybrid did not run
+    run : OffsetAtLimit | None
+        The run before this cycle, ``None`` when there is none
+    """
+    trv = self.real_trvs[entity_id]
+    if setpoint_limit is None:
+        clear_hybrid_compensation_at_limit(self, entity_id)
+        return
+    now_monotonic = self.clock.monotonic()
+    run = advance_offset_at_limit(run, setpoint_limit, now_monotonic, past=True)
+    trv.hybrid_compensation_at_limit = run
+    if is_offset_stuck_at_limit(run, now_monotonic):
+        report_hybrid_compensation_at_limit(self, entity_id, setpoint_limit)
+
+
+def report_hybrid_compensation_at_limit(
+    self: BetterThermostat, entity_id: str, setpoint_limit: float
+) -> None:
+    """Report a TRV whose hybrid shift stays past its target range.
+
+    The TRV gets a repair issue and the log a warning, once per run;
+    ``clear_hybrid_compensation_at_limit`` takes the issue back.
+
+    Parameters
+    ----------
+    self : BetterThermostat
+        The Better Thermostat climate entity instance
+    entity_id : str
+        Entity id of the TRV
+    setpoint_limit : float
+        The target-temperature bound in °C the setpoint lies past
+    """
+    trv = self.real_trvs[entity_id]
+    if trv.hybrid_compensation_at_limit_reported:
+        return
+    trv.hybrid_compensation_at_limit_reported = True
+    minutes = round(CALIBRATION_OFFSET_AT_LIMIT_WINDOW_SECONDS / 60.0)
+    _LOGGER.warning(
+        "better_thermostat %s: hybrid calibration of TRV %s has needed a target "
+        "past the temperatures the thermostat accepts (%s °C) for %d minutes; "
+        "the offset is already at its limit and the remaining difference does "
+        "not fit in the target range",
+        self.device_name,
+        entity_id,
+        setpoint_limit,
+        minutes,
+    )
+    ir.async_create_issue(
+        hass=self.hass,
+        domain=DOMAIN,
+        issue_id=entry_issue_id(
+            self._config_entry_id, "hybrid_compensation_at_limit", entity_id
+        ),
+        is_fixable=False,
+        is_persistent=False,
+        learn_more_url="https://better-thermostat.org/faq/hybrid-calibration",
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="hybrid_compensation_at_limit",
+        translation_placeholders={
+            "name": self.device_name,
+            "entity": entity_id,
+            "minutes": str(minutes),
+        },
+    )
+
+
+def clear_hybrid_compensation_at_limit(self: BetterThermostat, entity_id: str) -> None:
+    """Take back the report of a hybrid shift that no longer exceeds the range.
+
+    Parameters
+    ----------
+    self : BetterThermostat
+        The Better Thermostat climate entity instance
+    entity_id : str
+        Entity id of the TRV
+    """
+    trv = self.real_trvs[entity_id]
+    if not trv.hybrid_compensation_at_limit_reported:
+        return
+    trv.hybrid_compensation_at_limit_reported = False
+    _LOGGER.info(
+        "better_thermostat %s: hybrid calibration of TRV %s fits in the target "
+        "range again",
+        self.device_name,
+        entity_id,
+    )
+    ir.async_delete_issue(
+        self.hass,
+        DOMAIN,
+        entry_issue_id(
+            self._config_entry_id, "hybrid_compensation_at_limit", entity_id
+        ),
     )
 
 

@@ -133,7 +133,7 @@
           "child_lock": "Locks the buttons of the TRV where it has a child lock, so changes made on the TRV itself are ignored.",
           "homematicip": "Sends commands less often so HomematicIP devices stay within their duty cycle.",
           "valve_maintenance": "Opens and closes the valve now and then so it does not get stuck. For TRVs without a maintenance routine of their own.",
-          "calibration": "How the calibration is applied on the TRV\n***Target Temperature Based***: Apply the calibration to the target temperature.\n***Offset Based***: Apply the calibration to the temperature offset. Only offered when the TRV has a writable temperature offset.\n***Direct Valve Based***: Set the valve opening directly. Only offered when the TRV has a writable valve position or Better Thermostat has a valve control for its model. Calibration modes that produce no valve opening send a target temperature instead.",
+          "calibration": "How the calibration is applied on the TRV\n***Target Temperature Based***: Apply the calibration to the target temperature.\n***Offset Based***: Apply the calibration to the temperature offset. Only offered when the TRV has a writable temperature offset.\n***Hybrid***: Use the temperature offset up to the limit the TRV accepts, so its display stays as close to the room temperature as the hardware allows, and shift the target temperature by any difference past that limit. Only offered when the TRV has a writable temperature offset. Without a working offset, the target temperature is used instead.\n***Direct Valve Based***: Set the valve opening directly. Only offered when the TRV has a writable valve position or Better Thermostat has a valve control for its model. Calibration modes that produce no valve opening send a target temperature instead.",
           "calibration_mode": "How the calibration is calculated\n***(AI) Time Based (Default)***: Learns the heating power of your room over time and derives the calibration from it.\n***External Sensor Offset Only***: Corrects the TRV's internal sensor with your external temperature sensor. No controller runs on top.\n***MPC Predictive (Beta)***: Predicts the room temperature and calculates a valve opening from it. Learns your room's thermal behaviour.\n***(AI) MPC v2 (QP + Kalman, experimental)***: Estimates the room state with a Kalman filter and calculates a valve opening with a model predictive controller. The MPC v2 room size setting picks the room model: that of a medium room (Auto) or that of a chosen room size (Small, Medium, Large).\n***Aggressive***: Adds a boost to the calibration while the room is heating and skips the tolerance delay, so the TRV starts heating sooner. Useful if your room heats slowly.\n***TPI Controller***: Calculates heating duty cycles from the temperature difference.\n***PID Controller***: Calculates a valve opening from the temperature error with a proportional, integral and derivative term.\n***No Calibration***: Sends the target temperature to the TRV unchanged and applies no correction.",
           "no_off_system_mode": "With this option, Better Thermostat sends the TRV its minimum temperature in place of 'off'. A TRV turned to its minimum temperature counts as switched off: once every TRV of the room is off, the room switches off, and turning a knob up switches it back on. A turn while a window or door is open counts too; the heating then waits until every window and door is closed. A TRV that offers no 'off' mode receives its minimum temperature without this option. Enable it for a TRV whose 'off' mode does not work, or for a TRV without an 'off' mode whose knob should switch Better Thermostat on and off.",
           "mpc_v2_plant_preset": "Only used by the MPC v2 calibration mode.\n***Auto***: Uses the room model of a medium room and adapts to heat gains and losses the model does not cover, such as sun or an open door. It does not learn the room model from the room's data.\n***Small, Medium or Large room***: Uses a fixed room model for that room size and does not learn it from the room's data.",
@@ -243,7 +243,7 @@
           "child_lock": "Locks the buttons of the TRV where it has a child lock, so changes made on the TRV itself are ignored.",
           "homematicip": "Sends commands less often so HomematicIP devices stay within their duty cycle.",
           "valve_maintenance": "Opens and closes the valve now and then so it does not get stuck. For TRVs without a maintenance routine of their own.",
-          "calibration": "How the calibration is applied on the TRV\n***Target Temperature Based***: Apply the calibration to the target temperature.\n***Offset Based***: Apply the calibration to the temperature offset. Only offered when the TRV has a writable temperature offset.\n***Direct Valve Based***: Set the valve opening directly. Only offered when the TRV has a writable valve position or Better Thermostat has a valve control for its model. Calibration modes that produce no valve opening send a target temperature instead.",
+          "calibration": "How the calibration is applied on the TRV\n***Target Temperature Based***: Apply the calibration to the target temperature.\n***Offset Based***: Apply the calibration to the temperature offset. Only offered when the TRV has a writable temperature offset.\n***Hybrid***: Use the temperature offset up to the limit the TRV accepts, so its display stays as close to the room temperature as the hardware allows, and shift the target temperature by any difference past that limit. Only offered when the TRV has a writable temperature offset. Without a working offset, the target temperature is used instead.\n***Direct Valve Based***: Set the valve opening directly. Only offered when the TRV has a writable valve position or Better Thermostat has a valve control for its model. Calibration modes that produce no valve opening send a target temperature instead.",
           "calibration_mode": "How the calibration is calculated\n***(AI) Time Based (Default)***: Learns the heating power of your room over time and derives the calibration from it.\n***External Sensor Offset Only***: Corrects the TRV's internal sensor with your external temperature sensor. No controller runs on top.\n***MPC Predictive (Beta)***: Predicts the room temperature and calculates a valve opening from it. Learns your room's thermal behaviour.\n***(AI) MPC v2 (QP + Kalman, experimental)***: Estimates the room state with a Kalman filter and calculates a valve opening with a model predictive controller. The MPC v2 room size setting picks the room model: that of a medium room (Auto) or that of a chosen room size (Small, Medium, Large).\n***Aggressive***: Adds a boost to the calibration while the room is heating and skips the tolerance delay, so the TRV starts heating sooner. Useful if your room heats slowly.\n***TPI Controller***: Calculates heating duty cycles from the temperature difference.\n***PID Controller***: Calculates a valve opening from the temperature error with a proportional, integral and derivative term.\n***No Calibration***: Sends the target temperature to the TRV unchanged and applies no correction.",
           "no_off_system_mode": "With this option, Better Thermostat sends the TRV its minimum temperature in place of 'off'. A TRV turned to its minimum temperature counts as switched off: once every TRV of the room is off, the room switches off, and turning a knob up switches it back on. A turn while a window or door is open counts too; the heating then waits until every window and door is closed. A TRV that offers no 'off' mode receives its minimum temperature without this option. Enable it for a TRV whose 'off' mode does not work, or for a TRV without an 'off' mode whose knob should switch Better Thermostat on and off.",
           "mpc_v2_plant_preset": "Only used by the MPC v2 calibration mode.\n***Auto***: Uses the room model of a medium room and adapts to heat gains and losses the model does not cover, such as sun or an open door. It does not learn the room model from the room's data.\n***Small, Medium or Large room***: Uses a fixed room model for that room size and does not learn it from the room's data.",
@@ -305,7 +305,11 @@
     },
     "calibration_offset_at_limit": {
       "title": "BT: {name} - the calibration offset of {entity} stays at its limit",
-      "description": "The calibration offset Better Thermostat writes to {entity} has stayed at the limit of the range the thermostat accepts for {minutes} minutes. Offset Based calibration adds the gap between the room temperature and the thermostat's own reading to the offset, so an offset that stays at the limit has no correction left.\n\nCommon causes:\n- The thermostat accepts the offset but does not apply it, so its reading never moves. Some Matter thermostats behave like this.\n- The thermostat applies offsets only within a narrower range than the one it publishes.\n- The thermostat's own reading is further from the room temperature than its offset range reaches, for example because it sits right above the radiator.\n\nSwitch this thermostat to the calibration type **Target Temperature Based** (Settings → Devices & services → Better Thermostat → Configure); it does not depend on the offset. This issue clears itself once the offset leaves the limit, or once the thermostat no longer uses Offset Based calibration."
+      "description": "The calibration offset Better Thermostat writes to {entity} has stayed at the limit of the range the thermostat accepts for {minutes} minutes. Offset Based calibration adds the gap between the room temperature and the thermostat's own reading to the offset, so an offset that stays at the limit has no correction left.\n\nCommon causes:\n- The thermostat accepts the offset but does not apply it, so its reading never moves. Some Matter thermostats behave like this.\n- The thermostat applies offsets only within a narrower range than the one it publishes.\n- The thermostat's own reading is further from the room temperature than its offset range reaches, for example because it sits right above the radiator.\n\nSwitch this thermostat to the calibration type **Target Temperature Based** (Settings → Devices & services → Better Thermostat → Configure); it does not depend on the offset. This issue clears itself once the offset leaves the limit, or once the thermostat no longer uses Offset Based calibration. Hybrid calibration uses the offset up to that limit and shifts the target temperature by the rest, and does not raise this issue while that shift covers the difference."
+    },
+    "hybrid_compensation_at_limit": {
+      "title": "BT: {name} - hybrid calibration of {entity} cannot close the temperature gap",
+      "description": "Hybrid calibration writes the offset of {entity} up to the limit of its range and shifts the target temperature by the difference that remains. That shift has stayed outside the target temperatures the thermostat accepts for {minutes} minutes, so part of the gap between the room and the thermostat's own reading is still uncorrected.\n\nThe thermostat's target range is narrower than the remaining difference. This issue clears itself once the combined correction fits inside the target range again."
     }
   },
   "services": {
@@ -481,7 +485,8 @@
       "options": {
         "direct_valve_based": "Direct Valve Based",
         "target_temp_based": "Target Temperature Based",
-        "local_calibration_based": "Offset Based"
+        "local_calibration_based": "Offset Based",
+        "hybrid": "Hybrid"
       }
     },
     "mpc_v2_plant_preset": {
@@ -873,12 +878,24 @@
     }
   },
   "exceptions": {
-    "ramses_invalid_zone": {"message": "{entity} is not a RAMSES RF heating zone."},
-    "ramses_missing_zone_config": {"message": "RAMSES RF zone {entity} has no zone configuration."},
-    "ramses_invalid_zone_bounds": {"message": "RAMSES RF zone {entity} has invalid temperature bounds."},
-    "ramses_service_unavailable": {"message": "The RAMSES RF set_zone_mode action is unavailable."},
-    "ramses_unsupported_hvac_mode": {"message": "RAMSES RF zone {entity} does not support HVAC mode {mode}."},
-    "ramses_invalid_setpoint": {"message": "RAMSES RF zone {entity} has invalid setpoint {temperature}."},
+    "ramses_invalid_zone": {
+      "message": "{entity} is not a RAMSES RF heating zone."
+    },
+    "ramses_missing_zone_config": {
+      "message": "RAMSES RF zone {entity} has no zone configuration."
+    },
+    "ramses_invalid_zone_bounds": {
+      "message": "RAMSES RF zone {entity} has invalid temperature bounds."
+    },
+    "ramses_service_unavailable": {
+      "message": "The RAMSES RF set_zone_mode action is unavailable."
+    },
+    "ramses_unsupported_hvac_mode": {
+      "message": "RAMSES RF zone {entity} does not support HVAC mode {mode}."
+    },
+    "ramses_invalid_setpoint": {
+      "message": "RAMSES RF zone {entity} has invalid setpoint {temperature}."
+    },
     "unsupported_hvac_mode": {
       "message": "{device_name} does not support the HVAC mode {mode}. Supported modes: {modes}."
     },

@@ -15,6 +15,7 @@ flowchart LR
     M --> T["2. Calibration type (Channel): Commands your TRV"]
     T --> V1["Direct Valve Based: Sets valve motor to e.g. 65 %"]
     T --> V2["Offset Based: Shifts TRV offset to e.g. -4.0 °C"]
+    T --> V4["Hybrid: Offset up to the TRV limit, then a target shift for the rest"]
     T --> V3["Target Temperature Based: Raises TRV setpoint to e.g. 25.0 °C"]
 ```
 
@@ -31,7 +32,7 @@ attributes publish the offset and the effective target in °C.
 
 ## Part 1: `Calibration type` — How Better Thermostat talks to your TRV
 
-Better Thermostat always offers **`Target Temperature Based`**, and automatically adds **`Direct Valve Based`** and **`Offset Based`** whenever your TRV hardware and integration expose those writable channels.
+Better Thermostat always offers **`Target Temperature Based`**, and automatically adds **`Direct Valve Based`**, **`Offset Based`** and **`Hybrid`** whenever your TRV hardware and integration expose those writable channels.
 
 To see what each option actually sends over the radio, imagine this everyday snapshot:
 
@@ -82,17 +83,24 @@ Many TRVs clamp their local offset in firmware (for example `±2.5 °C` on Saswe
 
 **What goes wrong:** If your radiator sits behind a curtain, sofa, or cover where trapped air reaches `27 °C` while the room is `19 °C` (`8 °C` difference), a TRV capped at `-5.0 °C` can only correct `27 °C` down to `22 °C`. It still thinks the room is warmer than `21 °C` and **stops heating while your room stays cold!**
 
-**The fix:** Switch `Calibration type` from `Offset Based` to **`Target Temperature Based`** (or **`Direct Valve Based`** if available).
+**The fix:** Switch `Calibration type` from `Offset Based` to **`Hybrid`**, **`Target Temperature Based`** (or **`Direct Valve Based`** if available).
 :::
 
-### 3. `Target Temperature Based` *(Always available for setpoint-capable TRVs)*
+### 3. `Hybrid` *(Offset first, then a target shift for the rest)*
+
+- **What it sends:** Writes the TRV's local temperature offset up to the limit of the range the TRV accepts, so the display stays as close to the room temperature as the hardware allows. Any difference past that limit is applied by shifting the target temperature. The shift is only the remainder, so the offset is not counted twice.
+- **What it brings:** The TRV screen stays near the room temperature for as long as the offset range can cover the gap. Past that range, Hybrid keeps correcting instead of stopping at the offset limit.
+- **Without a working offset:** Hybrid uses target-temperature calibration for that TRV.
+- **The repair:** While the target shift still fits in the TRV's target range, Hybrid does not raise the calibration-offset-at-limit issue. If the shift itself lies past the temperatures the TRV accepts for an hour, Better Thermostat raises [hybrid calibration cannot close the temperature gap](/faq/hybrid-calibration/).
+
+### 4. `Target Temperature Based` *(Always available for setpoint-capable TRVs)*
 
 - **What it sends:** Leaves the TRV's internal offset untouched and instead shifts the **target temperature** sent to the TRV—for example, sending **`25.0 °C`** (or higher depending on the algorithm's demand) so the TRV opens its valve despite reading `23.0 °C` at the pipe. As the room approaches `21.0 °C`, Better Thermostat lowers the TRV setpoint smoothly until the valve closes right on target.
 - **What it brings:** Works reliably with Home Assistant `climate` entities that expose either a single target temperature or a target temperature range (including ZHA, tado°, HomematicIP without offset entities, and radiators hidden behind curtains or furniture because it is not restricted by narrow `±2.5–5 °C` offset caps).
 - **What you'll notice on the TRV screen:** Seeing **`26 °C` or `30 °C`** on the radiator's physical display while heating is **completely normal and expected**. Better Thermostat is temporarily pulling the valve open and will throttle it back down before your room exceeds `21.0 °C`.
 
-:::tip[How 0–100 % algorithms work on Offset Based and Target Temperature Based TRVs]
-Even without `Direct Valve Based`, algorithms like `(AI) Time Based`, `TPI`, and `PID` still compute a `0–100 %` valve demand. For `TPI`, `PID`, and the MPC modes on either calibration type, and for `(AI) Time Based` on `Target Temperature Based`, Better Thermostat translates `0 %` into a setpoint/offset at the TRV's current temperature (closing the valve) and `100 %` toward the TRV's maximum setpoint (opening the valve), giving you smooth proportional modulation on ordinary TRVs. `(AI) Time Based` on `Offset Based` uses its own legacy offset formula instead: the new offset is the current offset minus `(TRV minimum local calibration + TRV reading) × valve fraction` ([Virtual hydraulic balancing](/deep-explanations/hydraulic-balance/)).
+:::tip[How 0–100 % algorithms work on Offset Based, Hybrid and Target Temperature Based TRVs]
+Even without `Direct Valve Based`, algorithms like `(AI) Time Based`, `TPI`, and `PID` still compute a `0–100 %` valve demand. For `TPI`, `PID`, and the MPC modes on either calibration type, and for `(AI) Time Based` on `Target Temperature Based`, Better Thermostat translates `0 %` into a setpoint/offset at the TRV's current temperature (closing the valve) and `100 %` toward the TRV's maximum setpoint (opening the valve), giving you smooth proportional modulation on ordinary TRVs. `(AI) Time Based` on `Offset Based` and on `Hybrid` uses its own legacy offset formula instead: the new offset is the current offset minus `(TRV minimum local calibration + TRV reading) × valve fraction` ([Virtual hydraulic balancing](/deep-explanations/hydraulic-balance/)). Hybrid then holds that offset inside the TRV's range and moves only the remainder onto the target temperature.
 :::
 
 ---
@@ -173,7 +181,7 @@ Still unsure? Run the **[Interactive Configurator](/setup/configurator/)** for a
 
 ### 3. `(AI) MPC v2 (QP + Kalman, experimental)`
 
-MPC v2 is an experimental predictive controller. It estimates the room's state with a Kalman observer and computes the valve opening by solving a small optimisation problem (a quadratic program) over a receding horizon. With the Direct Valve Based calibration type that opening is written to the TRV as it stands (see [Direct valve control](#direct-valve-control)). With any other calibration type, MPC v2 turns the opening into a setpoint between the TRV's current reading and its maximum: the wider the opening, the higher the setpoint. Target Temperature Based sends that setpoint to the TRV as its target temperature; Offset Based leaves the target temperature as it is and moves the calibration offset by the difference instead, rounded to the TRV's offset step and limited to its offset range.
+MPC v2 is an experimental predictive controller. It estimates the room's state with a Kalman observer and computes the valve opening by solving a small optimisation problem (a quadratic program) over a receding horizon. With the Direct Valve Based calibration type that opening is written to the TRV as it stands (see [Direct valve control](#direct-valve-control)). With any other calibration type, MPC v2 turns the opening into a setpoint between the TRV's current reading and its maximum: the wider the opening, the higher the setpoint. Target Temperature Based sends that setpoint to the TRV as its target temperature; Offset Based leaves the target temperature as it is and moves the calibration offset by the difference instead, rounded to the TRV's offset step and limited to its offset range. Hybrid writes that offset up to the TRV's limit and shifts the target temperature by the remainder.
 
 - **In plain English:** Like an experienced driver coasting before a red traffic light, MPC v2 tracks how much heat is already stored inside the radiator metal and room air, predicting ahead so it closes the valve *before* thermal momentum overshoots your setpoint.
 - **What it brings over simpler controllers:**

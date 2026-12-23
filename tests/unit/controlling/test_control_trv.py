@@ -31,6 +31,11 @@ from custom_components.better_thermostat.adapters import delegate, generic, rams
 from custom_components.better_thermostat.climate import _refresh_trv_model
 from custom_components.better_thermostat.core.clock import FakeClock
 from custom_components.better_thermostat.core.decide import running_kernel_state
+from custom_components.better_thermostat.core.desired import (
+    DesiredState,
+    HeatingBlock,
+    TrvDesired,
+)
 from custom_components.better_thermostat.core.fsm.control_mode import (
     ControlMode,
     ControlModeState,
@@ -38,8 +43,11 @@ from custom_components.better_thermostat.core.fsm.control_mode import (
 from custom_components.better_thermostat.core.fsm.mode import ModeState
 from custom_components.better_thermostat.core.fsm.reachability import ReachabilityState
 from custom_components.better_thermostat.core.fsm.window import WindowPhase, WindowState
+from custom_components.better_thermostat.core.offset_limit import OffsetAtLimit
 from custom_components.better_thermostat.core.recorder import FlightRecorder
 from custom_components.better_thermostat.core.snapshot import (
+    HvacMode as CoreHvacMode,
+    TrvReported,
     parse_hvac_mode as _parse_mode,
 )
 from custom_components.better_thermostat.model_fixes import TRVZB, ZWA021
@@ -74,6 +82,7 @@ from tests.factories import (
     ThermostatStandIn,
     make_entity_registry,
     make_registry_entry,
+    make_snapshot,
     release_device,
     trv_record,
 )
@@ -4160,11 +4169,15 @@ async def _run_offset_cycle(
     set_calibration_offset=None,
     system_mode=None,
     on_offset_read=None,
+    convert_side_effect=None,
+    cycle=None,
 ):
     """Run one control_trv cycle for the offset-calibrated TRV.
 
     ``on_offset_read`` runs when the cycle reads the device's offset, which
     is the last thing the cycle awaits before it writes the offset.
+    ``convert_side_effect`` replaces the outbound payload when a test has to
+    observe what the converter writes onto the TRV during the cycle.
     """
 
     def read_offset(*_args):
@@ -4191,13 +4204,16 @@ async def _run_offset_cycle(
         patch(_PATCHES["override_set_temperature"], autospec=True, return_value=False),
         patch("asyncio.sleep", new=AsyncMock()),
     ):
-        mock_convert.return_value = {
-            "temperature": 20.0,
-            "local_temperature_calibration": desired_offset,
-            "local_temperature": 20.0,
-            "system_mode": system_mode or HVACMode.HEAT,
-        }
-        await control_trv(mock_self, "climate.trv1")
+        if convert_side_effect is None:
+            mock_convert.return_value = {
+                "temperature": 20.0,
+                "local_temperature_calibration": desired_offset,
+                "local_temperature": 20.0,
+                "system_mode": system_mode or HVACMode.HEAT,
+            }
+        else:
+            mock_convert.side_effect = convert_side_effect
+        await control_trv(mock_self, "climate.trv1", cycle=cycle)
     return set_calibration_offset, mock_get_offset
 
 
@@ -4219,6 +4235,699 @@ def _accepted_write(mock_self):
 
 class TestOffsetWriteGate:
     """The offset channel re-asserts what the device did not take."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("system_mode", [HVACMode.HEAT, HVACMode.OFF])
+    async def test_hybrid_follows_its_own_limit_instead_of_the_offset_repair(
+        self, system_mode
+    ):
+        """Hybrid clears the offset-at-limit repair and follows the setpoint one.
+
+        An off room has no shift to judge, so the setpoint run ends as well.
+        """
+        mock_self = _make_offset_self()
+        trv = mock_self.real_trvs["climate.trv1"]
+        trv.calibration = CalibrationOutput.HYBRID
+        trv.advanced = {**trv.advanced, "calibration": CalibrationOutput.HYBRID}
+        trv.calibration_offset_at_limit_reported = True
+        trv.hybrid_compensation_at_limit = OffsetAtLimit(30.0, 0.0)
+        hybrid_limit = 30.0
+
+        def convert_with_hybrid_limit(*_args, **_kwargs):
+            trv.hybrid_setpoint_limit = hybrid_limit
+            return {
+                "temperature": 20.0,
+                "local_temperature_calibration": -5.0,
+                "local_temperature": 20.0,
+                "system_mode": system_mode,
+            }
+
+        with patch("custom_components.better_thermostat.utils.watcher.ir"):
+            await _run_offset_cycle(
+                mock_self,
+                desired_offset=-5.0,
+                reported_offset=-5.0,
+                system_mode=system_mode,
+                convert_side_effect=convert_with_hybrid_limit,
+            )
+
+        assert not trv.calibration_offset_at_limit_reported
+        if system_mode == HVACMode.HEAT:
+            assert trv.hybrid_compensation_at_limit is not None
+            assert trv.hybrid_compensation_at_limit.limit == hybrid_limit
+        else:
+            assert trv.hybrid_compensation_at_limit is None
+
+    @pytest.mark.asyncio
+    async def test_a_refused_hybrid_offset_write_sends_the_held_setpoint(self):
+        """A refused −5 leaves the TRV at 0, so the setpoint must carry that gap."""
+        mock_self = _make_offset_self(
+            min_local_calibration=-5.0,
+            max_local_calibration=5.0,
+            current_temperature=26.0,
+            last_calibration=0.0,
+            calibration_in_reading=0.0,
+            calibration=CalibrationOutput.HYBRID,
+        )
+        mock_self.room_temperature = 19.5
+        mock_self.heat_target_temperature = 21.0
+        mock_self.hvac_action = HVACAction.HEATING
+        trv = mock_self.real_trvs["climate.trv1"]
+        trv.advanced = {**trv.advanced, "calibration": CalibrationOutput.HYBRID}
+        trv.calibration = CalibrationOutput.HYBRID
+        written = []
+
+        async def refuse_offset(*_args, **_kwargs):
+            return False
+
+        async def capture_temperature(_self, _entity_id, temperature):
+            written.append(temperature)
+            return True
+
+        with (
+            patch(_PATCHES["convert_outbound_states"]) as mock_convert,
+            patch(_PATCHES["get_calibration_offset"], autospec=True, return_value=0.0),
+            patch(
+                _PATCHES["set_calibration_offset"],
+                autospec=True,
+                side_effect=refuse_offset,
+            ),
+            patch(
+                _PATCHES["set_temperature"],
+                autospec=True,
+                side_effect=capture_temperature,
+            ),
+            patch(_PATCHES["set_hvac_mode"], autospec=True),
+            patch(_PATCHES["set_valve"], autospec=True, return_value=True),
+            patch(
+                _PATCHES["override_set_hvac_mode"], autospec=True, return_value=False
+            ),
+            patch(
+                _PATCHES["override_set_temperature"], autospec=True, return_value=False
+            ),
+            patch("asyncio.sleep", new=AsyncMock()),
+            patch("custom_components.better_thermostat.utils.watcher.ir"),
+        ):
+            mock_convert.return_value = {
+                "temperature": 22.5,
+                "local_temperature_calibration": -5.0,
+                "local_temperature": 26.0,
+                "system_mode": HVACMode.HEAT,
+            }
+            await control_trv(mock_self, "climate.trv1")
+
+        assert written
+        assert written[-1] == pytest.approx(27.5)
+        assert trv.last_calibration == pytest.approx(0.0)
+
+    @pytest.mark.asyncio
+    async def test_hybrid_refreshes_offset_metadata_before_split_control(self):
+        mock_self = _make_offset_self()
+        trv = mock_self.real_trvs["climate.trv1"]
+        trv.calibration = CalibrationOutput.HYBRID
+        trv.advanced = {**trv.advanced, "calibration": CalibrationOutput.HYBRID}
+        trv.offset_metadata_loaded = False
+        refreshed = AsyncMock(return_value=True)
+
+        with (
+            patch(
+                "custom_components.better_thermostat.utils.controlling.hybrid_offset_channel_open",
+                return_value=True,
+            ),
+            patch(
+                "custom_components.better_thermostat.utils.controlling.refresh_hybrid_offset_metadata",
+                refreshed,
+            ),
+            patch("custom_components.better_thermostat.utils.watcher.ir"),
+        ):
+            await _run_offset_cycle(mock_self, desired_offset=-5.0, reported_offset=0.0)
+
+        refreshed.assert_awaited_once_with(mock_self, "climate.trv1")
+
+    @pytest.mark.asyncio
+    async def test_refreshed_offset_bounds_reach_the_safety_hull(self):
+        """A late ±10 channel must not be clamped to the startup ±7 snapshot."""
+        mock_self = _make_offset_self(
+            min_local_calibration=-7.0, max_local_calibration=7.0, last_calibration=0.0
+        )
+        trv = mock_self.real_trvs["climate.trv1"]
+        trv.calibration = CalibrationOutput.HYBRID
+        trv.advanced = {**trv.advanced, "calibration": CalibrationOutput.HYBRID}
+        trv.offset_metadata_loaded = False
+        written = []
+
+        async def refresh(_self, entity_id):
+            trv.min_local_calibration = -10.0
+            trv.max_local_calibration = 10.0
+            trv.offset_metadata_loaded = True
+            return True
+
+        async def capture_offset(_self, _entity_id, calibration_offset):
+            written.append(calibration_offset)
+            trv.last_calibration = calibration_offset
+            trv.last_calibration_requested = calibration_offset
+            return True
+
+        with (
+            patch(
+                "custom_components.better_thermostat.utils.controlling.hybrid_offset_channel_open",
+                return_value=True,
+            ),
+            patch(
+                "custom_components.better_thermostat.utils.controlling.refresh_hybrid_offset_metadata",
+                side_effect=refresh,
+            ),
+            patch("custom_components.better_thermostat.utils.watcher.ir"),
+        ):
+            await _run_offset_cycle(
+                mock_self,
+                desired_offset=-9.5,
+                reported_offset=0.0,
+                set_calibration_offset=capture_offset,
+            )
+
+        assert written
+        assert written[-1] == pytest.approx(-9.5)
+
+    @pytest.mark.asyncio
+    async def test_a_refused_hybrid_write_keeps_the_off_minimum_setpoint(self):
+        """Room OFF on a no-OFF TRV must keep the minimum setpoint after a refused write."""
+        mock_self = _make_offset_self(
+            hvac_modes=[HVACMode.HEAT],
+            min_temp=5.0,
+            last_calibration=0.0,
+            calibration_in_reading=0.0,
+            current_temperature=26.0,
+        )
+        mock_self.bt_hvac_mode = HVACMode.OFF
+        mock_self.hvac_action = HVACAction.HEATING
+        mock_self.room_temperature = 19.5
+        mock_self.heat_target_temperature = 21.0
+        trv = mock_self.real_trvs["climate.trv1"]
+        trv.calibration = CalibrationOutput.HYBRID
+        trv.advanced = {
+            **trv.advanced,
+            "calibration": CalibrationOutput.HYBRID,
+            "no_off_system_mode": True,
+        }
+        written = []
+
+        async def refuse_offset(*_args, **_kwargs):
+            return False
+
+        async def capture_temperature(_self, _entity_id, temperature):
+            written.append(temperature)
+            return True
+
+        cycle = (
+            make_snapshot(
+                hvac_mode=CoreHvacMode.OFF,
+                trvs={
+                    "climate.trv1": TrvReported(
+                        entity_id="climate.trv1",
+                        min_temp=5.0,
+                        max_temp=30.0,
+                        min_local_calibration=-5.0,
+                        max_local_calibration=5.0,
+                    )
+                },
+            ),
+            DesiredState(
+                call_for_heat=False,
+                heating_blocked_by=HeatingBlock.HVAC_OFF,
+                trvs={
+                    "climate.trv1": TrvDesired(
+                        entity_id="climate.trv1",
+                        hvac_mode=CoreHvacMode.OFF,
+                        setpoint=5.0,
+                    )
+                },
+            ),
+        )
+        with (
+            patch(_PATCHES["convert_outbound_states"]) as mock_convert,
+            patch(_PATCHES["get_calibration_offset"], autospec=True, return_value=0.0),
+            patch(
+                _PATCHES["set_calibration_offset"],
+                autospec=True,
+                side_effect=refuse_offset,
+            ),
+            patch(
+                _PATCHES["set_temperature"],
+                autospec=True,
+                side_effect=capture_temperature,
+            ),
+            patch(_PATCHES["set_hvac_mode"], autospec=True),
+            patch(_PATCHES["set_valve"], autospec=True, return_value=True),
+            patch(
+                _PATCHES["override_set_hvac_mode"], autospec=True, return_value=False
+            ),
+            patch(
+                _PATCHES["override_set_temperature"], autospec=True, return_value=False
+            ),
+            patch("asyncio.sleep", new=AsyncMock()),
+            patch("custom_components.better_thermostat.utils.watcher.ir"),
+        ):
+            mock_convert.return_value = {
+                "temperature": 5.0,
+                "local_temperature_calibration": -5.0,
+                "local_temperature": 26.0,
+                "system_mode": None,
+            }
+            await control_trv(mock_self, "climate.trv1", cycle=cycle)
+
+        assert written
+        assert written[-1] == pytest.approx(5.0)
+
+    @pytest.mark.asyncio
+    async def test_a_refused_hybrid_write_records_the_held_setpoint_limit(self):
+        """Tracking must see the replacement setpoint, not the original split."""
+        mock_self = _make_offset_self(
+            min_local_calibration=-5.0,
+            max_local_calibration=5.0,
+            current_temperature=30.0,
+            last_calibration=0.0,
+            calibration_in_reading=0.0,
+            max_temp=30.0,
+        )
+        mock_self.room_temperature = 19.5
+        mock_self.heat_target_temperature = 21.0
+        mock_self.hvac_action = HVACAction.HEATING
+        trv = mock_self.real_trvs["climate.trv1"]
+        trv.calibration = CalibrationOutput.HYBRID
+        trv.advanced = {**trv.advanced, "calibration": CalibrationOutput.HYBRID}
+
+        async def refuse_offset(*_args, **_kwargs):
+            return False
+
+        with (
+            patch(_PATCHES["convert_outbound_states"]) as mock_convert,
+            patch(_PATCHES["get_calibration_offset"], autospec=True, return_value=0.0),
+            patch(
+                _PATCHES["set_calibration_offset"],
+                autospec=True,
+                side_effect=refuse_offset,
+            ),
+            patch(_PATCHES["set_temperature"], autospec=True),
+            patch(_PATCHES["set_hvac_mode"], autospec=True),
+            patch(_PATCHES["set_valve"], autospec=True, return_value=True),
+            patch(
+                _PATCHES["override_set_hvac_mode"], autospec=True, return_value=False
+            ),
+            patch(
+                _PATCHES["override_set_temperature"], autospec=True, return_value=False
+            ),
+            patch("asyncio.sleep", new=AsyncMock()),
+            patch("custom_components.better_thermostat.utils.watcher.ir"),
+        ):
+            mock_convert.return_value = {
+                "temperature": 26.5,
+                "local_temperature_calibration": -5.0,
+                "local_temperature": 30.0,
+                "system_mode": HVACMode.HEAT,
+            }
+            await control_trv(mock_self, "climate.trv1")
+
+        assert trv.hybrid_compensation_at_limit is not None
+        assert trv.hybrid_compensation_at_limit.limit == pytest.approx(30.0)
+
+    @pytest.mark.asyncio
+    async def test_a_refused_hybrid_pid_cycle_advances_the_integral_once(self):
+        """A refused Hybrid write must reuse the first PID result of the cycle."""
+        from custom_components.better_thermostat.utils.calibration.pid import (
+            PIDState,
+            build_pid_loop_key,
+        )
+
+        class _StateMgr:
+            def __init__(self):
+                self.pid = {}
+
+            @property
+            def state(self):
+                return self
+
+            def set_pid(self, key, pid):
+                self.pid[key] = pid
+
+            def reset_pid_states(self, prefix):
+                return 0
+
+        mock_self = _make_offset_self(
+            min_local_calibration=-5.0,
+            max_local_calibration=5.0,
+            current_temperature=26.0,
+            last_calibration=0.0,
+            calibration_in_reading=0.0,
+        )
+        mock_self.unique_id = "uid"
+        mock_self.contact_open = False
+        mock_self.door_open = False
+        mock_self.schedule_save_state = lambda: None
+        mock_self.state_mgr = _StateMgr()
+        mock_self.temperature_slope = None
+        mock_self.room_temperature = 19.5
+        mock_self.heat_target_temperature = 21.0
+        mock_self.hvac_action = HVACAction.HEATING
+        trv = mock_self.real_trvs["climate.trv1"]
+        trv.calibration = CalibrationOutput.HYBRID
+        trv.advanced = {
+            **trv.advanced,
+            "calibration": CalibrationOutput.HYBRID,
+            "calibration_mode": CalibrationMode.PID_CALIBRATION,
+        }
+        loop_key = build_pid_loop_key(mock_self, "climate.trv1")
+        mock_self.state_mgr.pid[loop_key] = PIDState(pid_integral=1.0)
+        from custom_components.better_thermostat.calibration import BALANCE_STRATEGIES
+
+        strategy = BALANCE_STRATEGIES[CalibrationMode.PID_CALIBRATION]
+        calls = {"count": 0}
+        original = strategy.compute
+
+        def _count(bt_arg, entity_id):
+            calls["count"] += 1
+            return original(bt_arg, entity_id)
+
+        async def refuse_offset(*_args, **_kwargs):
+            return False
+
+        object.__setattr__(strategy, "compute", _count)
+        try:
+            with (
+                patch(
+                    _PATCHES["get_calibration_offset"], autospec=True, return_value=0.0
+                ),
+                patch(
+                    _PATCHES["set_calibration_offset"],
+                    autospec=True,
+                    side_effect=refuse_offset,
+                ),
+                patch(_PATCHES["set_temperature"], autospec=True),
+                patch(_PATCHES["set_hvac_mode"], autospec=True),
+                patch(_PATCHES["set_valve"], autospec=True, return_value=True),
+                patch(
+                    _PATCHES["override_set_hvac_mode"],
+                    autospec=True,
+                    return_value=False,
+                ),
+                patch(
+                    _PATCHES["override_set_temperature"],
+                    autospec=True,
+                    return_value=False,
+                ),
+                patch(
+                    "custom_components.better_thermostat.calibration.calibration_entity_disabled",
+                    return_value=False,
+                ),
+                patch("asyncio.sleep", new=AsyncMock()),
+                patch("custom_components.better_thermostat.utils.watcher.ir"),
+            ):
+                await control_trv(mock_self, "climate.trv1")
+        finally:
+            object.__setattr__(strategy, "compute", original)
+
+        assert trv.hybrid_unlimited_offset is not None
+        assert mock_self.state_mgr.pid[loop_key].pid_integral != pytest.approx(1.0)
+        assert calls["count"] == 1
+
+    @pytest.mark.asyncio
+    async def test_a_refused_hybrid_write_uses_the_reported_held_offset(self):
+        """The replacement setpoint follows the offset the device reports."""
+        mock_self = _make_offset_self(
+            min_local_calibration=-5.0,
+            max_local_calibration=5.0,
+            current_temperature=26.0,
+            last_calibration=-5.0,
+            calibration_in_reading=0.0,
+        )
+        mock_self.room_temperature = 19.5
+        mock_self.heat_target_temperature = 21.0
+        mock_self.hvac_action = HVACAction.HEATING
+        trv = mock_self.real_trvs["climate.trv1"]
+        trv.calibration = CalibrationOutput.HYBRID
+        trv.advanced = {**trv.advanced, "calibration": CalibrationOutput.HYBRID}
+        trv.hybrid_unlimited_offset = -6.5
+        written = []
+
+        async def refuse_offset(*_args, **_kwargs):
+            return False
+
+        async def capture_temperature(_self, _entity_id, temperature):
+            written.append(temperature)
+            return True
+
+        with (
+            patch(_PATCHES["convert_outbound_states"]) as mock_convert,
+            patch(_PATCHES["get_calibration_offset"], autospec=True, return_value=0.0),
+            patch(
+                _PATCHES["set_calibration_offset"],
+                autospec=True,
+                side_effect=refuse_offset,
+            ),
+            patch(
+                _PATCHES["set_temperature"],
+                autospec=True,
+                side_effect=capture_temperature,
+            ),
+            patch(_PATCHES["set_hvac_mode"], autospec=True),
+            patch(_PATCHES["set_valve"], autospec=True, return_value=True),
+            patch(
+                _PATCHES["override_set_hvac_mode"], autospec=True, return_value=False
+            ),
+            patch(
+                _PATCHES["override_set_temperature"], autospec=True, return_value=False
+            ),
+            patch("asyncio.sleep", new=AsyncMock()),
+            patch("custom_components.better_thermostat.utils.watcher.ir"),
+        ):
+            mock_convert.return_value = {
+                "temperature": 22.5,
+                "local_temperature_calibration": -5.0,
+                "local_temperature": 26.0,
+                "system_mode": HVACMode.HEAT,
+            }
+            await control_trv(mock_self, "climate.trv1")
+
+        assert written
+        assert written[-1] == pytest.approx(27.5)
+
+    @pytest.mark.asyncio
+    async def test_a_closed_offset_gate_still_pairs_the_hybrid_setpoint(self):
+        """While the offset write is unconfirmed, the setpoint follows the held offset."""
+        mock_self = _make_offset_self(
+            min_local_calibration=-5.0,
+            max_local_calibration=5.0,
+            current_temperature=26.0,
+            last_calibration=-5.0,
+            calibration_in_reading=0.0,
+            calibration_received=False,
+        )
+        mock_self.room_temperature = 19.5
+        mock_self.heat_target_temperature = 21.0
+        mock_self.hvac_action = HVACAction.HEATING
+        trv = mock_self.real_trvs["climate.trv1"]
+        trv.calibration = CalibrationOutput.HYBRID
+        trv.advanced = {**trv.advanced, "calibration": CalibrationOutput.HYBRID}
+        trv.hybrid_unlimited_offset = -6.5
+        written = []
+
+        async def capture_temperature(_self, _entity_id, temperature):
+            written.append(temperature)
+            return True
+
+        with (
+            patch(_PATCHES["convert_outbound_states"]) as mock_convert,
+            patch(_PATCHES["get_calibration_offset"], autospec=True, return_value=0.0),
+            patch(_PATCHES["set_calibration_offset"], autospec=True, return_value=True),
+            patch(
+                _PATCHES["set_temperature"],
+                autospec=True,
+                side_effect=capture_temperature,
+            ),
+            patch(_PATCHES["set_hvac_mode"], autospec=True),
+            patch(_PATCHES["set_valve"], autospec=True, return_value=True),
+            patch(
+                _PATCHES["override_set_hvac_mode"], autospec=True, return_value=False
+            ),
+            patch(
+                _PATCHES["override_set_temperature"], autospec=True, return_value=False
+            ),
+            patch("asyncio.sleep", new=AsyncMock()),
+            patch("custom_components.better_thermostat.utils.watcher.ir"),
+        ):
+            mock_convert.return_value = {
+                "temperature": 22.5,
+                "local_temperature_calibration": -5.0,
+                "local_temperature": 26.0,
+                "system_mode": HVACMode.HEAT,
+            }
+            await control_trv(mock_self, "climate.trv1")
+
+        assert written
+        assert written[-1] == pytest.approx(27.5)
+
+    @pytest.mark.asyncio
+    async def test_a_refused_hybrid_write_keeps_the_setpoint_when_none_can_be_derived(
+        self,
+    ):
+        mock_self = _make_offset_self()
+        trv = mock_self.real_trvs["climate.trv1"]
+        trv.calibration = CalibrationOutput.HYBRID
+        trv.advanced = {**trv.advanced, "calibration": CalibrationOutput.HYBRID}
+        written = []
+
+        async def refuse_offset(*_args, **_kwargs):
+            return False
+
+        async def capture_temperature(_self, _entity_id, temperature):
+            written.append(temperature)
+            return True
+
+        with (
+            patch(_PATCHES["convert_outbound_states"]) as mock_convert,
+            patch(_PATCHES["get_calibration_offset"], autospec=True, return_value=0.0),
+            patch(
+                _PATCHES["set_calibration_offset"],
+                autospec=True,
+                side_effect=refuse_offset,
+            ),
+            patch(
+                _PATCHES["set_temperature"],
+                autospec=True,
+                side_effect=capture_temperature,
+            ),
+            patch(_PATCHES["set_hvac_mode"], autospec=True),
+            patch(_PATCHES["set_valve"], autospec=True, return_value=True),
+            patch(
+                _PATCHES["override_set_hvac_mode"], autospec=True, return_value=False
+            ),
+            patch(
+                _PATCHES["override_set_temperature"], autospec=True, return_value=False
+            ),
+            patch(
+                "custom_components.better_thermostat.utils.controlling.hybrid_setpoint_for_held_offset",
+                return_value=None,
+            ),
+            patch("asyncio.sleep", new=AsyncMock()),
+            patch("custom_components.better_thermostat.utils.watcher.ir"),
+        ):
+            mock_convert.return_value = {
+                "temperature": 22.5,
+                "local_temperature_calibration": -5.0,
+                "local_temperature": 26.0,
+                "system_mode": HVACMode.HEAT,
+            }
+            await control_trv(mock_self, "climate.trv1")
+
+        assert written
+        assert written[-1] == pytest.approx(22.5)
+
+    @pytest.mark.asyncio
+    async def test_a_deferred_hybrid_offset_write_sends_the_held_setpoint(self):
+        mock_self = _make_offset_self(last_calibration=0.0)
+        mock_self.hvac_action = HVACAction.HEATING
+        mock_self.room_temperature = 19.5
+        mock_self.heat_target_temperature = 21.0
+        trv = mock_self.real_trvs["climate.trv1"]
+        trv.calibration = CalibrationOutput.HYBRID
+        trv.advanced = {**trv.advanced, "calibration": CalibrationOutput.HYBRID}
+        trv.current_temperature = 26.0
+        trv.calibration_in_reading = 0.0
+        trv.min_local_calibration = -5.0
+        trv.max_local_calibration = 5.0
+        trv.last_write_monotonic["offset"] = mock_self.clock.monotonic()
+        written = []
+
+        async def capture_temperature(_self, _entity_id, temperature):
+            written.append(temperature)
+            return True
+
+        with (
+            patch(_PATCHES["convert_outbound_states"]) as mock_convert,
+            patch(_PATCHES["get_calibration_offset"], autospec=True, return_value=0.0),
+            patch(_PATCHES["set_calibration_offset"], autospec=True, return_value=True),
+            patch(
+                _PATCHES["set_temperature"],
+                autospec=True,
+                side_effect=capture_temperature,
+            ),
+            patch(_PATCHES["set_hvac_mode"], autospec=True),
+            patch(_PATCHES["set_valve"], autospec=True, return_value=True),
+            patch(
+                _PATCHES["override_set_hvac_mode"], autospec=True, return_value=False
+            ),
+            patch(
+                _PATCHES["override_set_temperature"], autospec=True, return_value=False
+            ),
+            patch("asyncio.sleep", new=AsyncMock()),
+            patch("custom_components.better_thermostat.utils.watcher.ir"),
+        ):
+            mock_convert.return_value = {
+                "temperature": 22.5,
+                "local_temperature_calibration": -5.0,
+                "local_temperature": 26.0,
+                "system_mode": HVACMode.HEAT,
+            }
+            await control_trv(mock_self, "climate.trv1")
+
+        assert written
+        assert written[-1] == pytest.approx(27.5)
+
+    @pytest.mark.asyncio
+    async def test_hybrid_clears_limit_tracking_when_the_room_is_off_without_an_off_mode(
+        self,
+    ):
+        """Room OFF still ends Hybrid tracking when the TRV has no OFF mode."""
+        mock_self = _make_offset_self()
+        mock_self.bt_hvac_mode = HVACMode.OFF
+        trv = mock_self.real_trvs["climate.trv1"]
+        trv.calibration = CalibrationOutput.HYBRID
+        trv.advanced = {
+            **trv.advanced,
+            "calibration": CalibrationOutput.HYBRID,
+            "no_off_system_mode": True,
+        }
+        trv.calibration_offset_at_limit_reported = True
+        trv.hybrid_compensation_at_limit = OffsetAtLimit(30.0, 0.0)
+
+        def convert_with_hybrid_limit(*_args, **_kwargs):
+            trv.hybrid_setpoint_limit = 30.0
+            return {
+                "temperature": 5.0,
+                "local_temperature_calibration": -5.0,
+                "local_temperature": 20.0,
+                "system_mode": None,
+            }
+
+        cycle = (
+            make_snapshot(
+                hvac_mode=CoreHvacMode.OFF,
+                trvs={"climate.trv1": TrvReported(entity_id="climate.trv1")},
+            ),
+            DesiredState(
+                call_for_heat=False,
+                heating_blocked_by=HeatingBlock.HVAC_OFF,
+                trvs={
+                    "climate.trv1": TrvDesired(
+                        entity_id="climate.trv1",
+                        hvac_mode=CoreHvacMode.OFF,
+                        setpoint=5.0,
+                    )
+                },
+            ),
+        )
+        with patch("custom_components.better_thermostat.utils.watcher.ir"):
+            await _run_offset_cycle(
+                mock_self,
+                desired_offset=-5.0,
+                reported_offset=-5.0,
+                system_mode=None,
+                convert_side_effect=convert_with_hybrid_limit,
+                cycle=cycle,
+            )
+
+        assert not trv.calibration_offset_at_limit_reported
+        assert trv.hybrid_compensation_at_limit is None
 
     @pytest.mark.asyncio
     async def test_a_disabled_calibration_entity_is_not_pursued_until_enabled(self):

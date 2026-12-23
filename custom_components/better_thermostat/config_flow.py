@@ -827,6 +827,7 @@ def _build_advanced_fields(
 
     if channels.offset_write:
         options.append(CalibrationOutput.LOCAL_BASED)
+        options.append(CalibrationOutput.HYBRID)
 
     calib_default = get_choice(CONF_CALIBRATION, options, default_calibration)
 

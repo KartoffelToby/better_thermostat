@@ -431,6 +431,34 @@ class Trv:
     # negated offset.
     last_calibration: float = 0.0
     last_calibration_requested: float | None = None
+    # The offset the stored ``current_temperature`` already includes. A
+    # device that offsets its reading reports the new offset only with the
+    # next temperature, so this stays at the previous offset until that
+    # reading arrives. Hybrid calibration uses it instead of
+    # ``last_calibration`` while the two differ, so the old reading is not
+    # corrected a second time.
+    calibration_in_reading: float = 0.0
+    # The offset in force when a report last brought a temperature that
+    # differed from ``old_state``. A later setpoint-only report keeps this
+    # value, so accepting that temperature does not pair it with a newer
+    # offset the reading does not include.
+    offset_seen_with_reading: float | None = None
+    # True from the moment an offset write is dispatched until the adapter
+    # returns. A temperature observed in that window still belongs to the
+    # offset the stored reading already includes.
+    offset_write_in_flight: bool = False
+    # UTC time the last offset write was dispatched. A debounce reread
+    # updates ``calibration_in_reading`` only from a state delivered after
+    # this time, so an older temperature is not paired with a newer offset.
+    last_offset_write_at: datetime | None = None
+    # The unlimited offset the latest Hybrid split used. A refused or
+    # deferred write reuses it so the controller is not advanced again.
+    hybrid_unlimited_offset: float | None = None
+    # Whether Hybrid has read this TRV's offset, bounds and step. Startup
+    # leaves it false when the offset entity is not live yet, and the first
+    # control cycle after the entity returns reads them before split
+    # control starts.
+    offset_metadata_loaded: bool = True
     # The unbroken run of control cycles that found the offset stuck at a
     # limit of the TRV's offset range: asked for and reported at the limit,
     # with the gap between room and reading asking for a correction past it.
@@ -440,6 +468,16 @@ class Trv:
     calibration_offset_at_limit: OffsetAtLimit | None = None
     # Whether that report is raised: the TRV carries a repair issue.
     calibration_offset_at_limit_reported: bool = False
+    # The target-temperature bound the latest hybrid split could not fit
+    # into, or ``None`` when hybrid calibration absorbed the correction or
+    # did not run. The control cycle reads it and then clears it.
+    hybrid_setpoint_limit: float | None = None
+    # The unbroken run of control cycles whose hybrid setpoint lay past the
+    # TRV's target range. ``None`` while the latest cycle fitted, and while
+    # a cycle runs. A run that lasts long enough is reported until a cycle
+    # fits again.
+    hybrid_compensation_at_limit: OffsetAtLimit | None = None
+    hybrid_compensation_at_limit_reported: bool = False
     # Identity of the offset command currently in flight. Each accepted write
     # takes the next number, and only the watchdog holding that number may
     # release ``calibration_received``.

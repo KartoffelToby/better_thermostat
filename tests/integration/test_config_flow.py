@@ -121,6 +121,7 @@ def _expected_calibration_options(profile: DeviceProfile) -> list[str]:
     options.append(CalibrationOutput.TARGET_TEMP_BASED)
     if profile.offset_channel is OffsetChannel.NUMBER_ENTITY:
         options.append(CalibrationOutput.LOCAL_BASED)
+        options.append(CalibrationOutput.HYBRID)
     return options
 
 

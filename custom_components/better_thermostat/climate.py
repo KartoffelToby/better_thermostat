@@ -80,7 +80,7 @@ from .adapters.delegate import (
     set_valve as adapter_set_valve,
     write_hvac_mode,
 )
-from .calibration import _get_current_outdoor_temperature
+from .calibration import _get_current_outdoor_temperature, hybrid_offset_channel_open
 from .core.clock import Clock
 from .core.containers import BtConfig, BtRuntime
 from .core.decide import KernelState
@@ -243,6 +243,7 @@ from .utils.helpers import (
     async_fire_logbook_entry,
     async_normalize_bt_entity_ids,
     attr_to_celsius,
+    calibration_output_writes_offset,
     configured_calibration_mode,
     configured_calibration_output,
     convert_to_float,
@@ -3463,8 +3464,13 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 )
 
             # Only a TRV calibrated through its offset has one BT reads or
-            # writes; every other TRV keeps the neutral defaults.
-            if trv.calibration is CalibrationOutput.LOCAL_BASED:
+            # writes; every other TRV keeps the neutral defaults. Hybrid
+            # reads the offset only when the TRV has a channel to write it
+            # on, and otherwise calibrates by the target temperature.
+            if calibration_output_writes_offset(trv.calibration) and (
+                trv.calibration is not CalibrationOutput.HYBRID
+                or hybrid_offset_channel_open(self, entity_id)
+            ):
                 if trv.calibration_offset_ignored:
                     _LOGGER.warning(
                         "better_thermostat %s: TRV %s (model %s) ignores its "
@@ -3497,6 +3503,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                         )
                     # Ensure None values are replaced with sensible defaults
                     self._set_trv_calibration_defaults(entity_id)
+                    trv.offset_metadata_loaded = True
+                    trv.calibration_in_reading = float(trv.last_calibration)
                     _LOGGER.debug(
                         "better_thermostat %s: offsets for TRV %s retrieved",
                         self.device_name,
@@ -3504,6 +3512,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                     )
                 except TimeoutError:
                     failed.add(entity_id)
+                    if trv.calibration is CalibrationOutput.HYBRID:
+                        trv.offset_metadata_loaded = False
                     _LOGGER.error(
                         "better_thermostat %s: Timeout getting offsets for TRV %s",
                         self.device_name,
@@ -3512,6 +3522,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                     self._set_trv_calibration_defaults(entity_id)
                 except Exception as exc:
                     failed.add(entity_id)
+                    if trv.calibration is CalibrationOutput.HYBRID:
+                        trv.offset_metadata_loaded = False
                     _LOGGER.error(
                         "better_thermostat %s: Error getting offsets for TRV %s: %s",
                         self.device_name,
@@ -3524,6 +3536,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 trv.min_local_calibration = -7
                 trv.max_local_calibration = 7
                 trv.local_calibration_step = 0.5
+                if trv.calibration is CalibrationOutput.HYBRID:
+                    trv.offset_metadata_loaded = False
 
             _s = self.hass.states.get(entity_id)
             _attrs: Mapping[str, object] = _s.attributes if _s else {}
@@ -3613,6 +3627,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 )
                 _trv_current_temperature = None
             trv.current_temperature = _trv_current_temperature
+            trv.calibration_in_reading = float(trv.last_calibration)
         return failed
 
     async def _initialize_arrived_trvs(self) -> None:

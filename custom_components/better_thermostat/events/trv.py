@@ -24,6 +24,7 @@ from custom_components.better_thermostat.adapters.delegate import get_calibratio
 from custom_components.better_thermostat.calibration import (
     calculate_calibration_local,
     calculate_calibration_setpoint,
+    calculate_hybrid_calibration,
 )
 from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
 from custom_components.better_thermostat.core.target_change import ChangeCause
@@ -48,6 +49,7 @@ from custom_components.better_thermostat.utils.helpers import (
     SentCommand,
     adopt_reported_hvac_modes,
     attr_to_celsius,
+    calibration_output_writes_offset,
     configured_calibration_mode,
     configured_calibration_output,
     convert_to_float,
@@ -682,6 +684,36 @@ def _report_of_held_state(
     )
 
 
+def _offset_in_force_for_reading(trv: Trv) -> float:
+    """Return the offset a newly observed temperature belongs to."""
+    if trv.offset_write_in_flight:
+        return float(trv.calibration_in_reading)
+    return float(trv.last_calibration)
+
+
+def _remember_offset_for_temperature_change(
+    trv: Trv, new_temperature: float | None, previous_temperature: float | None
+) -> None:
+    """Remember the offset in force when the reported temperature changes.
+
+    A later report that repeats the same temperature, such as a setpoint
+    confirmation, leaves the remembered offset alone.
+    """
+    if new_temperature is None or new_temperature == previous_temperature:
+        return
+    trv.offset_seen_with_reading = _offset_in_force_for_reading(trv)
+
+
+def _adopt_offset_included_in_reading(trv: Trv) -> None:
+    """Pair the accepted reading with the offset it was observed under."""
+    if trv.offset_seen_with_reading is not None:
+        trv.calibration_in_reading = float(trv.offset_seen_with_reading)
+        return
+    if trv.offset_write_in_flight:
+        return
+    trv.calibration_in_reading = float(trv.last_calibration)
+
+
 def _read_internal_temperature_later(
     self: BetterThermostat, trv: Trv, entity_id: str, interval_seconds: float
 ) -> None:
@@ -760,6 +792,11 @@ def _read_internal_temperature_later(
             _reading,
         )
         trv.current_temperature = _reading
+        # The reread stores the state the device last delivered. Use the
+        # offset remembered when that temperature first differed from the
+        # previous report, so a setpoint-only update cannot attach a newer
+        # offset to an older reading.
+        _adopt_offset_included_in_reading(trv)
         trv.last_internal_sensor_change = dt_util.now()
         # The reading is the one the state carries, so the cycle answers
         # that state's report as it would have answered it on arrival.
@@ -1146,6 +1183,9 @@ async def trigger_trv_change(
             _new_current_temperature,
         )
         _new_current_temperature = None
+    _remember_offset_for_temperature_change(
+        trv, _new_current_temperature, _previous_temperature
+    )
 
     # A HomematicIP valve is radio-duty-cycle limited and is therefore read
     # far apart; every other integration only needs the short anti-flicker
@@ -1180,7 +1220,7 @@ async def trigger_trv_change(
             or (dt_util.now() - _last_internal_change).total_seconds() > _time_diff
             or (
                 trv.calibration_received is False
-                and trv.calibration is CalibrationOutput.LOCAL_BASED
+                and calibration_output_writes_offset(trv.calibration)
             )
         )
     ):
@@ -1205,7 +1245,7 @@ async def trigger_trv_change(
                 entity_id,
             )
             _main_change = False
-            if trv.calibration is CalibrationOutput.LOCAL_BASED:
+            if calibration_output_writes_offset(trv.calibration):
                 trv.last_calibration = await get_calibration_offset(self, entity_id)
                 if _crossed_handover(trv, handovers):
                     return await _read_held_state_instead(
@@ -1216,6 +1256,9 @@ async def trigger_trv_change(
                         mode_settled,
                         request_cycle,
                     )
+        # Pair the accepted reading with the offset observed when its
+        # temperature first changed, not with a later offset write.
+        _adopt_offset_included_in_reading(trv)
 
         # Under SENSOR_FALLBACK the TRV readings are the room temperature,
         # so a new one is controlled on even when it confirms an offset write.
@@ -1819,6 +1862,14 @@ def convert_outbound_states(
         elif _calibration_output == CalibrationOutput.LOCAL_BASED:
             _new_local_calibration = calculate_calibration_local(self, entity_id)
             _new_heating_setpoint = regulation_target(self)
+
+        elif _calibration_output == CalibrationOutput.HYBRID:
+            if _calibration_mode == CalibrationMode.NO_CALIBRATION:
+                _new_heating_setpoint = regulation_target(self)
+            else:
+                (_new_local_calibration, _new_heating_setpoint) = (
+                    calculate_hybrid_calibration(self, entity_id)
+                )
 
         elif _calibration_output in (
             CalibrationOutput.TARGET_TEMP_BASED,

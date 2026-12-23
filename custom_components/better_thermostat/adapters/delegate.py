@@ -768,6 +768,9 @@ async def set_calibration_offset(
         return False
 
     write = _adapter(self, entity_id).set_calibration_offset
+    trv = self.real_trvs[entity_id]
+    trv.offset_write_in_flight = True
+    trv.last_offset_write_at = dt_util.utcnow()
     try:
         wrote = await _write_on_channel(
             self,
@@ -779,6 +782,8 @@ async def set_calibration_offset(
         )
     except Exception:  # noqa: BLE001 - _write_on_channel logged the failure
         return False
+    finally:
+        trv.offset_write_in_flight = False
     if wrote is not True:
         _LOGGER.debug(
             "better_thermostat %s: %s has no calibration offset channel, "
@@ -787,7 +792,7 @@ async def set_calibration_offset(
             entity_id,
         )
         return False
-    self.real_trvs[entity_id].last_calibration_requested = float(calibration_offset)
+    trv.last_calibration_requested = float(calibration_offset)
     if _adapter(self, entity_id).CAPABILITIES.restores_mode_after_offset:
         await restore_mode_after_offset(self, entity_id)
     return True
