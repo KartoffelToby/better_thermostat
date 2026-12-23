@@ -438,7 +438,16 @@ class Trv:
     # ``last_calibration`` while the two differ, so the old reading is not
     # corrected a second time.
     calibration_in_reading: float = 0.0
-    # UTC time of the last offset write that went out. A debounce reread
+    # The offset in force when a report last brought a temperature that
+    # differed from ``old_state``. A later setpoint-only report keeps this
+    # value, so accepting that temperature does not pair it with a newer
+    # offset the reading does not include.
+    offset_seen_with_reading: float | None = None
+    # True from the moment an offset write is dispatched until the adapter
+    # returns. A temperature observed in that window still belongs to the
+    # offset the stored reading already includes.
+    offset_write_in_flight: bool = False
+    # UTC time the last offset write was dispatched. A debounce reread
     # updates ``calibration_in_reading`` only from a state delivered after
     # this time, so an older temperature is not paired with a newer offset.
     last_offset_write_at: datetime | None = None

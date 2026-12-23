@@ -3828,6 +3828,22 @@ async def control_trv(
                     )
                     trv.calibration_received = True
 
+                if (
+                    _calibration is not None
+                    and trv.calibration_received is not True
+                    and _calibration_output is CalibrationOutput.HYBRID
+                    and trv_desired.hvac_mode != HVACMode.OFF
+                    and _current_calibration is not None
+                ):
+                    _held_setpoint = hybrid_setpoint_for_held_offset(
+                        self,
+                        entity_id,
+                        float(_current_calibration),
+                        trv.hybrid_unlimited_offset,
+                    )
+                    if _held_setpoint is not None:
+                        _temperature = _held_setpoint
+
                 if _calibration is not None and trv.calibration_received is True:
                     # INTENT: the value asked for before the adapter's own
                     # clamp. A device resting at a limit it declared keeps
@@ -3871,10 +3887,15 @@ async def control_trv(
                                 _calibration_output is CalibrationOutput.HYBRID
                                 and trv_desired.hvac_mode != HVACMode.OFF
                             ):
+                                _held_offset = (
+                                    float(_current_calibration)
+                                    if _current_calibration is not None
+                                    else float(trv.last_calibration)
+                                )
                                 _held_setpoint = hybrid_setpoint_for_held_offset(
                                     self,
                                     entity_id,
-                                    float(trv.last_calibration),
+                                    _held_offset,
                                     trv.hybrid_unlimited_offset,
                                 )
                                 if _held_setpoint is not None:
@@ -3889,10 +3910,15 @@ async def control_trv(
                                 _calibration_output is CalibrationOutput.HYBRID
                                 and trv_desired.hvac_mode != HVACMode.OFF
                             ):
+                                _held_offset = (
+                                    float(_current_calibration)
+                                    if _current_calibration is not None
+                                    else float(trv.last_calibration)
+                                )
                                 _held_setpoint = hybrid_setpoint_for_held_offset(
                                     self,
                                     entity_id,
-                                    float(trv.last_calibration),
+                                    _held_offset,
                                     trv.hybrid_unlimited_offset,
                                 )
                                 if _held_setpoint is not None:

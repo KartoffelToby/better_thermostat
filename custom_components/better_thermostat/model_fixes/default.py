@@ -490,6 +490,20 @@ async def initial_tweak(self: ModelFixHost, entity_id: str) -> None:
                     remote_sensing_read,
                 )
             if not await _reset_offset(self, unsent_offset_reset, cal_state):
+                trv = self.real_trvs[entity_id]
+                if (
+                    trv.calibration is CalibrationOutput.HYBRID
+                    and not trv.calibration_offset_ignored
+                ):
+                    _LOGGER.info(
+                        "better_thermostat %s: calibration offset %s of %s "
+                        "refused the startup reset; hybrid calibration uses "
+                        "the target temperature for this TRV",
+                        self.device_name,
+                        unsent_offset_reset,
+                        entity_id,
+                    )
+                    return
                 raise OffsetResetNotSentError(
                     unsent_offset_reset, cal_state.last_updated, remote_sensing_read
                 )

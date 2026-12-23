@@ -6048,6 +6048,7 @@ class TestInternalRereadAfterTheDebounce:
         )
         trv.last_calibration = -5.0
         trv.calibration_in_reading = 0.0
+        trv.offset_seen_with_reading = 0.0
         trv.last_offset_write_at = written_at
         clock = [self.T0 + timedelta(seconds=1)]
         timers: list[_ArmedTimer] = []
@@ -6089,6 +6090,106 @@ class TestInternalRereadAfterTheDebounce:
 
         assert trv.current_temperature == pytest.approx(21.0)
         assert trv.calibration_in_reading == pytest.approx(-5.0)
+
+    @pytest.mark.asyncio
+    async def test_a_setpoint_report_does_not_pair_an_old_reading_with_a_new_offset(
+        self, mock_bt
+    ):
+        """A later setpoint report must keep the offset the old temperature included."""
+        trv = mock_bt.real_trvs[ENTITY_ID]
+        trv.calibration = CalibrationOutput.HYBRID
+        trv.current_temperature = 26.0
+        trv.last_calibration = 0.0
+        trv.calibration_in_reading = 0.0
+        trv.last_internal_sensor_change = dt_util.now()
+        first = _make_state(
+            attributes={"current_temperature": 26.2, "temperature": 21.0}
+        )
+        mock_bt.hass.states.get.return_value = first
+        with patch(
+            "custom_components.better_thermostat.events.trv.convert_inbound_states",
+            return_value=HVACMode.HEAT,
+        ):
+            await trigger_trv_change(
+                mock_bt,
+                _make_event(
+                    mock_bt,
+                    new_state=first,
+                    old_state=_make_state(
+                        attributes={"current_temperature": 26.0, "temperature": 21.0}
+                    ),
+                ),
+            )
+        assert trv.current_temperature == pytest.approx(26.0)
+        assert trv.offset_seen_with_reading == pytest.approx(0.0)
+
+        trv.last_calibration = -5.0
+        trv.calibration_received = False
+        second = _make_state(
+            attributes={"current_temperature": 26.2, "temperature": 22.5}
+        )
+        mock_bt.hass.states.get.return_value = second
+        with patch(
+            "custom_components.better_thermostat.events.trv.convert_inbound_states",
+            return_value=HVACMode.HEAT,
+        ):
+            await trigger_trv_change(
+                mock_bt, _make_event(mock_bt, new_state=second, old_state=first)
+            )
+
+        assert trv.current_temperature == pytest.approx(26.2)
+        assert trv.calibration_in_reading == pytest.approx(0.0)
+
+    @pytest.mark.asyncio
+    async def test_a_reread_of_a_setpoint_report_keeps_the_old_reading_offset(
+        self, mock_bt
+    ):
+        """The delayed reread must not attach a newer offset to an older temperature."""
+        trv = self._prepare(
+            mock_bt,
+            state=_make_state(
+                attributes={"current_temperature": 26.2, "temperature": 22.5}
+            ),
+            current=26.0,
+        )
+        trv.last_calibration = -5.0
+        trv.calibration_in_reading = 0.0
+        trv.offset_seen_with_reading = 0.0
+        trv.last_offset_write_at = self.T0 + timedelta(seconds=2)
+        clock = [self.T0 + timedelta(seconds=1)]
+        timers: list[_ArmedTimer] = []
+        coro = self._start(mock_bt, trv)
+        with patch(
+            "custom_components.better_thermostat.events.trv.request_control_cycle"
+        ):
+            await self._run(
+                coro, clock, timers, [(self.T0 + timedelta(seconds=5), lambda: None)]
+            )
+
+        assert trv.current_temperature == pytest.approx(26.2)
+        assert trv.calibration_in_reading == pytest.approx(0.0)
+
+    @pytest.mark.asyncio
+    async def test_a_reread_during_an_offset_write_keeps_the_old_offset(self, mock_bt):
+        """A reading accepted while the offset write is in flight keeps the old offset."""
+        trv = self._prepare(
+            mock_bt, state=_make_state(attributes={"current_temperature": 21.0})
+        )
+        trv.last_calibration = -5.0
+        trv.calibration_in_reading = 0.0
+        trv.offset_write_in_flight = True
+        clock = [self.T0 + timedelta(seconds=1)]
+        timers: list[_ArmedTimer] = []
+        coro = self._start(mock_bt, trv)
+        with patch(
+            "custom_components.better_thermostat.events.trv.request_control_cycle"
+        ):
+            await self._run(
+                coro, clock, timers, [(self.T0 + timedelta(seconds=5), lambda: None)]
+            )
+
+        assert trv.current_temperature == pytest.approx(21.0)
+        assert trv.calibration_in_reading == pytest.approx(0.0)
 
     @pytest.mark.asyncio
     async def test_an_unavailable_head_restores_no_reading(self, mock_bt):

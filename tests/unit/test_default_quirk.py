@@ -576,6 +576,31 @@ class TestCalibrationStartsFromZero:
             )
 
     @pytest.mark.asyncio
+    async def test_a_refused_hybrid_reset_falls_back_to_the_target_temperature(self):
+        """Hybrid keeps the TRV in control when a live offset refuses the reset."""
+        thermostat = _thermostat(
+            child_lock=True,
+            states={CALIBRATION_ENTITY: "1.5", CHILD_LOCK_SWITCH: STATE_OFF},
+        )
+        thermostat.real_trvs[ENTITY_ID].calibration = CalibrationOutput.HYBRID
+
+        async def refuses_the_offset(domain, *_args, **_kwargs):
+            if domain == "number":
+                raise RuntimeError("refused")
+
+        thermostat.hass.services.async_call.side_effect = refuses_the_offset
+
+        await _run_tweak(
+            thermostat, calibration=CALIBRATION_ENTITY, child_lock=CHILD_LOCK_SWITCH
+        )
+
+        assert _calls(thermostat) == [
+            ("number", "set_value", {"entity_id": CALIBRATION_ENTITY, "value": 0}),
+            ("switch", "turn_on", {"entity_id": CHILD_LOCK_SWITCH}),
+            ("number", "set_value", {"entity_id": CALIBRATION_ENTITY, "value": 0}),
+        ]
+
+    @pytest.mark.asyncio
     async def test_a_refused_reset_that_counts_is_sent_again_and_raised(self):
         """An available offset the device refuses is not left stale.
 

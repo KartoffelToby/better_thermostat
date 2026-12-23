@@ -1409,9 +1409,62 @@ def _hybrid_target_fallback(self: BetterThermostat, entity_id: str) -> float | N
     setpoint = calculate_calibration_setpoint(self, entity_id)
     if setpoint is None:
         return None
+    trv = self.real_trvs[entity_id]
     if local_calibration_shifts_setpoint(self, entity_id):
-        return float(setpoint) - float(self.real_trvs[entity_id].last_calibration)
-    return float(setpoint)
+        return float(setpoint) - float(trv.last_calibration)
+    # The stored reading still includes ``calibration_in_reading``. If the
+    # device already holds a different offset, shift the fallback by that
+    # difference so the old reading is not corrected twice.
+    return (
+        float(setpoint)
+        - float(trv.calibration_in_reading)
+        + float(trv.last_calibration)
+    )
+
+
+def _snap_select_offset(
+    self: BetterThermostat, entity_id: str, calibration_offset: float
+) -> float:
+    """Return the offset a select-backed channel will actually send."""
+    entity = self.real_trvs[entity_id].local_temperature_calibration_entity
+    if entity is None or not entity.startswith("select."):
+        return calibration_offset
+    state = self.hass.states.get(entity)
+    options = [] if state is None else list(state.attributes.get("options") or [])
+    parsed: list[float] = []
+    for option in options:
+        text = str(option).removesuffix("k")
+        try:
+            parsed.append(float(text))
+        except ValueError:
+            continue
+    if not parsed:
+        return calibration_offset
+    return min(parsed, key=lambda candidate: abs(candidate - calibration_offset))
+
+
+def _hybrid_pair_for_applied_offset(
+    self: BetterThermostat,
+    entity_id: str,
+    applied: float,
+    unlimited: float,
+    target: float,
+    *,
+    shifts_setpoint: bool,
+) -> tuple[float, float]:
+    """Pair ``applied`` with the setpoint left by the first unlimited correction."""
+    trv = self.real_trvs[entity_id]
+    applied = _snap_select_offset(self, entity_id, applied)
+    unlimited_split = -unlimited if shifts_setpoint else unlimited
+    applied_split = -applied if shifts_setpoint else applied
+    residual = unlimited_split - applied_split
+    setpoint = float(target) - residual
+    trv.hybrid_setpoint_limit = None
+    if abs(residual) > 0.01:
+        trv.hybrid_setpoint_limit = setpoint_past_range(
+            setpoint, trv.min_temp, trv.max_temp
+        )
+    return applied, setpoint
 
 
 def _hybrid_unlimited_offset(
@@ -1591,25 +1644,47 @@ def calculate_hybrid_calibration(
             and float(room) >= float(target) - self.tolerance
             and float(room) < float(target)
         ):
-            return float(trv.last_calibration), float(target)
-        return (
+            held = float(trv.last_calibration)
+            snapped = _snap_select_offset(self, entity_id, held)
+            if snapped == held:
+                return held, float(target)
+            return _hybrid_pair_for_applied_offset(
+                self,
+                entity_id,
+                snapped,
+                float(unlimited),
+                float(target),
+                shifts_setpoint=shifts_setpoint,
+            )
+        return _hybrid_pair_for_applied_offset(
+            self,
+            entity_id,
             -split.calibration_offset if shifts_setpoint else split.calibration_offset,
-            split.setpoint,
+            float(unlimited),
+            float(target),
+            shifts_setpoint=shifts_setpoint,
         )
 
     applied = -split.calibration_offset if shifts_setpoint else split.calibration_offset
-    trv.hybrid_setpoint_limit = split.setpoint_limit
+    applied, setpoint = _hybrid_pair_for_applied_offset(
+        self,
+        entity_id,
+        applied,
+        float(unlimited),
+        float(target),
+        shifts_setpoint=shifts_setpoint,
+    )
     _LOGGER.debug(
         "better_thermostat %s: %s - hybrid calibration: offset %s, setpoint %s "
         "(unlimited offset %s, residual %s)",
         self.device_name,
         entity_id,
         round(applied, 2),
-        round(split.setpoint, 2),
+        round(setpoint, 2),
         round(float(unlimited), 2),
-        round(split.residual, 2),
+        round(float(unlimited) - (-applied if shifts_setpoint else applied), 2),
     )
-    return applied, split.setpoint
+    return applied, setpoint
 
 
 def calculate_calibration_setpoint(

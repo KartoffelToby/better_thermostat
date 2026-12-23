@@ -616,11 +616,117 @@ class TestTheCalibration:
         assert calibration_offset is None
         assert setpoint == pytest.approx(24.0)
 
+    def test_a_delayed_reading_fallback_normalizes_the_held_offset(self):
+        """Fallback must not treat a pre-write reading as if it already held −5."""
+        bt = _thermostat()
+        trv = bt.real_trvs[DEFAULT_TRV_ID]
+        trv.current_temperature = 26.0
+        trv.last_calibration = -5.0
+        trv.calibration_in_reading = 0.0
+        entity = trv.local_temperature_calibration_entity
+        previous_get = bt.hass.states.get
+
+        def _states(entity_id):
+            if entity_id == entity:
+                return State(entity, STATE_UNAVAILABLE)
+            return previous_get(entity_id)
+
+        bt.hass.states.get = _states
+
+        with patch(_DISABLED, return_value=False):
+            calibration_offset, setpoint = calculate_hybrid_calibration(
+                bt, DEFAULT_TRV_ID
+            )
+
+        assert calibration_offset is None
+        assert setpoint == pytest.approx(22.5)
+
+    def test_a_select_offset_pairs_the_setpoint_with_the_option_sent(self):
+        """A select that can only send −5 must not keep the setpoint for −4."""
+        bt = _thermostat()
+        trv = bt.real_trvs[DEFAULT_TRV_ID]
+        trv.local_temperature_calibration_entity = "select.trv_calibration"
+        trv.local_calibration_step = 1.0
+        trv.current_temperature = 23.5
+        trv.last_calibration = 0.0
+        trv.calibration_in_reading = 0.0
+        previous_get = bt.hass.states.get
+
+        def _states(entity_id):
+            if entity_id == "select.trv_calibration":
+                return State(
+                    entity_id, "0", attributes={"options": ["-5", "-3", "0", "3", "5"]}
+                )
+            return previous_get(entity_id)
+
+        bt.hass.states.get = _states
+
+        with patch(_DISABLED, return_value=False):
+            calibration_offset, setpoint = calculate_hybrid_calibration(
+                bt, DEFAULT_TRV_ID
+            )
+
+        assert calibration_offset == pytest.approx(-5.0)
+        assert setpoint == pytest.approx(20.0)
+
+    def test_a_select_without_numeric_options_keeps_the_split_offset(self):
+        bt = _thermostat()
+        trv = bt.real_trvs[DEFAULT_TRV_ID]
+        trv.local_temperature_calibration_entity = "select.trv_calibration"
+        previous_get = bt.hass.states.get
+
+        def _states(entity_id):
+            if entity_id == "select.trv_calibration":
+                return State(entity_id, "auto", attributes={"options": ["auto", "off"]})
+            return previous_get(entity_id)
+
+        bt.hass.states.get = _states
+
+        with patch(_DISABLED, return_value=False):
+            calibration_offset, setpoint = calculate_hybrid_calibration(
+                bt, DEFAULT_TRV_ID
+            )
+
+        assert calibration_offset == pytest.approx(-5.0)
+        assert setpoint == pytest.approx(22.5)
+
+    def test_a_held_select_offset_is_snapped_before_the_setpoint_is_paired(self):
+        bt = _thermostat()
+        bt.tolerance = 0.3
+        bt.room_temperature = 20.8
+        bt.heat_target_temperature = 21.0
+        bt.hvac_action = HVACAction.HEATING
+        trv = bt.real_trvs[DEFAULT_TRV_ID]
+        trv.advanced["calibration_mode"] = CalibrationMode.AGGRESSIVE_CALIBRATION.value
+        trv.local_temperature_calibration_entity = "select.trv_calibration"
+        trv.current_temperature = 22.8
+        trv.last_calibration = -2.0
+        trv.calibration_in_reading = -2.0
+        previous_get = bt.hass.states.get
+
+        def _states(entity_id):
+            if entity_id == "select.trv_calibration":
+                return State(
+                    entity_id, "-2", attributes={"options": ["-5k", "0k", "5k"]}
+                )
+            return previous_get(entity_id)
+
+        bt.hass.states.get = _states
+
+        with patch(_DISABLED, return_value=False):
+            calibration_offset, setpoint = calculate_hybrid_calibration(
+                bt, DEFAULT_TRV_ID
+            )
+
+        assert calibration_offset == pytest.approx(0.0)
+        assert setpoint is not None
+
     def test_a_reading_offset_fallback_keeps_the_plain_target_shift(self):
         """A reading that already includes the offset needs no extra correction."""
         bt = _thermostat()
         trv = bt.real_trvs[DEFAULT_TRV_ID]
         trv.last_calibration = 5.0
+        trv.calibration_in_reading = 5.0
         trv.current_temperature = 26.0
         entity = trv.local_temperature_calibration_entity
         previous_get = bt.hass.states.get
