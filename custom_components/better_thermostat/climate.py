@@ -3529,6 +3529,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                     )
                 except TimeoutError:
                     failed.add(entity_id)
+                    if trv.calibration is CalibrationOutput.HYBRID:
+                        trv.offset_metadata_loaded = False
                     _LOGGER.error(
                         "better_thermostat %s: Timeout getting offsets for TRV %s",
                         self.device_name,
@@ -3537,6 +3539,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                     self._set_trv_calibration_defaults(entity_id)
                 except Exception as exc:
                     failed.add(entity_id)
+                    if trv.calibration is CalibrationOutput.HYBRID:
+                        trv.offset_metadata_loaded = False
                     _LOGGER.error(
                         "better_thermostat %s: Error getting offsets for TRV %s: %s",
                         self.device_name,

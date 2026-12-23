@@ -6011,6 +6011,27 @@ class TestInternalRereadAfterTheDebounce:
         request.assert_called_once_with(mock_bt, origin=ANY)
 
     @pytest.mark.asyncio
+    async def test_a_delayed_reading_takes_the_offset_the_trv_now_holds(self, mock_bt):
+        """A reading accepted after the debounce includes the written offset."""
+        trv = self._prepare(
+            mock_bt, state=_make_state(attributes={"current_temperature": 21.0})
+        )
+        trv.last_calibration = -5.0
+        trv.calibration_in_reading = 0.0
+        clock = [self.T0 + timedelta(seconds=1)]
+        timers: list[_ArmedTimer] = []
+        coro = self._start(mock_bt, trv)
+        with patch(
+            "custom_components.better_thermostat.events.trv.request_control_cycle"
+        ):
+            await self._run(
+                coro, clock, timers, [(self.T0 + timedelta(seconds=5), lambda: None)]
+            )
+
+        assert trv.current_temperature == pytest.approx(21.0)
+        assert trv.calibration_in_reading == pytest.approx(-5.0)
+
+    @pytest.mark.asyncio
     async def test_an_unavailable_head_restores_no_reading(self, mock_bt):
         """A head that went away keeps its invalidated reading.
 

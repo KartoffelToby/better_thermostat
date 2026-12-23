@@ -21,7 +21,10 @@ from custom_components.better_thermostat.adapters.delegate import (
 )
 from custom_components.better_thermostat.core.calibrator import CalibratorHealth
 from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
-from custom_components.better_thermostat.core.hybrid import split_hybrid_compensation
+from custom_components.better_thermostat.core.hybrid import (
+    setpoint_past_range,
+    split_hybrid_compensation,
+)
 from custom_components.better_thermostat.model_fixes.model_quirks import (
     fix_local_calibration,
     fix_target_temperature_calibration,
@@ -1410,7 +1413,15 @@ def hybrid_setpoint_for_held_offset(
     if shifts_setpoint:
         unlimited_offset = -unlimited_offset
         held = -held
-    return float(target) - (unlimited_offset - held)
+    residual = unlimited_offset - held
+    setpoint = float(target) - residual
+    trv = self.real_trvs[entity_id]
+    trv.hybrid_setpoint_limit = None
+    if abs(residual) > 0.01:
+        trv.hybrid_setpoint_limit = setpoint_past_range(
+            setpoint, trv.min_temp, trv.max_temp
+        )
+    return setpoint
 
 
 def calculate_hybrid_calibration(
@@ -1479,11 +1490,24 @@ def calculate_hybrid_calibration(
     )
     # Inside the tolerance band, hold the last offset when that offset can
     # still carry the whole correction. Skip the hold only when a remainder
-    # has to go onto the setpoint.
+    # has to go onto the setpoint. The first pass already ran the
+    # controller, so the hold is applied here without computing again.
     if abs(split.residual) <= 0.01:
-        held = _hybrid_unlimited_offset(self, entity_id, hold_within_tolerance=True)
-        if held is not None:
-            return float(held), float(target)
+        traits = _traits_for(
+            configured_calibration_mode(self.real_trvs[entity_id].advanced)
+        )
+        room = effective_room_temperature(self)
+        if (
+            traits.uses_tolerance_band
+            and isinstance(room, (int, float))
+            and float(room) >= float(target) - self.tolerance
+            and float(room) < float(target)
+        ):
+            return float(trv.last_calibration), float(target)
+        return (
+            -split.calibration_offset if shifts_setpoint else split.calibration_offset,
+            split.setpoint,
+        )
 
     applied = -split.calibration_offset if shifts_setpoint else split.calibration_offset
     trv.hybrid_setpoint_limit = split.setpoint_limit

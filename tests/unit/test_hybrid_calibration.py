@@ -974,3 +974,51 @@ class TestHybridRecoveryAndRefusal:
             held_setpoint = hybrid_setpoint_for_held_offset(bt, DEFAULT_TRV_ID, 0.0)
 
         assert held_setpoint == pytest.approx(21.0 - (20.0 - 28.0))
+
+    def test_a_held_offset_past_the_target_range_records_the_limit(self):
+        """A refused offset that forces 31.5 must still mark the 30 °C bound."""
+        bt = _thermostat()
+        trv = bt.real_trvs[DEFAULT_TRV_ID]
+        trv.current_temperature = 30.0
+        trv.max_temp = 30.0
+
+        with patch(_DISABLED, return_value=False):
+            held_setpoint = hybrid_setpoint_for_held_offset(bt, DEFAULT_TRV_ID, 0.0)
+
+        assert held_setpoint == pytest.approx(31.5)
+        assert trv.hybrid_setpoint_limit == pytest.approx(30.0)
+
+    def test_the_tolerance_hold_does_not_run_the_controller_twice(self):
+        """An in-range Hybrid cycle advances a PID controller once."""
+        from custom_components.better_thermostat.calibration import BALANCE_STRATEGIES
+
+        bt = _thermostat()
+        bt.tolerance = 0.3
+        bt.room_temperature = 20.8
+        bt.heat_target_temperature = 21.0
+        bt.hvac_action = HVACAction.HEATING
+        trv = bt.real_trvs[DEFAULT_TRV_ID]
+        trv.advanced["calibration_mode"] = CalibrationMode.PID_CALIBRATION.value
+        trv.current_temperature = 22.8
+        trv.last_calibration = -2.0
+        trv.calibration_in_reading = -2.0
+        strategy = BALANCE_STRATEGIES[CalibrationMode.PID_CALIBRATION]
+        calls = {"count": 0}
+        original = strategy.compute
+
+        def _count(bt_arg, entity_id):
+            calls["count"] += 1
+            return 40.0, False
+
+        object.__setattr__(strategy, "compute", _count)
+        try:
+            with patch(_DISABLED, return_value=False):
+                calibration_offset, setpoint = calculate_hybrid_calibration(
+                    bt, DEFAULT_TRV_ID
+                )
+        finally:
+            object.__setattr__(strategy, "compute", original)
+
+        assert calls["count"] == 1
+        assert calibration_offset is not None
+        assert setpoint is not None

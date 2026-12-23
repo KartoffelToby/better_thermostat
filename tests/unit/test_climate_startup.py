@@ -2406,6 +2406,53 @@ class TestInitializeTrvReadsOffsetsOnlyForOffsetTrvs:
             trv.local_calibration_step,
         ) == (-7, 7, 0.5)
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "failure",
+        [TimeoutError(), HomeAssistantError("device did not answer")],
+        ids=["timeout", "error"],
+    )
+    async def test_a_failed_hybrid_offset_read_leaves_the_metadata_unloaded(
+        self, bt, failure
+    ):
+        """A failed Hybrid startup read must not split against the ±7 defaults."""
+        bt.real_trvs = {
+            TRV_ID: trv_record(
+                entity_id=TRV_ID,
+                calibration=CalibrationOutput.HYBRID,
+                local_temperature_calibration_entity="number.trv_offset",
+            )
+        }
+        bt.hass.states.get.return_value = _make_trv_state()
+        bt._set_trv_calibration_defaults.side_effect = lambda trv: (
+            BetterThermostat._set_trv_calibration_defaults(bt, trv)
+        )
+        with (
+            patch("custom_components.better_thermostat.climate.init", autospec=True),
+            patch(
+                "custom_components.better_thermostat.climate.initial_tweak",
+                autospec=True,
+            ),
+            patch(
+                "custom_components.better_thermostat.calibration.calibration_entity_disabled",
+                return_value=False,
+            ),
+            patch(
+                "custom_components.better_thermostat.climate.get_calibration_offset",
+                autospec=True,
+                side_effect=failure,
+            ),
+        ):
+            await BetterThermostat._initialize_trvs(bt)
+
+        trv = bt.real_trvs[TRV_ID]
+        assert trv.offset_metadata_loaded is False
+        assert (
+            trv.min_local_calibration,
+            trv.max_local_calibration,
+            trv.local_calibration_step,
+        ) == (-7, 7, 0.5)
+
 
 # ---------------------------------------------------------------------------
 # 7. _restore_state

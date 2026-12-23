@@ -141,7 +141,7 @@ def _holds_saturation(
     return unlimited_calibration_offset >= limit - step - 1e-9
 
 
-def _setpoint_past_range(
+def setpoint_past_range(
     setpoint: float, min_setpoint: float | None, max_setpoint: float | None
 ) -> float | None:
     """Return the target bound ``setpoint`` lies past, or ``None``."""
@@ -238,7 +238,7 @@ def split_hybrid_compensation(
         calibration_offset_limit = _limit_held(applied, low_command, high_command)
     setpoint_limit = None
     if abs(residual) > _SETPOINT_LIMIT_TOLERANCE:
-        setpoint_limit = _setpoint_past_range(setpoint, min_setpoint, max_setpoint)
+        setpoint_limit = setpoint_past_range(setpoint, min_setpoint, max_setpoint)
     return HybridCompensation(
         calibration_offset=applied,
         setpoint=setpoint,

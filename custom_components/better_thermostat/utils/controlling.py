@@ -1424,6 +1424,22 @@ async def reconcile_tick(self: BetterThermostat, now: datetime | None = None) ->
         )
 
 
+def _snapshot_with_offset_bounds(
+    snapshot: WorldSnapshot, entity_id: str, trv: Trv
+) -> WorldSnapshot:
+    """Return ``snapshot`` with this TRV's refreshed offset bounds."""
+    reported = snapshot.trvs.get(entity_id)
+    if reported is None:
+        return snapshot
+    trvs = dict(snapshot.trvs)
+    trvs[entity_id] = replace(
+        reported,
+        min_local_calibration=trv.min_local_calibration,
+        max_local_calibration=trv.max_local_calibration,
+    )
+    return replace(snapshot, trvs=trvs)
+
+
 def _through_safety_hull(
     snapshot: WorldSnapshot,
     entity_id: str,
@@ -3281,7 +3297,10 @@ async def control_trv(
                 and not _trv_before_convert.offset_metadata_loaded
                 and hybrid_offset_channel_open(self, entity_id)
             ):
-                await refresh_hybrid_offset_metadata(self, entity_id)
+                if await refresh_hybrid_offset_metadata(self, entity_id):
+                    snapshot = _snapshot_with_offset_bounds(
+                        snapshot, entity_id, _trv_before_convert
+                    )
 
             _remapped_states = convert_outbound_states(
                 self, entity_id, self.bt_hvac_mode
@@ -3848,7 +3867,10 @@ async def control_trv(
                                     ),
                                     name=f"bt_check_calibration_{entity_id}",
                                 )
-                            elif _calibration_output is CalibrationOutput.HYBRID:
+                            elif (
+                                _calibration_output is CalibrationOutput.HYBRID
+                                and trv_desired.hvac_mode != HVACMode.OFF
+                            ):
                                 _held_setpoint = hybrid_setpoint_for_held_offset(
                                     self, entity_id, float(trv.last_calibration)
                                 )
@@ -3860,7 +3882,10 @@ async def control_trv(
                                 entity_id,
                                 _budget_remaining(self, entity_id, "offset"),
                             )
-                            if _calibration_output is CalibrationOutput.HYBRID:
+                            if (
+                                _calibration_output is CalibrationOutput.HYBRID
+                                and trv_desired.hvac_mode != HVACMode.OFF
+                            ):
                                 _held_setpoint = hybrid_setpoint_for_held_offset(
                                     self, entity_id, float(trv.last_calibration)
                                 )
