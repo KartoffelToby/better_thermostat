@@ -1281,12 +1281,17 @@ class TestForecastOutage:
         ) == pytest.approx(-5.0 + 10.0 * math.exp(-1))
 
     @pytest.mark.asyncio
-    async def test_an_entity_without_a_temperature_leaves_the_filter_alone(self):
+    @pytest.mark.parametrize(
+        "state",
+        [
+            make_state("cloudy"),
+            make_state("unavailable", {"temperature": -5.0, "temperature_unit": "°C"}),
+        ],
+        ids=["no-temperature", "unavailable-with-its-last-temperature"],
+    )
+    async def test_an_entity_that_reports_nothing_leaves_the_filter_alone(self, state):
         """An outage of the whole weather service adds no reading."""
-        bt = make_bt(
-            make_hass({WEATHER_ID: make_state("unavailable")}),
-            weather_entity_id=WEATHER_ID,
-        )
+        bt = make_bt(make_hass({WEATHER_ID: state}), weather_entity_id=WEATHER_ID)
         started = start_damping(5.0, (NOW - timedelta(hours=1)).timestamp())
         bt.weather_source.damping = started
 

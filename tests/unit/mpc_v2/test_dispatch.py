@@ -106,6 +106,7 @@ def _make_bt(*, real_trvs: dict[str, Trv], unique_id: str = "bt_test") -> Any:
         flow_sensor_entity_id=None,
         weather_entity_id=None,
         outdoor_source=DampedSource(),
+        off_temperature=20.0,
         weather_source=DampedSource(),
         hass=None,
         unique_id=unique_id,

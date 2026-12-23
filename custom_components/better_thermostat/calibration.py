@@ -225,10 +225,13 @@ def _damped_outdoor_temperature(self: BetterThermostat) -> float | None:
     summer-mode decision rests on lags the way the building does. It comes
     from the source :func:`_get_current_outdoor_temperature` reads. While no
     source reports, the last reading of either stands in for up to a day. A
-    source without a damped value yet gives its current reading.
+    source without a damped value yet gives its current reading, and so does
+    a room without an ``off_temperature``, whose filters are not kept up.
     """
-    now = self.clock.utcnow().timestamp()
     current = _get_current_outdoor_temperature(self)
+    if self.off_temperature is None:
+        return current
+    now = self.clock.utcnow().timestamp()
     if current is None:
         recent = [
             source.damping

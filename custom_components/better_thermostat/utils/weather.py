@@ -502,7 +502,11 @@ async def _damp_weather_without_forecast(
     """
     async with outdoor_check_lock(self):
         state = self.hass.states.get(weather_entity_id)
-        if state is None or self.weather_source.damping is None:
+        if (
+            state is None
+            or state_says_nothing(state)
+            or self.weather_source.damping is None
+        ):
             return
         reading = _weather_reading(self, None, state)
         if reading is not None:

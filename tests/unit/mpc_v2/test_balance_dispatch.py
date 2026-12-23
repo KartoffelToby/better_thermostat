@@ -14,6 +14,7 @@ import pytest
 from custom_components.better_thermostat.calibration import (
     _compute_mpc_v2_balance,
     _confirmed_valve_percent,
+    _damped_outdoor_temperature,
 )
 from custom_components.better_thermostat.core.clock import FakeClock
 from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
@@ -90,6 +91,7 @@ def _make_bt(preset: StoredChoice = MpcV2PlantPreset.AUTO) -> Any:
         flow_sensor_entity_id=None,
         weather_entity_id=None,
         outdoor_source=DampedSource(),
+        off_temperature=20.0,
         weather_source=DampedSource(),
         hass=None,
         unique_id=None,
@@ -344,6 +346,14 @@ def _bt_outdoors(
             value, age_h = damped
             source.damping = start_damping(value, now - age_h * 3600.0)
     return bt
+
+
+def test_mpc_v2_reads_the_sensor_once_the_summer_mode_is_removed() -> None:
+    """The filter stands still from then on and must not outlive the weather."""
+    bt = _bt_outdoors(sensor=-5.0, sensor_damped=(5.0, 1.0))
+    bt.off_temperature = None
+
+    assert _damped_outdoor_temperature(bt) == -5.0
 
 
 @pytest.mark.parametrize(

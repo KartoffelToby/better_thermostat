@@ -143,6 +143,7 @@ def _bt(
         flow_sensor_entity_id=None,
         weather_entity_id=None,
         outdoor_source=DampedSource(),
+        off_temperature=20.0,
         weather_source=DampedSource(),
         hass=None,
         unique_id="bt_contact_gate",

@@ -290,6 +290,7 @@ class _ProductionThermostat:
         self.flow_sensor_entity_id: str | None = None
         self.weather_entity_id: str | None = None
         self.outdoor_source = DampedSource()
+        self.off_temperature = 20.0
         self.weather_source = DampedSource()
         self.cooler_entity_id: str | None = None
         self.hvac_mode = HVACMode.HEAT

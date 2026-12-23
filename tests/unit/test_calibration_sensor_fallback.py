@@ -114,6 +114,7 @@ def _make_bt(state_mgr: _StateStub, trv_temperature: float | None) -> Thermostat
     bt.flow_sensor_entity_id = None
     bt.weather_entity_id = None
     bt.outdoor_source = DampedSource()
+    bt.off_temperature = 20.0
     bt.weather_source = DampedSource()
     bt.heating_power = None
     bt.heat_loss_rate = None

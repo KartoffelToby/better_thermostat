@@ -89,6 +89,7 @@ def _room() -> ThermostatStandIn:
     bt.flow_sensor_entity_id = None
     bt.weather_entity_id = None
     bt.outdoor_source = DampedSource()
+    bt.off_temperature = 20.0
     bt.weather_source = DampedSource()
     bt.hass.states.get.return_value = None
     bt.clock = FakeClock(monotonic_value=1_000.0)
