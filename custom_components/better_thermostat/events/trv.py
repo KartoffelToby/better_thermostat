@@ -737,8 +737,13 @@ def _take_temperature_of_own_report(
     While an offset write is unconfirmed the reading is left to the next
     report, which confirms the write with it.
     """
-    reading = attr_to_celsius(
-        self, state, "current_temperature", None, "TRV_current_temp"
+    # A device that is gone can keep its last temperature as an attribute.
+    reading = (
+        None
+        if trv_report_is_unreadable(self, entity_id, state)
+        else attr_to_celsius(
+            self, state, "current_temperature", None, "TRV_current_temp"
+        )
     )
     if reading is None:
         # A reading that returns after the gap is a new one.

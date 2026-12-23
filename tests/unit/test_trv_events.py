@@ -7601,3 +7601,13 @@ class TestTheTimeAReadingWasReported:
             requested = await self._report(mock_bt, self.STORED)
             assert requested is (diverging is not None)
             assert await self._report(mock_bt, self.STORED) is False
+
+    async def test_the_temperature_of_a_device_that_is_gone_is_no_report(self, mock_bt):
+        """An unavailable device keeps its last temperature as an attribute."""
+        trv = self._prepare(mock_bt, last_change=dt_util.now())
+        await self._report(mock_bt, self.REPORTED)
+        assert trv.internal_temperature_held_back is not None
+        trv.internal_reread_pending = False
+        await self._report(mock_bt, self.REPORTED, own=True, mode=STATE_UNAVAILABLE)
+        assert trv.internal_temperature_held_back is None
+        assert trv.internal_reread_pending is False
