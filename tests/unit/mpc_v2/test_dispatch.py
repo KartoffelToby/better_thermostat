@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, Literal
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from homeassistant.components.climate.const import HVACMode
 from homeassistant.const import STATE_UNAVAILABLE, UnitOfTemperature
@@ -24,6 +24,7 @@ from custom_components.better_thermostat.trv import Trv
 from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
     MpcV2Params,
     MpcV2State,
+    make_plant_prior,
 )
 from custom_components.better_thermostat.utils.const import (
     CalibrationMode,
@@ -359,6 +360,28 @@ def test_hvac_off_returns_none() -> None:
     assert out is None
     assert supports is False
     assert real_trvs["climate.x"].calibration_balance is None
+
+
+def test_a_group_takes_its_room_size_from_a_trv_that_runs_mpc_v2() -> None:
+    """A TRV in another mode does not show the room size, so it sets none."""
+    real_trvs = {
+        entity_id: _make_trv(entity_id, current_temperature=19.0, supports_valve=True)
+        for entity_id in ("climate.living_a", "climate.living_b", "climate.living_c")
+    }
+    first, second, third = real_trvs.values()
+    first.advanced["calibration_mode"] = CalibrationMode.PID_CALIBRATION
+    first.advanced["mpc_v2_plant_preset"] = MpcV2PlantPreset.LARGE_ROOM
+    second.advanced["mpc_v2_plant_preset"] = MpcV2PlantPreset.SMALL_ROOM
+    third.advanced["mpc_v2_plant_preset"] = MpcV2PlantPreset.MEDIUM_ROOM
+    bt = _make_bt(real_trvs=real_trvs)
+
+    with patch(
+        "custom_components.better_thermostat.calibration.make_plant_prior",
+        wraps=make_plant_prior,
+    ) as prior:
+        _compute_mpc_v2_balance(bt, "climate.living_c")
+
+    prior.assert_called_once_with(MpcV2PlantPreset.SMALL_ROOM)
 
 
 def test_hvac_off_pauses_the_controller_with_the_valve_closed() -> None:

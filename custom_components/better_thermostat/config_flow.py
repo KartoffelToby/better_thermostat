@@ -29,7 +29,7 @@ from homeassistant.const import (
     UnitOfTemperature,
 )
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.data_entry_flow import section
+from homeassistant.data_entry_flow import Optional, section
 from homeassistant.helpers import (
     config_validation as cv,
     entity_registry as er,
@@ -37,6 +37,7 @@ from homeassistant.helpers import (
     translation,
 )
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.field_visibility import ConditionOperator, FieldCondition
 from homeassistant.util.unit_conversion import (
     TemperatureConverter,
     TemperatureDeltaConverter,
@@ -852,8 +853,12 @@ def _build_advanced_fields(
     )
 
     ordered[
-        vol.Optional(
+        Optional(
             CONF_MPC_V2_PLANT_PRESET,
+            visible={
+                "field": CONF_CALIBRATION_MODE,
+                "value": CalibrationMode.MPC_V2_CALIBRATION.value,
+            },
             default=get_choice(
                 CONF_MPC_V2_PLANT_PRESET,
                 _MPC_V2_PLANT_PRESET_CHOICES,
@@ -908,7 +913,15 @@ def _normalize_advanced_submission(
     homematic: bool,
     ramses: bool = False,
     has_auto: bool,
+    stored: Mapping[str, object] | None = None,
 ) -> _AdvancedDraft:
+    """Return the advanced step's settings from a submission.
+
+    The room size is hidden, and so not submitted, unless the calibration mode
+    is MPC v2. The room size in ``stored`` is kept then, ``auto`` when it holds
+    none the step offers, so it is still there when the thermostat returns to
+    MPC v2.
+    """
     normalized: _AdvancedDraft = {
         CONF_CALIBRATION: _submitted_choice(
             data.get(CONF_CALIBRATION, default_calibration), default_calibration
@@ -934,6 +947,13 @@ def _normalize_advanced_submission(
     if CONF_MPC_V2_PLANT_PRESET in data:
         normalized[CONF_MPC_V2_PLANT_PRESET] = _submitted_choice(
             data[CONF_MPC_V2_PLANT_PRESET], MpcV2PlantPreset.AUTO
+        )
+    elif stored is not None:
+        preset = stored.get(CONF_MPC_V2_PLANT_PRESET)
+        normalized[CONF_MPC_V2_PLANT_PRESET] = (
+            str(preset)
+            if preset in _MPC_V2_PLANT_PRESET_CHOICES
+            else MpcV2PlantPreset.AUTO.value
         )
 
     _LOGGER.debug("Normalized advanced submission: %s", normalized)
@@ -988,6 +1008,13 @@ def _entity_selector(
     return selector.EntitySelector(selector_config)
 
 
+def _shown_with(key: str | None) -> FieldCondition | None:
+    """Return the condition that shows a field while ``key`` is filled in."""
+    if key is None:
+        return None
+    return {"field": key, "operator": ConditionOperator.EXISTS}
+
+
 def _build_user_fields(
     *,
     mode: _FlowMode,
@@ -1010,9 +1037,18 @@ def _build_user_fields(
         return fallback
 
     def add_field(
-        key: str, field_type: object, *, required: bool = False, default: object = None
+        key: str,
+        field_type: object,
+        *,
+        required: bool = False,
+        default: object = None,
+        shown_with: str | None = None,
     ) -> None:
-        """Add a field to the form schema with appropriate validation."""
+        """Add a field to the form schema with appropriate validation.
+
+        A field with ``shown_with`` is shown while the field of that key is
+        filled in.
+        """
         description = None
         use_default = default is not None
 
@@ -1030,13 +1066,17 @@ def _build_user_fields(
                 else vol.Required(key)
             ] = field_type
         elif use_default:
-            fields[vol.Optional(key, default=default)] = field_type
+            fields[Optional(key, default=default, visible=_shown_with(shown_with))] = (
+                field_type
+            )
         else:
             fields[
                 (
-                    vol.Optional(key, description=description)
+                    Optional(
+                        key, description=description, visible=_shown_with(shown_with)
+                    )
                     if description
-                    else vol.Optional(key)
+                    else Optional(key, visible=_shown_with(shown_with))
                 )
             ] = field_type
 
@@ -1113,11 +1153,11 @@ def _build_user_fields(
     add_entity_selector(CONF_DOOR_SENSORS, domain=_CONTACT_SENSOR_DOMAINS)
     add_entity_selector(CONF_WEATHER, domain="weather")
 
-    for key in (
-        CONF_WINDOW_OFF_DELAY,
-        CONF_WINDOW_OFF_DELAY_AFTER,
-        CONF_DOOR_OFF_DELAY,
-        CONF_DOOR_OFF_DELAY_AFTER,
+    for key, sensor_key in (
+        (CONF_WINDOW_OFF_DELAY, CONF_WINDOW_SENSORS),
+        (CONF_WINDOW_OFF_DELAY_AFTER, CONF_WINDOW_SENSORS),
+        (CONF_DOOR_OFF_DELAY, CONF_DOOR_SENSORS),
+        (CONF_DOOR_OFF_DELAY_AFTER, CONF_DOOR_SENSORS),
     ):
         if key in user_input and user_input[key] is not None:
             duration_default = user_input[key]
@@ -1129,7 +1169,12 @@ def _build_user_fields(
                 duration_default = _seconds_to_duration_dict(stored)
             else:
                 duration_default = None
-        add_field(key, selector.DurationSelector(), default=duration_default)
+        add_field(
+            key,
+            selector.DurationSelector(),
+            default=duration_default,
+            shown_with=sensor_key,
+        )
 
     add_entity_selector(
         CONF_AVAILABILITY_GUARD, domain=["binary_sensor", "switch", "input_boolean"]
@@ -1141,6 +1186,7 @@ def _build_user_fields(
         CONF_AVAILABILITY_GUARD_GRACE_SECONDS,
         selector.DurationSelector(),
         default=grace if isinstance(grace, dict) else _seconds_to_duration_dict(grace),
+        shown_with=CONF_AVAILABILITY_GUARD,
     )
 
     suggested_off_temperature = _off_temperature_default(system_unit)
@@ -2021,6 +2067,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 homematic=ctx.homematic,
                 ramses=trv.integration == "ramses_cc",
                 has_auto=ctx.has_auto,
+                stored=existing_adv or {},
             )
             errors = _bound_sensor_errors(ctx, advanced_data) | _valve_only_errors(
                 ctx, advanced_data
@@ -2311,6 +2358,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 homematic=ctx.homematic,
                 ramses=trv.integration == "ramses_cc",
                 has_auto=ctx.has_auto,
+                stored=existing_adv or {},
             )
             errors = _bound_sensor_errors(ctx, advanced_data) | _valve_only_errors(
                 ctx, advanced_data

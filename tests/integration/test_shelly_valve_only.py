@@ -11,13 +11,10 @@ import pytest
 
 from custom_components.better_thermostat.adapters import shelly
 from custom_components.better_thermostat.utils import controlling
-from custom_components.better_thermostat.utils.calibration.plant_preset import (
-    MpcV2PlantPreset,
-)
 from custom_components.better_thermostat.utils.const import (
     CONF_CALIBRATION,
     CONF_CALIBRATION_MODE,
-    CONF_MPC_V2_PLANT_PRESET,
+    CONF_CHILD_LOCK,
     CalibrationMode,
     CalibrationOutput,
 )
@@ -351,7 +348,7 @@ async def test_flow_requires_an_algorithm_with_valve_output(
         {
             CONF_CALIBRATION: CalibrationOutput.DIRECT_VALVE_BASED,
             CONF_CALIBRATION_MODE: algorithm,
-            CONF_MPC_V2_PLANT_PRESET: MpcV2PlantPreset.LARGE_ROOM,
+            CONF_CHILD_LOCK: True,
         },
     )
     assert result["type"] is FlowResultType.FORM
@@ -359,7 +356,7 @@ async def test_flow_requires_an_algorithm_with_valve_output(
     assert result["errors"] == {CONF_CALIBRATION_MODE: "valve_only_calibration_mode"}
     assert result["last_step"] is options
     assert result["description_placeholders"] == placeholders
-    assert form_default(result, CONF_MPC_V2_PLANT_PRESET) == MpcV2PlantPreset.LARGE_ROOM
+    assert form_default(result, CONF_CHILD_LOCK) is True
     result = await manager.async_configure(
         result["flow_id"],
         {
