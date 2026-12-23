@@ -4545,6 +4545,105 @@ class TestOffsetWriteGate:
         assert trv.hybrid_compensation_at_limit.limit == pytest.approx(30.0)
 
     @pytest.mark.asyncio
+    async def test_a_refused_hybrid_pid_cycle_advances_the_integral_once(self):
+        """A refused Hybrid write must reuse the first PID result of the cycle."""
+        from custom_components.better_thermostat.utils.calibration.pid import (
+            PIDState,
+            build_pid_loop_key,
+        )
+
+        class _StateMgr:
+            def __init__(self):
+                self.pid = {}
+
+            @property
+            def state(self):
+                return self
+
+            def set_pid(self, key, pid):
+                self.pid[key] = pid
+
+            def reset_pid_states(self, prefix):
+                return 0
+
+        mock_self = _make_offset_self(
+            min_local_calibration=-5.0,
+            max_local_calibration=5.0,
+            current_temperature=26.0,
+            last_calibration=0.0,
+            calibration_in_reading=0.0,
+        )
+        mock_self.unique_id = "uid"
+        mock_self.contact_open = False
+        mock_self.door_open = False
+        mock_self.schedule_save_state = lambda: None
+        mock_self.state_mgr = _StateMgr()
+        mock_self.temperature_slope = None
+        mock_self.room_temperature = 19.5
+        mock_self.heat_target_temperature = 21.0
+        mock_self.hvac_action = HVACAction.HEATING
+        trv = mock_self.real_trvs["climate.trv1"]
+        trv.calibration = CalibrationOutput.HYBRID
+        trv.advanced = {
+            **trv.advanced,
+            "calibration": CalibrationOutput.HYBRID,
+            "calibration_mode": CalibrationMode.PID_CALIBRATION,
+        }
+        loop_key = build_pid_loop_key(mock_self, "climate.trv1")
+        mock_self.state_mgr.pid[loop_key] = PIDState(pid_integral=1.0)
+        from custom_components.better_thermostat.calibration import BALANCE_STRATEGIES
+
+        strategy = BALANCE_STRATEGIES[CalibrationMode.PID_CALIBRATION]
+        calls = {"count": 0}
+        original = strategy.compute
+
+        def _count(bt_arg, entity_id):
+            calls["count"] += 1
+            return original(bt_arg, entity_id)
+
+        async def refuse_offset(*_args, **_kwargs):
+            return False
+
+        object.__setattr__(strategy, "compute", _count)
+        try:
+            with (
+                patch(
+                    _PATCHES["get_calibration_offset"], autospec=True, return_value=0.0
+                ),
+                patch(
+                    _PATCHES["set_calibration_offset"],
+                    autospec=True,
+                    side_effect=refuse_offset,
+                ),
+                patch(_PATCHES["set_temperature"], autospec=True),
+                patch(_PATCHES["set_hvac_mode"], autospec=True),
+                patch(_PATCHES["set_valve"], autospec=True, return_value=True),
+                patch(
+                    _PATCHES["override_set_hvac_mode"],
+                    autospec=True,
+                    return_value=False,
+                ),
+                patch(
+                    _PATCHES["override_set_temperature"],
+                    autospec=True,
+                    return_value=False,
+                ),
+                patch(
+                    "custom_components.better_thermostat.calibration.calibration_entity_disabled",
+                    return_value=False,
+                ),
+                patch("asyncio.sleep", new=AsyncMock()),
+                patch("custom_components.better_thermostat.utils.watcher.ir"),
+            ):
+                await control_trv(mock_self, "climate.trv1")
+        finally:
+            object.__setattr__(strategy, "compute", original)
+
+        assert trv.hybrid_unlimited_offset is not None
+        assert mock_self.state_mgr.pid[loop_key].pid_integral != pytest.approx(1.0)
+        assert calls["count"] == 1
+
+    @pytest.mark.asyncio
     async def test_a_refused_hybrid_write_keeps_the_setpoint_when_none_can_be_derived(
         self,
     ):

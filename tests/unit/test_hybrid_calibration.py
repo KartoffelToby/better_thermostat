@@ -1022,3 +1022,50 @@ class TestHybridRecoveryAndRefusal:
         assert calls["count"] == 1
         assert calibration_offset is not None
         assert setpoint is not None
+
+    def test_a_held_offset_reuses_the_first_unlimited_correction(self):
+        """A refused write must not advance the PID integral a second time."""
+        from custom_components.better_thermostat.utils.calibration.pid import (
+            PIDState,
+            build_pid_loop_key,
+        )
+
+        class _StateMgr:
+            def __init__(self):
+                self.pid = {}
+
+            @property
+            def state(self):
+                return self
+
+            def set_pid(self, key, pid):
+                self.pid[key] = pid
+
+            def reset_pid_states(self, prefix):
+                return 0
+
+        bt = _thermostat()
+        bt.unique_id = "uid"
+        bt.contact_open = False
+        bt.call_for_heat = True
+        bt.bt_hvac_mode = HVACMode.HEAT
+        bt.schedule_save_state = lambda: None
+        bt.state_mgr = _StateMgr()
+        bt.hvac_action = HVACAction.HEATING
+        bt.temperature_slope = None
+        bt.room_temperature_filtered = None
+        trv = bt.real_trvs[DEFAULT_TRV_ID]
+        trv.advanced["calibration_mode"] = CalibrationMode.PID_CALIBRATION.value
+        trv.current_temperature = 26.0
+        loop_key = build_pid_loop_key(bt, DEFAULT_TRV_ID)
+        bt.state_mgr.pid[loop_key] = PIDState(pid_integral=1.0)
+
+        with patch(_DISABLED, return_value=False):
+            calculate_hybrid_calibration(bt, DEFAULT_TRV_ID)
+            after_first = bt.state_mgr.pid[loop_key].pid_integral
+            hybrid_setpoint_for_held_offset(bt, DEFAULT_TRV_ID, 0.0)
+            after_held = bt.state_mgr.pid[loop_key].pid_integral
+
+        assert trv.hybrid_unlimited_offset is not None
+        assert after_first != pytest.approx(1.0)
+        assert after_held == pytest.approx(after_first)

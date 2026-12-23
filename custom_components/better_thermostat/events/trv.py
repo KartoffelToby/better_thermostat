@@ -762,7 +762,12 @@ def _read_internal_temperature_later(
             _reading,
         )
         trv.current_temperature = _reading
-        trv.calibration_in_reading = float(trv.last_calibration)
+        # The reread stores the state the device last delivered. That state
+        # includes the written offset only when it arrived after the write.
+        if trv.last_offset_write_at is None or (
+            _state is not None and _state.last_updated > trv.last_offset_write_at
+        ):
+            trv.calibration_in_reading = float(trv.last_calibration)
         trv.last_internal_sensor_change = dt_util.now()
         # The reading is the one the state carries, so the cycle answers
         # that state's report as it would have answered it on arrival.

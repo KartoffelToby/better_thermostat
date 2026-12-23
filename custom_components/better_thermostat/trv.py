@@ -438,6 +438,13 @@ class Trv:
     # ``last_calibration`` while the two differ, so the old reading is not
     # corrected a second time.
     calibration_in_reading: float = 0.0
+    # UTC time of the last offset write that went out. A debounce reread
+    # updates ``calibration_in_reading`` only from a state delivered after
+    # this time, so an older temperature is not paired with a newer offset.
+    last_offset_write_at: datetime | None = None
+    # The unlimited offset the latest Hybrid split used. A refused or
+    # deferred write reuses it so the controller is not advanced again.
+    hybrid_unlimited_offset: float | None = None
     # Whether Hybrid has read this TRV's offset, bounds and step. Startup
     # leaves it false when the offset entity is not live yet, and the first
     # control cycle after the entity returns reads them before split

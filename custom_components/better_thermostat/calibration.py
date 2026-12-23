@@ -1392,7 +1392,10 @@ async def refresh_hybrid_offset_metadata(
 
 
 def hybrid_setpoint_for_held_offset(
-    self: BetterThermostat, entity_id: str, held_offset: float
+    self: BetterThermostat,
+    entity_id: str,
+    held_offset: float,
+    unlimited_offset: float | None = None,
 ) -> float | None:
     """Return the Hybrid setpoint that pairs with the offset the TRV holds.
 
@@ -1401,7 +1404,16 @@ def hybrid_setpoint_for_held_offset(
     ``held_offset``, and the setpoint has to carry the correction that
     offset does not.
     """
-    unlimited = _hybrid_unlimited_offset(self, entity_id, hold_within_tolerance=False)
+    trv = self.real_trvs[entity_id]
+    unlimited = (
+        unlimited_offset
+        if unlimited_offset is not None
+        else trv.hybrid_unlimited_offset
+    )
+    if unlimited is None:
+        unlimited = _hybrid_unlimited_offset(
+            self, entity_id, hold_within_tolerance=False
+        )
     target = regulation_target(self)
     if unlimited is None or not isinstance(target, (int, float)):
         return None
@@ -1415,7 +1427,6 @@ def hybrid_setpoint_for_held_offset(
         held = -held
     residual = unlimited_offset - held
     setpoint = float(target) - residual
-    trv = self.real_trvs[entity_id]
     trv.hybrid_setpoint_limit = None
     if abs(residual) > 0.01:
         trv.hybrid_setpoint_limit = setpoint_past_range(
@@ -1450,6 +1461,7 @@ def calculate_hybrid_calibration(
     """
     trv = self.real_trvs[entity_id]
     trv.hybrid_setpoint_limit = None
+    trv.hybrid_unlimited_offset = None
     if (
         not hybrid_offset_channel_open(self, entity_id)
         or not trv.offset_metadata_loaded
@@ -1460,6 +1472,7 @@ def calculate_hybrid_calibration(
     target = regulation_target(self)
     if unlimited is None:
         return None, _hybrid_target_fallback(self, entity_id)
+    trv.hybrid_unlimited_offset = float(unlimited)
     if not isinstance(target, (int, float)) or not math.isfinite(target):
         return None, None
 

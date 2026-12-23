@@ -6032,6 +6032,65 @@ class TestInternalRereadAfterTheDebounce:
         assert trv.calibration_in_reading == pytest.approx(-5.0)
 
     @pytest.mark.asyncio
+    async def test_a_reread_older_than_the_offset_write_keeps_the_reading_offset(
+        self, mock_bt
+    ):
+        """A state delivered before the offset write does not include that offset."""
+        written_at = self.T0 + timedelta(seconds=3)
+        trv = self._prepare(
+            mock_bt,
+            state=State(
+                ENTITY_ID,
+                "heat",
+                attributes={"current_temperature": 21.0, "temperature": 19.0},
+                last_updated=self.T0 + timedelta(seconds=2),
+            ),
+        )
+        trv.last_calibration = -5.0
+        trv.calibration_in_reading = 0.0
+        trv.last_offset_write_at = written_at
+        clock = [self.T0 + timedelta(seconds=1)]
+        timers: list[_ArmedTimer] = []
+        coro = self._start(mock_bt, trv)
+        with patch(
+            "custom_components.better_thermostat.events.trv.request_control_cycle"
+        ):
+            await self._run(
+                coro, clock, timers, [(self.T0 + timedelta(seconds=5), lambda: None)]
+            )
+
+        assert trv.current_temperature == pytest.approx(21.0)
+        assert trv.calibration_in_reading == pytest.approx(0.0)
+
+    @pytest.mark.asyncio
+    async def test_a_reread_after_the_offset_write_takes_the_new_offset(self, mock_bt):
+        """A state delivered after the offset write includes that offset."""
+        trv = self._prepare(
+            mock_bt,
+            state=State(
+                ENTITY_ID,
+                "heat",
+                attributes={"current_temperature": 21.0, "temperature": 19.0},
+                last_updated=self.T0 + timedelta(seconds=4),
+            ),
+        )
+        trv.last_calibration = -5.0
+        trv.calibration_in_reading = 0.0
+        trv.last_offset_write_at = self.T0 + timedelta(seconds=3)
+        clock = [self.T0 + timedelta(seconds=1)]
+        timers: list[_ArmedTimer] = []
+        coro = self._start(mock_bt, trv)
+        with patch(
+            "custom_components.better_thermostat.events.trv.request_control_cycle"
+        ):
+            await self._run(
+                coro, clock, timers, [(self.T0 + timedelta(seconds=5), lambda: None)]
+            )
+
+        assert trv.current_temperature == pytest.approx(21.0)
+        assert trv.calibration_in_reading == pytest.approx(-5.0)
+
+    @pytest.mark.asyncio
     async def test_an_unavailable_head_restores_no_reading(self, mock_bt):
         """A head that went away keeps its invalidated reading.
 

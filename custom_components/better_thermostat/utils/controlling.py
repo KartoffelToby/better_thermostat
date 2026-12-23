@@ -3872,7 +3872,10 @@ async def control_trv(
                                 and trv_desired.hvac_mode != HVACMode.OFF
                             ):
                                 _held_setpoint = hybrid_setpoint_for_held_offset(
-                                    self, entity_id, float(trv.last_calibration)
+                                    self,
+                                    entity_id,
+                                    float(trv.last_calibration),
+                                    trv.hybrid_unlimited_offset,
                                 )
                                 if _held_setpoint is not None:
                                     _temperature = _held_setpoint
@@ -3887,7 +3890,10 @@ async def control_trv(
                                 and trv_desired.hvac_mode != HVACMode.OFF
                             ):
                                 _held_setpoint = hybrid_setpoint_for_held_offset(
-                                    self, entity_id, float(trv.last_calibration)
+                                    self,
+                                    entity_id,
+                                    float(trv.last_calibration),
+                                    trv.hybrid_unlimited_offset,
                                 )
                                 if _held_setpoint is not None:
                                     _temperature = _held_setpoint
