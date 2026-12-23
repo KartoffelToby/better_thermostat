@@ -122,6 +122,7 @@
   "custom_components/better_thermostat/utils/controlling.py": 97.0,
   "custom_components/better_thermostat/utils/entity_prefill.py": 100.0,
   "custom_components/better_thermostat/utils/entry_schema.py": 100.0,
+  "custom_components/better_thermostat/utils/held_offset.py": 100.0,
   "custom_components/better_thermostat/utils/helpers.py": 97.2,
   "custom_components/better_thermostat/utils/hvac_action.py": 99.1,
   "custom_components/better_thermostat/utils/migrate_v0_stores.py": 98.2,

@@ -292,6 +292,11 @@ class Trv:
     # nothing about how fresh another valve's reading is. ``None`` means no
     # reading has been accepted yet and the next one passes.
     last_internal_sensor_change: datetime | None = None
+    # When this device last reported an internal temperature other than the one
+    # stored, whether the debounce took it or turned it away. A reading the
+    # debounce hands in later keeps the time it was reported at. ``None``
+    # means none has been reported since the startup.
+    internal_temperature_reported: datetime | None = None
     # Whether a reading turned away by that debounce is due to be read again
     # once the interval is over.
     internal_reread_pending: bool = False

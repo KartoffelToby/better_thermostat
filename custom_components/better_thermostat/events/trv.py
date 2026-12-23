@@ -1186,6 +1186,7 @@ async def trigger_trv_change(
     ):
         _old_temperature = trv.current_temperature
         trv.current_temperature = _new_current_temperature
+        trv.internal_temperature_reported = dt_util.utcnow()
         _LOGGER.debug(
             "better_thermostat %s: TRV %s sends new internal temperature from %s to %s",
             self.device_name,
@@ -1228,6 +1229,7 @@ async def trigger_trv_change(
     ):
         # Turned away by the debounce alone: the reading is read again once
         # the interval is over.
+        trv.internal_temperature_reported = dt_util.utcnow()
         _read_internal_temperature_later(self, trv, entity_id, _time_diff)
 
     if self.ignore_states:

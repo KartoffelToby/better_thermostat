@@ -77,6 +77,10 @@ from custom_components.better_thermostat.utils.const import (
     CalibrationOutput,
     MpcV2PlantPreset,
 )
+from custom_components.better_thermostat.utils.held_offset import (
+    diverging_offset,
+    reading_awaits_offset,
+)
 from custom_components.better_thermostat.utils.helpers import (
     Rounding,
     clamp_valve_percent,
@@ -1132,7 +1136,31 @@ def calculate_calibration_local(self: BetterThermostat, entity_id: str) -> float
     _cur_external_temperature = effective_room_temperature(self)
     _cur_target_temperature = regulation_target(self)
 
-    if traits.uses_tolerance_band:
+    # A device that adds the offset to its setpoint regulates on its reading
+    # minus the offset and reports the reading alone.
+    _shifts_setpoint = local_calibration_shifts_setpoint(self, entity_id)
+
+    # The TRV's reading contains the offset the TRV holds, which is not
+    # always the one on record.
+    _diverging_offset = diverging_offset(self, self.real_trvs[entity_id])
+    if (
+        _diverging_offset is not None
+        and not _shifts_setpoint
+        and reading_awaits_offset(self, self.real_trvs[entity_id])
+    ):
+        _LOGGER.debug(
+            "better_thermostat %s: %s reports the calibration offset %s instead of "
+            "%s; waiting for a reading that contains it",
+            self.device_name,
+            entity_id,
+            _diverging_offset,
+            self.real_trvs[entity_id].last_calibration,
+        )
+        return None
+
+    # The band holds the offset on record. A device that does not have it
+    # needs a new one, computed from what it holds.
+    if traits.uses_tolerance_band and _diverging_offset is None:
         # Add tolerance check – use asymmetric band [target - tol, target]
         # so the TRV stops receiving a heating-promoting calibration once
         # the room reaches the set temperature (not target + tolerance).
@@ -1156,6 +1184,8 @@ def calculate_calibration_local(self: BetterThermostat, entity_id: str) -> float
     _cur_trv_temperature = _convert_to_float(_cur_trv_temperature_raw)
     _current_trv_calibration = _convert_to_float(
         self.real_trvs[entity_id].last_calibration
+        if _diverging_offset is None
+        else _diverging_offset
     )
 
     if (
@@ -1182,12 +1212,10 @@ def calculate_calibration_local(self: BetterThermostat, entity_id: str) -> float
     _current_trv_calibration = float(_current_trv_calibration)
     _calibration_step = float(_calibration_step)
 
-    # A device that adds the offset to its setpoint regulates on its reading
-    # minus the offset and reports the reading alone. Everything below works
-    # in the terms of a device that offsets its reading, so the stored offset
-    # and the reading are taken into those terms here, and the result goes
-    # back into the device's terms once it is final.
-    _shifts_setpoint = local_calibration_shifts_setpoint(self, entity_id)
+    # Everything below works in the terms of a device that offsets its
+    # reading, so for a device that shifts its setpoint the offset and the
+    # reading are taken into those terms here, and the result goes back into
+    # the device's terms once it is final.
     if _shifts_setpoint:
         _current_trv_calibration = -_current_trv_calibration
         _cur_trv_temperature += _current_trv_calibration

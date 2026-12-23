@@ -25,6 +25,15 @@ The offset and setpoint channels share one cascade (base value, controller
 contribution, per-mode adjustments, direction-aware rounding) and differ only
 in direction and reference values.
 
+A local offset is computed from the TRV's reading and the offset that
+reading contains. That is the offset on record, unless the calibration
+entity reports another one while no write is in flight. This happens when
+the startup's reset to zero is echoed only after the offset was read, or when
+the device drops its offset; the reported offset is then the base
+(`utils/held_offset.py`). Offset and reading can arrive in separate
+reports, so no new offset is computed until a reading follows the change,
+for at most six minutes.
+
 ## The traits table
 
 Mode-specific behavior lives in data rather than branches.
@@ -45,7 +54,8 @@ adjustment hook that serves both channels through a `ChannelAdjustment`
 Within the tolerance band (room between target − tolerance and target)
 the calibration holds its last value, but a controller keeps its valve
 data fresh, so leaving the band resumes from a current model instead of
-a stale one.
+a stale one. A TRV that reports another offset than the one on record does not
+have the value to hold, so its offset is computed anew inside the band as well.
 
 ## The controllers
 
