@@ -5983,6 +5983,34 @@ class TestInternalRereadAfterTheDebounce:
         assert trv.internal_reread_pending is False
         request.assert_called_once_with(mock_bt, origin=state.context)
 
+    @pytest.mark.parametrize("diverging", [0.0, None])
+    async def test_an_offset_that_waited_for_the_read_is_computed(
+        self, mock_bt, diverging
+    ):
+        """The head is back at the stored reading when the interval ends."""
+        state = _make_state(attributes={"current_temperature": 18.0})
+        trv = self._prepare(mock_bt, state=state)
+        clock = [self.T0 + timedelta(seconds=1)]
+        coro = self._start(mock_bt, trv)
+        with (
+            patch(
+                "custom_components.better_thermostat.events.trv.request_control_cycle"
+            ) as request,
+            patch(
+                "custom_components.better_thermostat.events.trv.diverging_offset",
+                return_value=diverging,
+            ),
+        ):
+            await self._run(
+                coro, clock, [], [(self.T0 + timedelta(seconds=5), lambda: None)]
+            )
+
+        assert trv.internal_reread_pending is False
+        if diverging is None:
+            request.assert_not_called()
+        else:
+            request.assert_called_once_with(mock_bt, origin=state.context)
+
     @pytest.mark.asyncio
     async def test_the_sensor_fallback_room_follows_the_reading(self, mock_bt):
         """Under SENSOR_FALLBACK the room the control law reads moves with it.
@@ -7420,8 +7448,8 @@ class TestTheTimeAReadingWasReported:
 
     async def _report(
         self, mock_bt, reading: float | None, *, own: bool = False, mode: str = "heat"
-    ) -> None:
-        """Hand the handler one report with ``reading`` and an unmoved setpoint."""
+    ) -> bool:
+        """Hand the handler one report and return whether it asked for a cycle."""
         state = _make_state(mode, {"current_temperature": reading})
         mock_bt.hass.states.get.side_effect = None
         mock_bt.hass.states.get.return_value = state
@@ -7435,9 +7463,10 @@ class TestTheTimeAReadingWasReported:
             ),
             patch(
                 "custom_components.better_thermostat.events.trv.request_control_cycle"
-            ),
+            ) as request,
         ):
             await trigger_trv_change(mock_bt, event)
+        return request.called
 
     def _prepare(self, mock_bt, *, last_change: datetime) -> Trv:
         """Hold a head with a stored reading and a reread that never runs."""
@@ -7548,3 +7577,27 @@ class TestTheTimeAReadingWasReported:
         assert trv.internal_temperature_held_back is None
         assert trv.internal_reread_pending is False
         assert trv.current_temperature == self.STORED
+
+    async def test_a_gap_ends_a_reading_held_back_while_none_is_stored(self, mock_bt):
+        """The reading that returns after the gap is a new one."""
+        trv = self._prepare(mock_bt, last_change=dt_util.now())
+        trv.current_temperature = None
+        await self._report(mock_bt, self.REPORTED, own=True)
+        assert trv.internal_temperature_held_back is not None
+        await self._report(mock_bt, None)
+        assert trv.internal_temperature_held_back is None
+
+    @pytest.mark.parametrize("diverging", [0.0, None])
+    async def test_the_stored_reading_reported_anew_releases_a_waiting_offset(
+        self, mock_bt, diverging
+    ):
+        """The wait for a reading ends with it, so the offset is computed."""
+        self._prepare(mock_bt, last_change=dt_util.now())
+        await self._report(mock_bt, self.REPORTED)
+        with patch(
+            "custom_components.better_thermostat.events.trv.diverging_offset",
+            return_value=diverging,
+        ):
+            requested = await self._report(mock_bt, self.STORED)
+            assert requested is (diverging is not None)
+            assert await self._report(mock_bt, self.STORED) is False
