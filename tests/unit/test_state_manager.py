@@ -1043,7 +1043,8 @@ class TestDroppedStoredValuesAreReported:
         ), _warnings(caplog)
 
     @pytest.mark.parametrize(
-        "section", ["mpc", "mpc_v2", "pid", "tpi", "thermal", "filters"]
+        "section",
+        ["mpc", "mpc_v2", "pid", "tpi", "thermal", "filters", "flow_reference"],
     )
     def test_a_misshapen_section_is_named(self, caplog, section):
         """A whole section of the wrong shape is dropped and reported by name."""

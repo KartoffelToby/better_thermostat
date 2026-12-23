@@ -38,6 +38,7 @@
               "window_sensors": "Sensor de ventana",
               "door_sensors": "Sensor de puerta",
               "outdoor_sensor": "Sensor de temperatura exterior",
+              "flow_temperature_sensor": "Sensor de temperatura de impulsión",
               "weather": "Entidad meteorológica para obtener la temperatura exterior"
             },
             "data_description": {
@@ -45,6 +46,7 @@
               "window_sensors": "Opcional. Un sensor o grupo que indica que hay una ventana abierta; mientras lo indique, la calefacción se pausa.",
               "door_sensors": "Opcional. Funciona como el sensor de ventana, con sus propios retardos.",
               "outdoor_sensor": "Opcional. Proporciona la temperatura exterior para el umbral exterior y tiene prioridad sobre la entidad meteorológica.",
+              "flow_temperature_sensor": "Opcional. Solo lo usa el modo de calibración MPC v2. La temperatura del agua de calefacción que va a los radiadores, para instalaciones en las que esa temperatura cambia. Con una temperatura de impulsión constante no tiene efecto.",
               "weather": "Opcional. Proporciona la temperatura exterior cuando no hay ningún sensor exterior seleccionado."
             }
           }
@@ -75,6 +77,7 @@
           "door_off_delay": "Retardo antes de que el termostato se apague al abrir la puerta",
           "door_off_delay_after": "Retardo antes de que el termostato se encienda al cerrar la puerta",
           "outdoor_sensor": "Sensor de temperatura exterior",
+          "flow_temperature_sensor": "Sensor de temperatura de impulsión",
           "weather": "Entidad meteorológica para obtener la temperatura exterior",
           "availability_guard": "Protección de disponibilidad",
           "availability_guard_grace_seconds": "Periodo de gracia tras activarse la protección de disponibilidad",
@@ -99,6 +102,7 @@
           "door_off_delay": "Cuánto tiempo debe permanecer abierta una puerta antes de que se pause la calefacción.",
           "door_off_delay_after": "Cuánto tiempo deben permanecer cerradas todas las puertas antes de que se reanude la calefacción.",
           "outdoor_sensor": "Opcional. Proporciona la temperatura exterior para el umbral exterior y tiene prioridad sobre la entidad meteorológica.",
+          "flow_temperature_sensor": "Opcional. Solo lo usa el modo de calibración MPC v2. La temperatura del agua de calefacción que va a los radiadores, para instalaciones en las que esa temperatura cambia. Con una temperatura de impulsión constante no tiene efecto.",
           "weather": "Opcional. Proporciona la temperatura exterior cuando no hay ningún sensor exterior seleccionado.",
           "availability_guard": "Opcional. Un sensor binario, interruptor o input boolean que está activado mientras los termostatos tienen alimentación. Mientras está desactivado, un termostato no disponible no genera ningún aviso ni ninguna reparación.",
           "availability_guard_grace_seconds": "Cuánto tiempo puede seguir no disponible un termostato tras activarse la protección de disponibilidad antes de que se notifique.",
@@ -182,6 +186,7 @@
           "door_off_delay": "Retardo antes de que el termostato se apague al abrir la puerta",
           "door_off_delay_after": "Retardo antes de que el termostato se encienda al cerrar la puerta",
           "outdoor_sensor": "Sensor de temperatura exterior",
+          "flow_temperature_sensor": "Sensor de temperatura de impulsión",
           "weather": "Entidad meteorológica para obtener la temperatura exterior",
           "availability_guard": "Protección de disponibilidad",
           "availability_guard_grace_seconds": "Periodo de gracia tras activarse la protección de disponibilidad",
@@ -206,6 +211,7 @@
           "door_off_delay": "Cuánto tiempo debe permanecer abierta una puerta antes de que se pause la calefacción.",
           "door_off_delay_after": "Cuánto tiempo deben permanecer cerradas todas las puertas antes de que se reanude la calefacción.",
           "outdoor_sensor": "Opcional. Proporciona la temperatura exterior para el umbral exterior y tiene prioridad sobre la entidad meteorológica.",
+          "flow_temperature_sensor": "Opcional. Solo lo usa el modo de calibración MPC v2. La temperatura del agua de calefacción que va a los radiadores, para instalaciones en las que esa temperatura cambia. Con una temperatura de impulsión constante no tiene efecto.",
           "weather": "Opcional. Proporciona la temperatura exterior cuando no hay ningún sensor exterior seleccionado.",
           "availability_guard": "Opcional. Un sensor binario, interruptor o input boolean que está activado mientras los termostatos tienen alimentación. Mientras está desactivado, un termostato no disponible no genera ningún aviso ni ninguna reparación.",
           "availability_guard_grace_seconds": "Cuánto tiempo puede seguir no disponible un termostato tras activarse la protección de disponibilidad antes de que se notifique.",

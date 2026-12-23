@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Final, Literal, Protocol, TypedDict
 from ...core.calibrator import CalibratorHealth
 from ...core.watchdog import CONTROL_TICK_S
 from ..helpers import regulation_target
+from .send_on_delta import MIN_WRITE_DELTA_PERCENT, is_held_by_delta
 from .state_key import StateKey, bucket_tag_of
 
 if TYPE_CHECKING:
@@ -138,7 +139,7 @@ DEFAULT_PID_KD = 2000.0
 # the comfort score stays within 0.002. Fully closed and the maximum opening
 # are not held by the delta; a new target and a change past
 # big_change_threshold_percent pass the hold time as well.
-DEFAULT_PID_MIN_WRITE_DELTA_PERCENT = 3.0
+DEFAULT_PID_MIN_WRITE_DELTA_PERCENT = MIN_WRITE_DELTA_PERCENT
 
 type PidGain = Literal["kp", "ki", "kd"]
 # The range a gain may hold, set by hand through its number or loaded from the
@@ -232,21 +233,17 @@ def _held_by_delta(
 ) -> bool:
     """Return whether a new opening stays unsent because its change is small.
 
-    The opening last sent is kept when the new one differs from it by at
-    least one whole percent but less than ``min_write_delta_percent``. A
-    forced change, the first cycle, a move to fully closed or to the
-    maximum opening, and an opening last sent above the maximum opening are
-    sent.
+    A forced change and the first cycle are sent; :func:`is_held_by_delta`
+    decides on every other one.
     """
     if forced or state.last_output_change_ts == 0:
         return False
-    if round(state.last_percent) > round(max_opening):
-        return False
-    candidate = round(max(0.0, min(100.0, percent)))
-    change = abs(candidate - round(state.last_percent))
-    if change < 1 or change >= params.min_write_delta_percent:
-        return False
-    return 0 < candidate < round(max_opening)
+    return is_held_by_delta(
+        round(max(0.0, min(100.0, percent))),
+        round(state.last_percent),
+        round(max_opening),
+        params.min_write_delta_percent,
+    )
 
 
 def _r(value: float | None, decimals: int = 2) -> float | None:

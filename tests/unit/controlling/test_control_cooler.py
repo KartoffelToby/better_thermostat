@@ -59,6 +59,7 @@ def _mock_bt():
     mock_self.window_sensor_entity_id = None
     mock_self.preset_mode = PRESET_NONE
     mock_self.outdoor_sensor_entity_id = None
+    mock_self.flow_sensor_entity_id = None
     mock_self.weather_entity_id = None
     # The cooler of these cases is a device of its own, so the set of
     # controlled thermostats does not contain it.
@@ -92,6 +93,7 @@ class TestControlCooler:
         mock_self.real_trvs = dict[str, Trv]()
         mock_self.clock = FakeClock()
         mock_self.outdoor_sensor_entity_id = None
+        mock_self.flow_sensor_entity_id = None
         mock_self.weather_entity_id = None
         mock_self.bt_hvac_mode = HVACMode.OFF
         mock_self.cooler_entity_id = "climate.cooler"
@@ -158,6 +160,7 @@ class TestControlCooler:
         mock_self.real_trvs = dict[str, Trv]()
         mock_self.clock = FakeClock()
         mock_self.outdoor_sensor_entity_id = None
+        mock_self.flow_sensor_entity_id = None
         mock_self.weather_entity_id = None
         mock_self.bt_hvac_mode = HVACMode.COOL
         mock_self.cooler_entity_id = "climate.cooler"
@@ -203,6 +206,7 @@ class TestControlCooler:
         mock_self.real_trvs = dict[str, Trv]()
         mock_self.clock = FakeClock()
         mock_self.outdoor_sensor_entity_id = None
+        mock_self.flow_sensor_entity_id = None
         mock_self.weather_entity_id = None
         mock_self.bt_hvac_mode = HVACMode.COOL
         mock_self.cooler_entity_id = "climate.cooler"
@@ -235,6 +239,7 @@ class TestControlCooler:
         mock_self.real_trvs = dict[str, Trv]()
         mock_self.clock = FakeClock()
         mock_self.outdoor_sensor_entity_id = None
+        mock_self.flow_sensor_entity_id = None
         mock_self.weather_entity_id = None
         mock_self.bt_hvac_mode = HVACMode.COOL
         mock_self.cooler_entity_id = "climate.cooler"
@@ -274,6 +279,7 @@ class TestControlCooler:
         mock_self.real_trvs = dict[str, Trv]()
         mock_self.clock = FakeClock()
         mock_self.outdoor_sensor_entity_id = None
+        mock_self.flow_sensor_entity_id = None
         mock_self.weather_entity_id = None
         mock_self.bt_hvac_mode = HVACMode.COOL
         mock_self.cooler_entity_id = "climate.cooler"
@@ -307,6 +313,7 @@ class TestControlCooler:
         mock_self.real_trvs = dict[str, Trv]()
         mock_self.clock = FakeClock()
         mock_self.outdoor_sensor_entity_id = None
+        mock_self.flow_sensor_entity_id = None
         mock_self.weather_entity_id = None
         mock_self.bt_hvac_mode = HVACMode.OFF
         mock_self.cooler_entity_id = "climate.cooler"
@@ -335,6 +342,7 @@ class TestControlCooler:
         mock_self.real_trvs = dict[str, Trv]()
         mock_self.clock = FakeClock()
         mock_self.outdoor_sensor_entity_id = None
+        mock_self.flow_sensor_entity_id = None
         mock_self.weather_entity_id = None
         mock_self.bt_hvac_mode = HVACMode.COOL
         mock_self.cooler_entity_id = "climate.cooler"
@@ -368,6 +376,7 @@ class TestControlCooler:
         mock_self.real_trvs = dict[str, Trv]()
         mock_self.clock = FakeClock()
         mock_self.outdoor_sensor_entity_id = None
+        mock_self.flow_sensor_entity_id = None
         mock_self.weather_entity_id = None
         mock_self.bt_hvac_mode = HVACMode.COOL
         mock_self.cooler_entity_id = "climate.cooler"
@@ -445,6 +454,7 @@ def _make_cooler_setup(
     mock_self.real_trvs = dict[str, Trv]()
     mock_self.clock = FakeClock()
     mock_self.outdoor_sensor_entity_id = None
+    mock_self.flow_sensor_entity_id = None
     mock_self.weather_entity_id = None
     mock_self.bt_hvac_mode = HVACMode.COOL
     mock_self.cooler_entity_id = "climate.cooler"

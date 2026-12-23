@@ -197,6 +197,7 @@ def _make_mock_self(trv_state=None, trv_attrs=None, real_trvs=None, **kwargs):
     mock_self.in_maintenance = False
     mock_self.degraded_mode = False
     mock_self.outdoor_sensor_entity_id = None
+    mock_self.flow_sensor_entity_id = None
     mock_self.weather_entity_id = None
     mock_self.room_temperature_filtered = None
     mock_self.temperature_slope = None
@@ -1936,6 +1937,7 @@ class TestOffIntentClosesTheValve:
         mock_self.degraded_mode = False
         mock_self.ignore_states = False
         mock_self.outdoor_sensor_entity_id = None
+        mock_self.flow_sensor_entity_id = None
         mock_self.weather_entity_id = None
         mock_self.room_temperature_filtered = None
         mock_self.temperature_slope = None
@@ -2514,6 +2516,7 @@ class TestOffIntentClosesTheValve:
         mock_self.degraded_mode = False
         mock_self.ignore_states = False
         mock_self.outdoor_sensor_entity_id = None
+        mock_self.flow_sensor_entity_id = None
         mock_self.weather_entity_id = None
         mock_self.room_temperature_filtered = None
         mock_self.temperature_slope = None
@@ -2905,6 +2908,7 @@ class TestRaceConditionLockCoverage:
         mock_self.degraded_mode = False
         mock_self.ignore_states = False
         mock_self.outdoor_sensor_entity_id = None
+        mock_self.flow_sensor_entity_id = None
         mock_self.weather_entity_id = None
         mock_self.room_temperature_filtered = None
         mock_self.temperature_slope = None
@@ -3099,6 +3103,7 @@ class TestRaceConditionLockCoverage:
         mock_self.degraded_mode = False
         mock_self.ignore_states = False
         mock_self.outdoor_sensor_entity_id = None
+        mock_self.flow_sensor_entity_id = None
         mock_self.weather_entity_id = None
         mock_self.room_temperature_filtered = None
         mock_self.temperature_slope = None
@@ -3209,6 +3214,7 @@ class TestRaceConditionLockCoverage:
         mock_self.degraded_mode = False
         mock_self.ignore_states = False
         mock_self.outdoor_sensor_entity_id = None
+        mock_self.flow_sensor_entity_id = None
         mock_self.weather_entity_id = None
         mock_self.room_temperature_filtered = None
         mock_self.temperature_slope = None
@@ -3390,6 +3396,7 @@ def mock_bt_grouped():
     bt.degraded_mode = False
     bt.ignore_states = False
     bt.outdoor_sensor_entity_id = None
+    bt.flow_sensor_entity_id = None
     bt.weather_entity_id = None
     bt.cooler_entity_id = None
     bt.room_temperature_filtered = None

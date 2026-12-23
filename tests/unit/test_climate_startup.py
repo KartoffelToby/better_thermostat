@@ -145,6 +145,7 @@ def bt():
     }
     mock.cooler_entity_id = None
     mock.outdoor_sensor_entity_id = None
+    mock.flow_sensor_entity_id = None
     mock.humidity_sensor_entity_id = None
     mock.window_sensor_entity_id = None
     mock.door_sensor_entity_id = None
@@ -3818,6 +3819,7 @@ class TestFinalizeStartupBatteryScan:
         """A configured outdoor sensor is asked for its battery entity."""
         bt.cooler_entity_id = None
         bt.outdoor_sensor_entity_id = OUTDOOR_ID
+        bt.flow_sensor_entity_id = None
         bt.devices_states = dict[str, dict[str, str | None]]()
 
         scanned = await self._scan(bt)
@@ -3832,6 +3834,7 @@ class TestFinalizeStartupBatteryScan:
         """Nothing is registered for a cooler or outdoor sensor that is absent."""
         bt.cooler_entity_id = None
         bt.outdoor_sensor_entity_id = None
+        bt.flow_sensor_entity_id = None
         bt.devices_states = dict[str, dict[str, str | None]]()
 
         scanned = await self._scan(bt)
@@ -3844,6 +3847,7 @@ class TestFinalizeStartupBatteryScan:
         """One sensor configured for two roles is asked for its battery once."""
         bt.cooler_entity_id = None
         bt.outdoor_sensor_entity_id = OUTDOOR_ID
+        bt.flow_sensor_entity_id = None
         bt.all_entities = dict.fromkeys([OUTDOOR_ID])
         bt.devices_states = dict[str, BatteryReading]()
 
@@ -4055,6 +4059,7 @@ class TestFinalizeStartupOnADualRoleEntity:
         bt.all_trvs = None
         bt.entity_ids = [TRV_ID]
         bt.outdoor_sensor_entity_id = None
+        bt.flow_sensor_entity_id = None
         bt._async_unsub_state_changed = None
         bt._post_grace_recheck = MagicMock()
         bt._external_temperature_keepalive = MagicMock()

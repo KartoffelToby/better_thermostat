@@ -250,6 +250,7 @@ def _startup_bt(advanced):
     mock.door_sensor_entity_id = None
     mock.cooler_entity_id = None
     mock.outdoor_sensor_entity_id = None
+    mock.flow_sensor_entity_id = None
     mock._async_unsub_state_changed = None
     mock._trigger_time = AsyncMock()
     mock._trigger_check_weather = AsyncMock()

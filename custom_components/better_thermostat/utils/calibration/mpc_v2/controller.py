@@ -231,7 +231,8 @@ class MpcV2Controller:
     """Glue: plant + Kalman + Smith + DOB + governor + QP.
 
     Lifetime is one room. The plant params are a fixed prior for the
-    controller's lifetime; rehydration from persistent state goes through
+    controller's lifetime, except the flow temperature, which
+    :meth:`set_flow_temperature` moves; rehydration from persistent state goes through
     :meth:`export_snapshot` / :meth:`restore_snapshot`.
     """
 
@@ -290,6 +291,7 @@ class MpcV2Controller:
         self._next_mpc_t_s: float | None = None
         self._last_mpc_t_s: float | None = None
         self._initialised: bool = False
+        self._planned = False
         self._paused: bool = False
 
     @property
@@ -351,6 +353,7 @@ class MpcV2Controller:
         device that reports its position late would otherwise turn its old
         position into a new command.
         """
+        self._planned = False
         if not self._initialised:
             T_rad_init = T_rad if T_rad is not None else T_room
             self.kalman.initialise(np.array([T_room, T_rad_init]))
@@ -469,8 +472,14 @@ class MpcV2Controller:
         self._u_times.append(t_s)
         self._last_mpc_t_s = t_s
         self._next_mpc_t_s = t_s + self.params.qp.step_s
+        self._planned = True
 
         return u, self._diagnostics()
+
+    @property
+    def planned(self) -> bool:
+        """Return whether the last cycle made a new plan, not repeated a command."""
+        return self._planned
 
     @property
     def paused(self) -> bool:
@@ -617,6 +626,19 @@ class MpcV2Controller:
         # construction default, so the first :meth:`step` has to seed it from
         # the measurement instead of treating the default as restored state.
         self._initialised = seeded
+
+    def set_flow_temperature(self, flow_temperature: float) -> None:
+        """Model the room with water of ``flow_temperature`` (°C) from now on.
+
+        The observer, the predictor, the governor and the optimiser read it
+        off the two plant models. The estimates describe the room and stay.
+        """
+        if flow_temperature == self.params.plant.T_water:
+            return
+        plant = replace(self.params.plant, T_water=flow_temperature)
+        self.params.plant = plant
+        self.plant_fine.params = plant
+        self.plant_coarse.params = plant
 
     def set_applied_u(self, u: float) -> None:
         """Record the valve fraction actually applied to the TRV.

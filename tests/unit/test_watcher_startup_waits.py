@@ -23,6 +23,7 @@ def _thermostat_with_nothing_available() -> ThermostatStandIn:
     bt.door_sensor_entity_id = None
     bt.humidity_sensor_entity_id = None
     bt.outdoor_sensor_entity_id = None
+    bt.flow_sensor_entity_id = None
     bt.weather_entity_id = None
     bt.cooler_entity_id = None
     bt.real_trvs = {"climate.trv_1": trv_record(entity_id="climate.trv_1")}
@@ -39,6 +40,21 @@ async def test_the_optional_sensor_pauses_run_on_the_ha_timer():
 
     assert pending == ["binary_sensor.window"]
     assert [call.args for call in timer.await_args_list] == [(bt.hass, 2), (bt.hass, 4)]
+
+
+async def test_a_missing_flow_sensor_does_not_hold_the_startup_up():
+    """The window and door listeners are registered after the wait."""
+    bt = _thermostat_with_nothing_available()
+    bt.window_sensor_entity_id = None
+    bt.flow_sensor_entity_id = "sensor.flow"
+    timer = AsyncMock()
+
+    with patch.object(watcher, "wait_for_ha_timer", timer, create=True):
+        pending = await watcher.await_optional_sensors(bt, delays=(2, 4))
+
+    assert pending == []
+    timer.assert_not_awaited()
+    assert watcher.get_optional_sensors(bt) == ["sensor.flow"]
 
 
 async def test_the_critical_entity_pauses_run_on_the_ha_timer():

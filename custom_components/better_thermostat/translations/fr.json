@@ -38,6 +38,7 @@
               "window_sensors": "Capteur de fenêtre",
               "door_sensors": "Capteur de porte",
               "outdoor_sensor": "Capteur de température extérieure",
+              "flow_temperature_sensor": "Capteur de température de départ",
               "weather": "Votre entité météo pour obtenir la température extérieure"
             },
             "data_description": {
@@ -45,6 +46,7 @@
               "window_sensors": "Facultatif. Un capteur ou un groupe qui signale une fenêtre ouverte ; tant qu’il le fait, le chauffage est en pause.",
               "door_sensors": "Facultatif. Fonctionne comme le capteur de fenêtre, avec ses propres délais.",
               "outdoor_sensor": "Facultatif. Fournit la température extérieure pour le seuil extérieur et prime sur l’entité météo.",
+              "flow_temperature_sensor": "Facultatif. Utilisé uniquement par le mode de calibration MPC v2. La température de l’eau de chauffage envoyée aux radiateurs, pour les installations où elle varie. Avec une température de départ constante, il n’a aucun effet.",
               "weather": "Facultatif. Fournit la température extérieure lorsqu’aucun capteur extérieur n’est choisi."
             }
           }
@@ -75,6 +77,7 @@
           "door_off_delay": "Délai avant que le thermostat ne s'éteigne lorsque la porte est ouverte",
           "door_off_delay_after": "Délai avant que le thermostat ne s'allume lorsque la porte est fermée",
           "outdoor_sensor": "Capteur de température extérieure",
+          "flow_temperature_sensor": "Capteur de température de départ",
           "weather": "Votre entité météo pour obtenir la température extérieure",
           "availability_guard": "Garde de disponibilité",
           "availability_guard_grace_seconds": "Délai de grâce après l’activation de la garde de disponibilité",
@@ -99,6 +102,7 @@
           "door_off_delay": "Combien de temps une porte doit rester ouverte avant que le chauffage se mette en pause.",
           "door_off_delay_after": "Combien de temps toutes les portes doivent rester fermées avant que le chauffage reprenne.",
           "outdoor_sensor": "Facultatif. Fournit la température extérieure pour le seuil extérieur et prime sur l’entité météo.",
+          "flow_temperature_sensor": "Facultatif. Utilisé uniquement par le mode de calibration MPC v2. La température de l’eau de chauffage envoyée aux radiateurs, pour les installations où elle varie. Avec une température de départ constante, il n’a aucun effet.",
           "weather": "Facultatif. Fournit la température extérieure lorsqu’aucun capteur extérieur n’est choisi.",
           "availability_guard": "Facultatif. Un capteur binaire, un interrupteur ou un input boolean qui est activé tant que les thermostats sont alimentés. Tant qu’il est désactivé, un thermostat indisponible ne déclenche ni avertissement ni réparation.",
           "availability_guard_grace_seconds": "Combien de temps un thermostat peut rester indisponible après l’activation de la garde de disponibilité avant d’être signalé.",
@@ -182,6 +186,7 @@
           "door_off_delay": "Délai avant que le thermostat ne s'éteigne lorsque la porte est ouverte",
           "door_off_delay_after": "Délai avant que le thermostat ne s'allume lorsque la porte est fermée",
           "outdoor_sensor": "Capteur de température extérieure",
+          "flow_temperature_sensor": "Capteur de température de départ",
           "weather": "Votre entité météo pour obtenir la température extérieure",
           "availability_guard": "Garde de disponibilité",
           "availability_guard_grace_seconds": "Délai de grâce après l’activation de la garde de disponibilité",
@@ -206,6 +211,7 @@
           "door_off_delay": "Combien de temps une porte doit rester ouverte avant que le chauffage se mette en pause.",
           "door_off_delay_after": "Combien de temps toutes les portes doivent rester fermées avant que le chauffage reprenne.",
           "outdoor_sensor": "Facultatif. Fournit la température extérieure pour le seuil extérieur et prime sur l’entité météo.",
+          "flow_temperature_sensor": "Facultatif. Utilisé uniquement par le mode de calibration MPC v2. La température de l’eau de chauffage envoyée aux radiateurs, pour les installations où elle varie. Avec une température de départ constante, il n’a aucun effet.",
           "weather": "Facultatif. Fournit la température extérieure lorsqu’aucun capteur extérieur n’est choisi.",
           "availability_guard": "Facultatif. Un capteur binaire, un interrupteur ou un input boolean qui est activé tant que les thermostats sont alimentés. Tant qu’il est désactivé, un thermostat indisponible ne déclenche ni avertissement ni réparation.",
           "availability_guard_grace_seconds": "Combien de temps un thermostat peut rester indisponible après l’activation de la garde de disponibilité avant d’être signalé.",

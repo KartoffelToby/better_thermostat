@@ -13,6 +13,7 @@ from ..mpc_v2_internals.kalman import KalmanParams
 from ..mpc_v2_internals.plant import PlantParams
 from ..mpc_v2_internals.qp_optimiser import QpParams
 from ..plant_preset import MpcV2PlantPreset
+from ..send_on_delta import MIN_WRITE_DELTA_PERCENT
 
 
 @dataclass
@@ -31,6 +32,14 @@ class MpcV2Params:
     # Observer / plant-simulation cadence (Kalman, Smith). QP cadence lives
     # on ``qp.step_s``.
     plant_step_s: float = 30.0
+    # Send-on-delta: a new opening is sent only when it differs from the one
+    # last sent by at least this many percentage points.
+    min_write_delta_percent: float = MIN_WRITE_DELTA_PERCENT
+    # How long, in seconds, smaller changes in one direction stay unsent.
+    # Sensor noise turns the change around well within it. One that lasts is
+    # an opening that does not hold the room: kept any longer, it lets the
+    # room drift until the valve jumps past the right opening, over and over.
+    small_change_hold_s: float = 3600.0
 
 
 # The valve dead time every preset assumes. Thermoelectric actuators, boiler

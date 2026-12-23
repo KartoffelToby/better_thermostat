@@ -66,7 +66,7 @@ Better Thermostat spaces routine radio writes to each TRV at least **30 seconds 
 
 ### Can Better Thermostat use my boiler or heat-pump flow temperature?
 
-No—and intentionally so. Better Thermostat neither asks for a fixed flow temperature nor reads a supply-pipe sensor, because in thermal benchmarks across 40 boiler and heat-pump scenarios, feeding flow temperature without knowing exact radiator wattage made MPC v2 worse on heat pumps: the room overshot further and the valve travelled more. Read the full benchmark breakdown in **[Why MPC v2 does not use the flow temperature](/calibration_algorithms/#why-mpc-v2-does-not-use-the-flow-temperature)**.
+Yes, in the `MPC v2` calibration mode. Select a **[`Flow temperature sensor`](/configuration/#flow-temperature-sensor-optional)** in the room's settings. It helps when the flow temperature changes, for example with a weather-compensated boiler, a heat pump or district heating. With a constant flow temperature it changes nothing, and for the same reason there is no field for a fixed value. See **[How MPC v2 uses the flow temperature](/calibration_algorithms/#how-mpc-v2-uses-the-flow-temperature)**.
 
 ### How do I collect logs or diagnostics for a bug report?
 

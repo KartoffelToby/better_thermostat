@@ -184,6 +184,12 @@ definition = "Entity id of the outdoor temperature sensor."
 rejected = ["outdoor_sensor"]
 
 [[term]]
+name = "flow_sensor_entity_id"
+zone = "A"
+definition = "Entity id of the sensor on the heating water flowing to the radiators."
+rejected = ["supply_sensor_entity_id"]
+
+[[term]]
 name = "availability_guard_entity_id"
 zone = "A"
 definition = "Entity id of the entity that says whether the TRVs are expected to have power: on while they are, off while the heating system that feeds them is switched off."

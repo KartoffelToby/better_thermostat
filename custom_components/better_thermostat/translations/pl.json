@@ -38,6 +38,7 @@
               "window_sensors": "Sensor okna",
               "door_sensors": "Sensor drzwi",
               "outdoor_sensor": "Czujnik temperatury zewnętrznej",
+              "flow_temperature_sensor": "Czujnik temperatury zasilania",
               "weather": "Twoja jednostka pogodowa, aby uzyskać temperaturę zewnętrzną"
             },
             "data_description": {
@@ -45,6 +46,7 @@
               "window_sensors": "Opcjonalne. Czujnik lub grupa zgłaszająca otwarte okno; dopóki to zgłasza, ogrzewanie jest wstrzymane.",
               "door_sensors": "Opcjonalne. Działa jak czujnik okna, z własnymi opóźnieniami.",
               "outdoor_sensor": "Opcjonalne. Dostarcza temperaturę zewnętrzną dla progu zewnętrznego i ma pierwszeństwo przed encją pogody.",
+              "flow_temperature_sensor": "Opcjonalne. Używany tylko przez tryb kalibracji MPC v2. Temperatura wody grzewczej płynącej do grzejników, dla instalacji, w których się ona zmienia. Przy stałej temperaturze zasilania nie ma wpływu.",
               "weather": "Opcjonalne. Dostarcza temperaturę zewnętrzną, gdy nie wybrano czujnika zewnętrznego."
             }
           }
@@ -75,6 +77,7 @@
           "door_off_delay": "Opóźnienie wyłączenia termostatu po otwarciu drzwi",
           "door_off_delay_after": "Opóźnienie włączenia termostatu po zamknięciu drzwi",
           "outdoor_sensor": "Czujnik temperatury zewnętrznej",
+          "flow_temperature_sensor": "Czujnik temperatury zasilania",
           "weather": "Twoja jednostka pogodowa, aby uzyskać temperaturę zewnętrzną",
           "availability_guard": "Strażnik dostępności",
           "availability_guard_grace_seconds": "Okres karencji po włączeniu strażnika dostępności",
@@ -99,6 +102,7 @@
           "door_off_delay": "Jak długo drzwi muszą być otwarte, zanim ogrzewanie zostanie wstrzymane.",
           "door_off_delay_after": "Jak długo wszystkie drzwi muszą być zamknięte, zanim ogrzewanie wznowi pracę.",
           "outdoor_sensor": "Opcjonalne. Dostarcza temperaturę zewnętrzną dla progu zewnętrznego i ma pierwszeństwo przed encją pogody.",
+          "flow_temperature_sensor": "Opcjonalne. Używany tylko przez tryb kalibracji MPC v2. Temperatura wody grzewczej płynącej do grzejników, dla instalacji, w których się ona zmienia. Przy stałej temperaturze zasilania nie ma wpływu.",
           "weather": "Opcjonalne. Dostarcza temperaturę zewnętrzną, gdy nie wybrano czujnika zewnętrznego.",
           "availability_guard": "Opcjonalnie. Czujnik binarny, przełącznik lub input boolean, który jest włączony, dopóki termostaty mają zasilanie. Gdy jest wyłączony, niedostępny termostat nie wywołuje ani ostrzeżenia, ani naprawy.",
           "availability_guard_grace_seconds": "Jak długo termostat może pozostać niedostępny po włączeniu strażnika dostępności, zanim zostanie zgłoszony.",
@@ -182,6 +186,7 @@
           "door_off_delay": "Opóźnienie wyłączenia termostatu po otwarciu drzwi",
           "door_off_delay_after": "Opóźnienie włączenia termostatu po zamknięciu drzwi",
           "outdoor_sensor": "Czujnik temperatury zewnętrznej",
+          "flow_temperature_sensor": "Czujnik temperatury zasilania",
           "weather": "Twoja jednostka pogodowa, aby uzyskać temperaturę zewnętrzną",
           "availability_guard": "Strażnik dostępności",
           "availability_guard_grace_seconds": "Okres karencji po włączeniu strażnika dostępności",
@@ -206,6 +211,7 @@
           "door_off_delay": "Jak długo drzwi muszą być otwarte, zanim ogrzewanie zostanie wstrzymane.",
           "door_off_delay_after": "Jak długo wszystkie drzwi muszą być zamknięte, zanim ogrzewanie wznowi pracę.",
           "outdoor_sensor": "Opcjonalne. Dostarcza temperaturę zewnętrzną dla progu zewnętrznego i ma pierwszeństwo przed encją pogody.",
+          "flow_temperature_sensor": "Opcjonalne. Używany tylko przez tryb kalibracji MPC v2. Temperatura wody grzewczej płynącej do grzejników, dla instalacji, w których się ona zmienia. Przy stałej temperaturze zasilania nie ma wpływu.",
           "weather": "Opcjonalne. Dostarcza temperaturę zewnętrzną, gdy nie wybrano czujnika zewnętrznego.",
           "availability_guard": "Opcjonalnie. Czujnik binarny, przełącznik lub input boolean, który jest włączony, dopóki termostaty mają zasilanie. Gdy jest wyłączony, niedostępny termostat nie wywołuje ani ostrzeżenia, ani naprawy.",
           "availability_guard_grace_seconds": "Jak długo termostat może pozostać niedostępny po włączeniu strażnika dostępności, zanim zostanie zgłoszony.",

@@ -267,9 +267,9 @@ that inverts the plant's steady state and feeds back proportionally on the true 
 (`SteadyStateOracleAdapter`, which normalises no score) is
 beaten in the training matrix by `mpc_v2`, `tpi`,
 `pid`, `mpc`, `heating_power`, `bangbang`, linear P, `default`,
-`aggressive` and `no_calibration` (7540 runs) 3793 times on discomfort,
-by up to 1.1 K on average over the scored phase, 566 times on
-overshoot, by up to 2.8 K, and 111 times on settling.
+`aggressive` and `no_calibration` (7540 runs) 3796 times on discomfort,
+by up to 1.1 K on average over the scored phase, 571 times on
+overshoot, by up to 2.8 K, and 113 times on settling.
 
 ### Rooms with several TRVs
 
@@ -314,7 +314,7 @@ the small steps of S01 and S35 within minutes by heating ahead of them,
 and in S16 and S30 it has the room warm when the occupants return;
 discomfort saturates there for each of `mpc_v2`, `pid`, `tpi`,
 `heating_power` and `mpc` in 12 of the 26 training rooms in
-S16 and in eight in S30. That lowers every candidate's
+S16 and in seven in S30. That lowers every candidate's
 comfort score in those scenarios and leaves less of the scale to tell
 them apart there. Settling is measured so that it keeps a slope there
 (§5): over the 26 training rooms it reaches its failure in 1.5 to 10 %
@@ -562,22 +562,20 @@ says "oracle", it means that reference:
   component that sees the whole run.
   The threshold below moves both: discomfort's and, since settling takes
   it from discomfort, settling's. Between 0.25 and 1 K it keeps
-  `mpc_v2` and `pid` ahead of the rest, within 0.001 of each other at
-  0.25 and 1 K (balanced, mean over the
-  training rooms; the 0.5 K scores are the training column of the
-  [README results](README.md#results)):
+  `mpc_v2` ahead of `pid`, by 0.021 to 0.022, and both ahead of the rest
+  (balanced, mean over the training rooms; the 0.5 K scores are the
+  training column of the [README results](README.md#results)):
 
   | threshold | `mpc_v2` | `pid` | `tpi` | `no_calibration` | `default` | `mpc` | `heating_power` | `bangbang` |
   |---|---|---|---|---|---|---|---|---|
-  | 0.25 K | 0.805 | 0.805 | 0.673 | 0.606 | 0.670 | 0.666 | 0.649 | 0.527 |
-  | 1 K | 0.878 | 0.877 | 0.806 | 0.646 | 0.753 | 0.763 | 0.797 | 0.656 |
+  | 0.25 K | 0.827 | 0.805 | 0.673 | 0.606 | 0.670 | 0.666 | 0.649 | 0.527 |
+  | 1 K | 0.898 | 0.877 | 0.806 | 0.646 | 0.753 | 0.763 | 0.797 | 0.656 |
 
   Moving discomfort's threshold alone, with settling's held at 0.5 K,
-  changes these scores by at most 0.010 and no pair's order but that of
-  `mpc_v2` and `pid`, which trade places at 0.25 K within 0.001 of each
-  other. It moves the controllers
-  that leave the room cold: at 0.25 K `default` comes within 0.003 of
-  TPI and ranks above MPC v1; at 1 K it ranks below both.
+  changes these scores by at most 0.010 and no pair's order. Moving both
+  thresholds moves the controllers that leave the room cold: at 0.25 K
+  `default` comes within 0.003 of TPI and ranks above MPC v1; at 1 K it
+  ranks below both.
 
   Settling largely re-measures discomfort: over the settling-scored
   runs of the ten controllers of §5 in the training rooms (2710 runs)
@@ -620,13 +618,13 @@ says "oracle", it means that reference:
 
   | start cost | `mpc_v2` | `pid` | `mpc_v2+indirect_trv` | `tpi` | `heating_power` | `mpc` | `default` | `bangbang` |
   |---|---|---|---|---|---|---|---|---|
-  | 1 % | 0.849 | 0.846 | 0.776 | 0.745 | 0.722 | 0.720 | 0.700 | 0.590 |
-  | 2 % | 0.846 | 0.845 | 0.777 | 0.744 | 0.723 | 0.723 | 0.699 | 0.597 |
-  | 5 % | 0.837 | 0.843 | 0.778 | 0.740 | 0.724 | 0.726 | 0.698 | 0.610 |
+  | 1 % | 0.867 | 0.846 | 0.782 | 0.745 | 0.722 | 0.720 | 0.700 | 0.590 |
+  | 2 % | 0.866 | 0.845 | 0.783 | 0.744 | 0.723 | 0.723 | 0.699 | 0.597 |
+  | 5 % | 0.865 | 0.843 | 0.784 | 0.740 | 0.724 | 0.726 | 0.698 | 0.610 |
 
-  Of the 136 pairs of the 17 candidates three swap between 1 and 2 % and
-  five between 2 and 5 %, `mpc_v2` and `pid` among them, each pair within
-  0.016 of each other at either price.
+  Of the 136 pairs of the 17 candidates two swap between 1 and 2 % and
+  four between 2 and 5 %, each pair within 0.016 of each other at either
+  price; none involves `mpc_v2` or `pid`.
 
   *The reference's starts.* The oracle commands a continuous valve and
   pays nothing per command, so its plan moves the valve at almost every
@@ -681,13 +679,11 @@ says "oracle", it means that reference:
 
   | motor deadband | `default` | `no_calibration` | `aggressive` | `mpc_v2+indirect_trv` | `tpi+indirect_trv` |
   |---|---|---|---|---|---|
-  | 2 % | 0.668 | 0.629 | 0.682 | 0.750 | 0.713 |
-  | 5 % | 0.699 | 0.616 | 0.683 | 0.753 | 0.718 |
-  | 10 % | 0.691 | 0.601 | 0.682 | 0.768 | 0.742 |
+  | 2 % | 0.668 | 0.629 | 0.682 | 0.779 | 0.713 |
+  | 5 % | 0.699 | 0.616 | 0.683 | 0.783 | 0.718 |
+  | 10 % | 0.691 | 0.601 | 0.682 | 0.796 | 0.742 |
 
-  (Training rooms, balanced; the other modes do not change. The
-  `mpc_v2+indirect_trv` column ran an earlier weighting of valve moves;
-  at 5 % the shipped one scores 0.777.) `default`
+  (Training rooms, balanced; the other modes do not change.) `default`
   moves by 0.031 between 2 and 5 %: at 2 % it ranks behind
   `mpc+indirect_trv` and `aggressive`, at 5 % ahead of both, and its
   motor starts fall from 94 to 26 a day. `no_calibration`
@@ -750,15 +746,15 @@ says "oracle", it means that reference:
   comfort (`test_underheating_buys_no_energy_score` holds that for a room
   held up to 3 K low). What the sharper scale does change is the weight
   energy carries: under-heaters lose nothing in it, controllers that
-  overshoot do. Between 0.25 and 1 K the threshold keeps `mpc_v2` and
-  `pid` ahead of `tpi`, and `pid` passes `mpc_v2` at 1 K (balanced, mean
+  overshoot do. Between 0.25 and 1 K the threshold keeps `mpc_v2` ahead of
+  `pid` and `pid` ahead of `tpi` (balanced, mean
   over the 26 training rooms, one seed):
 
   | threshold | `mpc_v2` | `pid` | `tpi` | `no_calibration` | `default` | `heating_power` | `mpc` | `bangbang` |
   |---|---|---|---|---|---|---|---|---|
-  | 0.25 K | 0.839 | 0.833 | 0.729 | 0.616 | 0.699 | 0.722 | 0.713 | 0.561 |
-  | 0.5 K | 0.846 | 0.845 | 0.744 | 0.616 | 0.699 | 0.723 | 0.723 | 0.597 |
-  | 1 K | 0.849 | 0.852 | 0.752 | 0.616 | 0.700 | 0.724 | 0.728 | 0.628 |
+  | 0.25 K | 0.860 | 0.833 | 0.729 | 0.616 | 0.699 | 0.722 | 0.713 | 0.561 |
+  | 0.5 K | 0.866 | 0.845 | 0.744 | 0.616 | 0.699 | 0.723 | 0.723 | 0.597 |
+  | 1 K | 0.870 | 0.852 | 0.752 | 0.616 | 0.700 | 0.724 | 0.728 | 0.628 |
 
   `default` and `no_calibration`, which leave the room cold, stay behind
   TPI at every threshold; at 0.25 K `heating_power` ranks above MPC v1,

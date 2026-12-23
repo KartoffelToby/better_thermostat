@@ -58,7 +58,9 @@ DRAFT_K_PER_MIN = -0.08
 SETTLED_FROM_H = 12.0
 
 MEAN_ERROR_BOUND_K = 0.1
-OVERSHOOT_BOUND_K = 0.1
+# Above the 0.1 K a room sensor resolves: an opening that is one or two
+# percent too wide may stay for an hour before the valve moves for it.
+OVERSHOOT_BOUND_K = 0.12
 
 FREE_HEAT_K_PER_MIN = (0.0, 0.02, 0.03)
 OUTDOOR_TEMPERATURES = (0.0, -10.0, -16.0)

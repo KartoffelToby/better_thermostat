@@ -38,6 +38,7 @@
               "window_sensors": "Window sensor",
               "door_sensors": "Door sensor",
               "outdoor_sensor": "Outdoor temperature sensor",
+              "flow_temperature_sensor": "Flow temperature sensor",
               "weather": "Weather entity to get the outdoor temperature"
             },
             "data_description": {
@@ -45,6 +46,7 @@
               "window_sensors": "Optional. A sensor or group that reports an open window; while it does, the heating pauses.",
               "door_sensors": "Optional. Works like the window sensor, with delays of its own.",
               "outdoor_sensor": "Optional. Supplies the outdoor temperature for the outdoor threshold and takes precedence over the weather entity.",
+              "flow_temperature_sensor": "Optional. Only used by the MPC v2 calibration mode. The temperature of the heating water on its way to the radiators, for a heating system whose flow temperature changes. With a constant flow temperature it has no effect.",
               "weather": "Optional. Supplies the outdoor temperature when no outdoor sensor is selected."
             }
           }
@@ -75,6 +77,7 @@
           "door_off_delay": "Delay before the thermostat should turn off when the door is opened",
           "door_off_delay_after": "Delay before the thermostat should turn on when the door is closed",
           "outdoor_sensor": "Outdoor temperature sensor",
+          "flow_temperature_sensor": "Flow temperature sensor",
           "weather": "Weather entity to get the outdoor temperature",
           "availability_guard": "Availability guard",
           "availability_guard_grace_seconds": "Grace period after the availability guard turns on",
@@ -99,6 +102,7 @@
           "door_off_delay": "How long a door has to stay open before the heating pauses.",
           "door_off_delay_after": "How long every door has to stay closed before the heating resumes.",
           "outdoor_sensor": "Optional. Supplies the outdoor temperature for the outdoor threshold and takes precedence over the weather entity.",
+          "flow_temperature_sensor": "Optional. Only used by the MPC v2 calibration mode. The temperature of the heating water on its way to the radiators, for a heating system whose flow temperature changes. With a constant flow temperature it has no effect.",
           "weather": "Optional. Supplies the outdoor temperature when no outdoor sensor is selected.",
           "availability_guard": "Optional. A binary sensor, switch or input boolean that is on while the thermostats have power. While it is off, an unavailable thermostat raises no warning and no repair.",
           "availability_guard_grace_seconds": "How long a thermostat may stay unavailable after the availability guard turns on before it is reported.",
@@ -182,6 +186,7 @@
           "door_off_delay": "Delay before the thermostat should turn off when the door is opened",
           "door_off_delay_after": "Delay before the thermostat should turn on when the door is closed",
           "outdoor_sensor": "Outdoor temperature sensor",
+          "flow_temperature_sensor": "Flow temperature sensor",
           "weather": "Weather entity to get the outdoor temperature",
           "availability_guard": "Availability guard",
           "availability_guard_grace_seconds": "Grace period after the availability guard turns on",
@@ -206,6 +211,7 @@
           "door_off_delay": "How long a door has to stay open before the heating pauses.",
           "door_off_delay_after": "How long every door has to stay closed before the heating resumes.",
           "outdoor_sensor": "Optional. Supplies the outdoor temperature for the outdoor threshold and takes precedence over the weather entity.",
+          "flow_temperature_sensor": "Optional. Only used by the MPC v2 calibration mode. The temperature of the heating water on its way to the radiators, for a heating system whose flow temperature changes. With a constant flow temperature it has no effect.",
           "weather": "Optional. Supplies the outdoor temperature when no outdoor sensor is selected.",
           "availability_guard": "Optional. A binary sensor, switch or input boolean that is on while the thermostats have power. While it is off, an unavailable thermostat raises no warning and no repair.",
           "availability_guard_grace_seconds": "How long a thermostat may stay unavailable after the availability guard turns on before it is reported.",

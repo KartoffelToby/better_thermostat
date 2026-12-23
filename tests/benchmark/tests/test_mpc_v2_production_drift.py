@@ -27,6 +27,7 @@ import pytest
 from custom_components.better_thermostat import calibration
 from custom_components.better_thermostat.climate import BetterThermostat
 from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
+from custom_components.better_thermostat.core.outdoor import add_reading
 from custom_components.better_thermostat.utils import hvac_action
 from custom_components.better_thermostat.utils.calibration import mpc, pid, state_key
 from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
@@ -48,6 +49,7 @@ from custom_components.better_thermostat.utils.thermal_learning import (
     HeatingPowerTracker,
     HeatLossTracker,
 )
+from custom_components.better_thermostat.utils.weather import DampedSource
 from tests.benchmark.adapters import mpc_v2_production_adapter as adapter_module
 from tests.benchmark.adapters.base import BenchmarkContext
 from tests.benchmark.adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
@@ -285,7 +287,11 @@ class _ProductionThermostat:
             control_mode=SimpleNamespace(mode=ControlMode.OPTIMAL)
         )
         self.outdoor_sensor_entity_id = "sensor.outdoor"
+        self.flow_sensor_entity_id: str | None = None
         self.weather_entity_id: str | None = None
+        self.outdoor_source = DampedSource()
+        self.off_temperature = 20.0
+        self.weather_source = DampedSource()
         self.cooler_entity_id: str | None = None
         self.hvac_mode = HVACMode.HEAT
         self.bt_hvac_mode = HVACMode.HEAT
@@ -327,6 +333,12 @@ class _ProductionThermostat:
         self.contact_open = self.contact_sensed_open = ctx.window_open
         self.trv.current_temperature = ctx.trv_temperature
         self.trv.last_valve_percent = ctx.last_valve_percent
+        # The outdoor sensor's listener feeds each new state to the filter.
+        self.outdoor_source.damping = add_reading(
+            self.outdoor_source.damping,
+            ctx.outdoor_temperature,
+            self.clock.utcnow().timestamp(),
+        )
         entity = cast(BetterThermostat, self)
         loop.run_until_complete(BetterThermostat.calculate_heating_power(entity))
         loop.run_until_complete(BetterThermostat.calculate_heat_loss(entity))

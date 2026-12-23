@@ -74,6 +74,7 @@ from .utils.const import (
     CONF_DOOR_OFF_DELAY,
     CONF_DOOR_OFF_DELAY_AFTER,
     CONF_DOOR_SENSORS,
+    CONF_FLOW_TEMPERATURE_SENSOR,
     CONF_HEAT_AUTO_SWAPPED,
     CONF_HOMEMATICIP,
     CONF_HUMIDITY_SENSOR,
@@ -339,6 +340,7 @@ _UserDraft = TypedDict(  # noqa: UP013
         "door_sensors": str | None,
         "humidity_sensor": str | None,
         "outdoor_sensor": str | None,
+        "flow_temperature_sensor": str | None,
         "weather": str | None,
         "availability_guard": str | None,
         "availability_guard_grace_seconds": NotRequired[int],
@@ -525,6 +527,7 @@ def _merged_settings(
     merged[CONF_DOOR_SENSORS] = draft[CONF_DOOR_SENSORS]
     merged[CONF_HUMIDITY_SENSOR] = draft[CONF_HUMIDITY_SENSOR]
     merged[CONF_OUTDOOR_SENSOR] = draft[CONF_OUTDOOR_SENSOR]
+    merged[CONF_FLOW_TEMPERATURE_SENSOR] = draft[CONF_FLOW_TEMPERATURE_SENSOR]
     merged[CONF_WEATHER] = draft[CONF_WEATHER]
     merged[CONF_AVAILABILITY_GUARD] = draft[CONF_AVAILABILITY_GUARD]
     if CONF_AVAILABILITY_GUARD_GRACE_SECONDS in draft:
@@ -1102,6 +1105,11 @@ def _build_user_fields(
     add_entity_selector(
         CONF_OUTDOOR_SENSOR, domain=_OUTDOOR_SENSOR_DOMAINS, device_class="temperature"
     )
+    add_entity_selector(
+        CONF_FLOW_TEMPERATURE_SENSOR,
+        domain=_OUTDOOR_SENSOR_DOMAINS,
+        device_class="temperature",
+    )
     add_entity_selector(CONF_WINDOW_SENSORS, domain=_CONTACT_SENSOR_DOMAINS)
     add_entity_selector(CONF_DOOR_SENSORS, domain=_CONTACT_SENSOR_DOMAINS)
     add_entity_selector(CONF_WEATHER, domain="weather")
@@ -1222,6 +1230,9 @@ def _quick_schema(excluded_climates: list[str]) -> vol.Schema:
                             domain=_CONTACT_SENSOR_DOMAINS
                         ),
                         vol.Optional(CONF_OUTDOOR_SENSOR): _entity_selector(
+                            domain=_OUTDOOR_SENSOR_DOMAINS, device_class="temperature"
+                        ),
+                        vol.Optional(CONF_FLOW_TEMPERATURE_SENSOR): _entity_selector(
                             domain=_OUTDOOR_SENSOR_DOMAINS, device_class="temperature"
                         ),
                         vol.Optional(CONF_WEATHER): _entity_selector(domain="weather"),
@@ -1451,6 +1462,9 @@ def _normalize_user_submission(
         CONF_DOOR_SENSORS: _entity_or_none(user_input.get(CONF_DOOR_SENSORS)),
         CONF_HUMIDITY_SENSOR: _entity_or_none(user_input.get(CONF_HUMIDITY_SENSOR)),
         CONF_OUTDOOR_SENSOR: _entity_or_none(user_input.get(CONF_OUTDOOR_SENSOR)),
+        CONF_FLOW_TEMPERATURE_SENSOR: _entity_or_none(
+            user_input.get(CONF_FLOW_TEMPERATURE_SENSOR)
+        ),
         CONF_WEATHER: _entity_or_none(user_input.get(CONF_WEATHER)),
         CONF_AVAILABILITY_GUARD: _entity_or_none(
             user_input.get(CONF_AVAILABILITY_GUARD)
@@ -1772,14 +1786,14 @@ def _better_thermostat_climates(hass: HomeAssistant) -> list[str]:
 
 
 def _entity_prefill(hass: HomeAssistant) -> dict[str, str]:
-    """Return the outdoor sensor and weather entity a new entry suggests.
+    """Return the outdoor sensor, flow sensor and weather entity a new entry suggests.
 
     Each one is chosen on its own from the existing entries. Without a
     candidate, the weather entity is the only one Home Assistant has.
     """
     entries = hass.config_entries.async_entries(DOMAIN)
     prefill: dict[str, str] = {}
-    for key in (CONF_OUTDOOR_SENSOR, CONF_WEATHER):
+    for key in (CONF_OUTDOOR_SENSOR, CONF_FLOW_TEMPERATURE_SENSOR, CONF_WEATHER):
         stored = [
             (entry_settings(entry).get(key), entry.created_at) for entry in entries
         ]

@@ -59,6 +59,7 @@ def mock_bt_instance(mock_hass):
     bt.cooler_entity_id = None
     bt.humidity_sensor_entity_id = "sensor.humidity"
     bt.outdoor_sensor_entity_id = "sensor.outdoor_temp"
+    bt.flow_sensor_entity_id = None
     bt.weather_entity_id = "weather.home"
     bt.real_trvs = {
         "climate.trv_1": trv_record(entity_id="climate.trv_1"),
@@ -193,11 +194,22 @@ class TestGetOptionalSensors:
         mock_bt_instance.window_sensor_entity_id = None
         mock_bt_instance.humidity_sensor_entity_id = None
         mock_bt_instance.outdoor_sensor_entity_id = None
+        mock_bt_instance.flow_sensor_entity_id = None
         mock_bt_instance.weather_entity_id = None
 
         result = get_optional_sensors(mock_bt_instance)
 
         assert result == []
+
+    def test_includes_the_flow_sensor(self, mock_bt_instance):
+        """A configured flow sensor is watched like the outdoor sensor."""
+        from custom_components.better_thermostat.utils.watcher import (
+            get_optional_sensors,
+        )
+
+        mock_bt_instance.flow_sensor_entity_id = "sensor.flow"
+
+        assert "sensor.flow" in get_optional_sensors(mock_bt_instance)
 
     def test_includes_the_door_sensor(self, mock_bt_instance):
         """A configured door sensor is watched like the window sensor.
@@ -1756,6 +1768,7 @@ class TestAwaitOptionalSensors:
         mock_bt_instance.window_sensor_entity_id = None
         mock_bt_instance.humidity_sensor_entity_id = None
         mock_bt_instance.outdoor_sensor_entity_id = None
+        mock_bt_instance.flow_sensor_entity_id = None
         mock_bt_instance.weather_entity_id = None
 
         sleep_calls = []
@@ -1781,6 +1794,7 @@ class TestAwaitOptionalSensors:
         mock_bt_instance.door_sensor_entity_id = "binary_sensor.door"
         mock_bt_instance.humidity_sensor_entity_id = None
         mock_bt_instance.outdoor_sensor_entity_id = None
+        mock_bt_instance.flow_sensor_entity_id = None
         mock_bt_instance.weather_entity_id = None
 
         mock_bt_instance.hass.states.get.side_effect = _answers_with("unavailable")

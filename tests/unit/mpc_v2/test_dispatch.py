@@ -31,6 +31,7 @@ from custom_components.better_thermostat.utils.const import (
     MpcV2PlantPreset,
 )
 from custom_components.better_thermostat.utils.telemetry import MpcV2Balance
+from custom_components.better_thermostat.utils.weather import DampedSource
 from tests.factories import trv_record
 
 
@@ -102,7 +103,11 @@ def _make_bt(*, real_trvs: dict[str, Trv], unique_id: str = "bt_test") -> Any:
         heating_power=0.04,
         heat_loss_rate=0.02,
         outdoor_sensor_entity_id=None,
+        flow_sensor_entity_id=None,
         weather_entity_id=None,
+        outdoor_source=DampedSource(),
+        off_temperature=20.0,
+        weather_source=DampedSource(),
         hass=None,
         unique_id=unique_id,
         device_id="bt_test_device",

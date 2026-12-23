@@ -43,6 +43,7 @@ class BtConfig:
     door_close_delay_seconds: float = 0.0
     weather_entity_id: str | None = None
     outdoor_sensor_entity_id: str | None = None
+    flow_sensor_entity_id: str | None = None
     off_temperature: float | None = None
     tolerance: float = 0.0
     availability_guard_entity_id: str | None = None

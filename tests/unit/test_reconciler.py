@@ -74,6 +74,7 @@ def _make_bt(*, reported_target=21.0, commanded=21.0, trv_mode=HVACMode.HEAT):
     bt.bt_min_temp = 5.0
     bt.bt_max_temp = 30.0
     bt.outdoor_sensor_entity_id = None
+    bt.flow_sensor_entity_id = None
     bt.weather_entity_id = None
     bt.flight_recorder = FlightRecorder()
     trv = trv_record(

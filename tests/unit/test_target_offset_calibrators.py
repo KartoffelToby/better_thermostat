@@ -10,6 +10,7 @@ from custom_components.better_thermostat.utils.calibration.mpc import MpcState
 from custom_components.better_thermostat.utils.calibration.mpc_v2 import MpcV2State
 from custom_components.better_thermostat.utils.calibration.pid import PIDState
 from custom_components.better_thermostat.utils.calibration.tpi import TpiState
+from custom_components.better_thermostat.utils.weather import DampedSource
 from tests.factories import ThermostatStandIn, make_state, trv_record
 
 _TRV = "climate.trv"
@@ -85,7 +86,11 @@ def _room() -> ThermostatStandIn:
     bt.call_for_heat = True
     bt.bt_hvac_mode = "heat"
     bt.outdoor_sensor_entity_id = None
+    bt.flow_sensor_entity_id = None
     bt.weather_entity_id = None
+    bt.outdoor_source = DampedSource()
+    bt.off_temperature = 20.0
+    bt.weather_source = DampedSource()
     bt.hass.states.get.return_value = None
     bt.clock = FakeClock(monotonic_value=1_000.0)
     bt.dispatched_control_cycle = None

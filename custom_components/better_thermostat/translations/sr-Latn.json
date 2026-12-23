@@ -38,6 +38,7 @@
               "window_sensors": "Senzor prozora",
               "door_sensors": "Senzor vrata",
               "outdoor_sensor": "Senzor spoljašnje temperature",
+              "flow_temperature_sensor": "Senzor temperature polaznog voda",
               "weather": "Entitet vremenske prognoze za očitavanje spoljašnje temperature"
             },
             "data_description": {
@@ -45,6 +46,7 @@
               "window_sensors": "Opciono. Senzor ili grupa koja prijavljuje otvoren prozor; dok je prozor otvoren, grejanje je pauzirano.",
               "door_sensors": "Opciono. Radi na isti način kao senzor prozora, sa sopstvenim vremenima odlaganja.",
               "outdoor_sensor": "Opciono. Pruža podatak o spoljašnjoj temperaturi za spoljašnji prag i ima prednost u odnosu na entitet vremenske prognoze.",
+              "flow_temperature_sensor": "Opciono. Koristi ga samo režim kalibracije MPC v2. Temperatura vode za grejanje na putu ka radijatorima, za sisteme grejanja u kojima se ona menja. Pri stalnoj temperaturi polaznog voda nema uticaja.",
               "weather": "Opciono. Pruža podatak o spoljašnjoj temperaturi kada nije izabran nijedan spoljašnji senzor."
             }
           }
@@ -75,6 +77,7 @@
           "door_off_delay": "Odlaganje isključivanja termostata nakon otvaranja vrata",
           "door_off_delay_after": "Odlaganje uključivanja termostata nakon zatvaranja vrata",
           "outdoor_sensor": "Senzor spoljašnje temperature",
+          "flow_temperature_sensor": "Senzor temperature polaznog voda",
           "weather": "Entitet vremenske prognoze za očitavanje spoljašnje temperature",
           "availability_guard": "Zaštita dostupnosti",
           "availability_guard_grace_seconds": "Period počeka nakon uključivanja zaštite dostupnosti",
@@ -99,6 +102,7 @@
           "door_off_delay": "Koliko dugo vrata moraju ostati otvorena pre nego što se grejanje pauzira.",
           "door_off_delay_after": "Koliko dugo sva vrata moraju ostati zatvorena pre nego što se grejanje nastavi.",
           "outdoor_sensor": "Opciono. Pruža podatak o spoljašnjoj temperaturi za spoljašnji prag i ima prednost u odnosu na entitet vremenske prognoze.",
+          "flow_temperature_sensor": "Opciono. Koristi ga samo režim kalibracije MPC v2. Temperatura vode za grejanje na putu ka radijatorima, za sisteme grejanja u kojima se ona menja. Pri stalnoj temperaturi polaznog voda nema uticaja.",
           "weather": "Opciono. Pruža podatak o spoljašnjoj temperaturi kada nije izabran nijedan spoljašnji senzor.",
           "availability_guard": "Opciono. Binarni senzor, prekidač ili pomoćni prekidač (input boolean) koji je uključen dok termostati imaju napajanje. Dok je isključen, nedostupan termostat ne pokreće upozorenje niti zahtev za popravku.",
           "availability_guard_grace_seconds": "Koliko dugo termostat može ostati nedostupan nakon uključivanja zaštite dostupnosti pre nego što se prijavi greška.",
@@ -182,6 +186,7 @@
           "door_off_delay": "Odlaganje isključivanja termostata nakon otvaranja vrata",
           "door_off_delay_after": "Odlaganje uključivanja termostata nakon zatvaranja vrata",
           "outdoor_sensor": "Senzor spoljašnje temperature",
+          "flow_temperature_sensor": "Senzor temperature polaznog voda",
           "weather": "Entitet vremenske prognoze za očitavanje spoljašnje temperature",
           "availability_guard": "Zaštita dostupnosti",
           "availability_guard_grace_seconds": "Period počeka nakon uključivanja zaštite dostupnosti",
@@ -206,6 +211,7 @@
           "door_off_delay": "Koliko dugo vrata moraju ostati otvorena pre nego što se grejanje pauzira.",
           "door_off_delay_after": "Koliko dugo sva vrata moraju ostati zatvorena pre nego što se grejanje nastavi.",
           "outdoor_sensor": "Opciono. Pruža podatak o spoljašnjoj temperaturi za spoljašnji prag i ima prednost u odnosu na entitet vremenske prognoze.",
+          "flow_temperature_sensor": "Opciono. Koristi ga samo režim kalibracije MPC v2. Temperatura vode za grejanje na putu ka radijatorima, za sisteme grejanja u kojima se ona menja. Pri stalnoj temperaturi polaznog voda nema uticaja.",
           "weather": "Opciono. Pruža podatak o spoljašnjoj temperaturi kada nije izabran nijedan spoljašnji senzor.",
           "availability_guard": "Opciono. Binarni senzor, prekidač ili pomoćni prekidač (input boolean) koji je uključen dok termostati imaju napajanje. Dok je isključen, nedostupan termostat ne pokreće upozorenje niti zahtev za popravku.",
           "availability_guard_grace_seconds": "Koliko dugo termostat može ostati nedostupan nakon uključivanja zaštite dostupnosti pre nego što se prijavi greška.",
