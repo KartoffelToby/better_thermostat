@@ -43,6 +43,11 @@ ENTRY_WIDE_TRANSLATION_KEYS = (
 )
 
 
+LINKED_OR_NOT = pytest.mark.parametrize(
+    "linked", [pytest.param(True, id="linked"), pytest.param(False, id="unlinked")]
+)
+
+
 def _make_entry(hass, entry_id: str = "abcd1234", **overrides) -> MockConfigEntry:
     data: dict[str, object] = {
         CONF_NAME: "Kinderzimmer",
@@ -57,8 +62,12 @@ def _make_entry(hass, entry_id: str = "abcd1234", **overrides) -> MockConfigEntr
     return entry
 
 
-def _raise_every_issue(hass, entry_id: str) -> set[str]:
-    """Raise every issue the runtime can raise for ``entry_id``; return their ids."""
+def _raise_every_issue(hass, entry_id: str, *, linked: bool = True) -> set[str]:
+    """Raise every issue the runtime can raise for ``entry_id``; return their ids.
+
+    Without ``linked`` they carry no config entry, like the issues Better
+    Thermostat 2.0 left in the registry.
+    """
     issue_ids = {
         entry_issue_id(entry_id, key) for key in ENTRY_WIDE_TRANSLATION_KEYS
     } | {entry_issue_id(entry_id, "missing_entity", TRV_ENTITY_ID)}
@@ -67,7 +76,7 @@ def _raise_every_issue(hass, entry_id: str) -> set[str]:
             hass,
             DOMAIN,
             issue_id,
-            config_entry_id=entry_id,
+            config_entry_id=entry_id if linked else None,
             is_fixable=False,
             severity=ir.IssueSeverity.ERROR,
             translation_key="degraded_mode",
@@ -99,10 +108,12 @@ def patched_remove_store():
 class TestAsyncRemoveEntryCleansRepairIssues:
     """Removing an entry deletes its repair issues and no others."""
 
-    async def test_deletes_every_issue_the_entry_raised(self, hass):
+    @LINKED_OR_NOT
+    async def test_deletes_every_issue_the_entry_raised(self, hass, linked):
         """No repair issue of a removed thermostat outlives it."""
         entry = _make_entry(hass)
-        assert _raise_every_issue(hass, entry.entry_id) == _open_issues(hass)
+        raised = _raise_every_issue(hass, entry.entry_id, linked=linked)
+        assert raised == _open_issues(hass)
 
         assert await hass.config_entries.async_remove(entry.entry_id)
 
@@ -143,13 +154,13 @@ class TestAsyncRemoveEntryCleansRepairIssues:
     ):
         """Settings setup refuses do not stop the removal's cleanup.
 
-        The issues are found by the entry id, so nothing in the stored
-        settings has to parse for them to go.
+        The callback is awaited directly: Home Assistant logs an error it
+        raises and deletes the linked issues regardless.
         """
         entry = _make_entry(hass, **stored)
         _raise_every_issue(hass, entry.entry_id)
 
-        assert await hass.config_entries.async_remove(entry.entry_id)
+        await async_remove_entry(hass, entry)
 
         assert _open_issues(hass) == set()
 
@@ -171,11 +182,14 @@ class TestAsyncRemoveEntryCleansRepairIssues:
 class TestAsyncUnloadEntryCleansRepairIssues:
     """``async_unload_entry`` deletes the entry's issues once it has unloaded."""
 
+    @LINKED_OR_NOT
     @pytest.mark.parametrize(("unloaded", "left_open"), [(True, False), (False, True)])
-    async def test_the_issues_go_with_the_unload(self, hass, unloaded, left_open):
+    async def test_the_issues_go_with_the_unload(
+        self, hass, unloaded, left_open, linked
+    ):
         """An entry whose platforms stay loaded keeps reporting what it raised."""
         entry = _make_entry(hass)
-        raised = _raise_every_issue(hass, entry.entry_id)
+        raised = _raise_every_issue(hass, entry.entry_id, linked=linked)
 
         with patch.object(
             hass.config_entries,
@@ -193,7 +207,7 @@ UNLINKED_TRANSLATION_KEYS = {"unsupported_home_assistant", "shared_trv"}
 
 
 def test_every_issue_of_one_entry_is_linked_to_it():
-    """Home Assistant and the unload find the issues by this link alone."""
+    """Home Assistant finds the issues of a config entry by this link alone."""
     linked: list[str] = []
     unlinked: set[str] = set()
     package = Path(better_thermostat.__file__).parent

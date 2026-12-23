@@ -265,9 +265,9 @@ def entry_issue_id(
     """Return the id of the repair issue ``translation_key`` of one entry.
 
     The id starts with the config entry id, so a thermostat keeps its issues
-    when it is renamed and two thermostats of the same name keep theirs
-    apart. An issue about one entity of the entry carries that entity id as
-    well.
+    when it is renamed, two thermostats of the same name keep theirs apart,
+    and unloading or removing the entry finds every issue of it. An issue
+    about one entity of the entry carries that entity id as well.
 
     Parameters
     ----------
