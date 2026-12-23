@@ -104,10 +104,15 @@ def _clamp_calibration_offset(
     """
     lower, upper = _ordered_bounds(lower, upper)
     if calibration_offset < lower:
-        return _on_step_inside(lower, step, low=True)
-    if calibration_offset > upper:
-        return _on_step_inside(upper, step, low=False)
-    return calibration_offset
+        snapped = _on_step_inside(lower, step, low=True)
+    elif calibration_offset > upper:
+        snapped = _on_step_inside(upper, step, low=False)
+    else:
+        return calibration_offset
+    # A range narrower than one step can hold no point of the step grid.
+    # The snapped value would then sit outside the range, so the applied
+    # offset stays on the bound the range does contain.
+    return min(max(snapped, lower), upper)
 
 
 def _limit_held(

@@ -55,7 +55,12 @@ from custom_components.better_thermostat.adapters.valve_entity import (
     valve_entity_range,
     valve_entity_value,
 )
-from custom_components.better_thermostat.calibration import effective_room_temperature
+from custom_components.better_thermostat.calibration import (
+    effective_room_temperature,
+    hybrid_offset_channel_open,
+    hybrid_setpoint_for_held_offset,
+    refresh_hybrid_offset_metadata,
+)
 from custom_components.better_thermostat.core.decide import decide, is_boost_heating
 from custom_components.better_thermostat.core.desired import (
     DesiredState,
@@ -3270,6 +3275,14 @@ async def control_trv(
                 self, _trv, "controlling()"
             )
 
+            _trv_before_convert = self.real_trvs[entity_id]
+            if (
+                _trv_before_convert.calibration is CalibrationOutput.HYBRID
+                and not _trv_before_convert.offset_metadata_loaded
+                and hybrid_offset_channel_open(self, entity_id)
+            ):
+                await refresh_hybrid_offset_metadata(self, entity_id)
+
             _remapped_states = convert_outbound_states(
                 self, entity_id, self.bt_hvac_mode
             )
@@ -3835,12 +3848,24 @@ async def control_trv(
                                     ),
                                     name=f"bt_check_calibration_{entity_id}",
                                 )
+                            elif _calibration_output is CalibrationOutput.HYBRID:
+                                _held_setpoint = hybrid_setpoint_for_held_offset(
+                                    self, entity_id, float(trv.last_calibration)
+                                )
+                                if _held_setpoint is not None:
+                                    _temperature = _held_setpoint
                         else:
                             _schedule_budget_retry(
                                 self,
                                 entity_id,
                                 _budget_remaining(self, entity_id, "offset"),
                             )
+                            if _calibration_output is CalibrationOutput.HYBRID:
+                                _held_setpoint = hybrid_setpoint_for_held_offset(
+                                    self, entity_id, float(trv.last_calibration)
+                                )
+                                if _held_setpoint is not None:
+                                    _temperature = _held_setpoint
                     elif _command_confirmed and _offset_entity_reports_an_offset(
                         _offset_state
                     ):

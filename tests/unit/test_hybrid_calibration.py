@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 from unittest.mock import patch
 
-from homeassistant.components.climate.const import HVACMode
+from homeassistant.components.climate.const import HVACAction, HVACMode
 from homeassistant.const import STATE_UNAVAILABLE, UnitOfTemperature
 from homeassistant.core import State
 import pytest
@@ -21,7 +21,12 @@ from custom_components.better_thermostat.adapters.base import (
     AdapterCapabilities,
     DeviceChannels,
 )
-from custom_components.better_thermostat.calibration import calculate_hybrid_calibration
+from custom_components.better_thermostat.calibration import (
+    calculate_calibration_local,
+    calculate_hybrid_calibration,
+    hybrid_setpoint_for_held_offset,
+    refresh_hybrid_offset_metadata,
+)
 from custom_components.better_thermostat.config_flow import _build_advanced_fields
 from custom_components.better_thermostat.core.hybrid import split_hybrid_compensation
 from custom_components.better_thermostat.core.offset_limit import (
@@ -88,10 +93,13 @@ def _thermostat(**overrides):
     trv.min_temp = 5.0
     trv.max_temp = 30.0
     trv.last_calibration = 0.0
+    trv.calibration_in_reading = 0.0
     trv.current_temperature = 26.0
     trv.hvac_modes = [HVACMode.HEAT, HVACMode.OFF]
     for name, value in overrides.items():
         setattr(trv, name, value)
+    if "calibration_in_reading" not in overrides:
+        trv.calibration_in_reading = trv.last_calibration
     return bt
 
 
@@ -104,6 +112,7 @@ def _apply(bt, raw_temperature: float, previous: float) -> tuple[float, float]:
     trv = bt.real_trvs[DEFAULT_TRV_ID]
     trv.current_temperature = raw_temperature + previous
     trv.last_calibration = previous
+    trv.calibration_in_reading = previous
     with patch(_DISABLED, return_value=False):
         calibration_offset, setpoint = calculate_hybrid_calibration(bt, DEFAULT_TRV_ID)
     assert calibration_offset is not None
@@ -342,6 +351,30 @@ class TestTheSplit:
         assert split.calibration_offset == pytest.approx(-2.0)
         assert split.calibration_offset_limit is None
 
+    def test_a_range_narrower_than_one_step_keeps_the_offset_inside_it(self):
+        """Snapping must not leave a range that holds no step-grid point."""
+        high = split_hybrid_compensation(
+            unlimited_calibration_offset=1.0,
+            heat_target_temperature=_TARGET,
+            min_calibration_offset=0.2,
+            max_calibration_offset=0.4,
+            calibration_offset_step=0.5,
+        )
+        low = split_hybrid_compensation(
+            unlimited_calibration_offset=-1.0,
+            heat_target_temperature=_TARGET,
+            min_calibration_offset=0.2,
+            max_calibration_offset=0.4,
+            calibration_offset_step=0.5,
+        )
+
+        assert 0.2 <= high.calibration_offset <= 0.4
+        assert high.residual == pytest.approx(1.0 - high.calibration_offset)
+        assert high.setpoint == pytest.approx(_TARGET - high.residual)
+        assert 0.2 <= low.calibration_offset <= 0.4
+        assert low.residual == pytest.approx(-1.0 - low.calibration_offset)
+        assert low.setpoint == pytest.approx(_TARGET - low.residual)
+
 
 class TestTheCalibration:
     """The calibration path applies the split to a TRV."""
@@ -508,6 +541,105 @@ class TestTheCalibration:
         assert calibration_offset == pytest.approx(-5.0)
         assert setpoint == pytest.approx(_TARGET + 1.5)
 
+    def test_a_late_reading_does_not_count_the_written_offset_twice(self):
+        """The old reading still includes the offset from before the write."""
+        bt = _thermostat()
+        first_offset, first_setpoint = _apply(bt, 26.0, 0.0)
+        trv = bt.real_trvs[DEFAULT_TRV_ID]
+        trv.last_calibration = first_offset
+        trv.calibration_in_reading = 0.0
+        trv.current_temperature = 26.0
+
+        with patch(_DISABLED, return_value=False):
+            late_offset, late_setpoint = calculate_hybrid_calibration(
+                bt, DEFAULT_TRV_ID
+            )
+
+        assert first_offset == pytest.approx(-5.0)
+        assert first_setpoint == pytest.approx(22.5)
+        assert late_offset == pytest.approx(-5.0)
+        assert late_setpoint == pytest.approx(22.5)
+
+        trv.current_temperature = 21.0
+        trv.calibration_in_reading = -5.0
+        with patch(_DISABLED, return_value=False):
+            settled_offset, settled_setpoint = calculate_hybrid_calibration(
+                bt, DEFAULT_TRV_ID
+            )
+
+        assert settled_offset == pytest.approx(-5.0)
+        assert settled_setpoint == pytest.approx(22.5)
+
+    def test_a_late_reading_keeps_an_in_range_offset_from_being_counted_twice(self):
+        """A reading of 22.5 asks for −3 and 21, not −5 and 22, until it updates."""
+        bt = _thermostat(current_temperature=22.5)
+        bt.room_temperature = _ROOM
+        first_offset, first_setpoint = _apply(bt, 22.5, 0.0)
+        trv = bt.real_trvs[DEFAULT_TRV_ID]
+        trv.last_calibration = first_offset
+        trv.calibration_in_reading = 0.0
+        trv.current_temperature = 22.5
+
+        with patch(_DISABLED, return_value=False):
+            late_offset, late_setpoint = calculate_hybrid_calibration(
+                bt, DEFAULT_TRV_ID
+            )
+
+        assert first_offset == pytest.approx(-3.0)
+        assert first_setpoint == pytest.approx(_TARGET)
+        assert late_offset == pytest.approx(-3.0)
+        assert late_setpoint == pytest.approx(_TARGET)
+
+    def test_a_setpoint_shifting_fallback_subtracts_the_offset_the_device_keeps(self):
+        """COZB0001 keeps +5, so the target-only fallback must not add it again."""
+        bt = _thermostat()
+        bt.room_temperature = 20.0
+        bt.heat_target_temperature = 21.0
+        trv = bt.real_trvs[DEFAULT_TRV_ID]
+        trv.current_temperature = 28.0
+        trv.last_calibration = 5.0
+        entity = trv.local_temperature_calibration_entity
+        previous_get = bt.hass.states.get
+
+        def _states(entity_id):
+            if entity_id == entity:
+                return State(entity, STATE_UNAVAILABLE)
+            return previous_get(entity_id)
+
+        bt.hass.states.get = _states
+
+        with patch(_DISABLED, return_value=False), patch(_SHIFTS, return_value=True):
+            calibration_offset, setpoint = calculate_hybrid_calibration(
+                bt, DEFAULT_TRV_ID
+            )
+
+        assert calibration_offset is None
+        assert setpoint == pytest.approx(24.0)
+
+    def test_a_reading_offset_fallback_keeps_the_plain_target_shift(self):
+        """A reading that already includes the offset needs no extra correction."""
+        bt = _thermostat()
+        trv = bt.real_trvs[DEFAULT_TRV_ID]
+        trv.last_calibration = 5.0
+        trv.current_temperature = 26.0
+        entity = trv.local_temperature_calibration_entity
+        previous_get = bt.hass.states.get
+
+        def _states(entity_id):
+            if entity_id == entity:
+                return State(entity, STATE_UNAVAILABLE)
+            return previous_get(entity_id)
+
+        bt.hass.states.get = _states
+
+        with patch(_DISABLED, return_value=False):
+            calibration_offset, setpoint = calculate_hybrid_calibration(
+                bt, DEFAULT_TRV_ID
+            )
+
+        assert calibration_offset is None
+        assert setpoint == pytest.approx((_TARGET - _ROOM) + 26.0)
+
     def test_a_setpoint_shifting_device_raises_the_target_for_the_residual(self):
         """A device that adds the offset to its setpoint still gets the overflow."""
         bt = _thermostat()
@@ -525,6 +657,29 @@ class TestTheCalibration:
         assert calibration_offset == pytest.approx(5.0)
         assert setpoint == pytest.approx(24.0)
 
+    def test_the_tolerance_band_holds_hybrid_when_the_offset_can_carry_it(self):
+        """Inside the band, Hybrid holds the last offset when nothing is left over."""
+        bt = _thermostat()
+        bt.tolerance = 0.3
+        bt.room_temperature = 20.8
+        bt.heat_target_temperature = 21.0
+        bt.hvac_action = HVACAction.HEATING
+        trv = bt.real_trvs[DEFAULT_TRV_ID]
+        trv.advanced["calibration_mode"] = CalibrationMode.AGGRESSIVE_CALIBRATION.value
+        trv.current_temperature = 22.8
+        trv.last_calibration = -2.0
+        trv.calibration_in_reading = -2.0
+
+        with patch(_DISABLED, return_value=False):
+            held = calculate_calibration_local(bt, DEFAULT_TRV_ID)
+            calibration_offset, setpoint = calculate_hybrid_calibration(
+                bt, DEFAULT_TRV_ID
+            )
+
+        assert held == pytest.approx(-2.0)
+        assert calibration_offset == pytest.approx(-2.0)
+        assert setpoint == pytest.approx(21.0)
+
     def test_the_tolerance_band_keeps_the_hybrid_overflow_shift(self):
         """Holding the offset inside the band must not drop the leftover shift."""
         bt = _thermostat()
@@ -537,6 +692,7 @@ class TestTheCalibration:
         )
         trv.current_temperature = 26.0
         trv.last_calibration = -5.0
+        trv.calibration_in_reading = -5.0
 
         with patch(_DISABLED, return_value=False):
             calibration_offset, setpoint = calculate_hybrid_calibration(
@@ -699,3 +855,122 @@ class TestTheForm:
         options = _selector_options(_fields(DeviceChannels()), CONF_CALIBRATION)
 
         assert options == [CalibrationOutput.TARGET_TEMP_BASED]
+
+
+class TestHybridRecoveryAndRefusal:
+    """Metadata refresh and a refused offset write keep the pair consistent."""
+
+    @pytest.mark.asyncio
+    async def test_offset_metadata_is_refreshed_when_the_entity_returns(self):
+        """A ±5 device must not keep the default ±7 after a startup fallback."""
+        bt = _thermostat()
+        trv = bt.real_trvs[DEFAULT_TRV_ID]
+        trv.offset_metadata_loaded = False
+        trv.min_local_calibration = -7.0
+        trv.max_local_calibration = 7.0
+        trv.local_calibration_step = 0.5
+        trv.last_calibration = 0.0
+        entity = trv.local_temperature_calibration_entity
+        previous_get = bt.hass.states.get
+
+        def _unavailable(entity_id):
+            if entity_id == entity:
+                return State(entity, STATE_UNAVAILABLE)
+            return previous_get(entity_id)
+
+        bt.hass.states.get = _unavailable
+        with patch(_DISABLED, return_value=False):
+            fallback_offset, fallback_setpoint = calculate_hybrid_calibration(
+                bt, DEFAULT_TRV_ID
+            )
+        assert fallback_offset is None
+        assert fallback_setpoint == pytest.approx((_TARGET - _ROOM) + 26.0)
+
+        bt.hass.states.get = previous_get
+        with (
+            patch(
+                "custom_components.better_thermostat.calibration.get_calibration_offset",
+                autospec=True,
+                return_value=0.0,
+            ),
+            patch(
+                "custom_components.better_thermostat.calibration.get_min_calibration_offset",
+                autospec=True,
+                return_value=-5.0,
+            ),
+            patch(
+                "custom_components.better_thermostat.calibration.get_max_calibration_offset",
+                autospec=True,
+                return_value=5.0,
+            ),
+            patch(
+                "custom_components.better_thermostat.calibration.get_calibration_offset_step",
+                autospec=True,
+                return_value=0.5,
+            ),
+        ):
+            loaded = await refresh_hybrid_offset_metadata(bt, DEFAULT_TRV_ID)
+
+        assert loaded is True
+        assert trv.min_local_calibration == pytest.approx(-5.0)
+        assert trv.max_local_calibration == pytest.approx(5.0)
+        assert trv.offset_metadata_loaded is True
+
+        with patch(_DISABLED, return_value=False):
+            calibration_offset, setpoint = calculate_hybrid_calibration(
+                bt, DEFAULT_TRV_ID
+            )
+
+        assert calibration_offset == pytest.approx(-5.0)
+        assert setpoint == pytest.approx(22.5)
+
+    def test_a_refused_offset_write_pairs_the_setpoint_with_the_held_offset(self):
+        """If −5 is refused and the TRV still holds 0, the setpoint carries the gap."""
+        bt = _thermostat()
+        with patch(_DISABLED, return_value=False):
+            requested_offset, requested_setpoint = calculate_hybrid_calibration(
+                bt, DEFAULT_TRV_ID
+            )
+            held_setpoint = hybrid_setpoint_for_held_offset(bt, DEFAULT_TRV_ID, 0.0)
+
+        assert requested_offset == pytest.approx(-5.0)
+        assert requested_setpoint == pytest.approx(22.5)
+        assert held_setpoint == pytest.approx((_TARGET - _ROOM) + 26.0)
+
+    @pytest.mark.asyncio
+    async def test_a_failed_metadata_refresh_leaves_hybrid_on_the_fallback(self):
+        bt = _thermostat()
+        trv = bt.real_trvs[DEFAULT_TRV_ID]
+        trv.offset_metadata_loaded = False
+
+        with patch(
+            "custom_components.better_thermostat.calibration.get_calibration_offset",
+            autospec=True,
+            side_effect=TimeoutError,
+        ):
+            loaded = await refresh_hybrid_offset_metadata(bt, DEFAULT_TRV_ID)
+
+        assert loaded is False
+        assert trv.offset_metadata_loaded is False
+
+    def test_a_held_offset_setpoint_needs_a_reading_and_a_finite_target(self):
+        bt = _thermostat(current_temperature=None)
+        assert hybrid_setpoint_for_held_offset(bt, DEFAULT_TRV_ID, 0.0) is None
+
+        bt = _thermostat()
+        bt.heat_target_temperature = float("nan")
+        assert hybrid_setpoint_for_held_offset(bt, DEFAULT_TRV_ID, 0.0) is None
+
+    def test_a_setpoint_shifting_held_offset_inverts_the_correction(self):
+        bt = _thermostat()
+        bt.room_temperature = 20.0
+        bt.heat_target_temperature = 21.0
+        trv = bt.real_trvs[DEFAULT_TRV_ID]
+        trv.current_temperature = 28.0
+        trv.last_calibration = 0.0
+        trv.calibration_in_reading = 0.0
+
+        with patch(_DISABLED, return_value=False), patch(_SHIFTS, return_value=True):
+            held_setpoint = hybrid_setpoint_for_held_offset(bt, DEFAULT_TRV_ID, 0.0)
+
+        assert held_setpoint == pytest.approx(21.0 - (20.0 - 28.0))

@@ -1209,6 +1209,7 @@ async def trigger_trv_change(
             _main_change = False
             if calibration_output_writes_offset(trv.calibration):
                 trv.last_calibration = await get_calibration_offset(self, entity_id)
+                trv.calibration_in_reading = float(trv.last_calibration)
                 if _crossed_handover(trv, handovers):
                     return await _read_held_state_instead(
                         self,
@@ -1218,6 +1219,8 @@ async def trigger_trv_change(
                         mode_settled,
                         request_cycle,
                     )
+        # The accepted reading includes the offset the TRV holds now.
+        trv.calibration_in_reading = float(trv.last_calibration)
 
         # Under SENSOR_FALLBACK the TRV readings are the room temperature,
         # so a new one is controlled on even when it confirms an offset write.

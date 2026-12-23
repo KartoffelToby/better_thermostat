@@ -431,6 +431,18 @@ class Trv:
     # negated offset.
     last_calibration: float = 0.0
     last_calibration_requested: float | None = None
+    # The offset the stored ``current_temperature`` already includes. A
+    # device that offsets its reading reports the new offset only with the
+    # next temperature, so this stays at the previous offset until that
+    # reading arrives. Hybrid calibration uses it instead of
+    # ``last_calibration`` while the two differ, so the old reading is not
+    # corrected a second time.
+    calibration_in_reading: float = 0.0
+    # Whether Hybrid has read this TRV's offset, bounds and step. Startup
+    # leaves it false when the offset entity is not live yet, and the first
+    # control cycle after the entity returns reads them before split
+    # control starts.
+    offset_metadata_loaded: bool = True
     # The unbroken run of control cycles that found the offset stuck at a
     # limit of the TRV's offset range: asked for and reported at the limit,
     # with the gap between room and reading asking for a correction past it.

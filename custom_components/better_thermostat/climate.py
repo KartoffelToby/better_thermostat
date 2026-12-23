@@ -3520,6 +3520,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                         )
                     # Ensure None values are replaced with sensible defaults
                     self._set_trv_calibration_defaults(entity_id)
+                    trv.offset_metadata_loaded = True
+                    trv.calibration_in_reading = float(trv.last_calibration)
                     _LOGGER.debug(
                         "better_thermostat %s: offsets for TRV %s retrieved",
                         self.device_name,
@@ -3547,6 +3549,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 trv.min_local_calibration = -7
                 trv.max_local_calibration = 7
                 trv.local_calibration_step = 0.5
+                if trv.calibration is CalibrationOutput.HYBRID:
+                    trv.offset_metadata_loaded = False
 
             _s = self.hass.states.get(entity_id)
             _attrs: Mapping[str, object] = _s.attributes if _s else {}
@@ -3636,6 +3640,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 )
                 _trv_current_temperature = None
             trv.current_temperature = _trv_current_temperature
+            trv.calibration_in_reading = float(trv.last_calibration)
         return failed
 
     async def _initialize_arrived_trvs(self) -> None:
