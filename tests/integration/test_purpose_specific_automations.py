@@ -8,8 +8,9 @@ thermostat really publishes. The second half writes the states of a registered
 thermostat that is not running, which makes every transition the test's own.
 """
 
+from collections.abc import Callable
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 import json
 from unittest.mock import patch
 
@@ -46,10 +47,13 @@ from pytest_homeassistant.common import (
 from custom_components.better_thermostat.condition import CONDITIONS
 from custom_components.better_thermostat.core.desired import HeatingBlock
 from custom_components.better_thermostat.trigger import TRIGGERS
+from custom_components.better_thermostat.utils import clock
 from custom_components.better_thermostat.utils.automation_state import (
     SELECTABLE_HEATING_BLOCKS,
 )
-from custom_components.better_thermostat.utils.watcher import check_critical_entities
+from custom_components.better_thermostat.utils.watcher import (
+    STARTUP_CRITICAL_GRACE_PERIOD,
+)
 
 from .conftest import (
     BT_ENTITY,
@@ -290,20 +294,32 @@ async def test_a_trv_still_missing_after_a_reload_is_a_device_error_again(
         trv_group[0].set_available(False)
         assert await wait_for(hass, lambda: calls)
 
-    assert await hass.config_entries.async_reload(entry.entry_id)
-    # The startup waits one grace period for the missing TRV and arms another
-    # one when it goes on without it.
-    entry.runtime_data.climate._critical_grace_until = dt_util.utcnow()
-    bt = await wait_for_startup(hass, entry)
-    await hass.async_block_till_done()
+    grace = STARTUP_CRITICAL_GRACE_PERIOD.total_seconds()
+    ends_of_grace: list[Callable[[datetime], None]] = []
+    call_later = clock.async_call_later
+
+    def hold_the_end_of_grace(hass, delay, action):
+        """Keep the timer that ends the grace period for the test to fire."""
+        if grace - 10 < delay <= grace:
+            ends_of_grace.append(action)
+            return lambda: None
+        return call_later(hass, delay, action)
+
+    with patch.object(clock, "async_call_later", new=hold_the_end_of_grace):
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        # The startup waits one grace period for the missing TRV and arms
+        # another one when it goes on without it.
+        entry.runtime_data.climate._critical_grace_until = dt_util.utcnow()
+        bt = await wait_for_startup(hass, entry)
+        await hass.async_block_till_done()
     assert json.loads(hass.states.get(BT_ENTITY).attributes["errors"]) == []
     assert len(calls) == 1
+    (end_grace,) = ends_of_grace
 
-    bt._critical_grace_until = bt.clock.now()
-    await check_critical_entities(bt)
-    await hass.async_block_till_done()
-
-    assert len(calls) == 2
+    after_grace = dt_util.now() + STARTUP_CRITICAL_GRACE_PERIOD
+    with patch.object(bt.clock, "now", return_value=after_grace):
+        end_grace(after_grace)
+        assert await wait_for(hass, lambda: len(calls) == 2)
 
 
 @pytest.mark.parametrize(
