@@ -413,6 +413,7 @@ async def trigger_temperature_change(
         ir.async_create_issue(
             hass=self.hass,
             domain=DOMAIN,
+            config_entry_id=self._config_entry_id,
             issue_id=entry_issue_id(
                 self._config_entry_id, "invalid_external_temperature"
             ),

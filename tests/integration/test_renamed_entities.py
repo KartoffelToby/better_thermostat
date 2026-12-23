@@ -214,6 +214,7 @@ async def test_a_rename_clears_the_missing_entity_repair_of_the_old_id(hass):
         hass,
         DOMAIN,
         old_issue,
+        config_entry_id=entry.entry_id,
         is_fixable=False,
         severity=ir.IssueSeverity.WARNING,
         translation_key="missing_entity",

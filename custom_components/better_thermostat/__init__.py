@@ -47,7 +47,6 @@ from .utils.const import (
 )
 from .utils.entry_schema import BtSettings, InvalidSettingsError, parse_settings
 from .utils.helpers import (
-    async_delete_entry_issues,
     entry_name,
     entry_settings,
     get_device_model,
@@ -264,15 +263,12 @@ def _sync_shared_trv_issues(
         for trv_entity_id, names in owners.items()
         if len(names) > 1
     }
-    for trv_entity_id, names in shared.items():
-        _raise_shared_trv_issue(hass, trv_entity_id, names)
-    for domain, issue_id in list(ir.async_get(hass).issues):
-        if (
-            domain == DOMAIN
-            and issue_id.startswith(SHARED_TRV_ISSUE_PREFIX)
-            and issue_id.removeprefix(SHARED_TRV_ISSUE_PREFIX) not in shared
-        ):
-            ir.async_delete_issue(hass, DOMAIN, issue_id)
+    # The refresh deletes the issues of this kind that are not raised again.
+    with ir.async_refresh_issues(
+        hass, DOMAIN, issue_id_pattern=SHARED_TRV_ISSUE_PREFIX
+    ):
+        for trv_entity_id, names in shared.items():
+            _raise_shared_trv_issue(hass, trv_entity_id, names)
 
 
 def _warn_about_an_off_temperature_below_freezing(
@@ -625,6 +621,27 @@ def _follow_entity_rename(
     return None
 
 
+def _delete_entry_issues(hass: HomeAssistant, entry_id: str) -> None:
+    """Delete every repair issue of one entry, whether linked to it or not.
+
+    The issue registry is stored across restarts, and an issue stored by
+    Better Thermostat 2.0 carries no link. Home Assistant deletes only linked
+    issues with their entry, so all are found by the entry id their own id
+    starts with, see ``entry_issue_id``.
+
+    Parameters
+    ----------
+    hass : HomeAssistant
+        The running Home Assistant instance.
+    entry_id : str
+        The config entry whose issues are deleted.
+    """
+    # Nothing is raised during the refresh, so finishing it deletes the whole set.
+    ir.async_refresh_issues(
+        hass, DOMAIN, issue_id_pattern=f"{re.escape(entry_id)}_"
+    ).async_finish()
+
+
 async def async_unload_entry(
     hass: HomeAssistant, entry: BetterThermostatConfigEntry
 ) -> bool:
@@ -636,7 +653,7 @@ async def async_unload_entry(
     """
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
-        async_delete_entry_issues(hass, entry.entry_id)
+        _delete_entry_issues(hass, entry.entry_id)
     return unloaded
 
 
@@ -646,10 +663,11 @@ async def async_remove_entry(
     """Clean up everything this Better Thermostat instance left behind.
 
     The repair issues of the entry go with it, also when the entry is
-    removed without having been loaded; the unified state store is a
-    per-entry file that would otherwise be orphaned. The reload lock and the
-    recorded entity-id names outlive the entry's unload by design, so
-    removal is where they are dropped.
+    removed without having been loaded. A shared thermostat's issue belongs
+    to several entries, so it is linked to none and updated here. The unified
+    state store is a per-entry file that would otherwise be orphaned. The
+    reload lock and the recorded entity-id names outlive the entry's unload
+    by design, so removal is where they are dropped.
 
     Parameters
     ----------
@@ -688,7 +706,7 @@ async def async_remove_entry(
                 entry.entry_id,
             )
 
-    async_delete_entry_issues(hass, entry.entry_id)
+    _delete_entry_issues(hass, entry.entry_id)
 
     for trv_entity_id in trv_entity_ids(entry):
         remaining = other_entries_controlling(hass, trv_entity_id, entry.entry_id)

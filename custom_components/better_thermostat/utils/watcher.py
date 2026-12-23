@@ -542,6 +542,7 @@ async def check_critical_entities(self: BetterThermostat) -> None:
                 ir.async_create_issue(
                     hass=self.hass,
                     domain=DOMAIN,
+                    config_entry_id=self._config_entry_id,
                     issue_id=entry_issue_id(
                         self._config_entry_id, "missing_entity", entity
                     ),
@@ -664,6 +665,7 @@ def report_invalid_valve_calibration(self: BetterThermostat, entity_id: str) -> 
     ir.async_create_issue(
         hass=self.hass,
         domain=DOMAIN,
+        config_entry_id=self._config_entry_id,
         issue_id=entry_issue_id(
             self._config_entry_id, "invalid_valve_calibration", entity_id
         ),
@@ -726,6 +728,7 @@ def report_unapplied_setpoint(
     ir.async_create_issue(
         hass=self.hass,
         domain=DOMAIN,
+        config_entry_id=self._config_entry_id,
         issue_id=entry_issue_id(
             self._config_entry_id, "setpoint_not_applied", entity_id
         ),
@@ -894,6 +897,7 @@ def report_calibration_offset_at_limit(
     ir.async_create_issue(
         hass=self.hass,
         domain=DOMAIN,
+        config_entry_id=self._config_entry_id,
         issue_id=entry_issue_id(
             self._config_entry_id, "calibration_offset_at_limit", entity_id
         ),
@@ -1247,6 +1251,7 @@ async def check_and_update_degraded_mode(
         ir.async_create_issue(
             hass=self.hass,
             domain=DOMAIN,
+            config_entry_id=self._config_entry_id,
             issue_id=entry_issue_id(self._config_entry_id, "degraded_mode"),
             is_fixable=False,
             is_persistent=False,
