@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Mapping
+import importlib
 import json
 from pathlib import Path
 import re
@@ -16,6 +17,9 @@ import yaml
 
 from custom_components.better_thermostat.climate import BetterThermostat
 from custom_components.better_thermostat.core.desired import HeatingBlock
+from custom_components.better_thermostat.utils.automation_state import (
+    SELECTABLE_HEATING_BLOCKS,
+)
 from custom_components.better_thermostat.utils.calibration.pid import PID_GAIN_LIMITS
 from custom_components.better_thermostat.utils.const import (
     ATTR_STATE_ACTIVE_OVERRIDES,
@@ -294,6 +298,31 @@ def test_services_yaml_covered():
         )
 
 
+@pytest.mark.parametrize("kind", ["trigger", "condition"])
+def test_triggers_and_conditions_are_covered(kind: str):
+    """Every trigger and condition, and every field of one, has its strings.
+
+    The names in the YAML description, the catalog and the icons are those the
+    platform module offers.
+    """
+    platform = importlib.import_module(f"custom_components.better_thermostat.{kind}")
+    offered = set(getattr(platform, f"{kind.upper()}S"))
+    described = {
+        name: spec
+        for name, spec in yaml.safe_load(
+            (COMPONENT / f"{kind}s.yaml").read_text(encoding="utf-8")
+        ).items()
+        if not name.startswith(".")
+    }
+    catalog = _section(_load_json(TRANSLATIONS / "en.json"), f"{kind}s")
+    icons = _section(_load_json(COMPONENT / "icons.json"), f"{kind}s")
+
+    assert set(described) == set(catalog) == set(icons) == offered
+    for name, spec in described.items():
+        assert set(_section(catalog, name, "fields")) == set(spec["fields"]), name
+        assert _is_mdi_icon(_section(icons, name)[kind]), name
+
+
 # Sensors whose icon comes from their device class.
 DEVICE_CLASS_ICON_KEYS = {"external_temp_ema", "external_temp_ema_1h"}
 
@@ -371,6 +400,7 @@ def test_selector_catalog_covers_every_option():
 
     catalog = _section(_load_json(TRANSLATIONS / "en.json"), "selector")
     expected = {
+        "heating_block_reason": set(SELECTABLE_HEATING_BLOCKS),
         "calibration_mode": {member.value for member in CalibrationMode},
         "calibration_output": {member.value for member in CalibrationOutput},
         "mpc_v2_plant_preset": {member.value for member in MpcV2PlantPreset},

@@ -386,6 +386,10 @@ You can also use these triggers directly in your own automations via the
 **Automation editor → Add trigger → Device**. Select your Better Thermostat
 device and choose the desired trigger type from the list.
 
+A device trigger watches one thermostat. To watch a whole area, floor or label
+with one automation, use the triggers under
+[Triggers](/setup/actions-and-conditions/#triggers) instead.
+
 ### Trigger parameters
 
 Every trigger takes these keys:

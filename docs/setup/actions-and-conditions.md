@@ -1,11 +1,11 @@
 ---
-title: Actions and conditions
+title: Actions, triggers and conditions
 sidebar:
     order: 8
-description: The actions Better Thermostat adds to Home Assistant, their fields, and the device conditions it offers in automations.
+description: The actions, triggers and conditions Better Thermostat adds to Home Assistant, their fields, and the device conditions it offers in automations.
 ---
 
-Better Thermostat adds three actions of its own and two device conditions. Everything else, such as setting a target or a preset, goes through Home Assistant's `climate` actions, which every Better Thermostat accepts.
+Better Thermostat adds three actions, four triggers, four conditions and two device conditions of its own. Everything else, such as setting a target or a preset, goes through Home Assistant's `climate` actions, which every Better Thermostat accepts. The same goes for Home Assistant's climate triggers and conditions: *Thermostat started heating* or *Thermostat mode changed* work with a Better Thermostat as with any other thermostat.
 
 ## Actions
 
@@ -62,6 +62,74 @@ data:
   apply_pid_defaults: true
   defaults_kp: 40
 ```
+
+## Triggers
+
+These triggers take a target: one thermostat, several, or every Better Thermostat in an area, on a floor or with a label. Other climate entities in the target, such as the TRVs in the same room, are ignored. You find them in the automation editor under **Add trigger → Better Thermostat**.
+
+| Trigger | Fires when |
+| --- | --- |
+| `better_thermostat.target_temperature_reached` | The room gets from below its target temperature to the target or above it, because it warmed up or because the target was lowered. With a cooler, the lower end of the target range counts as the target. |
+| `better_thermostat.device_error_detected` | The thermostat had no TRV in error and now has one: a TRV that is unavailable or does not take the setpoint written to it. A second TRV in error does not fire it again. |
+| `better_thermostat.degraded_mode_entered` | A sensor of the thermostat drops out and Better Thermostat carries on without it. See [Degraded mode](/faq/degraded-mode/). |
+| `better_thermostat.heating_blocked` | Something starts to keep the room from being heated. |
+
+Every trigger takes these options:
+
+| Option | Values | Default |
+| --- | --- | --- |
+| `behavior` | `each`: every thermostat of the target fires on its own. `first`: only the first one fires. `all`: it fires once the last one follows. | `each` |
+| `for` | How long the new state has to last before the trigger fires. | none |
+
+`better_thermostat.heating_blocked` also takes `reason`, one or several of `devices_released`, `valve_maintenance`, `hvac_off`, `window`, `door` and `no_call_for_heat`. Without it, every reason counts. [Why the room is not heated](/setup/entities/#why-the-room-is-not-heated) says what each one means. A block that passes from one chosen reason to another does not fire again.
+
+This automation sends a message when a window has kept any room upstairs from being heated for half an hour:
+
+```yaml
+triggers:
+  - trigger: better_thermostat.heating_blocked
+    target:
+      floor_id: upstairs
+    options:
+      reason:
+        - window
+      for:
+        minutes: 30
+actions:
+  - action: notify.notify
+    data:
+      message: "{{ trigger.to_state.name }}: a window is still open."
+```
+
+A thermostat that comes back from `unavailable`, for example after a restart of Home Assistant, fires none of these triggers, even if the state is already there. Use the matching condition to test for it.
+
+A room in which every TRV is unavailable is unavailable itself. It then reports no device error, so watch the thermostat for `unavailable` as well if a room with a single TRV matters to you.
+
+## Conditions
+
+These conditions take the same targets as the triggers. You find them under **Add condition → Better Thermostat**.
+
+| Condition | True while |
+| --- | --- |
+| `better_thermostat.is_target_temperature_reached` | The room is at or above its target temperature. With a cooler, the lower end of the target range counts as the target. |
+| `better_thermostat.has_device_error` | At least one TRV of the thermostat is in error. |
+| `better_thermostat.is_degraded` | The thermostat runs without one of its sensors. |
+| `better_thermostat.is_heating_blocked` | Something keeps the room from being heated. Takes `reason` like the trigger. |
+
+Every condition takes `behavior`, `any` (the default) or `all` thermostats of the target, and `for`, how long the state must have lasted. Thermostats that are unavailable are left out. If none is left, a condition with `any` fails and one with `all` passes, as with every condition of this kind in Home Assistant.
+
+This condition passes once every room on the ground floor is warm:
+
+```yaml
+conditions:
+  - condition: better_thermostat.is_target_temperature_reached
+    target:
+      floor_id: ground_floor
+    options:
+      behavior: all
+```
+
+The temperatures count whether or not the thermostat is on: one that is off still has a target.
 
 ## Device conditions
 

@@ -341,6 +341,16 @@
     }
   },
   "selector": {
+    "heating_block_reason": {
+      "options": {
+        "devices_released": "Uređaji premošćeni",
+        "valve_maintenance": "Održavanje ventila",
+        "hvac_off": "Termostat isključen",
+        "window": "Otvoren prozor",
+        "door": "Otvorena vrata",
+        "no_call_for_heat": "Nema zahteva za grejanjem"
+      }
+    },
     "presets": {
       "options": {
         "eco": "Eko",
@@ -910,6 +920,114 @@
     },
     "trv_released": {
       "message": "Sledeće termostatske glave (TRV) entiteta {device_name} su premošćene: {entity}. Isključite njihov prekidač za premošćavanje da biste omogućili da Better Thermostat ponovo upravlja njima."
+    }
+  },
+  "triggers": {
+    "degraded_mode_entered": {
+      "name": "Započet ograničeni režim",
+      "description": "Pokreće se kada jedan ili više termostata izgube senzor i nastave u ograničenom režimu.",
+      "fields": {
+        "behavior": {
+          "name": "Pokreni kada"
+        },
+        "for": {
+          "name": "U trajanju od najmanje"
+        }
+      }
+    },
+    "device_error_detected": {
+      "name": "Otkrivena greška uređaja",
+      "description": "Pokreće se kada jedan ili više termostata prijave TRV koji je nedostupan ili ne prihvata svoju zadatu vrednost.",
+      "fields": {
+        "behavior": {
+          "name": "Pokreni kada"
+        },
+        "for": {
+          "name": "U trajanju od najmanje"
+        }
+      }
+    },
+    "heating_blocked": {
+      "name": "Grejanje blokirano",
+      "description": "Pokreće se kada nešto počne da sprečava jedan ili više termostata da greju, na primer otvoren prozor.",
+      "fields": {
+        "behavior": {
+          "name": "Pokreni kada"
+        },
+        "for": {
+          "name": "U trajanju od najmanje"
+        },
+        "reason": {
+          "name": "Razlozi",
+          "description": "Razlozi koji pokreću. Bez izbora se računa svaki razlog."
+        }
+      }
+    },
+    "target_temperature_reached": {
+      "name": "Ciljna temperatura dostignuta",
+      "description": "Pokreće se kada prostorija jednog ili više termostata dostigne ciljnu temperaturu.",
+      "fields": {
+        "behavior": {
+          "name": "Pokreni kada"
+        },
+        "for": {
+          "name": "U trajanju od najmanje"
+        }
+      }
+    }
+  },
+  "conditions": {
+    "has_device_error": {
+      "name": "Termostat ima grešku uređaja",
+      "description": "Proverava da li jedan ili više termostata prijavljuju TRV koji je nedostupan ili ne prihvata svoju zadatu vrednost.",
+      "fields": {
+        "behavior": {
+          "name": "Uslov je ispunjen ako je"
+        },
+        "for": {
+          "name": "U trajanju od najmanje"
+        }
+      }
+    },
+    "is_degraded": {
+      "name": "Termostat je u ograničenom režimu",
+      "description": "Proverava da li jedan ili više termostata rade u ograničenom režimu jer je senzor nedostupan.",
+      "fields": {
+        "behavior": {
+          "name": "Uslov je ispunjen ako je"
+        },
+        "for": {
+          "name": "U trajanju od najmanje"
+        }
+      }
+    },
+    "is_heating_blocked": {
+      "name": "Grejanje je blokirano",
+      "description": "Proverava da li nešto sprečava jedan ili više termostata da greju, na primer otvoren prozor.",
+      "fields": {
+        "behavior": {
+          "name": "Uslov je ispunjen ako je"
+        },
+        "for": {
+          "name": "U trajanju od najmanje"
+        },
+        "reason": {
+          "name": "Razlozi",
+          "description": "Razlozi koji se proveravaju. Bez izbora se računa svaki razlog."
+        }
+      }
+    },
+    "is_target_temperature_reached": {
+      "name": "Ciljna temperatura je dostignuta",
+      "description": "Proverava da li je prostorija jednog ili više termostata na ciljnoj temperaturi ili iznad nje.",
+      "fields": {
+        "behavior": {
+          "name": "Uslov je ispunjen ako je"
+        },
+        "for": {
+          "name": "U trajanju od najmanje"
+        }
+      }
     }
   }
 }

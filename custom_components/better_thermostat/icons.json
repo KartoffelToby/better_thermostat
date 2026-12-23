@@ -118,5 +118,33 @@
     "run_valve_maintenance": {
       "service": "mdi:valve"
     }
+  },
+  "triggers": {
+    "degraded_mode_entered": {
+      "trigger": "mdi:thermometer-alert"
+    },
+    "device_error_detected": {
+      "trigger": "mdi:alert-circle-outline"
+    },
+    "heating_blocked": {
+      "trigger": "mdi:radiator-off"
+    },
+    "target_temperature_reached": {
+      "trigger": "mdi:thermometer-check"
+    }
+  },
+  "conditions": {
+    "has_device_error": {
+      "condition": "mdi:alert-circle-outline"
+    },
+    "is_degraded": {
+      "condition": "mdi:thermometer-alert"
+    },
+    "is_heating_blocked": {
+      "condition": "mdi:radiator-off"
+    },
+    "is_target_temperature_reached": {
+      "condition": "mdi:thermometer-check"
+    }
   }
 }

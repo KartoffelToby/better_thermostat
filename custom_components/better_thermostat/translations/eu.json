@@ -341,6 +341,16 @@
     }
   },
   "selector": {
+    "heating_block_reason": {
+      "options": {
+        "devices_released": "Gailuak askatuta",
+        "valve_maintenance": "Balbularen mantentze-lanak",
+        "hvac_off": "Termostatoa itzalita",
+        "window": "Leihoa irekita",
+        "door": "Atea irekita",
+        "no_call_for_heat": "Bero-eskaerarik ez"
+      }
+    },
     "presets": {
       "options": {
         "eco": "Eco",
@@ -910,6 +920,114 @@
     },
     "trv_released": {
       "message": "{device_name} gailuaren TRV hauek askatuta daude: {entity}. Desaktibatu haien askatze-etengailua, Better Thermostatek berriro kontrola ditzan."
+    }
+  },
+  "triggers": {
+    "degraded_mode_entered": {
+      "name": "Modu degradatua hasi da",
+      "description": "Termostato batek edo gehiagok sentsore bat galdu eta modu degradatuan jarraitzen duenean abiarazten da.",
+      "fields": {
+        "behavior": {
+          "name": "Abiarazi honako hau gertatzean"
+        },
+        "for": {
+          "name": "Gutxienez honenbestez"
+        }
+      }
+    },
+    "device_error_detected": {
+      "name": "Gailu-errorea detektatu da",
+      "description": "Termostato batek edo gehiagok erabilgarri ez dagoen edo bere kontsigna onartzen ez duen TRV baten berri ematen duenean abiarazten da.",
+      "fields": {
+        "behavior": {
+          "name": "Abiarazi honako hau gertatzean"
+        },
+        "for": {
+          "name": "Gutxienez honenbestez"
+        }
+      }
+    },
+    "heating_blocked": {
+      "name": "Berotzea blokeatu da",
+      "description": "Zerbaitek termostato bati edo gehiagori berotzea eragozten hasten denean abiarazten da, adibidez leiho ireki batek.",
+      "fields": {
+        "behavior": {
+          "name": "Abiarazi honako hau gertatzean"
+        },
+        "for": {
+          "name": "Gutxienez honenbestez"
+        },
+        "reason": {
+          "name": "Arrazoiak",
+          "description": "Abiarazten duten arrazoiak. Aukerarik gabe, arrazoi guztiek balio dute."
+        }
+      }
+    },
+    "target_temperature_reached": {
+      "name": "Helburu-tenperatura lortu da",
+      "description": "Termostato baten edo gehiagoren gela helburu-tenperaturara iristen denean abiarazten da.",
+      "fields": {
+        "behavior": {
+          "name": "Abiarazi honako hau gertatzean"
+        },
+        "for": {
+          "name": "Gutxienez honenbestez"
+        }
+      }
+    }
+  },
+  "conditions": {
+    "has_device_error": {
+      "name": "Termostatoak gailu-errore bat du",
+      "description": "Termostato batek edo gehiagok erabilgarri ez dagoen edo bere kontsigna onartzen ez duen TRV baten berri ematen duen egiaztatzen du.",
+      "fields": {
+        "behavior": {
+          "name": "Baldintza betetzen da baldin eta"
+        },
+        "for": {
+          "name": "Gutxienez honenbestez"
+        }
+      }
+    },
+    "is_degraded": {
+      "name": "Termostatoa modu degradatuan dago",
+      "description": "Sentsore bat erabilgarri ez dagoelako termostato bat edo gehiago modu degradatuan dabilen egiaztatzen du.",
+      "fields": {
+        "behavior": {
+          "name": "Baldintza betetzen da baldin eta"
+        },
+        "for": {
+          "name": "Gutxienez honenbestez"
+        }
+      }
+    },
+    "is_heating_blocked": {
+      "name": "Berotzea blokeatuta dago",
+      "description": "Zerbaitek termostato bati edo gehiagori berotzea eragozten dion egiaztatzen du, adibidez leiho ireki batek.",
+      "fields": {
+        "behavior": {
+          "name": "Baldintza betetzen da baldin eta"
+        },
+        "for": {
+          "name": "Gutxienez honenbestez"
+        },
+        "reason": {
+          "name": "Arrazoiak",
+          "description": "Egiaztatzen diren arrazoiak. Aukerarik gabe, arrazoi guztiek balio dute."
+        }
+      }
+    },
+    "is_target_temperature_reached": {
+      "name": "Gela helburu-tenperaturan dago",
+      "description": "Termostato baten edo gehiagoren gela helburu-tenperaturan edo hortik gora dagoen egiaztatzen du.",
+      "fields": {
+        "behavior": {
+          "name": "Baldintza betetzen da baldin eta"
+        },
+        "for": {
+          "name": "Gutxienez honenbestez"
+        }
+      }
     }
   }
 }

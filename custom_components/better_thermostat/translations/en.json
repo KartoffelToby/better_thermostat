@@ -341,6 +341,16 @@
     }
   },
   "selector": {
+    "heating_block_reason": {
+      "options": {
+        "devices_released": "Devices released",
+        "valve_maintenance": "Valve maintenance",
+        "hvac_off": "Thermostat off",
+        "window": "Window open",
+        "door": "Door open",
+        "no_call_for_heat": "No call for heat"
+      }
+    },
     "presets": {
       "options": {
         "eco": "Eco",
@@ -898,6 +908,114 @@
     },
     "trv_released": {
       "message": "These TRVs of {device_name} are released: {entity}. Turn off their release switch to let Better Thermostat control them again."
+    }
+  },
+  "triggers": {
+    "degraded_mode_entered": {
+      "name": "Degraded mode entered",
+      "description": "Triggers when one or more thermostats lose a sensor and carry on in degraded mode.",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
+    "device_error_detected": {
+      "name": "Device error detected",
+      "description": "Triggers when one or more thermostats report a TRV that is unavailable or does not take its setpoint.",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
+    "heating_blocked": {
+      "name": "Heating blocked",
+      "description": "Triggers when something starts to keep one or more thermostats from heating, such as an open window.",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        },
+        "reason": {
+          "name": "Reasons",
+          "description": "The reasons to trigger on. Without a choice, every reason counts."
+        }
+      }
+    },
+    "target_temperature_reached": {
+      "name": "Target temperature reached",
+      "description": "Triggers when the room of one or more thermostats gets to the target temperature.",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    }
+  },
+  "conditions": {
+    "has_device_error": {
+      "name": "Thermostat has a device error",
+      "description": "Tests if one or more thermostats report a TRV that is unavailable or does not take its setpoint.",
+      "fields": {
+        "behavior": {
+          "name": "Condition passes if"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
+    "is_degraded": {
+      "name": "Thermostat is in degraded mode",
+      "description": "Tests if one or more thermostats run in degraded mode because a sensor is unavailable.",
+      "fields": {
+        "behavior": {
+          "name": "Condition passes if"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
+    "is_heating_blocked": {
+      "name": "Heating is blocked",
+      "description": "Tests if something keeps one or more thermostats from heating, such as an open window.",
+      "fields": {
+        "behavior": {
+          "name": "Condition passes if"
+        },
+        "for": {
+          "name": "For at least"
+        },
+        "reason": {
+          "name": "Reasons",
+          "description": "The reasons to test for. Without a choice, every reason counts."
+        }
+      }
+    },
+    "is_target_temperature_reached": {
+      "name": "Target temperature is reached",
+      "description": "Tests if the room of one or more thermostats is at or above the target temperature.",
+      "fields": {
+        "behavior": {
+          "name": "Condition passes if"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
     }
   }
 }

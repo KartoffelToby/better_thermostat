@@ -19,8 +19,11 @@ from packaging.requirements import Requirement
 import pytest
 import yaml
 
+from custom_components.better_thermostat.condition import CONDITIONS
 from custom_components.better_thermostat.device_condition import CONDITION_TYPES
 from custom_components.better_thermostat.device_trigger import TRIGGER_TYPES
+from custom_components.better_thermostat.trigger import TRIGGERS
+from custom_components.better_thermostat.utils.const import DOMAIN
 from tests.quality_scale import REPO_ROOT
 
 COMPONENT = REPO_ROOT / "custom_components" / "better_thermostat"
@@ -215,3 +218,17 @@ def test_every_device_condition_is_documented():
 def test_every_device_trigger_is_documented():
     docs = _docs_text()
     assert sorted(t for t in TRIGGER_TYPES if f"`{t}`" not in docs) == []
+
+
+@pytest.mark.quality_rule("docs-conditions")
+def test_every_purpose_specific_condition_is_documented():
+    docs = _docs_text()
+    names = [f"`{DOMAIN}.{name}`" for name in CONDITIONS]
+    assert sorted(name for name in names if name not in docs) == []
+
+
+@pytest.mark.quality_rule("docs-triggers")
+def test_every_purpose_specific_trigger_is_documented():
+    docs = _docs_text()
+    names = [f"`{DOMAIN}.{name}`" for name in TRIGGERS]
+    assert sorted(name for name in names if name not in docs) == []
