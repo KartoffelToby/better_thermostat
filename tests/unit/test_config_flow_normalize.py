@@ -7,12 +7,14 @@ drop the previously stored value instead of silently keeping it.
 """
 
 from homeassistant.const import CONF_NAME, UnitOfTemperature
+import pytest
 
 from custom_components.better_thermostat.config_flow import (
     _build_user_fields,
     _normalize_user_submission,
 )
 from custom_components.better_thermostat.utils.const import (
+    CONF_AVAILABILITY_GUARD_GRACE_SECONDS,
     CONF_COOLER,
     CONF_DOOR_OFF_DELAY,
     CONF_DOOR_OFF_DELAY_AFTER,
@@ -154,6 +156,34 @@ def test_door_timeouts_default_to_zero_on_create():
     )
     assert normalized[CONF_DOOR_OFF_DELAY] == 0
     assert normalized[CONF_DOOR_OFF_DELAY_AFTER] == 0
+
+
+@pytest.mark.parametrize("stored", [None, "", 0, 125, 90.5, "125"])
+def test_a_stored_duration_that_can_be_read_is_left_alone(stored):
+    """The draft does not touch a usable duration the form did not submit."""
+    base = _base_with_cooler() | {
+        CONF_DOOR_OFF_DELAY: stored,
+        CONF_AVAILABILITY_GUARD_GRACE_SECONDS: stored,
+    }
+    normalized = _normalize_user_submission(
+        {}, mode="update", base=base, system_unit=UnitOfTemperature.CELSIUS
+    )
+    assert CONF_DOOR_OFF_DELAY not in normalized
+    assert CONF_AVAILABILITY_GUARD_GRACE_SECONDS not in normalized
+
+
+@pytest.mark.parametrize("stored", ["soon", "nan", float("inf"), -5, [30]])
+def test_a_stored_duration_that_cannot_be_read_takes_the_default(stored):
+    """The draft replaces an unusable duration the form did not submit."""
+    base = _base_with_cooler() | {
+        CONF_DOOR_OFF_DELAY: stored,
+        CONF_AVAILABILITY_GUARD_GRACE_SECONDS: stored,
+    }
+    normalized = _normalize_user_submission(
+        {}, mode="update", base=base, system_unit=UnitOfTemperature.CELSIUS
+    )
+    assert normalized[CONF_DOOR_OFF_DELAY] == 0
+    assert normalized[CONF_AVAILABILITY_GUARD_GRACE_SECONDS] == 600
 
 
 def test_heaters_are_preserved_when_the_form_is_redisplayed():

@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import partial
 import logging
+import math
 from typing import Final, Literal, NotRequired, TypedDict, cast, override
 
 from homeassistant import config_entries
@@ -977,6 +978,20 @@ def _duration_dict_to_seconds(duration: object) -> int:
     return 0
 
 
+def _duration_replacement(stored: object, fallback: int) -> int | None:
+    """Return the seconds to store in place of a duration the setup cannot use.
+
+    ``None`` means ``stored`` can stay as it is: it is empty, or it reads as a
+    finite number that is not negative. A duration mapping is converted, and
+    anything else becomes ``fallback``.
+    """
+    if stored is None or stored == "":
+        return None
+    if is_json_object(stored):
+        return _duration_dict_to_seconds(stored)
+    return None if 0 <= _float_or(stored, -1.0) < math.inf else fallback
+
+
 def _seconds_to_duration_dict(value: object) -> dict[str, int]:
     total = _int_or(value or 0, 0)
     total = max(total, 0)
@@ -990,6 +1005,22 @@ _OUTDOOR_SENSOR_DOMAINS: Final = ["sensor", "input_number", "number"]
 _CONTACT_SENSOR_DOMAINS: Final = ["group", "sensor", "input_boolean", "binary_sensor"]
 _NEW_ENTRY_PRESETS: Final = (PRESET_ECO,)
 _NO_VALUE: Final = "–"
+
+type _DurationKey = Literal[
+    "window_off_delay",
+    "window_off_delay_after",
+    "door_off_delay",
+    "door_off_delay_after",
+    "availability_guard_grace_seconds",
+]
+# What the setup runs on, in seconds, when the stored duration is unusable.
+_DURATION_FALLBACKS: Final[tuple[tuple[_DurationKey, int], ...]] = (
+    (CONF_WINDOW_OFF_DELAY, 0),
+    (CONF_WINDOW_OFF_DELAY_AFTER, 0),
+    (CONF_DOOR_OFF_DELAY, 0),
+    (CONF_DOOR_OFF_DELAY_AFTER, 0),
+    (CONF_AVAILABILITY_GUARD_GRACE_SECONDS, DEFAULT_AVAILABILITY_GUARD_GRACE_SECONDS),
+)
 
 
 def _entity_selector(
@@ -1574,6 +1605,15 @@ def _normalize_user_submission(
         normalized[CONF_AVAILABILITY_GUARD_GRACE_SECONDS] = (
             DEFAULT_AVAILABILITY_GUARD_GRACE_SECONDS
         )
+
+    # A hidden duration is not submitted and keeps its stored value. The user
+    # cannot correct it in the form, so one the setup cannot use is replaced.
+    for key, fallback in _DURATION_FALLBACKS:
+        if key in user_input or key not in base:
+            continue
+        replacement = _duration_replacement(base[key], fallback)
+        if replacement is not None:
+            normalized[key] = replacement
 
     if CONF_PRESETS in user_input:
         normalized[CONF_PRESETS] = _submitted_presets(user_input[CONF_PRESETS])

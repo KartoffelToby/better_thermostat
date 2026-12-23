@@ -5,6 +5,7 @@ fields is checked twice: which condition shows it, and what the entry holds
 once it was hidden.
 """
 
+from homeassistant.config_entries import ConfigEntryState
 import pytest
 
 from .conftest import (
@@ -144,6 +145,39 @@ async def test_the_delays_survive_taking_the_sensor_out(hass):
     assert entry.options["window_sensors"] is None
     assert entry.options["window_off_delay"] == 125
     assert entry.options["window_off_delay_after"] == 30
+
+
+@pytest.mark.parametrize(
+    ("key", "fallback"),
+    [
+        ("window_off_delay", 0),
+        ("window_off_delay_after", 0),
+        ("door_off_delay", 0),
+        ("door_off_delay_after", 0),
+        ("availability_guard_grace_seconds", 600),
+    ],
+)
+async def test_saving_replaces_a_hidden_duration_the_setup_refuses(hass, key, fallback):
+    set_room_sensor(hass, 19.0)
+    await build_devices(hass, GENERIC_HEAT_TRV)
+    entry = make_entry(GENERIC_HEAT_TRV)
+    entry.add_to_hass(hass)
+
+    for stored, seconds in (
+        ({"hours": 0, "minutes": 2, "seconds": 0}, 120),
+        ([30], fallback),
+    ):
+        hass.config_entries.async_update_entry(
+            entry, options={**entry.options, key: stored}
+        )
+        await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        assert entry.state is ConfigEntryState.SETUP_ERROR
+
+        await _options_flow(hass, entry)
+
+        assert entry.options[key] == seconds
+        assert entry.state is ConfigEntryState.LOADED
 
 
 async def test_a_new_entry_without_the_entities_stores_the_defaults(hass):
