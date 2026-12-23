@@ -937,7 +937,7 @@
     },
     "device_error_detected": {
       "name": "Cihaz hatası tespit edildi",
-      "description": "Bir veya daha fazla termostat, kullanılamayan ya da ayar değerini kabul etmeyen bir TRV bildirdiğinde tetiklenir.",
+      "description": "Bir veya daha fazla termostat, kullanılamayan ya da hedef sıcaklığını kabul etmeyen bir TRV bildirdiğinde tetiklenir.",
       "fields": {
         "behavior": {
           "name": "Tetikleme zamanı"
@@ -979,7 +979,7 @@
   "conditions": {
     "has_device_error": {
       "name": "Termostatta cihaz hatası var",
-      "description": "Bir veya daha fazla termostatın, kullanılamayan ya da ayar değerini kabul etmeyen bir TRV bildirip bildirmediğini test eder.",
+      "description": "Bir veya daha fazla termostatın, kullanılamayan ya da hedef sıcaklığını kabul etmeyen bir TRV bildirip bildirmediğini test eder.",
       "fields": {
         "behavior": {
           "name": "Koşulun sağlanması için"

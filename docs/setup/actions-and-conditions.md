@@ -83,6 +83,8 @@ Every trigger takes these options:
 
 `better_thermostat.heating_blocked` also takes `reason`, one or several of `devices_released`, `valve_maintenance`, `hvac_off`, `window`, `door` and `no_call_for_heat`. Without it, every reason counts. [Why the room is not heated](/setup/entities/#why-the-room-is-not-heated) says what each one means. A block that passes from one chosen reason to another does not fire again.
 
+Better Thermostat names one reason at a time: the first of them that applies, in the order above. A chosen reason counts as ended while one you did not choose is named. Once it is named again, the trigger fires again and `for` starts over. A valve maintenance run does this to every reason except `devices_released`: with `reason: hvac_off`, the trigger fires again after each run, although the thermostat was off all along. Choose `valve_maintenance` as well to bridge the run. The trigger then also fires when a run starts while nothing else blocks the heating. The condition `better_thermostat.is_heating_blocked` reads the reasons the same way.
+
 This automation sends a message when a window has kept any room upstairs from being heated for half an hour:
 
 ```yaml
@@ -101,7 +103,9 @@ actions:
       message: "{{ trigger.to_state.name }}: a window is still open."
 ```
 
-A thermostat that comes back from `unavailable`, for example after a restart of Home Assistant, fires none of these triggers, even if the state is already there. Use the matching condition to test for it.
+A thermostat that comes back from `unavailable`, for example after a restart of Home Assistant, does not fire a trigger for a state that is already there. Use the matching condition to test for it.
+
+The exception is `better_thermostat.device_error_detected`. The list of TRVs in error is empty after a restart or a reload, and an unavailable TRV gets a few minutes to come back before it is listed. A TRV that turns out to be still in error fires the trigger again.
 
 A room in which every TRV is unavailable is unavailable itself. It then reports no device error, so watch the thermostat for `unavailable` as well if a room with a single TRV matters to you.
 

@@ -937,7 +937,7 @@
     },
     "device_error_detected": {
       "name": "Error de dispositivo detectado",
-      "description": "Se dispara cuando uno o más termostatos informan de una TRV que no está disponible o no acepta su consigna.",
+      "description": "Se dispara cuando uno o más termostatos informan de un TRV que no está disponible o no acepta su consigna.",
       "fields": {
         "behavior": {
           "name": "Disparar cuando"
@@ -979,7 +979,7 @@
   "conditions": {
     "has_device_error": {
       "name": "El termostato tiene un error de dispositivo",
-      "description": "Comprueba si uno o más termostatos informan de una TRV que no está disponible o no acepta su consigna.",
+      "description": "Comprueba si uno o más termostatos informan de un TRV que no está disponible o no acepta su consigna.",
       "fields": {
         "behavior": {
           "name": "La condición se cumple si"

@@ -949,7 +949,7 @@
     },
     "heating_blocked": {
       "name": "Berotzea blokeatu da",
-      "description": "Zerbaitek termostato bati edo gehiagori berotzea eragozten hasten denean abiarazten da, adibidez leiho ireki batek.",
+      "description": "Zerbait termostato bati edo gehiagori berotzea eragozten hasten denean abiarazten da, adibidez leiho ireki bat.",
       "fields": {
         "behavior": {
           "name": "Abiarazi honako hau gertatzean"

@@ -937,7 +937,7 @@
     },
     "device_error_detected": {
       "name": "偵測到裝置錯誤",
-      "description": "當一個或多個溫控器回報某個 TRV 無法使用或不接受其設定值時觸發。",
+      "description": "當一個或多個溫控器回報某個 TRV 無法使用或不接受其設定點時觸發。",
       "fields": {
         "behavior": {
           "name": "觸發條件"
@@ -979,7 +979,7 @@
   "conditions": {
     "has_device_error": {
       "name": "溫控器有裝置錯誤",
-      "description": "測試一個或多個溫控器是否回報某個 TRV 無法使用或不接受其設定值。",
+      "description": "測試一個或多個溫控器是否回報某個 TRV 無法使用或不接受其設定點。",
       "fields": {
         "behavior": {
           "name": "如果成立、判斷式通過"

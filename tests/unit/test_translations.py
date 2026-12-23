@@ -323,6 +323,47 @@ def test_triggers_and_conditions_are_covered(kind: str):
         assert _is_mdi_icon(_section(icons, name)[kind]), name
 
 
+@pytest.mark.parametrize(
+    ("lang", "phrase"),
+    [
+        ("ar", "صمام TRV"),
+        ("ar", "نقطة الضبط"),
+        ("bg", "температура"),
+        ("el", "τη θερμοκρασία στόχου"),
+        ("es", "un TRV que"),
+        ("sk", "TRV, ktorý"),
+        ("sr", "циљну температуру"),
+        ("sr-Latn", "ciljnu temperaturu"),
+        ("tr", "hedef sıcaklığı"),
+        ("zh-Hans", "设定点"),
+        ("zh-Hant", "設定點"),
+    ],
+)
+def test_the_device_error_texts_speak_like_their_catalog(lang: str, phrase: str):
+    """The device-error texts name the TRV and its setpoint as the catalog does.
+
+    The same fault shows in the TRV status sensor and in a repair issue, so
+    the automation editor must not give it a word of its own.
+    """
+    catalog = _load_json(TRANSLATIONS / f"{lang}.json")
+    texts = [
+        _section(catalog, "triggers", "device_error_detected")["description"],
+        _section(catalog, "conditions", "has_device_error")["description"],
+    ]
+    elsewhere = json.dumps(
+        {
+            section: strings
+            for section, strings in catalog.items()
+            if section not in ("triggers", "conditions")
+        },
+        ensure_ascii=False,
+    )
+
+    assert phrase in elsewhere
+    for text in texts:
+        assert phrase in str(text)
+
+
 # Sensors whose icon comes from their device class.
 DEVICE_CLASS_ICON_KEYS = {"external_temp_ema", "external_temp_ema_1h"}
 

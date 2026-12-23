@@ -8,6 +8,7 @@ thermostat really publishes. The second half writes the states of a registered
 thermostat that is not running, which makes every transition the test's own.
 """
 
+from dataclasses import replace
 from datetime import timedelta
 import json
 from unittest.mock import patch
@@ -15,6 +16,7 @@ from unittest.mock import patch
 from homeassistant.components import automation
 from homeassistant.const import (
     ATTR_TEMPERATURE,
+    EVENT_STATE_CHANGED,
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
     UnitOfTemperature,
@@ -35,7 +37,11 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 import probatio as vol
 import pytest
-from pytest_homeassistant.common import async_fire_time_changed, async_mock_service
+from pytest_homeassistant.common import (
+    async_capture_events,
+    async_fire_time_changed,
+    async_mock_service,
+)
 
 from custom_components.better_thermostat.condition import CONDITIONS
 from custom_components.better_thermostat.core.desired import HeatingBlock
@@ -43,6 +49,7 @@ from custom_components.better_thermostat.trigger import TRIGGERS
 from custom_components.better_thermostat.utils.automation_state import (
     SELECTABLE_HEATING_BLOCKS,
 )
+from custom_components.better_thermostat.utils.watcher import check_critical_entities
 
 from .conftest import (
     BT_ENTITY,
@@ -267,6 +274,76 @@ async def test_a_trv_that_drops_out_is_a_device_error(hass, trv_group):
         trv_group[0].set_available(False)
 
         assert await wait_for(hass, lambda: calls)
+
+
+@pytest.mark.parametrize("trv_group", [GROUP_OF_THREE], indirect=True, ids=str)
+async def test_a_trv_still_missing_after_a_reload_is_a_device_error_again(
+    hass, trv_group
+):
+    """A reload empties the error list, and the end of the grace period refills it."""
+    set_room_sensor(hass, 18.0)
+    entry = make_entry(trv_group.scenario)
+    with patch(CRITICAL_GRACE, timedelta(0)):
+        await setup_entry(hass, entry)
+        await wait_for_startup(hass, entry)
+        calls = await _arm(hass, "device_error_detected", {"entity_id": BT_ENTITY})
+        trv_group[0].set_available(False)
+        assert await wait_for(hass, lambda: calls)
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    # The startup waits one grace period for the missing TRV and arms another
+    # one when it goes on without it.
+    entry.runtime_data.climate._critical_grace_until = dt_util.utcnow()
+    bt = await wait_for_startup(hass, entry)
+    await hass.async_block_till_done()
+    assert json.loads(hass.states.get(BT_ENTITY).attributes["errors"]) == []
+    assert len(calls) == 1
+
+    bt._critical_grace_until = bt.clock.now()
+    await check_critical_entities(bt)
+    await hass.async_block_till_done()
+
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize(
+    ("reasons", "fired"),
+    [(["hvac_off"], 2), (["hvac_off", "valve_maintenance"], 1)],
+    ids=["interrupted", "bridged"],
+)
+@pytest.mark.parametrize(
+    "fake_trv",
+    [replace(GENERIC_HEAT_TRV, valve_maintenance=True)],
+    indirect=True,
+    ids=str,
+)
+async def test_valve_maintenance_interrupts_a_reason_unless_it_is_chosen(
+    hass, fake_trv, reasons, fired
+):
+    """A run hides that the thermostat is off, which ends the reason for a while."""
+    set_room_sensor(hass, 18.0)
+    entry = make_entry(fake_trv.profile)
+    await setup_entry(hass, entry)
+    bt = await wait_for_startup(hass, entry)
+    calls = await _arm(
+        hass, "heating_blocked", {"entity_id": BT_ENTITY}, reason=reasons
+    )
+    await bt.async_set_hvac_mode("off")
+    assert await wait_for(hass, lambda: calls)
+    changes = async_capture_events(hass, EVENT_STATE_CHANGED)
+
+    await bt._run_valve_maintenance([TRV_ID])
+    await hass.async_block_till_done()
+
+    blocks = [
+        state.attributes["heating_blocked_by"]
+        for change in changes
+        if (state := change.data["new_state"]) is not None
+        and state.entity_id == BT_ENTITY
+    ]
+    assert "valve_maintenance" in blocks
+    assert blocks[-1] == "hvac_off"
+    assert len(calls) == fired
 
 
 # --- Targets ----------------------------------------------------------------
@@ -560,6 +637,39 @@ async def test_a_trigger_waits_out_its_duration(hass, area):
     await _publish(hass, FIRST, heating_blocked_by="window")
     assert calls == []
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=6))
+    await hass.async_block_till_done()
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("reasons", "fired"),
+    [(["hvac_off"], 0), (["hvac_off", "valve_maintenance"], 1)],
+    ids=["starts_over", "bridged"],
+)
+async def test_the_duration_runs_on_only_between_chosen_reasons(
+    hass, area, freezer, reasons, fired
+):
+    """A maintenance run in between restarts the duration unless it is chosen."""
+    calls = await _arm(
+        hass,
+        "heating_blocked",
+        {"entity_id": FIRST},
+        reason=reasons,
+        **{"for": {"minutes": 5}},
+    )
+    await _publish(hass, FIRST, heating_blocked_by="hvac_off")
+    freezer.tick(timedelta(minutes=4))
+    await _publish(hass, FIRST, heating_blocked_by="valve_maintenance")
+    await _publish(hass, FIRST, heating_blocked_by="hvac_off")
+
+    freezer.tick(timedelta(minutes=2))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+    assert len(calls) == fired
+
+    freezer.tick(timedelta(minutes=4))
+    async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert len(calls) == 1
 

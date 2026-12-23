@@ -937,7 +937,7 @@
     },
     "device_error_detected": {
       "name": "Otkrivena greška uređaja",
-      "description": "Pokreće se kada jedan ili više termostata prijave TRV koji je nedostupan ili ne prihvata svoju zadatu vrednost.",
+      "description": "Pokreće se kada jedan ili više termostata prijave termostatsku glavu (TRV) koja je nedostupna ili ne prihvata svoju ciljnu temperaturu.",
       "fields": {
         "behavior": {
           "name": "Pokreni kada"
@@ -979,7 +979,7 @@
   "conditions": {
     "has_device_error": {
       "name": "Termostat ima grešku uređaja",
-      "description": "Proverava da li jedan ili više termostata prijavljuju TRV koji je nedostupan ili ne prihvata svoju zadatu vrednost.",
+      "description": "Proverava da li jedan ili više termostata prijavljuju termostatsku glavu (TRV) koja je nedostupna ili ne prihvata svoju ciljnu temperaturu.",
       "fields": {
         "behavior": {
           "name": "Uslov je ispunjen ako je"
