@@ -332,6 +332,7 @@ def test_triggers_and_conditions_are_covered(kind: str):
         ("el", "τη θερμοκρασία στόχου"),
         ("es", "un TRV que"),
         ("sk", "TRV, ktorý"),
+        ("sk", "cieľovú teplotu"),
         ("sr", "циљну температуру"),
         ("sr-Latn", "ciljnu temperaturu"),
         ("tr", "hedef sıcaklığı"),

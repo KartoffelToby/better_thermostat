@@ -937,7 +937,7 @@
     },
     "device_error_detected": {
       "name": "Zistená chyba zariadenia",
-      "description": "Spustí sa, keď jeden alebo viac termostatov hlási TRV, ktorý je nedostupný alebo neprijíma svoju nastavenú hodnotu.",
+      "description": "Spustí sa, keď jeden alebo viac termostatov hlási TRV, ktorý je nedostupný alebo neprijíma svoju cieľovú teplotu.",
       "fields": {
         "behavior": {
           "name": "Spustiť, keď"
@@ -979,7 +979,7 @@
   "conditions": {
     "has_device_error": {
       "name": "Termostat má chybu zariadenia",
-      "description": "Testuje, či jeden alebo viac termostatov hlási TRV, ktorý je nedostupný alebo neprijíma svoju nastavenú hodnotu.",
+      "description": "Testuje, či jeden alebo viac termostatov hlási TRV, ktorý je nedostupný alebo neprijíma svoju cieľovú teplotu.",
       "fields": {
         "behavior": {
           "name": "Podmienka splnená, ak"
