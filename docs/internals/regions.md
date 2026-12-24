@@ -304,7 +304,7 @@ it is found, and the watch, which reads `paused` for the first hour after
 a restart, keeps a restored shortfall from learning a door that is still
 open. In both phases an open contact, the recovery after it and a slot of
 another anomaly than the sustained loss out of `clear` stop it. The store keeps the shortfall
-and its heating time, see [persistence](persistence.md).
+and its heating time, see [persistence](/internals/persistence/).
 
 A radiator between two burner starts gives off heat, so a loss can be judged
 next to it, but it gives off less than its opening promises. For the shortfall
