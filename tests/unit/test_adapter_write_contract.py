@@ -32,6 +32,7 @@ import pytest
 from custom_components.better_thermostat.adapters import (
     deconz,
     delegate,
+    esphome,
     generic,
     mqtt,
     shelly,
@@ -56,6 +57,7 @@ VALVE_ENTITY = "number.trv_valve_position"
 
 ADAPTERS = {
     "deconz": deconz,
+    "esphome": esphome,
     "generic": generic,
     "mqtt": mqtt,
     "shelly": shelly,

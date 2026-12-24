@@ -5,6 +5,7 @@
   "custom_components/better_thermostat/adapters/conformance.py": 100.0,
   "custom_components/better_thermostat/adapters/deconz.py": 100.0,
   "custom_components/better_thermostat/adapters/delegate.py": 97.3,
+  "custom_components/better_thermostat/adapters/esphome.py": 100.0,
   "custom_components/better_thermostat/adapters/generic.py": 100.0,
   "custom_components/better_thermostat/adapters/mqtt.py": 100.0,
   "custom_components/better_thermostat/adapters/ramses_cc.py": 95.0,
