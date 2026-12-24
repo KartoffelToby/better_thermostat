@@ -195,10 +195,15 @@ async def init(self: AdapterHost, entity_id: str) -> None:
     Adopts the valve number entity and the local calibration entity. A TRV
     configured for direct valve control whose valve number cannot be told
     is named in the log as a warning.
+
+    Initialization can run again for the same record, so a valve adopted by
+    an earlier run is let go before the lookup: the entities the device has
+    now decide whether there is a valve channel.
     """
-    direct_valve = (
-        self.real_trvs[entity_id].calibration is CalibrationOutput.DIRECT_VALVE_BASED
-    )
+    trv = self.real_trvs[entity_id]
+    trv.valve_position_entity = None
+    trv.valve_position_writable = None
+    direct_valve = trv.calibration is CalibrationOutput.DIRECT_VALVE_BASED
     valve_number = _own_valve_number(
         self,
         entity_id,

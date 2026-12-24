@@ -131,6 +131,33 @@ async def test_an_uncertain_zone_gets_no_valve(
     assert [r.levelno for r in refusals] == [level]
 
 
+@pytest.mark.parametrize(
+    "entries",
+    [
+        pytest.param(
+            (CLIMATE_ENTRY, VALVE_ENTRY, OTHER_CLIMATE_ENTRY), id="second climate"
+        ),
+        pytest.param((CLIMATE_ENTRY,), id="valve removed"),
+    ],
+)
+async def test_a_repeated_init_lets_go_of_a_valve_no_longer_certain(
+    registered, entries
+):
+    """The entities present at the latest init decide on the valve channel."""
+    registered(CLIMATE_ENTRY, VALVE_ENTRY)
+    host = _host()
+    await esphome.init(host, ENTITY_ID)
+    trv = host.real_trvs[ENTITY_ID]
+    assert trv.valve_position_entity == VALVE
+
+    registered(*entries)
+    await esphome.init(host, ENTITY_ID)
+
+    assert trv.valve_position_entity is None
+    assert trv.valve_position_writable is None
+    assert trv.capabilities().supports_valve_write is False
+
+
 async def test_each_sub_device_keeps_its_own_valve(registered):
     """Zones on sub-devices of one node are told apart by their device."""
     other_valve = "number.node_zone_2_valve"
