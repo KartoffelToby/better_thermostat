@@ -44,23 +44,25 @@ The trigger `better_thermostat.heating_blocked` and the condition `better_thermo
 
 The attribute is empty (`null`) while Better Thermostat heats the room towards its target. That does not mean a valve is open: once the room is warm enough, the TRVs close on their own. The HVAC action shows whether the room is heating at the moment.
 
-The `active_overrides` attribute lists the switches that are away from their default, whether or not they block the heating at the moment. It is an empty list when none is:
+The `active_overrides` attribute lists the switches that are away from their default, whether or not they block the heating at the moment, and a hold on learning that comes and goes on its own. It is an empty list when nothing applies:
 
-| Value | Switch |
+| Value | Meaning |
 | --- | --- |
 | `devices_released` | **Release devices** is on. |
 | `trvs_released` | The **Release** switch of at least one TRV is on. The `released_trvs` attribute lists those TRVs. |
 | `learning_paused` | **Pause Learning** is on. |
+| `learning_held_by_airing` | A window or door is open, or the room still recovers from it. No switch: it ends by itself. See [After airing the room](/setup/pause-learning/#after-airing-the-room). |
 | `window_detection_off` | **Window Detection** is off. |
 
-Pause Learning and a window detection that is off never stop the heating, so they show here and not in `heating_blocked_by`. The list lets an automation notice a switch that another automation turned and never turned back. This one sends a notification when any of the switches has been held for twelve hours:
+Pause Learning and a window detection that is off never stop the heating, so they show here and not in `heating_blocked_by`. The list lets an automation notice a switch that another automation turned and never turned back. This one sends a notification when any of the switches has been held for twelve hours. It leaves out `learning_held_by_airing`, which is no switch:
 
 ```yaml
 alias: Living room switch left on
 triggers:
   - trigger: template
     value_template: >-
-      {{ state_attr('climate.living_room', 'active_overrides') | default([], true) | length > 0 }}
+      {{ state_attr('climate.living_room', 'active_overrides') | default([], true)
+         | reject('eq', 'learning_held_by_airing') | list | length > 0 }}
     for:
       hours: 12
 actions:
@@ -68,7 +70,8 @@ actions:
     data:
       message: >-
         The living room thermostat still holds
-        {{ state_attr('climate.living_room', 'active_overrides') | join(', ') }}.
+        {{ state_attr('climate.living_room', 'active_overrides')
+           | reject('eq', 'learning_held_by_airing') | join(', ') }}.
 ```
 
 A template reads the block the same way, for example `{{ state_attr('climate.living_room', 'heating_blocked_by') == 'window' }}` to show a card only while an open window holds the heating off. Automations compare against the values in both tables, so the values stay as they are; a later version may add a value but does not rename one.
@@ -246,8 +249,8 @@ The thermostat's `errors` attribute lists the TRVs that are `offline` or `setpoi
 | State | What it means |
 | --- | --- |
 | Normal | The **No heat delivery** sensor is off for the whole room. |
-| Night setback | The whole room gets no heat, inside the learned night setback or less than 60 minutes after its end, and the stretch without heat began inside the night setback or at most 60 minutes before its start. Better Thermostat reports no heating supply failure for it. |
-| Failure | The whole room gets no heat outside the learned night setback, the stretch without heat began more than 60 minutes before the night setback, or no night setback is learned. Better Thermostat raises the repair issue **Heating supply failure**. |
+| Night setback | The whole room gets no heat, between 60 minutes before the learned night setback and 60 minutes after its end, and the stretch without heat began in that span. Better Thermostat reports no heating supply failure for it. |
+| Failure | The whole room gets no heat outside these hours, the stretch without heat began more than 60 minutes before the night setback, or no night setback is learned. Better Thermostat raises the repair issue **Heating supply failure**. |
 
 Better Thermostat learns a night setback when the whole room gets no heat in the same hours on two nights in a row: the two stretches must start 12 to 36 hours apart and share at least 30 minutes of the day. The night setback runs from the earlier start to the later end of the two stretches, and is at most 12 hours long. A later night in the same hours confirms it and can widen it. Seven days without such a night forget it. A learned night setback survives a restart of Home Assistant.
 
@@ -262,18 +265,18 @@ Turning the **Anomaly Detection** switch off forgets the night setback. After th
 | State | What it means |
 | --- | --- |
 | Monitoring | The detector reads the room and sees no loss. |
-| Paused | The detector does not read the room. A window or door is open, or was within the last 15 minutes; an open window was suspected within the last 15 minutes; Better Thermostat is starting; the devices are released; a sensor the thermostat needs is unavailable; the MPC v2 observer has no fresh reading; the room has not been read for a full hour, as in the first hour after a start or after a window closed; the room's passive rate is unknown, because the outdoor temperature or the learned heat loss rate is missing; or the No heat delivery detector suspects a missing heat supply, has found one, or waits for its recovery. |
+| Paused | The detector does not read the room. A window or door is open, or was within the last 15 minutes; an open window was suspected within the last 15 minutes; Better Thermostat is starting; the devices are released; a sensor the thermostat needs is unavailable; the MPC v2 observer has no fresh reading; the room has not been read for a full hour, as in the first hour after a start or after a window closed; the observer and the room read a loss while the valve is open and neither a TRV nor the room shows that heat arrives; or the No heat delivery detector suspects a missing heat supply in a room that does not show that it gets heat, has found one, or waits for its recovery. A pause for missing heat lasts until the valve shuts, heat has arrived for 10 minutes or the room has warmed by about 0.3 K. |
 | Loss seen, room above target | The observer reads a loss, and the room is more than 0.1 K above its target. Such a room is not short of heat, so the loss is not counted: it is the room cooling toward its target, or a wall taking up heat. A loss that is still there once the room is back at its target is checked then. A door that is opened during a setback is therefore found only after the room has cooled to its new target. |
 | Loss seen, room warmed up recently | The observer reads a loss, and the room stands more than 0.3 K above its average of the last six hours. After a warm-up the walls take up heat for hours, and the observer, which models room air and radiator only, reads that as a loss. The loss is not counted until the room has been held long enough for its average to catch up. A room that warms back after an open window counts as warmed up too. |
-| Checking | A loss is suspected. It is reported once it has lasted 15 minutes. |
-| Detected | The room loses more heat than usual over a longer time, as through an open door to a colder room. The observer reads heat leaving the room, below what the room usually reads at the valve opening. In addition, either the room cooled over the last hour faster than expected, or the heating makes up for the loss: the valve is open, the heating reference is learned, and the room is held at its target: it did not fall by more than one 0.1 K sensor step and stands no higher than its target. The state holds while the reading and one of the two agree, and for 90 minutes after they stopped agreeing. The thermostat lists `sustained_parasitic_loss` in its `anomalies` attribute. |
+| Checking | A loss is suspected. It is reported once it has lasted 10 minutes. |
+| Detected | The room loses more heat than usual over a longer time, as through an open door to a colder room. The observer reads heat leaving the room, below what the room usually reads at the valve opening. In addition, either the room cooled over the last hour faster than expected, or the heating makes up for the loss: the valve is open, the heating reference is learned, the room stands no higher than its target, and it did not fall by more than one 0.1 K sensor step or falls clearly slower than it does by itself. The state holds while the reading and one of the two agree, and for 90 minutes after they stopped agreeing. The thermostat lists `sustained_parasitic_loss` in its `anomalies` attribute. |
 
 The attribute `heating_reference` says whether the detector judges a loss the heating makes up for yet:
 
 | Value | What it means |
 | --- | --- |
 | `learning` | Better Thermostat has not yet watched the room heat for 6 hours. While a room heats, the observer reads the error of its radiator model, and Better Thermostat learns how far that reading falls per valve opening. Until then, the detector finds only a loss that makes the room cool faster than expected. |
-| `learned` | The detector compares the observer's reading with what the room usually reads at the valve opening. It also finds a loss in a room the heating holds at its target, such as an open door that the radiators make up for. The learned value then follows the room slowly, and only while the sensor reads Monitoring, so a door is found before it is learned as usual. |
+| `learned` | The detector compares the observer's reading with what the room usually reads at the valve opening. It also finds a loss in a room the heating holds at its target, such as an open door that the radiators make up for. The learned value then follows the room slowly, and only while the sensor reads Monitoring and heat arrives, so a door is found before it is learned as usual. |
 
 The learned value survives a restart. [When Sustained heat loss starts, holds and pauses](/faq/anomaly-detection/#when-sustained-heat-loss-starts-holds-and-pauses) gives the thresholds.
 
@@ -295,13 +298,13 @@ The sensor shows the time constant behind its grade in two attributes. `time_con
 
 ### Additional heat source
 
-**Additional heat source** says whether something other than the radiator heats the room, and how strongly. The MPC v2 observer measures the heat gain against the room's own baseline. It cannot tell where the heat comes from: the sun through a window, a stove, a second heater, cooking and an open door to a warmer room all read the same. It stands on the **Sensors** card. It exists only while at least one TRV of the device uses the MPC v2 calibration mode, and it is unavailable while the observer has no fresh reading.
+**Additional heat source** says whether something other than the radiator heats the room, and how strongly. The MPC v2 observer measures the heat gain against the room's own baseline, and the room has to confirm it: over the last 60 to 90 minutes the room must have warmed. A room that keeps cooling has no additional heat source, whatever the observer reads. The sensor cannot tell where the heat comes from: the sun through a window, a stove, a second heater, cooking and an open door to a warmer room all read the same. It stands on the **Sensors** card. It exists only while at least one TRV of the device uses the MPC v2 calibration mode, and it is unavailable while the observer has no fresh reading.
 
 | State | What it means |
 | --- | --- |
-| None | The room gains no more heat than it usually does. |
-| Weak | The room gains at least 0.3 K per hour more than usual, as from the sun through a window. |
-| Strong | The room gains at least 0.9 K per hour more than usual, as from a stove or a second heater. |
+| None | The room gains no more heat than it usually does, or its temperature does not confirm the gain. |
+| Weak | The room gains at least 0.3 K per hour more than usual, as from the sun through a window, and its temperature rises by at least 0.1 K per hour and moves at least 0.33 K per hour above its passive rate. |
+| Strong | The room gains at least 0.9 K per hour more than usual, as from a stove or a second heater, and its temperature rises as fast as it would otherwise fall, and moves at least 0.8 K per hour above its passive rate. |
 
 A heat source that has been there for days is part of the baseline and no longer counts. One that appears now is reported until the baseline has caught up with it. The same holds for the additional loss of the **Insulation** sensor.
 
@@ -309,14 +312,16 @@ A heat source that has been there for days is part of the baseline and no longer
 
 **Additional heat source** and the state **Additional loss** of **Insulation** read the room only while the radiator is at rest. The radiator is at rest when the valve opening that Better Thermostat commands for the room has stayed at 0 % for 90 minutes. A radiator keeps heating the room for a while after its valve closed, and a heating cycle moves the room more than a sun-lit window does. While the valve is open, and for 90 minutes after it closed, both sensors keep their last reading.
 
-At rest, both sensors read the gain or loss smoothed over about one hour. A room sensor that reports in steps of 0.1 K therefore does not switch a sensor at each step. A gain or a loss shows after it has lasted for about an hour, and it ends about an hour after its cause ended. A room whose valve opening is not known is never at rest, and its sensors keep the reading they have.
+At rest, both sensors read the gain or loss smoothed over about one hour. A room sensor that reports in steps of 0.1 K therefore does not switch a sensor at each step. A loss shows after it has lasted for about an hour, and it ends about an hour after its cause ended. A heat source shows the sooner the stronger it is: a room that warms by 2 K in an hour is found within half an hour in the benchmark room, a weak source there within 100 minutes. The heat source ends once the room falls again, in the benchmark room at most 90 minutes after its cause ended.
+
+**Additional heat source** also needs to know how the room cooled at rest, over at least one hour. That is unknown in the first hour at rest, in the first hour after a start, while a window or a door is open, and in the hour after it closed. The heat the radiator still gives off after its valve closed is therefore not taken for a source: the sensor follows the room again 150 minutes after the valve closed. Until then the sensor keeps its last reading and starts no source. **Additional loss** does not need it. A room whose valve opening is not known is never at rest, and its sensors keep the reading they have.
 
 Both sensors carry the attribute `reading`:
 
 | Value | What it means |
 | --- | --- |
-| `live` | The radiator is at rest. The sensor follows the room. |
-| `held` | The valve is open, or it closed less than 90 minutes ago. The sensor shows the reading of the last time the radiator was at rest. |
+| `live` | The radiator is at rest, and for **Additional heat source** it is known how the room cooled at rest. The sensor follows the room. |
+| `held` | The valve is open, or it closed less than 90 minutes ago, or for **Additional heat source** it is not known how the room cooled at rest. The sensor shows its last `live` reading. |
 
 ## Binary sensors
 

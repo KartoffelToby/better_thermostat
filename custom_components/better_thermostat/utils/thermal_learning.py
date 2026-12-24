@@ -437,15 +437,14 @@ class HeatLossTracker:
         current_action: HVACAction,
         now: datetime,
         *,
-        window_open: bool = False,
         learning_paused: bool = False,
         outdoor_temperature: float | None = None,
     ) -> HeatLossUpdate:
         """Process one temperature reading and return what changed.
 
-        While ``learning_paused`` is set the idle stretch in progress is
-        dropped as it is for an open window, so a stretch that straddles
-        the pause is never evaluated. ``outdoor_temperature`` is the one
+        While ``learning_paused`` is set, as during and after an airing, the
+        idle stretch in progress is dropped, so a stretch that straddles the
+        pause is never evaluated. ``outdoor_temperature`` is the one
         the reading was taken at, in °C; a stretch that knows it at both
         ends also teaches ``cooling_time_constant_minutes``.
         """
@@ -457,9 +456,9 @@ class HeatLossTracker:
         ):
             self._settle_until = now + timedelta(minutes=_COOLER_SETTLE_MIN)
 
-        # An open window or a running cooler drives the drop, so the stretch
-        # it covers says nothing about passive heat loss: reset tracking.
-        if window_open or learning_paused or current_action == HVACAction.COOLING:
+        # A running cooler drives the drop, so the stretch it covers says
+        # nothing about passive heat loss: reset tracking.
+        if learning_paused or current_action == HVACAction.COOLING:
             self.start = None
             self.end = None
             self._prev_action = current_action

@@ -40,7 +40,7 @@ from custom_components.better_thermostat.utils.const import (
 )
 from custom_components.better_thermostat.utils.telemetry import MpcV2Balance
 from custom_components.better_thermostat.utils.weather import DampedSource
-from tests.factories import trv_record
+from tests.factories import NeverAiredRoom, trv_record
 
 
 class _FakeStateManager:
@@ -85,7 +85,7 @@ def _debug_number(
 
 def _make_bt(*, real_trvs: dict[str, Trv], unique_id: str = "bt_test") -> Any:
     """Build a minimal BT-shaped namespace good enough for the dispatcher."""
-    return SimpleNamespace(
+    return NeverAiredRoom(
         real_trvs=real_trvs,
         heat_target_temperature=21.0,
         room_temperature=19.5,

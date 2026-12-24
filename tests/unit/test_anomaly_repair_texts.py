@@ -1,6 +1,6 @@
 """Each anomaly repair says how to switch its reports off.
 
-A repair issue the user cannot act on is noise. The four anomaly repairs
+A repair issue the user cannot act on is noise. The three anomaly repairs
 name the Anomaly Detection switch, under the name the language shows it by,
 and the device it stands on.
 """
@@ -17,7 +17,6 @@ ANOMALY_REPAIRS = (
     "heating_supply_failure",
     "trv_no_heat_response",
     "valve_leak_detected",
-    "night_setback_detected",
 )
 LANGUAGE_FILES = [
     COMPONENT / "strings.json",

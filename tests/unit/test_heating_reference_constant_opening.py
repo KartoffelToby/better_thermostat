@@ -36,7 +36,8 @@ def _reference(tracker: AnomalyEvidenceTracker, now: float) -> float:
         room_temperature_filtered=20.0,
         outdoor_temperature=5.0,
         temperature_slope_kelvin_per_min=0.0,
-        heat_loss_rate_kelvin_per_hour_per_kelvin=0.1,
+        heat_loss_rate_kelvin_per_min=0.025,
+        cooling_time_constant_minutes=None,
         trv_raw_temperatures={},
     )
     assert evidence.observer is not None

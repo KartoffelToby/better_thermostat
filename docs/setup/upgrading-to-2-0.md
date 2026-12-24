@@ -218,6 +218,13 @@ freezes the gains in use at the current target temperature, and 2.1 takes them
 over. You can change them at any time through the three PID number entities, see
 [Tuning](/calibration_algorithms/#tuning).
 
+**`active_overrides` has a new value.** The attribute of the thermostat lists
+`learning_held_by_airing` while a window or door is open and while the room
+recovers from it, up to two hours afterwards. If an automation counts the
+entries to notice a switch that was left on, leave this value out as in the
+[updated example](/setup/entities/). Why learning waits is described under
+[After airing the room](/setup/pause-learning/#after-airing-the-room).
+
 ## Already in 1.9.3
 
 1.9.3 brought these changes to the 1.9 line. If you upgrade from 1.9.2 or

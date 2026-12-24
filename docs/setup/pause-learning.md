@@ -41,6 +41,20 @@ The switch pauses every calibration mode the device uses. In detail:
 
 The smoothed room temperature and the temperature slope keep following the sensor. They describe the room as it is, not what Better Thermostat has learned about it.
 
+## After airing the room
+
+With a window or door sensor configured, Better Thermostat holds its learning on its own while the window or the door is open, and afterwards until the room has recovered. The walls stay warm during an airing. Once the window closes they heat the air back up, and a room that is measured then seems to have a much stronger radiator than it has.
+
+- **How long.** The recovery lasts as long as the window was open, at least 15 and at most 120 minutes. Openings that follow each other within a recovery add up. A window and a door count as one opening, from the first that opens to the last that closes.
+- **What waits.** The learned heating power and heat loss, what MPC Predictive learned about the room, the recurring heat gains of *Predictive disturbance learning*, and the usual level and heating shortfall behind *Sustained heat loss*. A heating cycle that starts in the recovery is not learned, also when it ends after it.
+- **What goes on.** The heating. PID keeps its integral moving and MPC v2 its disturbance estimate and error integral, because that is how they answer the room. Their valves do the same as without the recovery. This is the difference to the switch, which holds them too.
+- **What differs with MPC Predictive.** It plans the valve with the gain it learned about the room, and that gain waits. Its valve can therefore open further or less far than it would if it learned during the recovery. It also starts no forced closure to measure the heat loss.
+- **Window detection off.** The rule still applies: the sensor reports the window all the same.
+- **Open and close delays.** An opening that closes again within the open delay does not count; learning waits only while it lasts. Any other opening counts from the moment the sensor reported it to the moment the sensor reported it closed.
+- **Unknown length.** If the sensor turns `unavailable` or `unknown` while the window is open, comes back open, or Home Assistant restarts during an airing or a recovery, the length is not known, and the recovery lasts 120 minutes. This also holds for the second sensor of a room whose other window or door is seen to close, and for a sensor that is lost within its open delay. A sensor that is lost while the window is closed changes nothing. A window that opened and closed again while Home Assistant was not running is not seen.
+
+While it holds, the thermostat's [`active_overrides`](/setup/entities/) attribute lists `learning_held_by_airing`. A room without a window or door sensor learns as before: use the switch, for example from an automation, when you air it.
+
 ## Recipes
 
 Each recipe is an automation you add under **Settings → Automations & Scenes**, in YAML mode. Replace the entity IDs with your own. One automation can drive the switches of several rooms: list them under `entity_id`.

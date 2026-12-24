@@ -127,6 +127,30 @@ the learners hold on the onset cycle itself.
 `learning_paused` stays the pause switch's own state; neither a release
 nor an anomaly sets it.
 
+### After an airing
+
+An airing holds learning too, but not through `learning_held`. The
+contact recovery (`core/fsm/contact_recovery.py`) owns the answer to
+"is a contact open, or does the room still recover from it", and the
+entity publishes it as `airing_holds_learning`. The learners of lasting
+values read `lasting_learning_held`, which is `learning_held` or that
+answer: the two trackers, MPC, the disturbance profile, and the anomaly
+evidence tracker's baseline, heating shortfall and residual statistics.
+MPC measures from one cycle to the next, so it reads
+`learning_interval_held`, which also covers the first cycle after the
+recovery.
+
+MPC v2's disturbance estimate and the error integrals of PID and MPC v2
+read `learning_held` alone. They are not knowledge about the room but the
+controller's answer to it. In the closed loop, holding them for the
+recovery after an 81-minute airing moved the MPC v2 valve by up to 50
+percentage points and the PID valve by up to 20.
+
+MPC has no such split: the gain it learns is an input of its plan. Holding
+it can change the valve until the room has recovered, and the forced closure
+that samples the heat loss does not run. The hold stays, because a gain
+learned from warm walls would steer the room long after the recovery.
+
 There is **no external readiness gate** in front of actuation:
 closed-loop learners bootstrap *through* actuation, and an external
 "only actuate when ready" gate would prevent them from ever warming

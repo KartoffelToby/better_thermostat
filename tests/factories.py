@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 import functools
 import inspect
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
 
@@ -33,6 +34,11 @@ from custom_components.better_thermostat.core.decide import (
     running_kernel_state,
 )
 from custom_components.better_thermostat.core.fsm import anomaly
+from custom_components.better_thermostat.core.fsm.contact_recovery import (
+    ContactReading,
+    ContactRecovery,
+    step as contact_recovery_step,
+)
 from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
 from custom_components.better_thermostat.core.recorder import FlightRecorder
 from custom_components.better_thermostat.core.snapshot import (
@@ -226,6 +232,7 @@ def step_loss_watch(
         control_mode=ControlMode.OPTIMAL,
         heating_blocked_by=None,
         contact_open=False,
+        addressed_trvs=tuple(snapshot.trvs),
     )
     return stepped, watch
 
@@ -420,12 +427,15 @@ STAND_IN_DEFAULTS: dict[str, Callable[[], object]] = {
         name: functools.partial(copy.copy, _CONSTRUCTOR_LITERALS[name])
         for name in _CONSTRUCTOR_DEFAULTED
     },
+    # The tracker the constructor builds has learned no time constant yet.
+    "cooling_time_constant_minutes": lambda: None,
     # The constructor arms no critical grace window: its end has passed.
     "_critical_grace_until": lambda: datetime.min.replace(tzinfo=UTC),
     # Built from config the constructor takes; these are the values of a
     # thermostat configured without a temperature step and without an
     # availability guard, before Home Assistant assigned it a unique id.
     "flight_recorder": FlightRecorder,
+    "contact_recovery": ContactRecovery,
     "anomaly_evidence": AnomalyEvidenceTracker,
     "control_hold_changed": asyncio.Event,
     # The constructor builds a system clock; the stand-in's stands still.
@@ -451,10 +461,38 @@ _PROPERTY_SOURCES = {
 }
 
 
+# Properties that only combine state the stand-in answers anyway: they are
+# read off the entity's own code, so a test sets what they are made of.
+_DERIVED_PROPERTIES = frozenset(
+    {"airing_holds_learning", "lasting_learning_held", "learning_interval_held"}
+)
+
+
 # What holds the control loop on the entity; setting one wakes the loop.
 _CONTROL_HOLDS = frozenset(
     {"ignore_states", "kernel_state", "in_maintenance", "startup_running"}
 )
+
+
+class NeverAiredRoom(SimpleNamespace):
+    """A thermostat namespace whose room no contact ever opened.
+
+    The learners then wait for ``learning_held`` alone, as they do on the
+    entity.
+    """
+
+    learning_held: bool
+    airing_holds_learning = False
+
+    @property
+    def lasting_learning_held(self) -> bool:
+        """Return whether the learners of lasting values hold."""
+        return self.learning_held
+
+    @property
+    def learning_interval_held(self) -> bool:
+        """Return whether the time since the last cycle teaches nothing."""
+        return self.learning_held
 
 
 class ThermostatStandIn(MagicMock):
@@ -484,6 +522,8 @@ class ThermostatStandIn(MagicMock):
             return value
         if (source := _PROPERTY_SOURCES.get(name)) is not None:
             return getattr(self, source)
+        if name in _DERIVED_PROPERTIES:
+            return getattr(BetterThermostat, name).fget(self)
         if name in THERMOSTAT_STATE:
             raise AttributeError(
                 f"the stand-in has no {name!r}; set it on the stand-in "
@@ -536,6 +576,15 @@ def release_device(host: Any, entity_id: str, scope: str) -> None:
         host.devices_released = True
     else:
         host.released_trvs = {entity_id}
+
+
+def aired_since(opened_at: float) -> ContactRecovery:
+    """Return the recovery of a room whose contact opened then and stands open."""
+    return contact_recovery_step(
+        ContactRecovery(),
+        ContactReading(reported_open=True, confirmed_open=True),
+        opened_at,
+    )
 
 
 def make_bt(
@@ -762,6 +811,47 @@ async def wall_clock_wait(_hass: object, seconds: float) -> None:
 
 
 OBSERVER_STEP_SECONDS = 300.0
+RESTING_ROOM_TEMPERATURE = 20.0
+
+
+def _commit_room_that_follows(
+    tracker: AnomalyEvidenceTracker,
+    now_monotonic: float,
+    disturbance_kelvin_per_min: float,
+) -> float:
+    """Commit a room that moved by the disturbance since its last reading.
+
+    The room is expected to hold its temperature, so its cooling residual
+    settles on the disturbance: the room confirms the gain.
+    """
+    window = tracker._cooling_window
+    room_temperature = (
+        window[-1].room_temperature
+        + disturbance_kelvin_per_min * (now_monotonic - window[-1].monotonic) / 60.0
+        if window
+        else RESTING_ROOM_TEMPERATURE
+    )
+    evidence, _ = tracker.observe_snapshot(
+        now_monotonic=now_monotonic,
+        room_temperature=room_temperature,
+        room_temperature_filtered=room_temperature,
+        outdoor_temperature=RESTING_ROOM_TEMPERATURE,
+        temperature_slope_kelvin_per_min=None,
+        heat_loss_rate_kelvin_per_min=1e-9,
+        cooling_time_constant_minutes=None,
+        trv_raw_temperatures={},
+    )
+    tracker.commit_cycle(
+        make_snapshot(
+            now_monotonic=now_monotonic,
+            room_temperature=room_temperature,
+            room_temperature_filtered=room_temperature,
+            thermal_evidence=evidence,
+        ),
+        anomaly.AnomalyState(),
+        addressed_trvs=(),
+    )
+    return room_temperature
 
 
 def record_observer_step(
@@ -771,12 +861,22 @@ def record_observer_step(
     disturbance_kelvin_per_min: float,
     commanded_valve_percent: float | None,
     learning_held: bool = True,
+    contact_open: bool = False,
+    room_follows: bool = False,
 ) -> None:
     """Record one MPC v2 observer step of a quiet room.
 
     With ``learning_held`` the disturbance baseline stays where it is, so a
-    fresh tracker reads the disturbance itself as the deviation.
+    fresh tracker reads the disturbance itself as the deviation. With
+    ``room_follows`` the room's temperature moves by the disturbance and is
+    committed, so the room confirms a heat gain; without it nothing is known
+    about the room's cooling.
     """
+    room_temperature = (
+        _commit_room_that_follows(tracker, now_monotonic, disturbance_kelvin_per_min)
+        if room_follows
+        else RESTING_ROOM_TEMPERATURE
+    )
     tracker.record_mpc_v2_diagnostics(
         now_monotonic=now_monotonic,
         room_temperature_hat=20.0,
@@ -788,8 +888,8 @@ def record_observer_step(
         k_rad_room_per_min=0.001,
         k_loss_per_min=1.0 / 480.0,
         learning_held=learning_held,
-        room_temperature=20.0,
-        contact_open=False,
+        room_temperature=room_temperature,
+        contact_open=contact_open,
         commanded_valve_percent=commanded_valve_percent,
     )
 
@@ -801,6 +901,7 @@ def record_at_rest(
     until_monotonic: float,
     hours: float = 8.0,
     learning_held: bool = True,
+    room_follows: bool = False,
 ) -> float:
     """Record ``hours`` of control cycles with the valve shut, ending at ``until``.
 
@@ -821,5 +922,6 @@ def record_at_rest(
             disturbance_kelvin_per_min=disturbance_kelvin_per_min,
             commanded_valve_percent=0.0,
             learning_held=learning_held,
+            room_follows=room_follows,
         )
     return until_monotonic

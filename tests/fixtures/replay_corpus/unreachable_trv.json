@@ -46,6 +46,7 @@
         "min_local_calibration": null,
         "min_temp": null,
         "raw_temperature": null,
+        "raw_temperature_drop_kelvin": null,
         "raw_temperature_slope_kelvin_per_min": null,
         "released": false,
         "setpoint": null,
@@ -62,6 +63,7 @@
         "min_local_calibration": null,
         "min_temp": null,
         "raw_temperature": null,
+        "raw_temperature_drop_kelvin": null,
         "raw_temperature_slope_kelvin_per_min": null,
         "released": false,
         "setpoint": null,
@@ -74,6 +76,11 @@
   "state": {
     "anomaly": {
       "last_rapid_loss_monotonic": null,
+      "missing_heat": {
+        "active_since": null,
+        "phase": "clear",
+        "since": null
+      },
       "no_heat_delivery": {
         "active_since": null,
         "phase": "clear",

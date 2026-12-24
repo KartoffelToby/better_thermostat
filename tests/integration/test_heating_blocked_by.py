@@ -90,7 +90,10 @@ async def test_an_open_window_names_its_block_until_it_closes(hass):
 
 
 async def test_window_detection_off_heats_and_is_listed(hass):
-    """With detection off nothing blocks, and the switch shows as held."""
+    """With detection off nothing blocks, and the switch shows as held.
+
+    The window stands open all the same, so learning waits for it.
+    """
     with patch(WRITE_BUDGET, 0.0):
         head, bt = await _started_with_window(hass, window="on")
         assert await wait_for(hass, lambda: _blocked_by(hass) == "window")
@@ -98,7 +101,7 @@ async def test_window_detection_off_heats_and_is_listed(hass):
         await _switch(hass, bt, "window_detection", False)
         assert await wait_for(hass, lambda: head.hvac_mode == HVACMode.HEAT)
         assert await wait_for(hass, lambda: _blocked_by(hass) is None)
-        assert _overrides(hass) == ["window_detection_off"]
+        assert _overrides(hass) == ["learning_held_by_airing", "window_detection_off"]
 
 
 async def test_released_devices_name_their_block_at_once(hass, fake_trv):

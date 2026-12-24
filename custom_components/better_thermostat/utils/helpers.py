@@ -38,7 +38,6 @@ from homeassistant.core import HomeAssistant, State, callback
 from homeassistant.helpers import (
     device_registry as dr,
     entity_registry as er,
-    issue_registry as ir,
     translation,
 )
 from homeassistant.helpers.entity_registry import async_entries_for_config_entry
@@ -297,34 +296,6 @@ def entry_issue_id(
     if entity_id is None:
         return f"{entry_id}_{translation_key}"
     return f"{entry_id}_{translation_key}_{entity_id}"
-
-
-STANDING_ISSUE_KEYS: Final[frozenset[str]] = frozenset({"night_setback_detected"})
-
-
-def async_delete_entry_issues_on_unload(hass: HomeAssistant, entry_id: str) -> None:
-    """Delete the repair issues of ``entry_id`` an unload ends.
-
-    A standing issue stays: Home Assistant keeps the user's choice to ignore
-    an issue on the issue itself, so deleting it would raise it afresh after
-    a reload. It goes when the entry is removed.
-
-    Parameters
-    ----------
-    hass : HomeAssistant
-        The running Home Assistant instance.
-    entry_id : str
-        The config entry being unloaded.
-    """
-    standing = {entry_issue_id(entry_id, key) for key in STANDING_ISSUE_KEYS}
-    prefix = f"{entry_id}_"
-    for domain, issue_id in list(ir.async_get(hass).issues):
-        if (
-            domain == DOMAIN
-            and issue_id.startswith(prefix)
-            and issue_id not in standing
-        ):
-            ir.async_delete_issue(hass, DOMAIN, issue_id)
 
 
 def stored_trv_configs(settings: Mapping[str, object]) -> list[dict[str, object]]:

@@ -76,8 +76,24 @@ def group_valve_row(at: timedelta, *, percent: float) -> dict[str, object]:
 
 
 def idle_climate() -> list[dict[str, object]]:
-    """Return a climate entity that stays idle the whole day."""
-    return [climate_row(timedelta(0), hvac_action="idle")]
+    """Return a climate entity that stays idle in a room that follows the day.
+
+    The room moves by the disturbance of ``disturbance_day``, so it confirms
+    the gain. It records a cooling rate too small to cool the room by itself.
+    """
+    rows = []
+    room_temperature = 20.0
+    for index, disturbance in enumerate(disturbance_day()):
+        room_temperature += disturbance * STEP.total_seconds() / 60.0
+        rows.append(
+            climate_row(
+                index * STEP,
+                hvac_action="idle",
+                current_temperature=round(room_temperature, 2),
+                heat_loss=0.0001,
+            )
+        )
+    return rows
 
 
 def write_export(tmp_path: Path, *series: list[dict[str, object]]) -> Path:

@@ -1,7 +1,7 @@
 """The tracker grades a heat gain the radiator does not explain.
 
-A gain above the room's baseline, read with the radiator at rest, is weak or
-strong. The grade tells a
+A gain above the room's baseline that the room confirms, read with the
+radiator at rest, is weak or strong. The grade tells a
 sunny window from a stove without naming the source, which the observer
 cannot do.
 """
@@ -23,7 +23,9 @@ def _record(
     Each call covers the eight hours after the one before, so the smoothed
     deviation settles on the disturbance.
     """
-    record_at_rest(tracker, disturbance, until_monotonic=day * 8 * 3600.0)
+    record_at_rest(
+        tracker, disturbance, until_monotonic=day * 8 * 3600.0, room_follows=True
+    )
 
 
 def test_a_room_at_its_baseline_has_no_heat_source() -> None:

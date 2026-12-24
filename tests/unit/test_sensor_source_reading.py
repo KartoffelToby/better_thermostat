@@ -64,7 +64,7 @@ def _room(*, learned: float | None = None):
 def test_a_reading_at_rest_is_live(sensor_type) -> None:
     """With the radiator at rest the sensor follows the room."""
     bt = _room(learned=1200.0)
-    record_at_rest(bt.anomaly_evidence, 0.0, until_monotonic=NOW)
+    record_at_rest(bt.anomaly_evidence, 0.0, until_monotonic=NOW, room_follows=True)
 
     assert sensor_type(bt).extra_state_attributes["reading"] == "live"
 
@@ -74,7 +74,10 @@ def test_a_reading_while_the_valve_is_open_is_held(sensor_type) -> None:
     """With the radiator heating the sensor keeps its last reading."""
     bt = _room(learned=1200.0)
     record_at_rest(
-        bt.anomaly_evidence, 0.0, until_monotonic=NOW - OBSERVER_STEP_SECONDS
+        bt.anomaly_evidence,
+        0.0,
+        until_monotonic=NOW - OBSERVER_STEP_SECONDS,
+        room_follows=True,
     )
     record_observer_step(
         bt.anomaly_evidence,
@@ -89,7 +92,7 @@ def test_a_reading_while_the_valve_is_open_is_held(sensor_type) -> None:
 def test_insulation_names_the_time_constant_behind_its_grade() -> None:
     """The sensor says which time constant grades the room."""
     bt = _room(learned=700.0)
-    record_at_rest(bt.anomaly_evidence, 0.0, until_monotonic=NOW)
+    record_at_rest(bt.anomaly_evidence, 0.0, until_monotonic=NOW, room_follows=True)
 
     attributes = BetterThermostatInsulationSensor(bt).extra_state_attributes
 
@@ -100,7 +103,7 @@ def test_insulation_names_the_time_constant_behind_its_grade() -> None:
 def test_insulation_without_a_time_constant_names_none() -> None:
     """A room that learned nothing shows no time constant."""
     bt = _room()
-    record_at_rest(bt.anomaly_evidence, 0.0, until_monotonic=NOW)
+    record_at_rest(bt.anomaly_evidence, 0.0, until_monotonic=NOW, room_follows=True)
 
     attributes = BetterThermostatInsulationSensor(bt).extra_state_attributes
 
@@ -110,7 +113,7 @@ def test_insulation_without_a_time_constant_names_none() -> None:
 def test_the_heat_source_sensor_names_no_time_constant() -> None:
     """The time constant grades the insulation, not the heat source."""
     bt = _room(learned=700.0)
-    record_at_rest(bt.anomaly_evidence, 0.0, until_monotonic=NOW)
+    record_at_rest(bt.anomaly_evidence, 0.0, until_monotonic=NOW, room_follows=True)
 
     attributes = BetterThermostatAdditionalHeatSourceSensor(bt).extra_state_attributes
 

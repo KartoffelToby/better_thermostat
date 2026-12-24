@@ -331,10 +331,6 @@
       "title": "BT: {name} - válvula con fuga o atascada abierta en {entity}",
       "description": "La habitación {name} sigue calentándose por encima de la temperatura objetivo aunque se ha ordenado cerrar {entity} y el calor residual del radiador ya se ha disipado.\n\nRevisa el montaje del cabezal, el anillo adaptador y el vástago de la válvula de {entity} para que la válvula pueda cerrar del todo. Este aviso desaparece solo cuando cesa el calentamiento inesperado.\n\nPara detener estos avisos, desactiva el interruptor «Detección de anomalías» en la página del dispositivo de {name}."
     },
-    "night_setback_detected": {
-      "title": "BT: {name} - reducción nocturna detectada",
-      "description": "La calefacción de {name} no entregó calor entre las {start} y las {end} dos días seguidos. Better Thermostat lo interpreta como una reducción nocturna de la caldera o la bomba de calor. No informa de fallos de suministro en esas horas ni en la hora siguiente. Un fallo más largo sí se informa.\n\nSi la reducción nocturna es intencionada, baja la temperatura objetivo de {name} en esas horas o ignora este aviso. Si no lo es, cambia el horario de la caldera o la bomba de calor. Tras siete días sin reducción nocturna, Better Thermostat la olvida y este aviso desaparece solo.\n\nPara detener estos avisos, desactiva el interruptor «Detección de anomalías» en la página del dispositivo de {name}."
-    },
     "calibration_offset_at_limit": {
       "title": "BT: {name} - el desfase de calibración de {entity} se mantiene en su límite",
       "description": "El desfase de calibración que Better Thermostat escribe en {entity} lleva {minutes} minutos en el límite del rango que acepta el termostato. La calibración basada en el desfase suma al desfase la diferencia entre la temperatura de la habitación y la lectura propia del termostato, por lo que un desfase que se mantiene en el límite ya no tiene margen de corrección.\n\nCausas habituales:\n- El termostato acepta el desfase pero no lo aplica, así que su lectura nunca cambia. Algunos termostatos Matter se comportan así.\n- El termostato solo aplica desfases dentro de un rango más estrecho que el que publica.\n- La lectura propia del termostato está más lejos de la temperatura de la habitación de lo que alcanza su rango de desfase, por ejemplo porque está justo encima del radiador.\n\nCambia este termostato al tipo de calibración **Basado en la temperatura objetivo** (Ajustes → Dispositivos y servicios → Better Thermostat → Configurar); no depende del desfase. Este problema se resuelve por sí solo cuando el desfase sale del límite o cuando el termostato deja de usar la calibración basada en el desfase."
@@ -573,6 +569,7 @@
               "devices_released": "Dispositivos liberados",
               "trvs_released": "TRV liberados",
               "learning_paused": "Aprendizaje en pausa",
+              "learning_held_by_airing": "Aprendizaje en espera (ventilación)",
               "window_detection_off": "Detección de ventanas desactivada"
             }
           }

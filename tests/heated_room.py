@@ -8,7 +8,8 @@ commit. The room sensor reports whole tenths of a kelvin.
 
 The observer's disturbance at a step describes the interval that just
 ended, so it carries the valve opening that was in effect over that
-interval: the one commanded at the step before.
+interval: the one commanded at the step before. The snapshot is the
+product's own ``build_snapshot`` of a thermostat that holds these values.
 """
 
 from __future__ import annotations
@@ -20,11 +21,10 @@ import math
 from custom_components.better_thermostat.core.desired import AnomalyCode
 from custom_components.better_thermostat.core.fsm import anomaly as an
 from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
-from custom_components.better_thermostat.core.snapshot import TrvReported
 from custom_components.better_thermostat.utils.anomaly_evidence import (
     AnomalyEvidenceTracker,
 )
-from tests.factories import make_snapshot
+from tests.snapshot_source import SnapshotSource
 
 CYCLE_SECONDS = 300.0
 SENSOR_STEP_KELVIN = 0.1
@@ -32,9 +32,6 @@ OUTDOOR_TEMPERATURE = 5.0
 TARGET = 20.5
 TRVS = ("climate.trv1", "climate.trv2")
 PASSIVE_KELVIN_PER_MIN = -0.0023
-HEAT_LOSS_RATE_KELVIN_PER_HOUR_PER_KELVIN = (
-    -PASSIVE_KELVIN_PER_MIN * 60.0 / (TARGET - OUTDOOR_TEMPERATURE)
-)
 REST_KELVIN_PER_MIN = 0.0025
 SHORTFALL_KELVIN_PER_MIN = -0.03
 RADIATOR_EXCESS_KELVIN = 10.0
@@ -56,14 +53,18 @@ class HeatedRoom:
 
     The observer reads ``rest_kelvin_per_min`` plus the heating shortfall
     times the opening in effect, plus whatever extra loss a cycle names.
+    ``passive_kelvin_per_min`` is the rate the thermostat expects the room
+    to cool at with its radiators cold.
     """
 
     rest_kelvin_per_min: float = REST_KELVIN_PER_MIN
     shortfall_kelvin_per_min: float = SHORTFALL_KELVIN_PER_MIN
     room_temperature: float = TARGET
+    passive_kelvin_per_min: float = PASSIVE_KELVIN_PER_MIN
     now: float = 0.0
     valve_percent: float = 0.0
     tracker: AnomalyEvidenceTracker = field(default_factory=AnomalyEvidenceTracker)
+    thermostat: SnapshotSource = field(default_factory=lambda: SnapshotSource(TRVS))
     state: an.AnomalyState = field(default_factory=an.AnomalyState)
     watches: list[Watch] = field(default_factory=list)
     learning_held: list[bool] = field(default_factory=list)
@@ -86,6 +87,7 @@ class HeatedRoom:
         extra_kelvin_per_min: float = 0.0,
         disturbance_kelvin_per_min: float | None = None,
         radiator_hot: bool | None = None,
+        radiator_excess_kelvin: float = RADIATOR_EXCESS_KELVIN,
         anomaly_state: an.AnomalyState | None = None,
     ) -> Watch:
         """Run one control cycle that commands ``valve_percent``.
@@ -93,8 +95,8 @@ class HeatedRoom:
         The room stands at ``room_temperature`` (where it stood before when
         ``None``). The observer reads ``disturbance_kelvin_per_min``, or the
         room's own disturbance with ``extra_kelvin_per_min`` on top. The
-        radiators read hot above the room while the opening in effect is
-        above 0 %, unless ``radiator_hot`` says otherwise. An
+        radiators read ``radiator_excess_kelvin`` above the room while the
+        opening in effect is above 0 %, unless ``radiator_hot`` says otherwise. An
         ``anomaly_state`` stands in for what the anomaly region decides on
         the cycle.
         """
@@ -123,35 +125,16 @@ class HeatedRoom:
             room_temperature=room,
         )
         self.valve_percent = valve_percent
-        trv_temperature = room + (RADIATOR_EXCESS_KELVIN if hot else 0.0)
-        evidence, trv_slopes = self.tracker.observe_snapshot(
+        trv_temperature = room + (radiator_excess_kelvin if hot else 0.0)
+        self.thermostat.anomaly_evidence = self.tracker
+        snapshot = self.thermostat.snapshot(
             now_monotonic=self.now,
+            target=TARGET,
             room_temperature=room,
-            room_temperature_filtered=room,
+            heat_loss_rate=-self.passive_kelvin_per_min,
+            trv_temperatures=dict.fromkeys(TRVS, trv_temperature),
+            valve_percent=valve_percent,
             outdoor_temperature=OUTDOOR_TEMPERATURE,
-            temperature_slope_kelvin_per_min=None,
-            heat_loss_rate_kelvin_per_hour_per_kelvin=(
-                HEAT_LOSS_RATE_KELVIN_PER_HOUR_PER_KELVIN
-            ),
-            trv_raw_temperatures=dict.fromkeys(TRVS, trv_temperature),
-        )
-        snapshot = make_snapshot(
-            now_monotonic=self.now,
-            heat_target_temperature=TARGET,
-            room_temperature=room,
-            room_temperature_filtered=room,
-            outdoor_temperature=OUTDOOR_TEMPERATURE,
-            temperature_slope=None,
-            trvs={
-                entity_id: TrvReported(
-                    entity_id=entity_id,
-                    valve_percent=valve_percent,
-                    raw_temperature=trv_temperature,
-                    raw_temperature_slope_kelvin_per_min=trv_slopes[entity_id],
-                )
-                for entity_id in TRVS
-            },
-            thermal_evidence=evidence,
         )
         self.state = (
             an.step(

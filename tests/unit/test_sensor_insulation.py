@@ -39,7 +39,7 @@ def _record(
     tracker: AnomalyEvidenceTracker, disturbance: float, *, now: float = 1000.0
 ) -> None:
     """Hold the disturbance with the radiator at rest until ``now``."""
-    record_at_rest(tracker, disturbance, until_monotonic=now)
+    record_at_rest(tracker, disturbance, until_monotonic=now, room_follows=True)
 
 
 def _room(room_time_constant: float | None = None):

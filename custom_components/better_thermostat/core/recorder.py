@@ -213,6 +213,7 @@ def _anomaly_asdict(state: AnomalyState) -> dict[str, _Recordable]:
         "rapid_loss": asdict(state.rapid_loss),
         "parasitic_loss": asdict(state.parasitic_loss),
         "no_heat_delivery": asdict(state.no_heat_delivery),
+        "missing_heat": asdict(state.missing_heat),
         "trvs": {entity_id: asdict(entry) for entity_id, entry in state.trvs.items()},
         "last_rapid_loss_monotonic": state.last_rapid_loss_monotonic,
     }
@@ -410,6 +411,9 @@ def snapshot_from_dict(data: dict[str, Json]) -> WorldSnapshot:
             raw_temperature_slope_kelvin_per_min=_float_or_none(
                 raw.get("raw_temperature_slope_kelvin_per_min")
             ),
+            raw_temperature_drop_kelvin=_float_or_none(
+                raw.get("raw_temperature_drop_kelvin")
+            ),
         )
     now = _datetime_or_none(data["now"])
     if now is None:
@@ -561,6 +565,11 @@ def _anomaly_of(raw: Json) -> AnomalyState:
         rapid_loss=_slot_of(anomaly["rapid_loss"]),
         parasitic_loss=_slot_of(anomaly["parasitic_loss"]),
         no_heat_delivery=_slot_of(anomaly["no_heat_delivery"]),
+        missing_heat=(
+            _slot_of(anomaly["missing_heat"])
+            if "missing_heat" in anomaly
+            else FaultSlot()
+        ),
         trvs=trvs,
         last_rapid_loss_monotonic=_float_or_none(anomaly["last_rapid_loss_monotonic"]),
     )

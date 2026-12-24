@@ -38,6 +38,7 @@ def _run(
             now_monotonic=now,
             disturbance_kelvin_per_min=disturbance,
             commanded_valve_percent=valve_percent,
+            room_follows=True,
         )
     return now
 
@@ -45,7 +46,7 @@ def _run(
 def _strong_source_room() -> tuple[AnomalyEvidenceTracker, float]:
     """Return a tracker that settled on a strong heat source at rest."""
     tracker = AnomalyEvidenceTracker()
-    now = record_at_rest(tracker, 0.030, until_monotonic=8 * HOUR)
+    now = record_at_rest(tracker, 0.030, until_monotonic=8 * HOUR, room_follows=True)
     assert tracker.heat_source_strength is HeatSourceStrength.STRONG
     assert tracker.cool_source_active is False
     return tracker, now
@@ -125,7 +126,9 @@ def test_a_short_opening_restarts_the_cool_down() -> None:
 def _quiet_room_at_rest() -> tuple[AnomalyEvidenceTracker, float]:
     """Return a tracker whose radiator is at rest in a room without a source."""
     tracker = AnomalyEvidenceTracker()
-    now = record_at_rest(tracker, 0.0, until_monotonic=2 * HOUR, hours=2.0)
+    now = record_at_rest(
+        tracker, 0.0, until_monotonic=2 * HOUR, hours=2.0, room_follows=True
+    )
     assert tracker.source_reading is SourceReading.LIVE
     return tracker, now
 

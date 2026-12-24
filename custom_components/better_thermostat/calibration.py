@@ -575,7 +575,7 @@ def _compute_mpc_balance(
                 is_day=_is_day,
                 solar_intensity=_solar_intensity,
                 max_opening_percent=max_opening_percent,
-                learning_paused=self.learning_held,
+                learning_paused=self.learning_interval_held,
             ),
             params,
             state=mpc_state,
@@ -652,19 +652,15 @@ def _learn_disturbance_profile(
 
     Learning is gated on a plan that actually heated: an open window, a
     released device or a paused learner makes the disturbance estimate
-    describe a room the controller was not driving. An open contact holds
-    learning with window detection off as well: heating goes on then, but
-    the draught is in the estimate and would pull the learned gain down. The
+    describe a room the controller was not driving. An airing holds learning
+    with window detection off as well: heating goes on then, but the draught,
+    and afterwards the heat of the warm walls, is in the estimate. The
     observation also teaches nothing when the estimate sits on its bound,
     where it is clipped rather than measured. A profile learns at most once a
     minute, so a multi-TRV group stepping the shared controller once does not
     count the same reading once per TRV.
     """
-    if (
-        self.learning_held
-        or self.heating_blocked_by is not None
-        or self.contact_sensed_open
-    ):
+    if self.lasting_learning_held or self.heating_blocked_by is not None:
         return
     if self.kernel_state.control_mode.mode != ControlMode.OPTIMAL:
         return
@@ -853,6 +849,7 @@ def _compute_mpc_v2_balance(
                     / max(diag.tau_room_min, 1.0),
                     k_loss_per_min=1.0 / max(diag.tau_room_min, 1.0),
                     learning_held=self.learning_held,
+                    airing_holds_learning=self.airing_holds_learning,
                     room_temperature=self.room_temperature,
                     contact_open=self.contact_open,
                     commanded_valve_percent=float(mpc_output.valve_percent),

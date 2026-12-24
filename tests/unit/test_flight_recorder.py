@@ -725,6 +725,7 @@ class TestRoundtripCompleteness:
             "raw_temperature": 23.5,
             "valve_percent": 45.0,
             "raw_temperature_slope_kelvin_per_min": 0.08,
+            "raw_temperature_drop_kelvin": 1.2,
         }
         assert set(trv_reported_kwargs) == {f.name for f in fields(TrvReported)}
 
@@ -901,6 +902,7 @@ class TestThermalEvidenceRoundtrip:
             del raw_trv["raw_temperature"]
             del raw_trv["valve_percent"]
             del raw_trv["raw_temperature_slope_kelvin_per_min"]
+            del raw_trv["raw_temperature_drop_kelvin"]
 
         rebuilt = snapshot_from_dict(entry["snapshot"])
         assert rebuilt.thermal_evidence is None
@@ -908,6 +910,7 @@ class TestThermalEvidenceRoundtrip:
         assert trv.raw_temperature is None
         assert trv.valve_percent is None
         assert trv.raw_temperature_slope_kelvin_per_min is None
+        assert trv.raw_temperature_drop_kelvin is None
         assert replay(entry) == (True, desired)
 
     def test_evidence_without_observer_roundtrips(self):

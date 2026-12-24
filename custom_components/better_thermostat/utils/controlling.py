@@ -1004,7 +1004,7 @@ def compute_control_cycle(
             post_state.anomaly,
             anomaly_detection=post_state.anomaly_detection,
             control_mode=post_state.control_mode.mode,
-            learning_held=self.learning_held,
+            learning_held=self.lasting_learning_held,
             heating_blocked_by=desired.heating_blocked_by,
             contact_open=bool(snapshot.window_open)
             or post_state.window.effective_open

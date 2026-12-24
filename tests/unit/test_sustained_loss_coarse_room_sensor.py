@@ -28,9 +28,6 @@ TARGET = 21.5
 START_TEMPERATURE = 21.15
 TRVS = ("climate.trv1", "climate.trv2")
 PASSIVE_KELVIN_PER_MIN = -0.0023
-HEAT_LOSS_RATE_KELVIN_PER_HOUR_PER_KELVIN = (
-    -PASSIVE_KELVIN_PER_MIN * 60.0 / (START_TEMPERATURE - OUTDOOR_TEMPERATURE)
-)
 LOSS_THRESHOLD_KELVIN_PER_MIN = an.DEFAULT_ANOMALY_PARAMS.parasitic_loss_kelvin_per_min
 OBSERVER_LOSS_KELVIN_PER_MIN = -0.03
 
@@ -92,9 +89,8 @@ class CoarseSensorRoom:
             room_temperature_filtered=room,
             outdoor_temperature=OUTDOOR_TEMPERATURE,
             temperature_slope_kelvin_per_min=fall_kelvin_per_min,
-            heat_loss_rate_kelvin_per_hour_per_kelvin=(
-                HEAT_LOSS_RATE_KELVIN_PER_HOUR_PER_KELVIN
-            ),
+            heat_loss_rate_kelvin_per_min=-PASSIVE_KELVIN_PER_MIN,
+            cooling_time_constant_minutes=None,
             trv_raw_temperatures=trv_readings,
         )
         snapshot = make_snapshot(

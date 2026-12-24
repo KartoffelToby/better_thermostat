@@ -24,7 +24,8 @@ def _observe(tracker: AnomalyEvidenceTracker, now: float, room: float):
         room_temperature_filtered=room,
         outdoor_temperature=5.0,
         temperature_slope_kelvin_per_min=0.0,
-        heat_loss_rate_kelvin_per_hour_per_kelvin=None,
+        heat_loss_rate_kelvin_per_min=None,
+        cooling_time_constant_minutes=None,
         trv_raw_temperatures={},
     )
     return evidence

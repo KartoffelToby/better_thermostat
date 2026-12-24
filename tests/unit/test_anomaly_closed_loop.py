@@ -31,10 +31,9 @@ from tests.factories import make_snapshot, make_state
 TRV = "climate.trv"
 TARGET = 21.0
 OUTDOOR = 0.0
-# Learned envelope loss in (K/h)/K: a room 20 K above the outdoor
-# temperature cools by 0.01 K/min while nothing heats it.
-HEAT_LOSS_RATE = 0.03
-PASSIVE_SLOPE = -0.01
+# While nothing heats it the room cools by 0.01 K/min.
+HEAT_LOSS_RATE_KELVIN_PER_MIN = 0.01
+PASSIVE_SLOPE = -HEAT_LOSS_RATE_KELVIN_PER_MIN
 OPEN_WINDOW_SLOPE = -0.15
 LIVENESS_MINUTES = int(DEFAULT_ANOMALY_PARAMS.rapid_loss_liveness_seconds // 60)
 
@@ -76,7 +75,8 @@ class _Room:
             room_temperature_filtered=self.room_temperature,
             outdoor_temperature=OUTDOOR,
             temperature_slope_kelvin_per_min=slope,
-            heat_loss_rate_kelvin_per_hour_per_kelvin=HEAT_LOSS_RATE,
+            heat_loss_rate_kelvin_per_min=HEAT_LOSS_RATE_KELVIN_PER_MIN,
+            cooling_time_constant_minutes=None,
             trv_raw_temperatures={TRV: raw_temperature},
             contact_open=contact_open,
         )

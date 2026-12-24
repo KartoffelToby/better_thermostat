@@ -18,10 +18,12 @@ from custom_components.better_thermostat.core.snapshot import (
     HeatingReference,
     ObserverReading,
     ThermalEvidence,
+    TrvReported,
 )
 from tests.factories import make_snapshot
 
 CYCLE_SECONDS = 300.0
+TRV = "climate.trv1"
 TARGET = 20.5
 REFERENCE_KELVIN_PER_MIN = 0.0025
 DISTURBANCE_KELVIN_PER_MIN = -0.006
@@ -32,7 +34,8 @@ def _held_room(now: float, valve_percent_in_effect: float):
 
     The disturbance stands 0.0085 K/min below the learned reference, past
     the loss threshold of 0.007. The room neither falls nor cools faster
-    than expected over the cooling window.
+    than expected over the cooling window. Its TRV reads a hot radiator, so
+    the valve alone decides.
     """
     return make_snapshot(
         now_monotonic=now,
@@ -40,6 +43,7 @@ def _held_room(now: float, valve_percent_in_effect: float):
         room_temperature=TARGET,
         room_temperature_filtered=TARGET,
         temperature_slope=0.0,
+        trvs={TRV: TrvReported(entity_id=TRV, raw_temperature=TARGET + 10.0)},
         thermal_evidence=ThermalEvidence(
             expected_passive_slope_kelvin_per_min=-0.0023,
             observer=ObserverReading(
@@ -74,7 +78,7 @@ def _phases(valve_percent_in_effect: float) -> list[an.FaultPhase]:
             control_mode=ControlMode.OPTIMAL,
             heating_blocked_by=None,
             contact_open=False,
-            addressed_trvs=(),
+            addressed_trvs=(TRV,),
         )
         phases.append(state.parasitic_loss.phase)
     return phases

@@ -331,10 +331,6 @@
       "title": "BT: {name} - ventil curi ili je zaglavljen otvoren na {entity}",
       "description": "Prostorija {name} i dalje se zagreva iznad ciljne temperature iako je {entity} dobio komandu za zatvaranje, a preostala toplota radijatora je već potrošena.\n\nPregledajte montažu glave termostata, adapterski prsten i iglicu ventila na {entity} da bi ventil mogao potpuno da se zatvori. Ovo upozorenje nestaje samo kad neočekivano zagrevanje prestane.\n\nDa biste zaustavili ove prijave, isključite prekidač „Otkrivanje nepravilnosti“ na stranici uređaja {name}."
     },
-    "night_setback_detected": {
-      "title": "BT: {name} - otkriveno noćno sniženje",
-      "description": "Grejanje prostorije {name} dva dana zaredom nije isporučivalo toplotu između {start} i {end}. Better Thermostat to tumači kao noćno sniženje kotla ili toplotne pumpe. U tim satima i u satu posle njih ne prijavljuje kvar napajanja grejanja. Kvar koji traje duže i dalje se prijavljuje.\n\nAko je noćno sniženje namerno, smanjite ciljnu temperaturu prostorije {name} za te sate ili zanemarite ovo upozorenje. Ako nije, promenite raspored kotla ili toplotne pumpe. Posle sedam dana bez noćnog sniženja Better Thermostat ga zaboravlja i ovo upozorenje nestaje samo.\n\nDa biste zaustavili ove prijave, isključite prekidač „Otkrivanje nepravilnosti“ na stranici uređaja {name}."
-    },
     "calibration_offset_at_limit": {
       "title": "BT: {name} - ofset kalibracije uređaja {entity} ostaje na svojoj granici",
       "description": "Ofset kalibracije koji Better Thermostat upisuje u {entity} ostao je na granici opsega koji termostat prihvata tokom {minutes} minuta. Kalibracija na osnovu ofseta dodaje razliku između sobne temperature i sopstvenog očitavanja termostata na ofset, pa ofset koji ostane na granici više nema prostora za korekciju.\n\nUobičajeni uzroci:\n- Termostat prihvata ofset, ali ga ne primenjuje, pa se njegovo očitavanje nikada ne menja. Neki Matter termostati se ovako ponašaju.\n- Termostat primenjuje ofsete samo unutar užeg opsega od onog koji objavljuje.\n- Sopstveno očitavanje termostata je udaljenije od sobne temperature nego što njegov opseg ofseta doseže, na primer zato što se nalazi odmah iznad radijatora.\n\nPrebacite ovaj termostat na tip kalibracije **Na osnovu ciljne temperature** (Podešavanja → Uređaji i servisi → Better Thermostat → Konfiguriši); on ne zavisi od ofseta. Ovaj problem se sam uklanja čim ofset napusti granicu ili čim termostat prestane da koristi kalibraciju na osnovu ofseta."
@@ -573,6 +569,7 @@
               "devices_released": "Uređaji premošćeni",
               "trvs_released": "TRV glave premošćene",
               "learning_paused": "Učenje pauzirano",
+              "learning_held_by_airing": "Učenje na čekanju (provetravanje)",
               "window_detection_off": "Detekcija prozora isključena"
             }
           }

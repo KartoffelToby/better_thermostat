@@ -32,7 +32,7 @@ from custom_components.better_thermostat.utils.calibration.mpc_v2.controller imp
 from custom_components.better_thermostat.utils.calibration.mpc_v2.io import (
     MpcV2Diagnostics,
 )
-from tests.factories import make_bt, make_state
+from tests.factories import aired_since, make_bt, make_state
 
 MONDAY_NOON = datetime(2026, 1, 5, 12, 0, tzinfo=UTC)
 
@@ -226,7 +226,6 @@ def _fake_shell(*, mode: ControlMode = ControlMode.OPTIMAL) -> Any:
     bt = make_bt()
     bt.learning_held = False
     bt.heating_blocked_by = None
-    bt.contact_sensed_open = False
     bt.kernel_state = make_state(control_mode=ControlModeState(mode=mode))
     bt.state_mgr = _FakeStateManager()
     bt.hass = None
@@ -266,7 +265,7 @@ def test_unclean_plans_teach_nothing(blocker: str) -> None:
     if blocker == "heating_blocked_by":
         shell.heating_blocked_by = object()
     if blocker == "contact_open":
-        shell.contact_sensed_open = True
+        shell.contact_recovery = aired_since(0.0)
 
     _learn_disturbance_profile(shell, "room", diagnostics, MONDAY_NOON)
 

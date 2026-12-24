@@ -1,13 +1,13 @@
-"""The standing night setback issue across a reload and a removal of the entry.
+"""A night setback of the boiler is no fault, so it never stands under Repairs.
 
-A reload after an options change unloads the entry. The user's choice to
-ignore ``night_setback_detected`` lives on the issue in Home Assistant's
-issue registry, so an unload that deletes the issue loses it, and the next
-cycle raises a fresh one. The issue goes only with the thermostat.
+Better Thermostat learns the hours, and the sensor "Heat supply" shows them.
+An earlier version raised the repair issue ``night_setback_detected`` for
+them, which Home Assistant keeps in its issue registry across restarts and
+updates, also when the user ignored it. The setup of the entry deletes it.
 
 As in ``test_night_setback_reporting.py``, the test sets the local wall clock
-and the room-level no-heat anomaly; the region, the store and the repairs run
-as in production.
+and the room-level no-heat anomaly; the region, the store, the repairs and the
+sensor run as in production.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
+from typing import Any
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
@@ -51,6 +52,13 @@ def _at(day: int, hour: int, minute: int) -> datetime:
     )
 
 
+def _issues(hass: HomeAssistant) -> set[str]:
+    """Return the ids of Better Thermostat's issues, inactive ones included."""
+    return {
+        issue_id for domain, issue_id in ir.async_get(hass).issues if domain == DOMAIN
+    }
+
+
 @dataclass
 class ReloadableRoom:
     """A thermostat entry the test can reload, with a wall clock and heat supply."""
@@ -59,13 +67,6 @@ class ReloadableRoom:
     entry_id: str
     clock: _WallClock
     supply_missing: list[bool]
-
-    @property
-    def issue_id(self) -> str:
-        return entry_issue_id(self.entry_id, "night_setback_detected")
-
-    def issue(self) -> ir.IssueEntry | None:
-        return ir.async_get(self.hass).async_get_issue(DOMAIN, self.issue_id)
 
     async def at(self, moment: datetime, *, supply_missing: bool) -> None:
         """Run one control cycle of the loaded thermostat at the local ``moment``."""
@@ -86,14 +87,21 @@ class ReloadableRoom:
         assert await wait_for(self.hass, _ran)
         await self.hass.async_block_till_done()
 
-    async def learn_the_window(self) -> None:
-        """Pass nights 1 and 2 of room A, which learn the window 02:55 to 06:32."""
-        for start, end in (
-            (_at(1, 4, 2), _at(1, 6, 32)),
-            (_at(2, 2, 55), _at(2, 6, 10)),
-        ):
-            await self.at(start, supply_missing=True)
-            await self.at(end, supply_missing=False)
+    async def night(self, start: datetime, end: datetime) -> None:
+        """Let the heat supply miss from ``start`` to ``end``."""
+        await self.at(start, supply_missing=True)
+        await self.at(end, supply_missing=False)
+
+    def hours(self) -> tuple[object, object]:
+        """Return the learned hours the sensor "Heat supply" shows."""
+        state = next(
+            state
+            for state in self.hass.states.async_all("sensor")
+            if state.entity_id.endswith("heat_supply")
+        )
+        return state.attributes.get("setback_start"), state.attributes.get(
+            "setback_end"
+        )
 
 
 @pytest.fixture
@@ -115,37 +123,68 @@ async def room(hass: HomeAssistant, fake_trv) -> AsyncIterator[ReloadableRoom]:
 
 
 @pytest.mark.parametrize("fake_trv", [GENERIC_HEAT_TRV], indirect=True)
-async def test_an_ignored_night_setback_issue_stays_ignored_across_a_reload(
+async def test_a_night_setback_is_learned_and_kept_without_a_repair_issue(
     room: ReloadableRoom,
 ):
-    await room.learn_the_window()
-    ir.async_ignore_issue(room.hass, DOMAIN, room.issue_id, True)
-    ignored = room.issue()
-    assert ignored is not None
-    assert ignored.dismissed_version is not None
+    """Learned, confirmed, widened and read back after a reload: Repairs stays empty."""
+    await room.night(_at(1, 4, 2), _at(1, 6, 32))
+    await room.night(_at(2, 2, 55), _at(2, 6, 10))
+    assert room.hours() == ("02:55", "06:32")
+    assert _issues(room.hass) == set()
+
+    await room.night(_at(3, 3, 0), _at(3, 6, 10))
+    assert room.hours() == ("02:55", "06:32")
+    assert _issues(room.hass) == set()
+
+    await room.night(_at(4, 2, 17), _at(4, 6, 10))
+    assert room.hours() == ("02:17", "06:32")
+    assert _issues(room.hass) == set()
 
     assert await room.hass.config_entries.async_reload(room.entry_id)
     await room.hass.async_block_till_done()
-    await room.at(_at(3, 12, 0), supply_missing=False)
+    await room.at(_at(4, 12, 0), supply_missing=False)
 
-    issue = room.issue()
-    assert issue is not None
-    assert issue.dismissed_version == ignored.dismissed_version
-    assert issue.created == ignored.created
-    assert issue.translation_placeholders is not None
-    assert issue.translation_placeholders["start"] == "02:55"
+    assert room.hours() == ("02:17", "06:32")
+    assert _issues(room.hass) == set()
 
 
 @pytest.mark.parametrize("fake_trv", [GENERIC_HEAT_TRV], indirect=True)
-async def test_removing_the_thermostat_withdraws_the_night_setback_issue(
-    room: ReloadableRoom,
+@pytest.mark.parametrize(
+    "dismissed_version", [None, "2026.12.3"], ids=["open", "ignored"]
+)
+async def test_setup_deletes_the_issue_an_earlier_version_left_behind(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    fake_trv,
+    dismissed_version: str | None,
 ):
-    await room.learn_the_window()
-    assert room.issue() is not None
+    """The issue registry reads the stored issue at the start, before the entry sets up."""
+    set_room_sensor(hass, 19.0)
+    entry = make_entry(fake_trv.profile)
+    leftover = entry_issue_id(entry.entry_id, "night_setback_detected")
+    of_another_entry = entry_issue_id("another_entry", "heating_supply_failure")
+    hass_storage[ir.STORAGE_KEY] = {
+        "version": ir.STORAGE_VERSION_MAJOR,
+        "minor_version": ir.STORAGE_VERSION_MINOR,
+        "key": ir.STORAGE_KEY,
+        "data": {
+            "issues": [
+                {
+                    "config_entry_id": None,
+                    "config_subentry_id": None,
+                    "created": "2026-12-19T06:10:00+00:00",
+                    "dismissed_version": dismissed_version,
+                    "domain": DOMAIN,
+                    "is_persistent": False,
+                    "issue_id": issue_id,
+                }
+                for issue_id in (leftover, of_another_entry)
+            ]
+        },
+    }
+    await ir.async_load(hass)
+    assert _issues(hass) == {leftover, of_another_entry}
 
-    assert (await room.hass.config_entries.async_remove(room.entry_id))[
-        "require_restart"
-    ] is False
-    await room.hass.async_block_till_done()
+    await setup_entry(hass, entry)
 
-    assert room.issue() is None
+    assert _issues(hass) == {of_another_entry}

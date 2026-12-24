@@ -331,10 +331,6 @@
       "title": "BT: {name} - leaking or stuck-open valve on {entity}",
       "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops.\n\nTo stop these reports, turn off the \"Rilevamento anomalie\" switch on the device page of {name}."
     },
-    "night_setback_detected": {
-      "title": "BT: {name} - night setback detected",
-      "description": "The heating of {name} delivered no heat between {start} and {end} on two days in a row. Better Thermostat reads this as a night setback of the boiler or heat pump. It reports no heating supply failure in these hours or in the hour after them. A failure that lasts longer is still reported.\n\nIf the night setback is intended, lower the target temperature of {name} for these hours, or ignore this issue. If it is not intended, change the schedule of the boiler or heat pump. After seven days without a night setback Better Thermostat forgets it, and this issue clears itself.\n\nTo stop these reports, turn off the \"Rilevamento anomalie\" switch on the device page of {name}."
-    },
     "calibration_offset_at_limit": {
       "title": "BT: {name} - l'offset di calibrazione di {entity} resta al suo limite",
       "description": "L'offset di calibrazione che Better Thermostat scrive su {entity} è rimasto al limite dell'intervallo accettato dal termostato per {minutes} minuti. La calibrazione basata sull'offset aggiunge all'offset la differenza tra la temperatura della stanza e la lettura del termostato stesso, quindi un offset che resta al limite non ha più margine di correzione.\n\nCause comuni:\n- Il termostato accetta l'offset ma non lo applica, quindi la sua lettura non cambia mai. Alcuni termostati Matter si comportano così.\n- Il termostato applica gli offset solo entro un intervallo più ristretto di quello che pubblica.\n- La lettura del termostato è più lontana dalla temperatura della stanza di quanto il suo intervallo di offset possa coprire, per esempio perché si trova proprio sopra il radiatore.\n\nPassa questo termostato al tipo di calibrazione **Basato sulla temperatura obiettivo** (Impostazioni → Dispositivi e servizi → Better Thermostat → Configura); non dipende dall'offset. Questo problema si risolve da solo non appena l'offset lascia il limite, o quando il termostato non usa più la calibrazione basata sull'offset."
@@ -573,6 +569,7 @@
               "devices_released": "Dispositivi rilasciati",
               "trvs_released": "TRV rilasciati",
               "learning_paused": "Apprendimento sospeso",
+              "learning_held_by_airing": "Apprendimento in attesa (aerazione)",
               "window_detection_off": "Rilevamento finestra disattivato"
             }
           }

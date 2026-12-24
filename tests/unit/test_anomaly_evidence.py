@@ -61,43 +61,41 @@ class TestPureSlopeHelpers:
     """Pure slope and residual helper functions."""
 
     def test_expected_passive_slope_math_and_missing_inputs(self):
-        """Passive cooling slope scales with positive indoor-outdoor delta and returns None when inputs are missing."""
-        assert compute_expected_passive_slope(
-            room_temperature=21.0,
-            outdoor_temperature=1.0,
-            heat_loss_rate_kelvin_per_hour_per_kelvin=0.03,
-        ) == pytest.approx(-0.01)
+        """The time constant decides below its bound, the slower of both near it."""
+        learned = {
+            "room_temperature": 21.0,
+            "outdoor_temperature": 1.0,
+            "heat_loss_rate_kelvin_per_min": 0.004,
+            "cooling_time_constant_minutes": 1000.0,
+        }
+        assert compute_expected_passive_slope(**learned) == pytest.approx(-0.02)
+
+        near_its_bound = learned | {"cooling_time_constant_minutes": 1950.0}
+        assert compute_expected_passive_slope(**near_its_bound) == pytest.approx(-0.004)
 
         # Outdoor warmer than room clamps passive cooling delta at 0.0.
-        assert compute_expected_passive_slope(
-            room_temperature=20.0,
-            outdoor_temperature=25.0,
-            heat_loss_rate_kelvin_per_hour_per_kelvin=0.03,
-        ) == pytest.approx(0.0)
+        warm_outdoors = learned | {"outdoor_temperature": 25.0}
+        assert compute_expected_passive_slope(**warm_outdoors) == pytest.approx(0.0)
 
-        for kwargs in (
-            {
-                "room_temperature": None,
-                "outdoor_temperature": 5.0,
-                "heat_loss_rate_kelvin_per_hour_per_kelvin": 0.02,
-            },
-            {
-                "room_temperature": 20.0,
-                "outdoor_temperature": None,
-                "heat_loss_rate_kelvin_per_hour_per_kelvin": 0.02,
-            },
-            {
-                "room_temperature": 20.0,
-                "outdoor_temperature": 5.0,
-                "heat_loss_rate_kelvin_per_hour_per_kelvin": None,
-            },
-            {
-                "room_temperature": 20.0,
-                "outdoor_temperature": 5.0,
-                "heat_loss_rate_kelvin_per_hour_per_kelvin": 0.0,
-            },
-        ):
-            assert compute_expected_passive_slope(**kwargs) is None
+        for missing in ("outdoor_temperature", "cooling_time_constant_minutes"):
+            assert compute_expected_passive_slope(
+                **learned | {missing: None}
+            ) == pytest.approx(-0.004)
+
+        for rate in (None, 0.0):
+            unlearned_rate = learned | {"heat_loss_rate_kelvin_per_min": rate}
+            assert compute_expected_passive_slope(**unlearned_rate) == pytest.approx(
+                -0.02
+            )
+            for missing in (
+                "room_temperature",
+                "outdoor_temperature",
+                "cooling_time_constant_minutes",
+            ):
+                assert (
+                    compute_expected_passive_slope(**unlearned_rate | {missing: None})
+                    is None
+                )
 
     def test_rc2_model_slope_and_slope_residual(self):
         """2R2C slope combines radiator coupling, envelope loss, and baseline disturbance."""
@@ -161,7 +159,8 @@ class TestAnomalyEvidenceTracker:
                 room_temperature_filtered=20.0,
                 outdoor_temperature=0.0,
                 temperature_slope_kelvin_per_min=alt_slope,
-                heat_loss_rate_kelvin_per_hour_per_kelvin=0.03,
+                heat_loss_rate_kelvin_per_min=0.01,
+                cooling_time_constant_minutes=None,
                 trv_raw_temperatures={},
             )
             if step < DEFAULT_ARM_SAMPLES - 1:
@@ -186,7 +185,8 @@ class TestAnomalyEvidenceTracker:
             room_temperature_filtered=20.0,
             outdoor_temperature=0.0,
             temperature_slope_kelvin_per_min=-0.25,
-            heat_loss_rate_kelvin_per_hour_per_kelvin=0.03,
+            heat_loss_rate_kelvin_per_min=0.01,
+            cooling_time_constant_minutes=None,
             trv_raw_temperatures={},
         )
         assert tracker.residual_samples == DEFAULT_ARM_SAMPLES
@@ -284,7 +284,8 @@ class TestAnomalyEvidenceTracker:
             room_temperature_filtered=19.8,
             outdoor_temperature=5.0,
             temperature_slope_kelvin_per_min=-0.08,
-            heat_loss_rate_kelvin_per_hour_per_kelvin=0.02,
+            heat_loss_rate_kelvin_per_min=0.005,
+            cooling_time_constant_minutes=None,
             trv_raw_temperatures={},
         )
         assert ev_held.observer is not None
@@ -312,7 +313,8 @@ class TestAnomalyEvidenceTracker:
             room_temperature_filtered=19.6,
             outdoor_temperature=5.0,
             temperature_slope_kelvin_per_min=-0.08,
-            heat_loss_rate_kelvin_per_hour_per_kelvin=0.02,
+            heat_loss_rate_kelvin_per_min=0.005,
+            cooling_time_constant_minutes=None,
             trv_raw_temperatures={},
         )
         assert ev_drop.observer is not None
@@ -340,7 +342,8 @@ class TestAnomalyEvidenceTracker:
             room_temperature_filtered=19.4,
             outdoor_temperature=5.0,
             temperature_slope_kelvin_per_min=-0.1,
-            heat_loss_rate_kelvin_per_hour_per_kelvin=0.02,
+            heat_loss_rate_kelvin_per_min=0.005,
+            cooling_time_constant_minutes=None,
             trv_raw_temperatures={},
             contact_open=True,
         )
@@ -359,7 +362,8 @@ class TestAnomalyEvidenceTracker:
                 room_temperature_filtered=temperature,
                 outdoor_temperature=5.0,
                 temperature_slope_kelvin_per_min=-0.01,
-                heat_loss_rate_kelvin_per_hour_per_kelvin=None,
+                heat_loss_rate_kelvin_per_min=None,
+                cooling_time_constant_minutes=None,
                 trv_raw_temperatures={},
             )
             tracker.commit_cycle(
@@ -382,7 +386,8 @@ class TestAnomalyEvidenceTracker:
             room_temperature_filtered=19.8,
             outdoor_temperature=5.0,
             temperature_slope_kelvin_per_min=-0.08,
-            heat_loss_rate_kelvin_per_hour_per_kelvin=None,
+            heat_loss_rate_kelvin_per_min=None,
+            cooling_time_constant_minutes=None,
             trv_raw_temperatures={},
         )
         assert ev_rise.slope_residual_kelvin_per_min is not None
@@ -402,7 +407,8 @@ class TestAnomalyEvidenceTracker:
             room_temperature_filtered=18.5,
             outdoor_temperature=5.0,
             temperature_slope_kelvin_per_min=-0.09,
-            heat_loss_rate_kelvin_per_hour_per_kelvin=0.02,
+            heat_loss_rate_kelvin_per_min=0.005,
+            cooling_time_constant_minutes=None,
             trv_raw_temperatures={},
             contact_open=False,
         )
@@ -422,7 +428,8 @@ class TestAnomalyEvidenceTracker:
             room_temperature_filtered=18.4,
             outdoor_temperature=5.0,
             temperature_slope_kelvin_per_min=-0.09,
-            heat_loss_rate_kelvin_per_hour_per_kelvin=0.02,
+            heat_loss_rate_kelvin_per_min=0.005,
+            cooling_time_constant_minutes=None,
             trv_raw_temperatures={},
             contact_open=False,
         )
@@ -439,7 +446,8 @@ class TestAnomalyEvidenceTracker:
             room_temperature_filtered=20.0,
             outdoor_temperature=5.0,
             temperature_slope_kelvin_per_min=0.0,
-            heat_loss_rate_kelvin_per_hour_per_kelvin=0.02,
+            heat_loss_rate_kelvin_per_min=0.005,
+            cooling_time_constant_minutes=None,
             trv_raw_temperatures={"climate.trv1": 20.0, "climate.trv2": None},
         )
         assert slopes0 == {"climate.trv1": None, "climate.trv2": None}
@@ -466,7 +474,8 @@ class TestAnomalyEvidenceTracker:
             room_temperature_filtered=20.0,
             outdoor_temperature=5.0,
             temperature_slope_kelvin_per_min=0.0,
-            heat_loss_rate_kelvin_per_hour_per_kelvin=0.02,
+            heat_loss_rate_kelvin_per_min=0.005,
+            cooling_time_constant_minutes=None,
             trv_raw_temperatures={"climate.trv1": 20.5},
         )
         assert slopes_short["climate.trv1"] is None
@@ -478,7 +487,8 @@ class TestAnomalyEvidenceTracker:
             room_temperature_filtered=20.0,
             outdoor_temperature=5.0,
             temperature_slope_kelvin_per_min=0.0,
-            heat_loss_rate_kelvin_per_hour_per_kelvin=0.02,
+            heat_loss_rate_kelvin_per_min=0.005,
+            cooling_time_constant_minutes=None,
             trv_raw_temperatures={"climate.trv1": 20.6},
         )
         assert slopes_60["climate.trv1"] == pytest.approx(0.6)
@@ -504,7 +514,8 @@ class TestAnomalyEvidenceTracker:
             room_temperature_filtered=20.0,
             outdoor_temperature=5.0,
             temperature_slope_kelvin_per_min=0.0,
-            heat_loss_rate_kelvin_per_hour_per_kelvin=0.02,
+            heat_loss_rate_kelvin_per_min=0.005,
+            cooling_time_constant_minutes=None,
             trv_raw_temperatures={"climate.trv1": 20.6},
         )
         assert slopes_120["climate.trv1"] is not None
@@ -517,7 +528,8 @@ class TestAnomalyEvidenceTracker:
             room_temperature_filtered=20.0,
             outdoor_temperature=5.0,
             temperature_slope_kelvin_per_min=0.0,
-            heat_loss_rate_kelvin_per_hour_per_kelvin=0.02,
+            heat_loss_rate_kelvin_per_min=0.005,
+            cooling_time_constant_minutes=None,
             trv_raw_temperatures={"climate.trv1": 22.0},
         )
         assert slopes_gap["climate.trv1"] is None
@@ -570,7 +582,8 @@ def _observe_falling_room(
         room_temperature_filtered=20.0 - 0.1 * minute,
         outdoor_temperature=5.0,
         temperature_slope_kelvin_per_min=-0.1,
-        heat_loss_rate_kelvin_per_hour_per_kelvin=None,
+        heat_loss_rate_kelvin_per_min=None,
+        cooling_time_constant_minutes=None,
         trv_raw_temperatures={},
         contact_open=contact_open,
     )

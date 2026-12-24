@@ -53,6 +53,7 @@ def test_a_sensor_sawtooth_switches_no_settled_flag(
             now_monotonic=now,
             disturbance_kelvin_per_min=_sawtooth(mean, phase_seconds, now),
             commanded_valve_percent=0.0,
+            room_follows=True,
         )
     settled = _flags(tracker)
 
@@ -64,6 +65,7 @@ def test_a_sensor_sawtooth_switches_no_settled_flag(
             now_monotonic=now,
             disturbance_kelvin_per_min=_sawtooth(mean, phase_seconds, now),
             commanded_valve_percent=0.0,
+            room_follows=True,
         )
         seen.add(_flags(tracker))
 

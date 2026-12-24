@@ -331,10 +331,6 @@
       "title": "BT：{name} - {entity} 的閥門洩漏或卡在開啟狀態",
       "description": "即使已命令 {entity} 關閉，且暖氣片餘熱已散去，{name} 房間仍持續升溫超過目標溫度。\n\n請檢查 {entity} 的溫控頭安裝、轉接環和閥針，確保閥門能完全關閉。異常升溫停止後，此問題會自行清除。\n\n若要停止這些回報，請在 {name} 的裝置頁面關閉「異常偵測」開關。"
     },
-    "night_setback_detected": {
-      "title": "BT：{name} - 偵測到夜間降溫",
-      "description": "{name} 的供暖連續兩天在 {start} 至 {end} 之間未提供熱量。Better Thermostat 判斷這是鍋爐或熱泵的夜間降溫。在這些時段及其後一小時內不回報供暖中斷；持續更久的中斷仍會回報。\n\n若夜間降溫是刻意設定的，請在這些時段調低 {name} 的目標溫度，或忽略此問題。若非刻意，請變更鍋爐或熱泵的排程。連續七天沒有夜間降溫後，Better Thermostat 會忘記它，此問題會自行清除。\n\n若要停止這些回報，請在 {name} 的裝置頁面關閉「異常偵測」開關。"
-    },
     "calibration_offset_at_limit": {
       "title": "BT：{name} - {entity} 的校準偏移一直停在極限值",
       "description": "Better Thermostat 寫入 {entity} 的校準偏移，已在溫控器可接受範圍的極限停留 {minutes} 分鐘。基於偏移的校準會把室溫與溫控器自身讀值之間的差距加到偏移上，因此一直停在極限的偏移已沒有可用的修正量。\n\n常見原因：\n- 溫控器接受偏移但不套用，因此其讀值從未變動。部分 Matter 溫控器會這樣。\n- 溫控器只在比公布範圍更窄的區間內套用偏移。\n- 溫控器自身讀值與室溫的差距超出其偏移範圍可及之處，例如它就裝在暖氣片正上方。\n\n請將此溫控器切換為 **基於目標溫度** 的校準類型（設定 → 裝置與服務 → Better Thermostat → 設定）；它不依賴偏移。當偏移離開極限，或溫控器不再使用基於偏移的校準後，此問題會自行解除。"
@@ -573,6 +569,7 @@
               "devices_released": "裝置已釋放",
               "trvs_released": "TRV 已釋放",
               "learning_paused": "學習已暫停",
+              "learning_held_by_airing": "學習已暫停（通風）",
               "window_detection_off": "窗戶偵測已關閉"
             }
           }

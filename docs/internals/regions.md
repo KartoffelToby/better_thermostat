@@ -68,6 +68,31 @@ region from CLOSED with the configured delays and the sensor's current
 reading, so an open window waits out the open delay first. The flag is
 restored from the switch's saved state before the thermostat's startup.
 
+## Contact recovery: what an airing leaves behind
+
+`core/fsm/contact_recovery.py` follows the window and door regions and
+answers one question for every learner: is a contact open, or does the
+room still recover from it. It is built like a region, but it gates no
+heating, so it lives on the entity and not in the `KernelState`. Every
+change of a contact region steps it (`advance_contact_recovery` in
+`events/contact.py`).
+
+- The recovery lasts as long as the contacts were open, within 15 and 120
+  minutes, and counts from the moment the last contact reported closed.
+- An opening within a recovery adds to the openings before it.
+- An opening whose open delay never ran out is no opening. While it is
+  pending, learning waits.
+- An opening whose start or end no contact reported has an unknown length
+  and gets the longest recovery: a contact was open at its first
+  reading, it was lost while open or within its open delay, or Home Assistant
+  restarted meanwhile. Each contact of the room can make the length unknown,
+  also while another one is seen to close. An attribute update of an open
+  contact changes nothing.
+  The restart is read off the thermostat's saved state.
+
+What reads the answer is described under
+[Paused learning](/internals/calibration/#after-an-airing).
+
 ## Maintenance: valve exercise with a liveness bound
 
 ```mermaid
@@ -160,7 +185,7 @@ whenever `KernelState.anomaly_detection` is enabled:
 * `unexpected_rapid_loss` — unmonitored open window (180 s dwell, 300 s
   recovery, **60-minute liveness bound**).
 * `sustained_parasitic_loss` — steady extra heat loss such as an open
-  interior door (900 s dwell, 5400 s recovery, **24-hour liveness bound**).
+  interior door (600 s dwell, 5400 s recovery, **24-hour liveness bound**).
 * `no_heat_delivery` — room-wide supply outage when every addressed TRV
   stays cold across `valve_command_delay + 0.5 * tau_room`, or per-TRV
   failure when a sibling warms up.
@@ -192,6 +217,56 @@ heat for hours; a door opened in a held room cools it below that
 average instead. The guard holds off a new suspicion only, as the
 target guard does.
 
+With an open valve a loss is suspected only while heat arrives
+(`_open_valve_brings_no_heat`): an outage under an open valve reads like a
+loss. The opening is the one in effect, `commanded_valve_percent` of the
+heating reference; while it is `None` the rule does not apply. Three signs
+show heat. An addressed TRV that warms counts at once. An addressed TRV more
+than 3 K above the room, and a room that falls slower than its passive rate
+by `parasitic_heated_room_margin_kelvin_per_min` or has warmed, are standing
+signs: they last for about an hour after the supply stopped, on stored heat and
+on a slope that still spans the heated time. So a TRV whose radiator has cooled
+down does not count as hot, and the room's slope does not count while every
+TRV with a known drop reads such a radiator (`_radiators_may_hold_heat`). A
+found loss is not asked for a sign of heat.
+
+A radiator has cooled down (`_trv_has_cooled_down`) when its TRV stands
+`parasitic_cooled_trv_drop_kelvin` (1 K, more than one 0.6 K step of a coarse
+TRV sensor) below its highest reading of the last hour
+(`TrvReported.raw_temperature_drop_kelvin`). A burner that cycles does that to
+a hot radiator in every cycle. A TRV that stands at least
+`parasitic_hot_trv_min_excess_kelvin` (6 K) above the room and has lost less
+than `parasitic_hot_trv_max_lost_share` (40 %) of its excess has not cooled
+down. Both limits come from recorded rooms: the valve opened onto an outage
+with the TRV 1.5 to 4.4 K above the room, and while heat arrived a TRV that was
+1 K down still stood 6 K above it.
+
+`AnomalyState.missing_heat` remembers that an open valve brought no heat. It
+starts on a cycle whose loss would count otherwise, when the signature holds
+and none of the other onset guards holds the loss off, or when the no-heat
+detector questions the supply. The room's slope moves across its limits with
+each step of a 0.1 K sensor, so it neither ends the slot nor starts it again.
+The slot clears when the valve shuts, or when heat has been back for
+`parasitic_dwell_seconds`. After heat was missing, a slow fall alone does not
+show that it is back: a thermostat that has not learned yet how fast its room
+cools takes any slow fall for heat. An addressed TRV also has to stand
+`parasitic_returning_heat_min_trv_excess_kelvin` (0.5 K) above the room. Some
+TRVs read a hot radiator below that, so the condition does not apply before.
+
+A TRV that reads the room, as a wall thermostat of floor heating does, or less
+never meets that condition. For it the room itself has to show the heat
+(`_room_has_warmed`): `cooling_window_slope_kelvin_per_min` is at least
+`parasitic_warmed_room_min_slope_kelvin_per_min` (0.003 K/min, two to three 0.1 K
+steps over the window). The window still holds the rise when the supply stops
+soon after a warm-up. So the rise counts only while the room does not fall now
+(`temperature_slope` is not negative) and while `_radiators_may_hold_heat`.
+Without these two conditions 30 of 72 outages that began 30 or 60 minutes
+after a warm-up read as a loss in the closed loop, with them none.
+
+While the slot is out of `clear`, `parasitic_loss_watch` reads `paused`. A
+heating start with a cold radiator and no loss in question reads `monitoring`.
+The slot is no fault: it has no code and gates no learning.
+
 The signature also needs the observer to read heat leaving the room: a
 negative disturbance, not only one below the baseline. The baseline
 follows the room over twelve hours, so a gain that fades faster, as the
@@ -219,20 +294,32 @@ phase it learns from every heating step, also while the sustained loss is
 suspected or found and while that finding holds learning: in a room where
 each heating cycle reads as a loss, a shortfall that waited would never
 learn. After it, the shortfall learns only while `parasitic_loss_watch`
-read `monitoring` on the last committed cycle and learning is not held,
+read `monitoring` on the last committed cycle, that cycle was no open valve
+without steady heat (`open_valve_without_steady_heat`) and learning is not held,
 and it moves by at most 0.01 K/min per hour of heating
 (`LEARNED_SHORTFALL_MAX_DRIFT_KELVIN_PER_MIN_PER_HOUR`). A door that opens
 after the learning phase lets the room fall too slowly for either
 signature at first; the limit keeps the shortfall from taking it in before
 it is found, and the watch, which reads `paused` for the first hour after
 a restart, keeps a restored shortfall from learning a door that is still
-open. In both phases an open contact and a slot of another anomaly than
-the sustained loss out of `clear` stop it. The store keeps the shortfall
+open. In both phases an open contact, the recovery after it and a slot of
+another anomaly than the sustained loss out of `clear` stop it. The store keeps the shortfall
 and its heating time, see [persistence](persistence.md).
 
+A radiator between two burner starts gives off heat, so a loss can be judged
+next to it, but it gives off less than its opening promises. For the shortfall
+every drop of 1 K therefore counts as no steady heat, however hot the TRV is.
+
 One signature starts a loss and holds it, so a constant input cannot
-make the slot alternate between `active` and `clear`. Next to the
-observer, one of two room readings has to hold:
+make the slot alternate between `active` and `clear`. A found loss holds on
+two softer conditions. Its disturbance is frozen while it holds learning, and
+the heating reference still moves with the valve opening. The valve opens
+further while the burner pauses, so while `open_valve_without_steady_heat` holds
+the shift has to shrink below `parasitic_loss_release_kelvin_per_min` (0.004
+K/min) to end the loss. Next to radiators that hold their heat it ends below the
+0.007 K/min it started on. And a slope that is unknown after a target change is
+no news about a found loss. Next to the observer, one of two room readings has
+to hold:
 
 1. The thermal evidence's `cooling_residual_kelvin_per_min` stands more
    than half the loss threshold below zero: the room cools faster than
@@ -242,12 +329,18 @@ observer, one of two room readings has to hold:
    whose addressed TRVs read no radiator giving off heat expects the
    passive rate; a cycle in which one does expects the room to hold.
 2. The heating makes up for the loss: the reference is learned, its
-   valve opening in effect is above 0 %, the thermal evidence's
+   valve opening in effect is above 0 %, the room shows that it gets heat,
+   and it stands no more than `parasitic_held_room_max_excess_kelvin` (0 K)
+   above its target. What it shows is read from the thermal evidence's
    `cooling_window_slope_kelvin_per_min`, the room's own change over the
-   same 60 to 90 minutes, is at least
-   `parasitic_held_room_min_slope_kelvin_per_min` (-0.002 K/min, one 0.1 K
-   sensor step over the shortest window), and the room stands no more than
-   `parasitic_held_room_max_excess_kelvin` (0 K) above its target. A found
+   part of the same window since its target last changed. That slope is
+   unknown until this part spans 60 minutes: a flat hour at the old target
+   is no sign of heat after a step. Either the room is held, with a slope of
+   at least `parasitic_held_room_min_slope_kelvin_per_min` (-0.002 K/min, one
+   0.1 K sensor step over the shortest window), or it falls slower than its
+   passive rate by at least `parasitic_heated_room_margin_kelvin_per_min`
+   (0.005 K/min). A room whose passive rate is smaller than that margin never
+   shows heat by falling: its own fall is within the sensor's steps. A found
    loss holds learning, and MPC v2 then holds its disturbance estimate, so
    the observer keeps reading a door after it closed. The heating that made
    up for the door lifts the room above its target; the last condition
@@ -262,16 +355,53 @@ A room that falls at its passive rate with an open valve meets neither:
 no heat arrives, which is the no-heat detector's case. The window spans
 the steps of a 0.1 K room sensor, which the 3-minute
 `slope_residual_kelvin_per_min` does not. A residual that is unknown, as
-before the room has been read for 60 minutes without a break or while the
-passive rate is unknown, starts no loss, and `parasitic_loss_watch` reads
-`paused` then. The tracker publishes whether the reference is learned,
+before the room has been read for 60 minutes without a break, starts no
+loss, and `parasitic_loss_watch` reads `paused` then. The tracker publishes whether the reference is learned,
 and the **Sustained heat loss** sensor shows it as the attribute
 `heating_reference` (`learning`, `learned`).
 
 While the room-level `no_heat_delivery` slot is `suspect`, `active` or
 `recovering`, the region does not read the room: the slot is forced
 clear and `parasitic_loss_watch` reads `paused`. `step` advances the
-no-heat slot first, so both read the same phase.
+no-heat slot first, so both read the same phase. A slot in `suspect` does
+not count while the room falls slower than its passive rate by
+`parasitic_heated_room_margin_kelvin_per_min`, or by
+`parasitic_heated_room_release_margin_kelvin_per_min` (0.0025 K/min) once a
+loss is found. Nor does it count while the cooling residual stands
+`parasitic_heated_room_margin_kelvin_per_min` above zero next to a TRV 0.5 K
+above the room: a room that rises to a new target shows its heat this way
+before its slope at that target is known. Heat arrives in such rooms, although
+their TRVs may read a radiator less than 3 K above them. A found no-heat fault
+always counts.
+
+`no_heat_delivery` needs a room that does not warm. A new one starts while the
+filtered slope is at most `no_heat_max_room_slope_kelvin_per_min` (0.0015
+K/min). A suspected or found one holds up to
+`no_heat_release_room_slope_kelvin_per_min` (0.005 K/min): one 0.1 K step of the
+room sensor leaves a slope of 0.007 K/min behind, which takes minutes to fade.
+A suspicion that ended at the start limit began its dwell again after each step.
+
+The passive rate comes from `compute_expected_passive_slope`. Both inputs
+are learned by `HeatLossTracker`: `heat_loss_rate`, the fall of the idle
+room in K/min, and `cooling_time_constant_minutes`. The time constant
+divides the difference between room and outdoor temperature. The tracker
+bounds its samples at 2000 minutes, so from 1700 minutes on
+(`BOUNDED_TIME_CONSTANT_MIN_MINUTES`) the slower of both falls is taken. Up to
+1250 minutes (`TRUSTED_TIME_CONSTANT_MAX_MINUTES`) the time constant decides
+alone. Between them the slope moves from the one to the other in equal ratios,
+so no minute of the time constant moves it by more than 1 %. The three-minute
+residual of `unexpected_rapid_loss` and `valve_stuck_open` and the heat source
+flags read the same rate.
+
+These values reach the tracker through `read_room_evidence`
+(`utils/room_evidence.py`) alone. `build_snapshot`, the benchmark runner and the
+replay command all call it. Temperatures go onto the 0.01 grid there. A value
+in K/min never does: that grid makes 0 of every rate below 0.005, which is
+every rate a tight room teaches.
+
+The heat source flags of the tracker read the cooling only from the moment the
+radiator came to rest, 90 minutes after its valve shut. The residual of the
+loss detector still reaches back into the heating.
 
 A detector that reports nothing is reading a room without a loss, not
 reading the room, or reading a loss it does not count. `parasitic_loss_watch`
@@ -310,12 +440,12 @@ visible in this step, and the local wall clock of the snapshot.
   cover the episode. A widening past 12 hours is not applied; the
   episode still confirms.
 * The window is forgotten 7 days after its last confirmation.
-* An active episode is **explained** while the local time stands inside
-  the window or less than 60 minutes after its end, and only if it began
-  inside the window or at most 60 minutes before its start. An outage
-  from the evening stays a failure through the night, and an episode
-  still active after the window's reach is not explained by its next
-  occurrence.
+* An active episode is **explained** while the local time stands between
+  60 minutes before the window's start and 60 minutes after its end, and
+  only if it began in that span. An outage that begins just before the
+  window is so explained from its first moment. An outage from the evening
+  stays a failure through the night, and an episode still active after the
+  window's reach is not explained by its next occurrence.
 
 `NightSetbackParams` holds the limits. The region is read through
 `learned`, `window.start` and `window.end` (local times of day),

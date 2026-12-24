@@ -658,6 +658,7 @@ def _watch(
         control_mode=control_mode,
         heating_blocked_by=heating_blocked_by,
         contact_open=contact_open,
+        addressed_trvs=tuple(snapshot.trvs),
     )
 
 

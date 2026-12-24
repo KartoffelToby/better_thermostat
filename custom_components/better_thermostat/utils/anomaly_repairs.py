@@ -8,8 +8,6 @@ side effects:
 - Creating and deleting Home Assistant Repairs issues for hardware faults
   (``heating_supply_failure``, ``trv_no_heat_response``, ``valve_leak_detected``).
   A heating supply failure the learned night setback explains is none.
-- Keeping the standing ``night_setback_detected`` issue raised while a setback
-  window is learned.
 - Recording Logbook entries on transition into visibility and on return to clear.
 - Requesting an immediate one-shot valve maintenance cycle via
   :func:`~core.fsm.maintenance.request_now` when a TRV with valve maintenance
@@ -207,48 +205,6 @@ def _sync_room_repairs_and_logbook(
         )
 
 
-def _sync_night_setback_issue(
-    self: BetterThermostat, post_state: KernelState, config_entry_id: str | None
-) -> None:
-    """Keep ``night_setback_detected`` raised exactly while a window is learned.
-
-    The issue is raised when it is missing, was left inactive by a restart
-    or names other hours than the window. It keeps its id, so a confirmation
-    raises it not again and an ignored issue stays ignored.
-    """
-    if self.hass is None or config_entry_id is None:
-        return
-    issue_id = entry_issue_id(config_entry_id, "night_setback_detected")
-    window = post_state.night_setback.window if post_state.anomaly_detection else None
-    if window is None:
-        ir.async_delete_issue(self.hass, DOMAIN, issue_id)
-        return
-    placeholders = {
-        "name": self.device_name,
-        "start": window.start.strftime("%H:%M"),
-        "end": window.end.strftime("%H:%M"),
-    }
-    issue = ir.async_get(self.hass).async_get_issue(DOMAIN, issue_id)
-    if (
-        issue is not None
-        and issue.active
-        and issue.translation_placeholders == placeholders
-    ):
-        return
-    ir.async_create_issue(
-        hass=self.hass,
-        domain=DOMAIN,
-        config_entry_id=self._config_entry_id,
-        issue_id=issue_id,
-        is_fixable=False,
-        is_persistent=False,
-        learn_more_url=ANOMALY_LEARN_MORE_URL,
-        severity=ir.IssueSeverity.WARNING,
-        translation_key="night_setback_detected",
-        translation_placeholders=placeholders,
-    )
-
-
 def _sync_trv_repairs_and_actions(
     self: BetterThermostat,
     snapshot: WorldSnapshot | None,
@@ -418,7 +374,6 @@ def sync_anomaly_repairs_and_actions(
     raw_entry_id = getattr(self, "_config_entry_id", None)
     config_entry_id = raw_entry_id if isinstance(raw_entry_id, str) else None
     _sync_room_repairs_and_logbook(self, pre_state, post_state, config_entry_id)
-    _sync_night_setback_issue(self, post_state, config_entry_id)
     _sync_trv_repairs_and_actions(
         self, snapshot, pre_state, post_state, config_entry_id
     )

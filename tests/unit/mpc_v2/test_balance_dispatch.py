@@ -46,7 +46,7 @@ from custom_components.better_thermostat.utils.const import (
 from custom_components.better_thermostat.utils.entry_schema import StoredChoice
 from custom_components.better_thermostat.utils.state_manager import StateManager
 from custom_components.better_thermostat.utils.weather import DampedSource
-from tests.factories import make_entity_registry, trv_record
+from tests.factories import NeverAiredRoom, make_entity_registry, trv_record
 
 
 def _make_manager() -> StateManager:
@@ -74,7 +74,7 @@ def _make_trv(entity_id: str, preset: StoredChoice) -> Trv:
 
 def _make_bt(preset: StoredChoice = MpcV2PlantPreset.AUTO) -> Any:
     """Build a minimal BT-shaped namespace with a real StateManager."""
-    return SimpleNamespace(
+    return NeverAiredRoom(
         real_trvs={"climate.x": _make_trv("climate.x", preset)},
         heat_target_temperature=21.0,
         room_temperature=19.5,

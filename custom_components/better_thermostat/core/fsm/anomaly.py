@@ -21,8 +21,9 @@ diagnostics while ceasing to hold learning or suppress heating.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
+import math
 from types import MappingProxyType
 from typing import Final
 
@@ -111,11 +112,17 @@ class TrvFaultState:
 
 @dataclass(frozen=True)
 class AnomalyState:
-    """Aggregate state of the anomaly region."""
+    """Aggregate state of the anomaly region.
+
+    ``missing_heat`` is no fault and has no code. It is outside ``CLEAR``
+    while an open valve without heat keeps the detector of a sustained loss
+    from judging the room.
+    """
 
     rapid_loss: FaultSlot = field(default_factory=FaultSlot)
     parasitic_loss: FaultSlot = field(default_factory=FaultSlot)
     no_heat_delivery: FaultSlot = field(default_factory=FaultSlot)
+    missing_heat: FaultSlot = field(default_factory=FaultSlot)
     trvs: Mapping[str, TrvFaultState] = field(default_factory=dict)
     last_rapid_loss_monotonic: float | None = None
 
@@ -136,8 +143,9 @@ class AnomalyParams:
     rapid_loss_recovery_seconds: float = 300.0
     rapid_loss_liveness_seconds: float = 3600.0
     parasitic_loss_kelvin_per_min: float = 0.007
+    parasitic_loss_release_kelvin_per_min: float = 0.004
     parasitic_recovery_innovation_sigma: float = 0.3
-    parasitic_dwell_seconds: float = 900.0
+    parasitic_dwell_seconds: float = 600.0
     parasitic_recovery_seconds: float = 5400.0
     parasitic_liveness_seconds: float = 86_400.0
     parasitic_after_rapid_cooldown_seconds: float = 900.0
@@ -145,10 +153,18 @@ class AnomalyParams:
     parasitic_onset_max_room_rise_kelvin: float = 0.3
     parasitic_held_room_min_slope_kelvin_per_min: float = -0.002
     parasitic_held_room_max_excess_kelvin: float = 0.0
+    parasitic_heated_room_margin_kelvin_per_min: float = 0.005
+    parasitic_heated_room_release_margin_kelvin_per_min: float = 0.0025
+    parasitic_returning_heat_min_trv_excess_kelvin: float = 0.5
+    parasitic_warmed_room_min_slope_kelvin_per_min: float = 0.003
+    parasitic_cooled_trv_drop_kelvin: float = 1.0
+    parasitic_hot_trv_min_excess_kelvin: float = 6.0
+    parasitic_hot_trv_max_lost_share: float = 0.4
     no_heat_min_deficit_kelvin: float = 0.5
     no_heat_min_valve_percent: float = 50.0
     no_heat_min_setpoint_lead_kelvin: float = 2.0
-    no_heat_max_room_slope_kelvin_per_min: float = 0.0
+    no_heat_max_room_slope_kelvin_per_min: float = 0.0015
+    no_heat_release_room_slope_kelvin_per_min: float = 0.005
     no_heat_warming_trv_slope_kelvin_per_min: float = 0.02
     valve_command_delay_seconds: float = 90.0
     default_room_time_constant_minutes: float = 90.0
@@ -456,28 +472,76 @@ def _cooling_residual_known(snapshot: WorldSnapshot) -> bool:
     return evidence is not None and evidence.cooling_residual_kelvin_per_min is not None
 
 
-def _heating_makes_up_for_a_loss(
-    snapshot: WorldSnapshot, observer: ObserverReading, params: AnomalyParams
+def _falls_slower_than_by_itself(
+    snapshot: WorldSnapshot, margin_kelvin_per_min: float
 ) -> bool:
-    """Return whether the radiators heat a room they hold at its target.
+    """Return whether the room falls slower than its passive rate by the margin.
 
-    The heating then makes up for whatever the room loses, so the room's
-    cooling cannot show a loss. Only the learned heating reference can tell
-    such a loss from the radiator's usual shortfall. A room above its target
+    Something then warms it. A room whose passive rate is smaller than the
+    margin never shows that by falling: its own fall is within the steps of
+    the room sensor.
+    """
+    evidence = snapshot.thermal_evidence
+    return (
+        evidence is not None
+        and evidence.cooling_window_slope_kelvin_per_min is not None
+        and evidence.expected_passive_slope_kelvin_per_min is not None
+        and evidence.cooling_window_slope_kelvin_per_min
+        - evidence.expected_passive_slope_kelvin_per_min
+        >= margin_kelvin_per_min
+    )
+
+
+def _room_held(snapshot: WorldSnapshot, params: AnomalyParams) -> bool:
+    """Return whether the room does not fall, but for one step of its sensor."""
+    evidence = snapshot.thermal_evidence
+    return (
+        evidence is not None
+        and evidence.cooling_window_slope_kelvin_per_min is not None
+        and evidence.cooling_window_slope_kelvin_per_min
+        >= params.parasitic_held_room_min_slope_kelvin_per_min
+    )
+
+
+def _slope_at_the_target_known(snapshot: WorldSnapshot) -> bool:
+    """Return whether the room has stood at its target long enough to have a slope."""
+    evidence = snapshot.thermal_evidence
+    return (
+        evidence is not None
+        and evidence.cooling_window_slope_kelvin_per_min is not None
+    )
+
+
+def _heating_makes_up_for_a_loss(
+    snapshot: WorldSnapshot,
+    observer: ObserverReading,
+    params: AnomalyParams,
+    *,
+    found: bool,
+) -> bool:
+    """Return whether the radiators make up for what a room at its target loses.
+
+    The room is held, or it dips slower than it would fall by itself. Its
+    cooling cannot show a loss then: only the learned heating reference can
+    tell one from the radiator's usual shortfall. A room above its target
     gets more heat than it loses: a found loss is over then, although the
-    observer, whose disturbance the found loss holds, still reads it.
+    observer, whose disturbance the found loss holds, still reads it. After a
+    target change the slope is unknown for an hour, which says nothing
+    against a loss already found.
     """
     reference = observer.heating_reference
-    evidence = snapshot.thermal_evidence
     return (
         reference is not None
         and reference.learned
         and reference.commanded_valve_percent is not None
         and reference.commanded_valve_percent > 0.0
-        and evidence is not None
-        and evidence.cooling_window_slope_kelvin_per_min is not None
-        and evidence.cooling_window_slope_kelvin_per_min
-        >= params.parasitic_held_room_min_slope_kelvin_per_min
+        and (
+            _room_held(snapshot, params)
+            or _falls_slower_than_by_itself(
+                snapshot, params.parasitic_heated_room_margin_kelvin_per_min
+            )
+            or (found and not _slope_at_the_target_known(snapshot))
+        )
         and _not_above_target(snapshot, params)
     )
 
@@ -512,7 +576,12 @@ def _disturbance_shift(observer: ObserverReading) -> float:
 
 
 def _parasitic_loss_signature(
-    snapshot: WorldSnapshot, observer: ObserverReading, params: AnomalyParams
+    snapshot: WorldSnapshot,
+    observer: ObserverReading,
+    params: AnomalyParams,
+    *,
+    found: bool = False,
+    burner_pauses: bool = False,
 ) -> bool:
     """Return whether the observer and the room read a sustained loss.
 
@@ -521,18 +590,27 @@ def _parasitic_loss_signature(
     gain that fades below the slow baseline is no loss, however far it
     falls. The room either cools faster than expected, or is held while
     the heating makes up for the loss.
+
+    A found loss holds learning, which freezes the disturbance, while the
+    heating reference still moves with the valve opening. The valve opens
+    further while the burner pauses, which is no news about the loss. So a
+    found one holds on a smaller shift then than a new one starts on.
     """
     heat_leaving = observer.disturbance_kelvin_per_min < 0.0
+    threshold = (
+        params.parasitic_loss_release_kelvin_per_min
+        if found and burner_pauses
+        else params.parasitic_loss_kelvin_per_min
+    )
     negative_disturbance = heat_leaving and (
-        _disturbance_shift(observer) <= -params.parasitic_loss_kelvin_per_min
-        or observer.disturbance_at_bound
+        _disturbance_shift(observer) <= -threshold or observer.disturbance_at_bound
     )
     return (
         negative_disturbance
         and observer.normalised_innovation < params.parasitic_recovery_innovation_sigma
         and (
             _cools_faster_than_expected(snapshot, params)
-            or _heating_makes_up_for_a_loss(snapshot, observer, params)
+            or _heating_makes_up_for_a_loss(snapshot, observer, params, found=found)
         )
     )
 
@@ -542,30 +620,282 @@ def _room_warming(snapshot: WorldSnapshot) -> bool:
     return snapshot.temperature_slope is not None and snapshot.temperature_slope > 0.005
 
 
-def _parasitic_loss_evidence(
-    slot: FaultSlot,
+def _open_valve_brings_no_heat(
     snapshot: WorldSnapshot,
-    control_mode: ControlMode,
+    observer: ObserverReading,
+    addressed_trvs: Sequence[str],
+    params: AnomalyParams,
+) -> bool:
+    """Return whether the valve is open and nothing shows that heat arrives.
+
+    The observer then reads the heat its radiator model expects as a loss.
+    The valve opening is the one in effect over the interval the observer
+    read; while it is unknown, nothing is held against the room.
+    """
+    opening = _opening_in_effect(observer)
+    return (
+        opening is not None
+        and opening > 0.0
+        and not _heat_arrives(
+            snapshot, [snapshot.trvs[entity_id] for entity_id in addressed_trvs], params
+        )
+    )
+
+
+def _opening_in_effect(observer: ObserverReading) -> float | None:
+    """Return the valve opening in percent over the interval the observer read."""
+    reference = observer.heating_reference
+    return None if reference is None else reference.commanded_valve_percent
+
+
+def open_valve_without_steady_heat(
+    snapshot: WorldSnapshot,
+    addressed_trvs: Sequence[str],
+    params: AnomalyParams = DEFAULT_ANOMALY_PARAMS,
+) -> bool:
+    """Return whether the valve is open and no radiator holds its heat.
+
+    A radiator between two burner starts gives off heat, so a loss can be
+    judged next to it. It gives off less than its opening promises, so what
+    the observer reads then is not the usual shortfall of that opening.
+
+    Parameters
+    ----------
+    snapshot : WorldSnapshot
+        Snapshot of the cycle.
+    addressed_trvs : Sequence[str]
+        Entity IDs of TRVs addressed on this cycle.
+    params : AnomalyParams, optional
+        Thresholds of the signs of heat and the freshness window of the observer.
+
+    Returns
+    -------
+    bool
+        ``False`` also without a fresh observer reading or a known valve opening.
+    """
+    observer = _fresh_observer(snapshot, params)
+    every_drop_counts = replace(params, parasitic_hot_trv_min_excess_kelvin=math.inf)
+    return observer is not None and _open_valve_brings_no_heat(
+        snapshot, observer, addressed_trvs, every_drop_counts
+    )
+
+
+def _heat_arrives(
+    snapshot: WorldSnapshot, trvs: Sequence[TrvReported], params: AnomalyParams
+) -> bool:
+    """Return whether a radiator or the room shows that heat arrives now.
+
+    A room that falls slower than by itself, or that has warmed, can also live
+    on stored heat: it keeps reading so for an hour after the heat supply
+    stopped. It counts only while the radiators have not cooled down.
+    """
+    return _radiator_gives_heat(snapshot, trvs, params) or (
+        _radiators_may_hold_heat(snapshot, trvs, params)
+        and (
+            _falls_slower_than_by_itself(
+                snapshot, params.parasitic_heated_room_margin_kelvin_per_min
+            )
+            or _room_has_warmed(snapshot, params)
+        )
+    )
+
+
+def _radiators_may_hold_heat(
+    snapshot: WorldSnapshot, trvs: Sequence[TrvReported], params: AnomalyParams
+) -> bool:
+    """Return whether the TRVs leave it open that a radiator still holds its heat.
+
+    They rule it out once every one that was read over the last hour reads a
+    radiator that has cooled down.
+    """
+    room_temperature = _room_reference_temperature(snapshot)
+    if room_temperature is None:
+        return False
+    read_trvs = [trv for trv in trvs if trv.raw_temperature_drop_kelvin is not None]
+    return not read_trvs or not all(
+        _trv_has_cooled_down(trv, room_temperature, params) for trv in read_trvs
+    )
+
+
+def _room_has_warmed(snapshot: WorldSnapshot, params: AnomalyParams) -> bool:
+    """Return whether the room rose over the cooling window and does not fall now.
+
+    A room does not warm without heat, whatever its TRVs read. The window
+    also holds a rise that ended up to 90 minutes ago, so a room that already
+    falls again shows no heat this way.
+    """
+    evidence = snapshot.thermal_evidence
+    return (
+        evidence is not None
+        and evidence.cooling_window_slope_kelvin_per_min is not None
+        and evidence.cooling_window_slope_kelvin_per_min
+        >= params.parasitic_warmed_room_min_slope_kelvin_per_min
+        and (snapshot.temperature_slope is None or snapshot.temperature_slope >= 0.0)
+    )
+
+
+def _heat_is_back(
+    snapshot: WorldSnapshot, trvs: Sequence[TrvReported], params: AnomalyParams
+) -> bool:
+    """Return whether heat arrives again in a room that was found without it.
+
+    A thermostat that has not learned yet how fast its room cools takes any
+    slow fall for heat. The room's fall counts here only next to a TRV that
+    stands above the room, or when no TRV can say. A room that has warmed
+    needs no TRV to confirm it.
+    """
+    return (
+        _radiator_gives_heat(snapshot, trvs, params)
+        or _room_got_heat(snapshot, trvs, params)
+        or (
+            _room_has_warmed(snapshot, params)
+            and _radiators_may_hold_heat(snapshot, trvs, params)
+        )
+        or (
+            _falls_slower_than_by_itself(
+                snapshot, params.parasitic_heated_room_margin_kelvin_per_min
+            )
+            and _a_radiator_keeps_heat(snapshot, trvs, params)
+        )
+    )
+
+
+def _a_radiator_keeps_heat(
+    snapshot: WorldSnapshot, trvs: Sequence[TrvReported], params: AnomalyParams
+) -> bool:
+    """Return whether a TRV reads a little of its radiator's heat, or none can say."""
+    room_temperature = _room_reference_temperature(snapshot)
+    return all(trv.raw_temperature is None for trv in trvs) or (
+        room_temperature is not None
+        and any(_trv_keeps_its_heat(trv, room_temperature, params) for trv in trvs)
+    )
+
+
+def _radiator_gives_heat(
+    snapshot: WorldSnapshot, trvs: Sequence[TrvReported], params: AnomalyParams
+) -> bool:
+    """Return whether a TRV reads its radiator warming, or hot and not cooling down."""
+    if any(_trv_is_warming(trv, params) for trv in trvs):
+        return True
+    room_temperature = _room_reference_temperature(snapshot)
+    return room_temperature is not None and any(
+        _trv_is_hot_above_room(trv, room_temperature, params)
+        and not _trv_has_cooled_down(trv, room_temperature, params)
+        for trv in trvs
+    )
+
+
+def _step_missing_heat(
+    state: AnomalyState,
+    snapshot: WorldSnapshot,
     observer: ObserverReading | None,
-    last_rapid_loss_monotonic: float | None,
+    addressed_trvs: Sequence[str],
+    params: AnomalyParams,
+    *,
+    loss_readable: bool,
+    heat_supply_in_question: bool,
+    force_clear: bool,
+) -> FaultSlot:
+    """Advance the slot of an open valve without heat that pauses the loss watch.
+
+    It starts on a loss that would count otherwise, or when the no-heat
+    detector questions the heat supply. Both come and go with each step of
+    the room sensor, so neither ends it nor starts it again: it holds until
+    the valve shuts or heat has arrived for as long as a loss takes to be
+    found.
+    """
+    slot = state.missing_heat
+    opening = None if observer is None else _opening_in_effect(observer)
+    trvs = [snapshot.trvs[entity_id] for entity_id in addressed_trvs]
+    if slot.is_visible:
+        evidence = not _heat_is_back(snapshot, trvs, params)
+    else:
+        evidence = (
+            observer is not None
+            and _open_valve_brings_no_heat(snapshot, observer, addressed_trvs, params)
+            and (
+                (heat_supply_in_question and not _room_got_heat(snapshot, trvs, params))
+                or (
+                    loss_readable
+                    and not state.parasitic_loss.is_visible
+                    and _loss_would_count(snapshot, observer, params)
+                )
+            )
+        )
+    return step_slot(
+        slot,
+        evidence,
+        snapshot.now_monotonic,
+        dwell_seconds=0.0,
+        recovery_seconds=params.parasitic_dwell_seconds,
+        force_clear=force_clear or opening == 0.0,
+    )
+
+
+def _room_got_heat(
+    snapshot: WorldSnapshot, trvs: Sequence[TrvReported], params: AnomalyParams
+) -> bool:
+    """Return whether the room cooled clearly less than expected over the last hour.
+
+    A room that warms up to a new target shows its heat this way before its
+    slope at that target is known.
+    """
+    evidence = snapshot.thermal_evidence
+    return (
+        evidence is not None
+        and evidence.cooling_residual_kelvin_per_min is not None
+        and evidence.cooling_residual_kelvin_per_min
+        >= params.parasitic_heated_room_margin_kelvin_per_min
+        and _a_radiator_keeps_heat(snapshot, trvs, params)
+    )
+
+
+def _loss_would_count(
+    snapshot: WorldSnapshot, observer: ObserverReading, params: AnomalyParams
+) -> bool:
+    """Return whether the room reads a loss that no onset limit holds back."""
+    return (
+        _parasitic_loss_signature(snapshot, observer, params)
+        and not _above_parasitic_onset_limit(snapshot, params)
+        and not _warmed_up_recently(snapshot, params)
+        and not _room_warming(snapshot)
+    )
+
+
+def _parasitic_loss_evidence(
+    state: AnomalyState,
+    snapshot: WorldSnapshot,
+    observer: ObserverReading | None,
+    loss_readable: bool,
+    addressed_trvs: Sequence[str],
     params: AnomalyParams,
 ) -> bool:
     """Evaluate whether the sustained parasitic-loss signature holds.
 
-    A loss is suspected only in a room short of heat. A loss already found
-    holds on the signature alone, so the onset limits cannot end it.
+    A loss is suspected only in a room short of heat, and with an open valve
+    only while heat arrives. After heat was missing, it has to show that it
+    is back. A loss already found holds on the signature alone, so the onset
+    limits cannot end it.
     """
-    if observer is None or not _parasitic_loss_readable(
-        snapshot, control_mode, last_rapid_loss_monotonic, params
-    ):
+    if observer is None or not loss_readable:
         return False
-    if not slot.is_visible and (
-        _above_parasitic_onset_limit(snapshot, params)
-        or _warmed_up_recently(snapshot, params)
-        or _room_warming(snapshot)
-    ):
+    if state.parasitic_loss.is_visible:
+        return _parasitic_loss_signature(
+            snapshot,
+            observer,
+            params,
+            found=True,
+            burner_pauses=open_valve_without_steady_heat(
+                snapshot, addressed_trvs, params
+            ),
+        )
+    if not _loss_would_count(snapshot, observer, params):
         return False
-    return _parasitic_loss_signature(snapshot, observer, params)
+    if state.missing_heat.is_visible:
+        return _heat_is_back(
+            snapshot, [snapshot.trvs[entity_id] for entity_id in addressed_trvs], params
+        )
+    return not _open_valve_brings_no_heat(snapshot, observer, addressed_trvs, params)
 
 
 def parasitic_loss_watch(
@@ -575,6 +905,7 @@ def parasitic_loss_watch(
     control_mode: ControlMode,
     heating_blocked_by: HeatingBlock | None,
     contact_open: bool,
+    addressed_trvs: Sequence[str],
     params: AnomalyParams = DEFAULT_ANOMALY_PARAMS,
 ) -> ParasiticLossWatch:
     """Return what the parasitic-loss detector makes of the room.
@@ -582,6 +913,9 @@ def parasitic_loss_watch(
     A detector that reports nothing is either reading a room without a loss,
     not reading the room at all, or reading a loss it does not count. The
     three look alike from the anomaly alone, so they are told apart here.
+    An open valve that brings no heat pauses the detector only once it holds
+    back a loss that would count otherwise: every heating start begins with a
+    cold radiator, and most of them hold no loss back.
 
     Parameters
     ----------
@@ -595,6 +929,8 @@ def parasitic_loss_watch(
         Block the cycle decided on, or ``None`` when the room is heated.
     contact_open : bool
         Whether a window or door contact region is effectively open.
+    addressed_trvs : Sequence[str]
+        Entity IDs of TRVs addressed on this cycle.
     params : AnomalyParams, optional
         Detection thresholds and the freshness window of the observer.
 
@@ -606,13 +942,17 @@ def parasitic_loss_watch(
     slot = state.parasitic_loss
     if slot.is_visible:
         return ParasiticLossWatch.DETECTED
+    if state.missing_heat.is_visible:
+        return ParasiticLossWatch.PAUSED
     if slot.phase == FaultPhase.SUSPECT:
         return ParasiticLossWatch.CHECKING
     observer = _fresh_observer(snapshot, params)
     if (
         contact_open
         or _released_or_starting(heating_blocked_by)
-        or _no_heat_pending(state.no_heat_delivery)
+        or _heat_supply_in_question(
+            state.no_heat_delivery, slot, snapshot, addressed_trvs, params
+        )
         or observer is None
         or not _cooling_residual_known(snapshot)
         or not _parasitic_loss_readable(
@@ -620,13 +960,11 @@ def parasitic_loss_watch(
         )
     ):
         return ParasiticLossWatch.PAUSED
-    if _above_parasitic_onset_limit(snapshot, params) and _parasitic_loss_signature(
-        snapshot, observer, params
-    ):
+    if not _parasitic_loss_signature(snapshot, observer, params):
+        return ParasiticLossWatch.MONITORING
+    if _above_parasitic_onset_limit(snapshot, params):
         return ParasiticLossWatch.LOSS_ABOVE_TARGET
-    if _warmed_up_recently(snapshot, params) and _parasitic_loss_signature(
-        snapshot, observer, params
-    ):
+    if _warmed_up_recently(snapshot, params):
         return ParasiticLossWatch.LOSS_AFTER_WARM_UP
     return ParasiticLossWatch.MONITORING
 
@@ -665,6 +1003,41 @@ def _trv_is_hot_above_room(
         trv.raw_temperature is not None
         and (trv.raw_temperature - room_temperature)
         > params.stuck_open_trv_excess_kelvin
+    )
+
+
+def _trv_has_cooled_down(
+    trv: TrvReported, room_temperature: float, params: AnomalyParams
+) -> bool:
+    """Return whether a TRV's radiator lost its heat over the last hour.
+
+    It then reads clearly below its highest reading of that hour. A burner
+    that cycles does that to a hot radiator as well, so a TRV that stands far
+    above the room and kept most of its excess has not cooled down.
+    """
+    drop = trv.raw_temperature_drop_kelvin
+    if (
+        drop is None
+        or trv.raw_temperature is None
+        or drop < params.parasitic_cooled_trv_drop_kelvin
+    ):
+        return False
+    excess = trv.raw_temperature - room_temperature
+    return (
+        excess < params.parasitic_hot_trv_min_excess_kelvin
+        or drop >= params.parasitic_hot_trv_max_lost_share * (excess + drop)
+    )
+
+
+def _trv_keeps_its_heat(
+    trv: TrvReported, room_temperature: float, params: AnomalyParams
+) -> bool:
+    """Return whether a TRV reads at least a little of a radiator's heat."""
+    return (
+        trv.raw_temperature is not None
+        and round(trv.raw_temperature - room_temperature, 2)
+        >= params.parasitic_returning_heat_min_trv_excess_kelvin
+        and not _trv_has_cooled_down(trv, room_temperature, params)
     )
 
 
@@ -710,22 +1083,52 @@ def radiators_give_off_heat(
     )
 
 
-def _no_heat_pending(slot: FaultSlot) -> bool:
-    """Return whether the room-level no-heat detector suspects or holds a fault.
+def _heat_supply_in_question(
+    no_heat: FaultSlot,
+    loss: FaultSlot,
+    snapshot: WorldSnapshot,
+    addressed_trvs: Sequence[str],
+    params: AnomalyParams,
+) -> bool:
+    """Return whether the room may get no heat, so its cooling shows no loss.
 
-    The room's cooling says nothing about a loss while its heat supply is in
-    question, and the slot's dwell keeps one TRV reading from flipping that.
+    A found no-heat fault stands until it has recovered. A suspected one
+    does not count in a room that falls slower than by itself, or that rises
+    to a new target: heat arrives there, whatever the TRVs read of their
+    radiators. A loss already found holds on a smaller margin than a new one
+    starts on.
     """
-    return slot.phase in (FaultPhase.SUSPECT, FaultPhase.ACTIVE, FaultPhase.RECOVERING)
+    if no_heat.phase == FaultPhase.SUSPECT:
+        return not (
+            _falls_slower_than_by_itself(
+                snapshot,
+                params.parasitic_heated_room_release_margin_kelvin_per_min
+                if loss.is_visible
+                else params.parasitic_heated_room_margin_kelvin_per_min,
+            )
+            or _room_got_heat(
+                snapshot,
+                [snapshot.trvs[entity_id] for entity_id in addressed_trvs],
+                params,
+            )
+        )
+    return no_heat.phase in (FaultPhase.ACTIVE, FaultPhase.RECOVERING)
 
 
 def _no_heat_evidence(
+    slot: FaultSlot,
     snapshot: WorldSnapshot,
     heating_blocked_by: HeatingBlock | None,
     addressed_trvs: Sequence[str],
     params: AnomalyParams,
 ) -> tuple[bool, dict[str, bool]]:
-    """Evaluate room-level and per-TRV ``NO_HEAT_DELIVERY`` evidence."""
+    """Evaluate room-level and per-TRV ``NO_HEAT_DELIVERY`` evidence.
+
+    An outage already suspected or found holds up to a steeper room slope
+    than a new one starts on: the filter of the room temperature leaves a
+    slope of 0.007 K/min behind one 0.1 K step of the sensor, which fades
+    within the hour.
+    """
     room_temperature = _room_reference_temperature(snapshot)
     if (
         heating_blocked_by is not None
@@ -756,9 +1159,14 @@ def _no_heat_evidence(
         }
         return False, per_trv
 
+    max_slope = (
+        params.no_heat_max_room_slope_kelvin_per_min
+        if slot.phase == FaultPhase.CLEAR
+        else params.no_heat_release_room_slope_kelvin_per_min
+    )
     room_stalled = (
         snapshot.temperature_slope is not None
-        and snapshot.temperature_slope <= params.no_heat_max_room_slope_kelvin_per_min
+        and snapshot.temperature_slope <= max_slope
     )
     return room_stalled, {}
 
@@ -866,7 +1274,7 @@ def step(
     )
 
     room_no_heat_ev, per_trv_no_heat_ev = _no_heat_evidence(
-        snapshot, heating_blocked_by, addressed_trvs, params
+        state.no_heat_delivery, snapshot, heating_blocked_by, addressed_trvs, params
     )
     dynamic_no_heat_dwell = no_heat_dwell_seconds(snapshot, params)
     no_heat_slot = step_slot(
@@ -878,8 +1286,29 @@ def step(
         force_clear=released_or_starting,
     )
 
+    heat_supply_in_question = _heat_supply_in_question(
+        no_heat_slot, state.parasitic_loss, snapshot, addressed_trvs, params
+    )
+    loss_readable = _parasitic_loss_readable(
+        snapshot, control_mode, last_rapid_loss, params
+    )
+    missing_heat = _step_missing_heat(
+        state,
+        snapshot,
+        observer,
+        addressed_trvs,
+        params,
+        loss_readable=loss_readable,
+        heat_supply_in_question=heat_supply_in_question,
+        force_clear=contact_open or released_or_starting,
+    )
     parasitic_evidence = _parasitic_loss_evidence(
-        state.parasitic_loss, snapshot, control_mode, observer, last_rapid_loss, params
+        replace(state, missing_heat=missing_heat),
+        snapshot,
+        observer,
+        loss_readable,
+        addressed_trvs,
+        params,
     )
     parasitic_slot = step_slot(
         state.parasitic_loss,
@@ -888,9 +1317,7 @@ def step(
         dwell_seconds=params.parasitic_dwell_seconds,
         recovery_seconds=params.parasitic_recovery_seconds,
         liveness_seconds=params.parasitic_liveness_seconds,
-        force_clear=contact_open
-        or released_or_starting
-        or _no_heat_pending(no_heat_slot),
+        force_clear=contact_open or released_or_starting or heat_supply_in_question,
     )
 
     room_temperature = _room_reference_temperature(snapshot)
@@ -925,6 +1352,7 @@ def step(
         rapid_loss=rapid_slot,
         parasitic_loss=parasitic_slot,
         no_heat_delivery=no_heat_slot,
+        missing_heat=missing_heat,
         trvs=next_trvs,
         last_rapid_loss_monotonic=last_rapid_loss,
     )
@@ -1086,6 +1514,11 @@ def next_evaluation_monotonic(
             state.no_heat_delivery,
             dwell_seconds=dynamic_no_heat_dwell,
             recovery_seconds=params.no_heat_recovery_seconds,
+        ),
+        _slot_deadline(
+            state.missing_heat,
+            dwell_seconds=0.0,
+            recovery_seconds=params.parasitic_dwell_seconds,
         ),
     ]
     for entry in state.trvs.values():

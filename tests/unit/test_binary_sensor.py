@@ -62,6 +62,7 @@ def _record(
         until_monotonic=day * hours * 3600.0,
         hours=hours,
         learning_held=learning_held,
+        room_follows=True,
     )
 
 

@@ -38,9 +38,6 @@ OUTDOOR_TEMPERATURE = 5.0
 TARGET = 20.5
 TRVS = ("climate.trv1", "climate.trv2")
 PASSIVE_KELVIN_PER_MIN = -0.0023
-HEAT_LOSS_RATE_KELVIN_PER_HOUR_PER_KELVIN = (
-    -PASSIVE_KELVIN_PER_MIN * 60.0 / (TARGET - OUTDOOR_TEMPERATURE)
-)
 BASELINE_KELVIN_PER_MIN = 0.0025
 SHORTFALL_KELVIN_PER_MIN = -0.03
 DOOR_KELVIN_PER_MIN = -0.015
@@ -119,9 +116,8 @@ class HeatedRoom:
             room_temperature_filtered=room,
             outdoor_temperature=OUTDOOR_TEMPERATURE,
             temperature_slope_kelvin_per_min=slope_kelvin_per_min,
-            heat_loss_rate_kelvin_per_hour_per_kelvin=(
-                HEAT_LOSS_RATE_KELVIN_PER_HOUR_PER_KELVIN
-            ),
+            heat_loss_rate_kelvin_per_min=-PASSIVE_KELVIN_PER_MIN,
+            cooling_time_constant_minutes=None,
             trv_raw_temperatures=dict.fromkeys(TRVS, trv_temperature),
         )
         snapshot = make_snapshot(

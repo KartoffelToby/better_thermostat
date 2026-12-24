@@ -616,14 +616,20 @@ to compare the two counts on the same recorded data.
 The command reads the export of the REST endpoint `/api/history/period` for one
 room. The export must hold the observer disturbance sensor (`mpc_v2_disturbance`,
 disabled by default: enable it and let it record first) and the climate entity
-of the room. Pull the export with a long-lived access token:
+of the room. For the heat source it should also hold the room's insulation
+sensor and the sensor the thermostat reads the outdoor temperature from. A
+source needs the room to cool less than its passive rate, and the thermostat
+takes that rate from the learned time constant, which the insulation sensor
+records, and the outdoor temperature. Pull the export with a long-lived access
+token:
 
 ```bash
 curl -s -H "Authorization: Bearer $HA_TOKEN" \
-  "$HA_URL/api/history/period/2026-12-10T00:00:00+01:00?end_time=2026-12-17T00:00:00%2B01:00&filter_entity_id=sensor.living_room_mpc_v2_disturbance,climate.living_room&significant_changes_only=0" \
+  "$HA_URL/api/history/period/2026-12-10T00:00:00+01:00?end_time=2026-12-17T00:00:00%2B01:00&filter_entity_id=sensor.living_room_mpc_v2_disturbance,climate.living_room,sensor.outdoor_temperature,sensor.living_room_insulation&significant_changes_only=0" \
   > history.json
 uv run python -m scripts.replay_source_classification history.json \
-  --disturbance sensor.living_room_mpc_v2_disturbance --climate climate.living_room
+  --disturbance sensor.living_room_mpc_v2_disturbance --climate climate.living_room \
+  --outdoor sensor.outdoor_temperature --insulation sensor.living_room_insulation
 ```
 
 The output has one line per sensor:
@@ -633,19 +639,26 @@ heat source: 7 switches, 3.5 per day
 loss: 2 switches, 1.0 per day
 ```
 
-The command takes the valve opening from the climate entity's
+The command runs one control cycle every 5 minutes with the readings recorded
+last. It takes the room temperature, the learned cooling rate and the open
+contacts from the climate entity's `current_temperature`, `heat_loss`,
+`window_open` and `door_open`. Without `--outdoor` or `--insulation` the learned
+cooling rate alone says how fast the room should fall. The command takes the
+valve opening from the climate entity's
 `mpc_v2_group_valve_percent` attribute (`ATTR_MPC_V2_GROUP_VALVE`) when the
 export records one. That attribute is a telemetry attribute, and the recorder
 leaves telemetry attributes out, so an export of a real home holds none. The
-heating action stands in for it: `heating` counts as open, `idle` as shut. Rows
-in the state `unavailable` or `unknown` are skipped. A missing file, a file that
+heating action stands in for it: `heating` counts as open, `idle` as shut. No
+cycle runs while the disturbance is `unavailable` or `unknown`; such rows of the
+other entities are skipped. A missing file, a file that
 is not UTF-8 text, a file that is no history export and an entity id without
 rows end the command with a message on standard error and exit code 1. The command reads only the file it is given. It writes no file and opens
 no network connection.
 
 An export holds the data of a real home. Keep it out of the repository: the
-tests in `tests/unit/test_replay_source_classification.py` build small synthetic
-exports instead.
+tests in `tests/unit/test_replay_source_classification.py`,
+`tests/unit/test_replay_room_confirms_source.py` and
+`tests/unit/test_replay_time_constant.py` build small synthetic exports instead.
 
 ## Integration Quality Scale
 

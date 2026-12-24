@@ -47,7 +47,7 @@ from .utils.const import (
 )
 from .utils.entry_schema import BtSettings, InvalidSettingsError, parse_settings
 from .utils.helpers import (
-    async_delete_entry_issues_on_unload,
+    entry_issue_id,
     entry_name,
     entry_settings,
     get_device_model,
@@ -335,6 +335,17 @@ def _keep_settings_in_options(
         )
 
 
+def _delete_leftover_night_setback_issue(hass: HomeAssistant, entry_id: str) -> None:
+    """Delete the ``night_setback_detected`` issue an earlier version raised.
+
+    Home Assistant keeps an issue in its registry across restarts, an
+    ignored one included, and nothing raises or withdraws this one any more.
+    """
+    ir.async_delete_issue(
+        hass, DOMAIN, entry_issue_id(entry_id, "night_setback_detected")
+    )
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: BetterThermostatConfigEntry
 ) -> bool:
@@ -348,6 +359,7 @@ async def async_setup_entry(
         stored settings, still opens for it.
     """
     _keep_settings_in_options(hass, entry)
+    _delete_leftover_night_setback_issue(hass, entry.entry_id)
     try:
         settings = parse_settings(entry_settings(entry))
     except InvalidSettingsError as err:
@@ -657,12 +669,11 @@ async def async_unload_entry(
 
     A reload after an options change unloads the entry too. An issue whose
     entity was taken out of the entry goes with the unload, and one that
-    still applies is raised again by the reloaded thermostat. A standing
-    issue stays, so an ignored one stays ignored; removal deletes it.
+    still applies is raised again by the reloaded thermostat.
     """
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
-        async_delete_entry_issues_on_unload(hass, entry.entry_id)
+        _delete_entry_issues(hass, entry.entry_id)
     return unloaded
 
 

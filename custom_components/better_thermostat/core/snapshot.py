@@ -119,8 +119,9 @@ class ThermalEvidence:
     over the last 60 to 90 minutes than expected: at its passive rate while
     its radiators were cold, holding while one gave off heat. ``None`` until
     the shell has read the room for 60 minutes without a break.
-    ``cooling_window_slope_kelvin_per_min`` is the room's own change over
-    the same span, per minute, and ``None`` alike.
+    ``cooling_window_slope_kelvin_per_min`` is the room's own change per
+    minute over the part of that span since its target last changed, and
+    ``None`` while that part is shorter than 60 minutes.
     """
 
     slope_residual_kelvin_per_min: float | None = None
@@ -157,6 +158,7 @@ class TrvReported:
     raw_temperature: float | None = None
     valve_percent: float | None = None
     raw_temperature_slope_kelvin_per_min: float | None = None
+    raw_temperature_drop_kelvin: float | None = None
 
 
 @dataclass(frozen=True)

@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 import math
-from typing import TYPE_CHECKING, Final, TypedDict
+from typing import TYPE_CHECKING, Final, NamedTuple, TypedDict
 
 from ..core.desired import HeatingBlock
 from ..core.fsm.anomaly import (
@@ -28,6 +28,7 @@ from ..core.fsm.anomaly import (
     ParasiticLossWatch,
     gating_codes,
     next_evaluation_monotonic,
+    open_valve_without_steady_heat,
     parasitic_loss_watch,
     radiators_give_off_heat,
     visible_codes,
@@ -35,6 +36,7 @@ from ..core.fsm.anomaly import (
 from ..core.fsm.control_mode import ControlMode
 from ..core.snapshot import HeatingReference, ObserverReading, ThermalEvidence
 from .calibration.mpc_v2_internals.dob import DobParams
+from .thermal_learning import COOLING_TIME_CONSTANT_BOUNDS_MINUTES
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -61,6 +63,7 @@ DEFAULT_ROOM_AVERAGE_TAU_SECONDS: Final[float] = 21_600.0
 DEFAULT_TRV_MIN_DT_SECONDS: Final[float] = 30.0
 DEFAULT_TRV_TAU_SECONDS: Final[float] = 180.0
 DEFAULT_TRV_MAX_GAP_SECONDS: Final[float] = 1800.0
+TRV_DROP_WINDOW_SECONDS: Final[float] = 3600.0
 DEFAULT_INNOVATION_HOLD_TAU_SECONDS: Final[float] = 300.0
 ROOM_SLOPE_WINDOW_MIN_SECONDS: Final[float] = 150.0
 ROOM_SLOPE_WINDOW_TARGET_SECONDS: Final[float] = 180.0
@@ -68,6 +71,12 @@ ROOM_SLOPE_WINDOW_MAX_SECONDS: Final[float] = 240.0
 POST_CONTACT_FLUSH_SECONDS: Final[float] = 300.0
 COOLING_WINDOW_MIN_SECONDS: Final[float] = 3600.0
 COOLING_WINDOW_MAX_SECONDS: Final[float] = 5400.0
+TRUSTED_TIME_CONSTANT_MAX_MINUTES: Final[float] = (
+    0.625 * COOLING_TIME_CONSTANT_BOUNDS_MINUTES[1]
+)
+BOUNDED_TIME_CONSTANT_MIN_MINUTES: Final[float] = (
+    0.85 * COOLING_TIME_CONSTANT_BOUNDS_MINUTES[1]
+)
 HEATING_REFERENCE_LEARNING_SECONDS: Final[float] = 21_600.0
 HEATING_SHORTFALL_TAU_SECONDS: Final[float] = 21_600.0
 HEATING_SHORTFALL_BOUND_KELVIN_PER_MIN: Final[float] = DobParams().max_abs_K_per_min
@@ -105,7 +114,8 @@ class SourceReading(StrEnum):
     """Whether the source flags follow the room or keep their last value.
 
     They follow the room only while the radiator is at rest: its valve has
-    stayed shut long enough that its own heat no longer moves the room.
+    stayed shut long enough that its own heat no longer moves the room. The
+    heat source flags also need to know how the room cooled.
     """
 
     LIVE = "live"
@@ -172,9 +182,18 @@ def compute_expected_passive_slope(
     *,
     room_temperature: float | None,
     outdoor_temperature: float | None,
-    heat_loss_rate_kelvin_per_hour_per_kelvin: float | None,
+    heat_loss_rate_kelvin_per_min: float | None,
+    cooling_time_constant_minutes: float | None,
 ) -> float | None:
-    """Compute the expected passive cooling rate in K/min from ``heat_loss_rate``.
+    """Return the slope a room cools at by itself, from what its idle hours taught.
+
+    The time constant describes the room at every outdoor temperature, so it
+    decides while it is learned. ``HeatLossTracker`` takes no sample above
+    its upper bound: a time constant near that bound only says that the room
+    cools no faster than that, and the learned rate can say it cools slower.
+    Between ``TRUSTED_TIME_CONSTANT_MAX_MINUTES`` and
+    ``BOUNDED_TIME_CONSTANT_MIN_MINUTES`` the slope moves from the one to the
+    other in equal ratios.
 
     Parameters
     ----------
@@ -182,24 +201,48 @@ def compute_expected_passive_slope(
         Current room temperature in degrees Celsius.
     outdoor_temperature : float | None
         Current outdoor temperature in degrees Celsius.
-    heat_loss_rate_kelvin_per_hour_per_kelvin : float | None
-        Learned envelope loss coefficient in ``(K/h) / K``.
+    heat_loss_rate_kelvin_per_min : float | None
+        Learned fall of the idle room in ``K/min``, as a positive number.
+    cooling_time_constant_minutes : float | None
+        Learned time constant of the idle room in minutes.
 
     Returns
     -------
     float | None
-        Expected passive cooling slope in ``K/min`` (non-positive), or ``None``
-        when any input is unavailable or the learned coefficient is non-positive.
+        Expected passive cooling slope in ``K/min`` (non-positive), 0 when it
+        is no colder outdoors, or ``None`` without a room temperature or with
+        nothing learned.
     """
-    if (
-        room_temperature is None
-        or outdoor_temperature is None
-        or heat_loss_rate_kelvin_per_hour_per_kelvin is None
-        or heat_loss_rate_kelvin_per_hour_per_kelvin <= 0.0
-    ):
+    if room_temperature is None:
         return None
-    delta_kelvin = max(0.0, room_temperature - outdoor_temperature)
-    return -heat_loss_rate_kelvin_per_hour_per_kelvin * delta_kelvin / 60.0
+    outdoor_difference = (
+        None
+        if outdoor_temperature is None
+        else max(0.0, room_temperature - outdoor_temperature)
+    )
+    if outdoor_difference == 0.0:
+        return 0.0
+    rate = heat_loss_rate_kelvin_per_min or 0.0
+    if (
+        outdoor_difference is None
+        or cooling_time_constant_minutes is None
+        or cooling_time_constant_minutes <= 0.0
+    ):
+        return -rate if rate > 0.0 else None
+    fall = outdoor_difference / cooling_time_constant_minutes
+    if not 0.0 < rate < fall:
+        return -fall
+    share_of_the_rate = _share_between(
+        TRUSTED_TIME_CONSTANT_MAX_MINUTES,
+        BOUNDED_TIME_CONSTANT_MIN_MINUTES,
+        cooling_time_constant_minutes,
+    )
+    return -(fall ** (1.0 - share_of_the_rate) * rate**share_of_the_rate)
+
+
+def _share_between(low: float, high: float, value: float) -> float:
+    """Return how far ``value`` stands from ``low`` to ``high``, from 0 to 1."""
+    return min(max((value - low) / (high - low), 0.0), 1.0)
 
 
 def compute_rc2_model_slope(
@@ -288,11 +331,24 @@ class _TrvSample:
 
 @dataclass(frozen=True)
 class _CoolingSample:
-    """One committed room reading and the slope expected until the next one."""
+    """One committed room reading, its target and the slope expected until the next one."""
 
     monotonic: float
     room_temperature: float
+    heat_target_temperature: float
     expected_slope_kelvin_per_min: float
+
+
+class _CoolingSlopes(NamedTuple):
+    """The room's slope over the cooling window and the one expected, in K/min."""
+
+    observed: float
+    expected: float
+
+    @property
+    def residual(self) -> float:
+        """How much less than expected the room cooled."""
+        return self.observed - self.expected
 
 
 @dataclass
@@ -329,7 +385,8 @@ def _source_active(
     current : bool
         Whether the source was active before this reading.
     deviation : float
-        The observer disturbance relative to the room's baseline, in K/min.
+        The observer disturbance relative to the room's baseline, or the
+        room's cooling residual, in K/min.
     threshold : float
         Deviation from which the source counts as active.
     release : float
@@ -347,6 +404,44 @@ def _source_active(
     if current:
         return value >= release
     return value >= threshold
+
+
+@dataclass(frozen=True)
+class _ResidualBand:
+    """How much less than expected a room has to cool to confirm a heat source.
+
+    A source starts at ``start`` and ends below ``release``, both in K/min.
+    Walls that give their heat back slow the fall of a leaky room by more
+    than that, so each limit is at least its share of the fall expected. The
+    start adds ``start_rise`` to its share: with a share of one the room has
+    to rise by that much.
+    """
+
+    start: float
+    release: float
+    start_share: float
+    release_share: float
+    start_rise: float = 0.0
+
+    def confirms(self, current: bool, *, residual: float, expected_fall: float) -> bool:
+        """Return whether the room shows the source, active before or not."""
+        return _source_active(
+            current,
+            residual,
+            threshold=max(
+                self.start, self.start_share * expected_fall + self.start_rise
+            ),
+            release=max(self.release, self.release_share * expected_fall),
+            sign=1,
+        )
+
+
+HEAT_SOURCE_RESIDUAL: Final = _ResidualBand(
+    start=0.0055, release=0.003, start_share=1.0, release_share=0.7, start_rise=0.0015
+)
+STRONG_HEAT_SOURCE_RESIDUAL: Final = _ResidualBand(
+    start=0.0135, release=0.0095, start_share=2.0, release_share=1.5
+)
 
 
 def _has_any_non_clear_slot(state: AnomalyState) -> bool:
@@ -398,6 +493,7 @@ class AnomalyEvidenceTracker:
     _heat_source_active: bool = field(default=False, init=False, repr=False)
     _strong_heat_source_active: bool = field(default=False, init=False, repr=False)
     _cool_source_active: bool = field(default=False, init=False, repr=False)
+    _heat_source_confirmable: bool = field(default=False, init=False, repr=False)
     _smoothed_deviation_kelvin_per_min: float = field(
         default=0.0, init=False, repr=False
     )
@@ -428,6 +524,9 @@ class AnomalyEvidenceTracker:
     _trv_history: dict[str, _TrvSample] = field(
         default_factory=dict, init=False, repr=False
     )
+    _trv_readings: dict[str, deque[tuple[float, float]]] = field(
+        default_factory=dict, init=False, repr=False
+    )
     _last_anomaly_state: AnomalyState = field(
         default_factory=AnomalyState, init=False, repr=False
     )
@@ -436,6 +535,7 @@ class AnomalyEvidenceTracker:
     _parasitic_loss_watch: ParasiticLossWatch | None = field(
         default=None, init=False, repr=False
     )
+    _open_valve_without_steady_heat: bool = field(default=False, init=False, repr=False)
 
     def reset(self) -> None:
         """Drop all accumulated evidence and return to the unarmed state."""
@@ -447,6 +547,7 @@ class AnomalyEvidenceTracker:
         self._heat_source_active = False
         self._strong_heat_source_active = False
         self._cool_source_active = False
+        self._heat_source_confirmable = False
         self._smoothed_deviation_kelvin_per_min = 0.0
         self._valve_shut_since_monotonic = None
         self._radiator_at_rest = False
@@ -463,10 +564,12 @@ class AnomalyEvidenceTracker:
         self._room_temperature_window.clear()
         self._cooling_window.clear()
         self._trv_history.clear()
+        self._trv_readings.clear()
         self._last_anomaly_state = AnomalyState()
         self._last_anomaly_detection = False
         self._last_now_monotonic = 0.0
         self._parasitic_loss_watch = None
+        self._open_valve_without_steady_heat = False
 
     @property
     def parasitic_loss_watch(self) -> ParasiticLossWatch | None:
@@ -557,8 +660,19 @@ class AnomalyEvidenceTracker:
 
     @property
     def source_reading(self) -> SourceReading:
-        """Whether the source flags follow the room or keep their last value."""
+        """Whether the loss flag follows the room or keeps its last value."""
         return SourceReading.LIVE if self._radiator_at_rest else SourceReading.HELD
+
+    @property
+    def heat_source_reading(self) -> SourceReading:
+        """Whether the heat source flags follow the room or keep their last value.
+
+        The room has to confirm a gain by how it cooled since its radiator
+        came to rest, so they follow it an hour after the loss flag does.
+        """
+        return (
+            SourceReading.LIVE if self._heat_source_confirmable else SourceReading.HELD
+        )
 
     @property
     def cool_source_active(self) -> bool:
@@ -634,6 +748,7 @@ class AnomalyEvidenceTracker:
         commanded_valve_percent: float | None,
         room_temperature: float | None = None,
         contact_open: bool = False,
+        airing_holds_learning: bool = False,
     ) -> None:
         """Record an MPC v2 observer step and update the slow disturbance baseline.
 
@@ -672,6 +787,10 @@ class AnomalyEvidenceTracker:
             across quantized sensor plateaus.
         contact_open : bool, optional
             Whether a window/door contact sensor is currently open.
+        airing_holds_learning : bool, optional
+            Whether a contact is open or the room recovers from it. It keeps
+            the baseline and the shortfall as they are, and leaves every
+            detector its evidence.
         """
         dt = (
             max(0.0, now_monotonic - self._observer.monotonic)
@@ -730,12 +849,18 @@ class AnomalyEvidenceTracker:
         )
         valve_percent_in_effect = self._commanded_valve_percent
         self._advance_radiator_rest(now_monotonic, commanded_valve_percent)
+        cooling = (
+            None
+            if contact_open
+            else self._cooling_at_rest(now_monotonic, room_temperature)
+        )
+        self._heat_source_confirmable = cooling is not None
         if self._radiator_at_rest:
-            self._classify_sources(deviation, dt)
+            self._classify_sources(deviation, dt, cooling)
         if valve_percent_in_effect is not None and self._heating_shortfall_learns(
             valve_percent_in_effect,
             learning_held=learning_held,
-            contact_open=contact_open,
+            airing_holds_learning=contact_open or airing_holds_learning,
         ):
             self._learn_heating_shortfall(deviation, valve_percent_in_effect, dt)
         self._valve_percent_in_effect = valve_percent_in_effect
@@ -745,6 +870,7 @@ class AnomalyEvidenceTracker:
         if (
             not learning_held
             and not contact_open
+            and not airing_holds_learning
             and not has_anomalies
             and self.baseline_tau_seconds > 0.0
         ):
@@ -783,27 +909,29 @@ class AnomalyEvidenceTracker:
         )
 
     def _heating_shortfall_learns(
-        self, valve_percent: float, *, learning_held: bool, contact_open: bool
+        self, valve_percent: float, *, learning_held: bool, airing_holds_learning: bool
     ) -> bool:
         """Return whether this observer step teaches the heating shortfall.
 
-        Only a heating step teaches it, and none under an open contact or
+        Only a heating step teaches it, and none during or after an airing or
         while another anomaly than the sustained loss is in question. Once
         learned, it learns only while the sustained loss watch reads
-        ``monitoring`` and learning is not held: a loss in question, a
-        paused watch and a loss the watch does not count all stop it.
+        ``monitoring``, the radiators hold their heat and learning is not
+        held: a loss in question, a paused watch, a loss the watch does not
+        count and an open valve without steady heat all stop it.
         While it learns, a found loss does not, nor the hold that loss puts
         on learning.
         """
         if (
             valve_percent <= 0.0
-            or contact_open
+            or airing_holds_learning
             or _has_other_non_clear_slot(self._last_anomaly_state)
         ):
             return False
         if self.heating_reference_learned:
             return (
                 not learning_held
+                and not self._open_valve_without_steady_heat
                 and self._parasitic_loss_watch is ParasiticLossWatch.MONITORING
             )
         loss_found = self._last_anomaly_state.parasitic_loss.phase != FaultPhase.CLEAR
@@ -864,8 +992,14 @@ class AnomalyEvidenceTracker:
             learned=learned,
         )
 
-    def _classify_sources(self, deviation: float, dt: float) -> None:
+    def _classify_sources(
+        self, deviation: float, dt: float, cooling: _CoolingSlopes | None
+    ) -> None:
         """Smooth the deviation and read the three source flags from it.
+
+        The room has to confirm a heat source: its flags read how the room
+        cooled next to the deviation, and keep their value while that is
+        unknown. The loss flag reads the deviation alone.
 
         Parameters
         ----------
@@ -873,6 +1007,9 @@ class AnomalyEvidenceTracker:
             The observer disturbance relative to the room's baseline, in K/min.
         dt : float
             Seconds since the previous observer step.
+        cooling : _CoolingSlopes | None
+            How the room cooled over the cooling window, or ``None`` while
+            it is unknown.
         """
         alpha = 1.0 - math.exp(
             -min(max(dt, 1.0), MAX_SMOOTHING_STEP_SECONDS)
@@ -882,20 +1019,29 @@ class AnomalyEvidenceTracker:
             deviation - self._smoothed_deviation_kelvin_per_min
         )
         smoothed = self._smoothed_deviation_kelvin_per_min
-        self._heat_source_active = _source_active(
-            self._heat_source_active,
-            smoothed,
-            threshold=DEFAULT_SOURCE_ON_KELVIN_PER_MIN,
-            release=DEFAULT_SOURCE_OFF_KELVIN_PER_MIN,
-            sign=1,
-        )
-        self._strong_heat_source_active = _source_active(
-            self._strong_heat_source_active,
-            smoothed,
-            threshold=DEFAULT_STRONG_SOURCE_ON_KELVIN_PER_MIN,
-            release=DEFAULT_STRONG_SOURCE_OFF_KELVIN_PER_MIN,
-            sign=1,
-        )
+        if cooling is not None:
+            self._heat_source_active = _source_active(
+                self._heat_source_active,
+                smoothed,
+                threshold=DEFAULT_SOURCE_ON_KELVIN_PER_MIN,
+                release=DEFAULT_SOURCE_OFF_KELVIN_PER_MIN,
+                sign=1,
+            ) and HEAT_SOURCE_RESIDUAL.confirms(
+                self._heat_source_active,
+                residual=cooling.residual,
+                expected_fall=-cooling.expected,
+            )
+            self._strong_heat_source_active = _source_active(
+                self._strong_heat_source_active,
+                smoothed,
+                threshold=DEFAULT_STRONG_SOURCE_ON_KELVIN_PER_MIN,
+                release=DEFAULT_STRONG_SOURCE_OFF_KELVIN_PER_MIN,
+                sign=1,
+            ) and STRONG_HEAT_SOURCE_RESIDUAL.confirms(
+                self._strong_heat_source_active,
+                residual=cooling.residual,
+                expected_fall=-cooling.expected,
+            )
         self._cool_source_active = _source_active(
             self._cool_source_active,
             smoothed,
@@ -925,6 +1071,59 @@ class AnomalyEvidenceTracker:
         return sample.ema_slope_kelvin_per_min + alpha * (
             inst_slope - sample.ema_slope_kelvin_per_min
         )
+
+    def trv_temperature_drops(
+        self, *, now_monotonic: float, trv_raw_temperatures: Mapping[str, float | None]
+    ) -> dict[str, float | None]:
+        """Return how far each TRV reads below its highest reading of the last hour.
+
+        An hour spans the steps of a coarse TRV sensor, which hide a
+        radiator that cools down from a slope over a few minutes.
+
+        Parameters
+        ----------
+        now_monotonic : float
+            Monotonic timestamp of the readings.
+        trv_raw_temperatures : Mapping[str, float | None]
+            Per-TRV raw temperature readings keyed by ``entity_id``.
+
+        Returns
+        -------
+        dict[str, float | None]
+            The drop in kelvin, 0 for a TRV at its highest reading, and
+            ``None`` without a reading now or without one committed in the
+            last hour.
+        """
+        return {
+            entity_id: self._trv_temperature_drop(
+                entity_id, raw_temperature, now_monotonic
+            )
+            for entity_id, raw_temperature in trv_raw_temperatures.items()
+        }
+
+    def _trv_temperature_drop(
+        self, entity_id: str, raw_temperature: float | None, now_monotonic: float
+    ) -> float | None:
+        """Return the drop of one TRV below its committed readings of the last hour."""
+        recent = [
+            reading
+            for monotonic, reading in self._trv_readings.get(entity_id, ())
+            if 0.0 <= now_monotonic - monotonic <= TRV_DROP_WINDOW_SECONDS
+        ]
+        if raw_temperature is None or not recent:
+            return None
+        return round(max(0.0, max(recent) - raw_temperature), 2)
+
+    def _record_trv_readings(self, snapshot: WorldSnapshot) -> None:
+        """Keep the committed TRV readings of the last hour."""
+        now_monotonic = snapshot.now_monotonic
+        for entity_id, trv in snapshot.trvs.items():
+            if trv.raw_temperature is None:
+                continue
+            readings = self._trv_readings.setdefault(entity_id, deque())
+            readings.append((now_monotonic, trv.raw_temperature))
+            while now_monotonic - readings[0][0] > TRV_DROP_WINDOW_SECONDS:
+                readings.popleft()
 
     def _windowed_room_slope(
         self,
@@ -993,7 +1192,8 @@ class AnomalyEvidenceTracker:
         room_temperature_filtered: float | None,
         outdoor_temperature: float | None,
         temperature_slope_kelvin_per_min: float | None,
-        heat_loss_rate_kelvin_per_hour_per_kelvin: float | None,
+        heat_loss_rate_kelvin_per_min: float | None,
+        cooling_time_constant_minutes: float | None,
         trv_raw_temperatures: Mapping[str, float | None],
         contact_open: bool = False,
     ) -> tuple[ThermalEvidence, dict[str, float | None]]:
@@ -1011,8 +1211,10 @@ class AnomalyEvidenceTracker:
             Outdoor temperature in degrees Celsius.
         temperature_slope_kelvin_per_min : float | None
             Room temperature EMA slope in ``K/min``.
-        heat_loss_rate_kelvin_per_hour_per_kelvin : float | None
-            Learned envelope heat-loss rate in ``(K/h) / K``.
+        heat_loss_rate_kelvin_per_min : float | None
+            Learned fall of the idle room in ``K/min``, as a positive number.
+        cooling_time_constant_minutes : float | None
+            Learned time constant of the idle room in minutes.
         trv_raw_temperatures : Mapping[str, float | None]
             Per-TRV raw temperature readings keyed by ``entity_id``.
         contact_open : bool, optional
@@ -1039,9 +1241,8 @@ class AnomalyEvidenceTracker:
         passive_slope = compute_expected_passive_slope(
             room_temperature=ref_temperature,
             outdoor_temperature=outdoor_temperature,
-            heat_loss_rate_kelvin_per_hour_per_kelvin=(
-                heat_loss_rate_kelvin_per_hour_per_kelvin
-            ),
+            heat_loss_rate_kelvin_per_min=heat_loss_rate_kelvin_per_min,
+            cooling_time_constant_minutes=cooling_time_constant_minutes,
         )
 
         observer_reading: ObserverReading | None = None
@@ -1115,28 +1316,55 @@ class AnomalyEvidenceTracker:
                 else ref_temperature - self._room_average_temperature
             ),
             cooling_residual_kelvin_per_min=(
-                None if cooling is None else cooling[0] - cooling[1]
+                None if cooling is None else cooling.residual
             ),
             cooling_window_slope_kelvin_per_min=(
-                None if cooling is None else cooling[0]
+                None
+                if contact_open
+                else self._slope_at_the_target(now_monotonic, room_temperature)
             ),
         )
         return evidence, trv_slopes
 
-    def _cooling_window_slopes(
+    def _cooling_at_rest(
         self, now_monotonic: float, room_temperature: float | None
-    ) -> tuple[float, float] | None:
+    ) -> _CoolingSlopes | None:
+        """Return how the room cooled since its radiator came to rest.
+
+        A window that reaches back further holds the rise the radiator's own
+        last heat gave the room, and that rise is no additional source.
+        ``None`` until the radiator has been at rest for
+        ``COOLING_WINDOW_MIN_SECONDS``.
+        """
+        if self._valve_shut_since_monotonic is None:
+            return None
+        return self._cooling_window_slopes(
+            now_monotonic,
+            room_temperature,
+            since_monotonic=(
+                self._valve_shut_since_monotonic + RADIATOR_REST_AFTER_SECONDS
+            ),
+        )
+
+    def _cooling_window_slopes(
+        self,
+        now_monotonic: float,
+        room_temperature: float | None,
+        *,
+        since_monotonic: float = -math.inf,
+    ) -> _CoolingSlopes | None:
         """Return the room's slope over the cooling window and the slope expected.
 
         The window starts at the oldest committed reading at most
-        ``COOLING_WINDOW_MAX_SECONDS`` old and must span at least
+        ``COOLING_WINDOW_MAX_SECONDS`` old and taken no sooner than
+        ``since_monotonic``. It must span at least
         ``COOLING_WINDOW_MIN_SECONDS``, so it covers the steps of a room
         sensor that reports 0.1 K steps up to an hour apart.
         """
         samples = [
             sample
-            for sample in self._cooling_window
-            if 0.0 <= now_monotonic - sample.monotonic <= COOLING_WINDOW_MAX_SECONDS
+            for sample in self._cooling_samples(now_monotonic)
+            if sample.monotonic >= since_monotonic
         ]
         if (
             room_temperature is None
@@ -1150,10 +1378,41 @@ class AnomalyEvidenceTracker:
             for sample, end in zip(samples, ends, strict=True)
         )
         minutes = (now_monotonic - samples[0].monotonic) / 60.0
-        return (
-            (room_temperature - samples[0].room_temperature) / minutes,
-            expected_change / minutes,
+        return _CoolingSlopes(
+            observed=(room_temperature - samples[0].room_temperature) / minutes,
+            expected=expected_change / minutes,
         )
+
+    def _cooling_samples(self, now_monotonic: float) -> list[_CoolingSample]:
+        """Return the committed readings of the cooling window, oldest first."""
+        return [
+            sample
+            for sample in self._cooling_window
+            if 0.0 <= now_monotonic - sample.monotonic <= COOLING_WINDOW_MAX_SECONDS
+        ]
+
+    def _slope_at_the_target(
+        self, now_monotonic: float, room_temperature: float | None
+    ) -> float | None:
+        """Return the room's slope over the cooling window since its target last changed.
+
+        A room held at its old target says nothing about how the heating
+        holds the new one, so the slope is unknown until the window spans
+        ``COOLING_WINDOW_MIN_SECONDS`` at one target.
+        """
+        samples = self._cooling_samples(now_monotonic)
+        if room_temperature is None or not samples:
+            return None
+        target = samples[-1].heat_target_temperature
+        since = samples[-1]
+        for sample in reversed(samples):
+            if sample.heat_target_temperature != target:
+                break
+            since = sample
+        elapsed_seconds = now_monotonic - since.monotonic
+        if elapsed_seconds < COOLING_WINDOW_MIN_SECONDS:
+            return None
+        return (room_temperature - since.room_temperature) / (elapsed_seconds / 60.0)
 
     def _advance_cooling_window(
         self, snapshot: WorldSnapshot, addressed_trvs: Sequence[str]
@@ -1180,6 +1439,7 @@ class AnomalyEvidenceTracker:
             _CoolingSample(
                 monotonic=now_monotonic,
                 room_temperature=snapshot.room_temperature,
+                heat_target_temperature=snapshot.heat_target_temperature,
                 expected_slope_kelvin_per_min=(
                     0.0
                     if radiators_give_off_heat(snapshot, addressed_trvs)
@@ -1269,11 +1529,16 @@ class AnomalyEvidenceTracker:
                 control_mode=control_mode,
                 heating_blocked_by=heating_blocked_by,
                 contact_open=contact_open,
+                addressed_trvs=addressed_trvs,
             )
             if anomaly_detection
             else None
         )
+        self._open_valve_without_steady_heat = open_valve_without_steady_heat(
+            snapshot, addressed_trvs
+        )
 
+        self._record_trv_readings(snapshot)
         for entity_id, trv in snapshot.trvs.items():
             if trv.raw_temperature is None:
                 continue
@@ -1399,6 +1664,7 @@ class AnomalyEvidenceTracker:
                 "rapid_loss": _export_slot(state.rapid_loss),
                 "parasitic_loss": _export_slot(state.parasitic_loss),
                 "no_heat_delivery": _export_slot(state.no_heat_delivery),
+                "missing_heat": _export_slot(state.missing_heat),
             },
             "trv_slots": {
                 entity_id: {

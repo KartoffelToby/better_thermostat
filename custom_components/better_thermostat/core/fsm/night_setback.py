@@ -10,9 +10,10 @@ the span of the day from the earlier start to the later end. A later
 episode that overlaps the window confirms it and can widen it, never past
 12 hours. Seven days without a confirmation forget it.
 
-An active episode is explained while the local time stands inside the
-window or less than 60 minutes after its end, if it began inside the window
-or at most 60 minutes before its start. The region only learns and
+An active episode is explained while the local time stands between 60
+minutes before the window's start and 60 minutes after its end, if it began
+in that span. So an outage that begins just before the window is explained
+from its first moment. The region only learns and
 explains; what the shell shows or withdraws for it is the shell's concern.
 """
 
@@ -261,22 +262,19 @@ def _explained(
 ) -> bool:
     """Return whether an episode active at ``now`` is explained by the window.
 
-    The window explains the time of day from its start to 60 minutes past
-    its end, and only an episode that began inside it or at most 60 minutes
-    before its start: an outage from the evening stays a failure through
-    the night.
+    The window explains the time of day from 60 minutes before its start to
+    60 minutes past its end, and only an episode that began in that span: an
+    outage from the evening stays a failure through the night.
     """
     arc = _window_arc(window)
-    reach = arc.length + _microseconds(
-        timedelta(minutes=params.explained_after_end_minutes)
+    before = _microseconds(timedelta(minutes=params.explained_before_start_minutes))
+    after = _microseconds(timedelta(minutes=params.explained_after_end_minutes))
+    into_span = (
+        _microseconds_of_day(now.time()) - (arc.start - before)
+    ) % _MICROSECONDS_PER_DAY
+    return into_span < before + arc.length + after and episode_start >= now - timedelta(
+        microseconds=into_span
     )
-    into_window = (_microseconds_of_day(now.time()) - arc.start) % _MICROSECONDS_PER_DAY
-    if into_window >= reach:
-        return False
-    earliest_start = now - timedelta(
-        microseconds=into_window, minutes=params.explained_before_start_minutes
-    )
-    return episode_start >= earliest_start
 
 
 def step(

@@ -86,6 +86,7 @@ from .core.containers import BtConfig, BtRuntime
 from .core.decide import KernelState
 from .core.desired import DesiredState, HeatingBlock
 from .core.fsm.anomaly import AnomalyState, visible_codes as anomaly_visible_codes
+from .core.fsm.contact_recovery import ContactRecovery, recovery_after_restart
 from .core.fsm.control_mode import LADDER_TICK_S, ControlMode, start_on_rung
 from .core.fsm.lifecycle import (
     startup_finished as lifecycle_startup_finished,
@@ -116,7 +117,12 @@ from .entity import (
     announce_thermostat_renamed,
     publish_when_availability_changed,
 )
-from .events.contact import CLOSED_WORDS, INACTIVE_WORDS, OPEN_WORDS
+from .events.contact import (
+    CLOSED_WORDS,
+    INACTIVE_WORDS,
+    OPEN_WORDS,
+    advance_contact_recovery,
+)
 from .events.cooler import COOLING_MODES, trigger_cooler_change
 from .events.door import door_queue, trigger_door_change
 from .events.temperature import (
@@ -510,6 +516,19 @@ async def async_setup_entry(
     _LOGGER.debug(
         "better_thermostat %s: async_setup_entry finished creating entity",
         settings[CONF_NAME],
+    )
+
+
+def _stopped_in_an_airing(saved_state: State) -> bool:
+    """Return whether a contact was open or the room recovering at the last stop."""
+    overrides = saved_state.attributes.get(ATTR_STATE_ACTIVE_OVERRIDES)
+    return (
+        saved_state.attributes.get(ATTR_STATE_WINDOW_OPEN) is True
+        or saved_state.attributes.get(ATTR_STATE_DOOR_OPEN) is True
+        or (
+            isinstance(overrides, list)
+            and Override.LEARNING_HELD_BY_AIRING.value in overrides
+        )
     )
 
 
@@ -1661,6 +1680,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         # The contact state the window and door settle workers last
         # announced, keyed by contact kind.
         self.announced_contact_open: dict[str, bool] = {}
+        self.contact_recovery = ContactRecovery()
         self.flight_recorder = FlightRecorder()
         self.anomaly_evidence = AnomalyEvidenceTracker()
         self._anomaly_followup_due: float | None = None
@@ -1962,6 +1982,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 or self.devices_released
                 or bool(self.released_trvs)
             )
+            if self.has_contact_sensor and _stopped_in_an_airing(self._saved_state):
+                self.contact_recovery = recovery_after_restart(self.clock.monotonic())
         # The window detection switch is set up after the thermostat, and
         # control must not run on the default before it restores.
         if self.has_contact_sensor and (
@@ -2976,6 +2998,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 self, self.door_sensor_entity_id, "door"
             ),
         )
+        advance_contact_recovery(self, change_seen=False)
 
     async def _restore_state(self, states: list[State]) -> None:
         """Restore the state saved before the last stop or fall back to defaults."""
@@ -4823,13 +4846,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             self.clock.utcnow(),
             heat_target_temperature=regulation_target(self),
             outdoor_temperature=outdoor_temperature,
-            learning_paused=self.learning_held,
+            learning_paused=self.lasting_learning_held,
         )
-        if self.contact_sensed_open:
-            # A cycle that heats against an open window teaches nothing about
-            # the radiator. With window detection off the heating runs on
-            # while the window is open.
-            self._heating_tracker.abort_cycle()
 
         if result.action_changed:
             self.old_attr_hvac_action = result.current_action
@@ -4851,8 +4869,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             self.room_temperature,
             current_action,
             self.clock.utcnow(),
-            window_open=self.contact_sensed_open,
-            learning_paused=self.learning_held,
+            learning_paused=self.lasting_learning_held,
             outdoor_temperature=self._get_outdoor_temperature(),
         )
 
@@ -4990,10 +5007,46 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         """Return True when a window or door contact is confirmed open.
 
         Unlike :attr:`contact_open` it holds with window detection off as
-        well: an open window still drives the room's temperature, so
-        learning reads this one.
+        well: an open window still drives the room's temperature.
         """
         return self.window_open or self.door_open
+
+    @property
+    def airing_holds_learning(self) -> bool:
+        """Return True while a contact is open or the room recovers from it.
+
+        Like :attr:`contact_sensed_open` it holds with window detection off
+        as well. An opening that its open delay has not confirmed yet counts
+        too.
+        """
+        return self.contact_recovery.holds_learning(self.clock.monotonic())
+
+    @property
+    def lasting_learning_held(self) -> bool:
+        """Return whether the learners of lasting values hold what they learned.
+
+        They hold with :attr:`learning_held` and while
+        :attr:`airing_holds_learning`. The values PID and MPC v2 regulate
+        with (MPC v2's disturbance estimate and the error integrals) read
+        ``learning_held`` alone: they are how the heating answers the room,
+        so holding them after an airing would change the valve. MPC
+        Predictive has no such split. It plans with the gain it learned, so
+        holding that gain can change its valve until the room has recovered.
+        """
+        return self.learning_held or self.airing_holds_learning
+
+    @property
+    def learning_interval_held(self) -> bool:
+        """Return whether the time since the last control cycle teaches nothing.
+
+        For a learner that measures from one cycle to the next. The first
+        cycle after an airing still restarts its interval, because the
+        reading the interval would start from was taken in the recovery.
+        """
+        last_cycle = self.kernel_state.last_control_monotonic
+        return self.lasting_learning_held or (
+            last_cycle is not None and self.contact_recovery.holds_learning(last_cycle)
+        )
 
     @property
     def has_contact_sensor(self) -> bool:
@@ -5090,6 +5143,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                     (Override.DEVICES_RELEASED, self.devices_released),
                     (Override.TRVS_RELEASED, bool(self.released_trvs)),
                     (Override.LEARNING_PAUSED, self.learning_paused),
+                    (Override.LEARNING_HELD_BY_AIRING, self.airing_holds_learning),
                     (
                         Override.WINDOW_DETECTION_OFF,
                         not self.kernel_state.window_detection,

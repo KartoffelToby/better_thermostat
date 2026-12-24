@@ -209,17 +209,21 @@ BETTERTHERMOSTAT_RESET_PID_SCHEMA: Final = make_entity_service_schema(
 
 
 class Override(StrEnum):
-    """A switch the user holds away from its default.
+    """What keeps the thermostat from its normal work.
 
     The thermostat lists the ones in effect in its ``active_overrides``
-    attribute, whatever the kernel decides meanwhile, so a switch an
-    automation forgot to turn back does not act unseen. The values are a
-    public contract: automations compare against them.
+    attribute, whatever the kernel decides meanwhile. All but one are
+    switches the user holds away from their default, so a switch an
+    automation forgot to turn back does not act unseen.
+    ``LEARNING_HELD_BY_AIRING`` comes and goes on its own: a contact is
+    open, or the room still recovers from it. The values are a public
+    contract: automations compare against them.
     """
 
     DEVICES_RELEASED = "devices_released"
     TRVS_RELEASED = "trvs_released"
     LEARNING_PAUSED = "learning_paused"
+    LEARNING_HELD_BY_AIRING = "learning_held_by_airing"
     WINDOW_DETECTION_OFF = "window_detection_off"
 
 

@@ -167,33 +167,24 @@ async def _two_nights(room: Room) -> None:
 
 
 @pytest.mark.parametrize("fake_trv", [GENERIC_HEAT_TRV], indirect=True)
-async def test_two_nights_learn_the_window_and_raise_the_issue_once(room: Room):
+async def test_two_nights_learn_the_window_the_sensor_shows(room: Room):
     await room.at(_at(1, 4, 2), supply_missing=True)
     assert room.issue("heating_supply_failure") is not None
     assert len(room.failure_entries()) == 1
     assert room.state("sensor", "heat_supply").state == "failure"
     await room.at(_at(1, 6, 32), supply_missing=False)
     assert room.state("sensor", "heat_supply").state == "normal"
-    assert room.issue("night_setback_detected") is None
+    assert "setback_start" not in room.state("sensor", "heat_supply").attributes
 
     await room.episode(_at(2, 2, 55), _at(2, 6, 10))
 
-    issue = room.issue("night_setback_detected")
-    assert issue is not None
-    assert issue.translation_placeholders == {
-        "name": room.bt.device_name,
-        "start": "02:55",
-        "end": "06:32",
-    }
     assert room.state("sensor", "heat_supply").attributes["setback_start"] == "02:55"
     assert room.state("sensor", "heat_supply").attributes["setback_end"] == "06:32"
-    created = issue.created
 
     await room.episode(_at(3, 3, 0), _at(3, 6, 10))
 
-    confirmed = room.issue("night_setback_detected")
-    assert confirmed is not None
-    assert confirmed.created == created
+    assert room.state("sensor", "heat_supply").attributes["setback_start"] == "02:55"
+    assert room.state("sensor", "heat_supply").attributes["setback_end"] == "06:32"
 
 
 @pytest.mark.parametrize("fake_trv", [GENERIC_HEAT_TRV], indirect=True)
@@ -202,8 +193,8 @@ async def test_an_explained_episode_is_reported_as_the_night_setback_only(room: 
     reported = len(room.failure_entries())
 
     await room.at(_at(3, 2, 17), supply_missing=True)
-    assert room.state("sensor", "heat_supply").state == "failure"
-    assert room.issue("heating_supply_failure") is not None
+    assert room.state("sensor", "heat_supply").state == "night_setback"
+    assert room.issue("heating_supply_failure") is None
 
     await room.at(_at(3, 3, 0), supply_missing=True)
     assert room.state("sensor", "heat_supply").state == "night_setback"
@@ -213,12 +204,12 @@ async def test_an_explained_episode_is_reported_as_the_night_setback_only(room: 
     await room.at(_at(3, 7, 31), supply_missing=True)
     assert room.state("sensor", "heat_supply").state == "night_setback"
     assert room.issue("heating_supply_failure") is None
-    assert len(room.failure_entries()) == reported + 1
+    assert len(room.failure_entries()) == reported
 
     await room.at(_at(3, 7, 33), supply_missing=True)
     assert room.state("sensor", "heat_supply").state == "failure"
     assert room.issue("heating_supply_failure") is not None
-    assert len(room.failure_entries()) == reported + 2
+    assert len(room.failure_entries()) == reported + 1
 
 
 @pytest.mark.parametrize("fake_trv", [GENERIC_HEAT_TRV], indirect=True)
@@ -241,7 +232,7 @@ async def test_the_sensor_stands_with_the_device_and_follows_the_switch(room: Ro
     assert sensor.entity_category is None
     assert sensor.disabled_by is None
     await _two_nights(room)
-    assert room.issue("night_setback_detected") is not None
+    assert room.state("sensor", "heat_supply").attributes["setback_start"] == "02:55"
     switch = room.entity_id("switch", "anomaly_detection")
 
     await room.hass.services.async_call(
@@ -250,7 +241,6 @@ async def test_the_sensor_stands_with_the_device_and_follows_the_switch(room: Ro
     await room.hass.async_block_till_done()
 
     assert room.state("sensor", "heat_supply").state == STATE_UNAVAILABLE
-    assert room.issue("night_setback_detected") is None
     assert not room.bt.state_mgr.night_setback.learned
 
     await room.hass.services.async_call(
@@ -261,5 +251,4 @@ async def test_the_sensor_stands_with_the_device_and_follows_the_switch(room: Ro
     shown = room.state("sensor", "heat_supply")
     assert shown.state == "normal"
     assert "setback_start" not in shown.attributes
-    assert room.issue("night_setback_detected") is None
     assert room.state("binary_sensor", "no_heat_delivery").state == STATE_OFF

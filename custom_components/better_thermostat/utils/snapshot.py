@@ -27,6 +27,8 @@ from .helpers import (
     round_by_step,
     state_is_live,
 )
+from .room_evidence import read_room_evidence
+from .stored_values import finite_or_none
 
 if TYPE_CHECKING:
     from ..climate import BetterThermostat
@@ -38,6 +40,8 @@ def _as_float(self: BetterThermostat, value: str | float | None) -> float | None
 
     The 0.01-step rounding rule lives in ``convert_to_float``; the
     snapshot must carry the same numbers the rest of BT computes with.
+    A value in K/min never goes through here: a room moves by thousandths
+    of a kelvin a minute, which that step makes 0.
     """
     return convert_to_float(value, self.device_name, "build_snapshot()")
 
@@ -136,8 +140,6 @@ def build_snapshot(self: BetterThermostat) -> WorldSnapshot:
     """
     now_monotonic = self.clock.monotonic()
     room_temperature = _as_float(self, self.native_current_temperature)
-    room_temperature_filtered = _as_float(self, self.room_temperature_filtered)
-    temperature_slope = _as_float(self, self.temperature_slope)
     outdoor_temperature = _get_current_outdoor_temperature(self)
     window_open = _raw_window_open(self)
 
@@ -151,13 +153,16 @@ def build_snapshot(self: BetterThermostat) -> WorldSnapshot:
         for entity_id, trv in self.real_trvs.items()
         if not trv.awaiting_initialization or entity_id in self.released_trvs
     }
-    thermal_evidence, trv_slopes = self.anomaly_evidence.observe_snapshot(
+    evidence = read_room_evidence(
+        self.anomaly_evidence,
+        instance_name=self.device_name,
         now_monotonic=now_monotonic,
-        room_temperature=room_temperature,
-        room_temperature_filtered=room_temperature_filtered,
+        room_temperature=self.native_current_temperature,
+        room_temperature_filtered=self.room_temperature_filtered,
         outdoor_temperature=outdoor_temperature,
-        temperature_slope_kelvin_per_min=temperature_slope,
-        heat_loss_rate_kelvin_per_hour_per_kelvin=_as_float(self, self.heat_loss_rate),
+        temperature_slope=self.temperature_slope,
+        heat_loss_rate=self.heat_loss_rate,
+        cooling_time_constant_minutes=self.cooling_time_constant_minutes,
         trv_raw_temperatures={
             entity_id: rep.raw_temperature for entity_id, rep in raw_trvs.items()
         },
@@ -165,7 +170,9 @@ def build_snapshot(self: BetterThermostat) -> WorldSnapshot:
     )
     trvs = {
         entity_id: replace(
-            rep, raw_temperature_slope_kelvin_per_min=trv_slopes.get(entity_id)
+            rep,
+            raw_temperature_slope_kelvin_per_min=evidence.trv_slopes.get(entity_id),
+            raw_temperature_drop_kelvin=evidence.trv_drops.get(entity_id),
         )
         for entity_id, rep in raw_trvs.items()
     }
@@ -184,8 +191,8 @@ def build_snapshot(self: BetterThermostat) -> WorldSnapshot:
         # (the devices can be released while Home Assistant starts), so it
         # reads the value that is still None then.
         room_temperature=room_temperature,
-        room_temperature_filtered=room_temperature_filtered,
-        temperature_slope=temperature_slope,
+        room_temperature_filtered=_as_float(self, self.room_temperature_filtered),
+        temperature_slope=finite_or_none(self.temperature_slope),
         call_for_heat=self.call_for_heat,
         window_open=window_open,
         preset_mode=parse_preset(self.preset_mode),
@@ -197,5 +204,5 @@ def build_snapshot(self: BetterThermostat) -> WorldSnapshot:
         min_temp=_as_float(self, self.bt_min_temp),
         max_temp=_as_float(self, self.bt_max_temp),
         trvs=trvs,
-        thermal_evidence=thermal_evidence,
+        thermal_evidence=evidence.thermal,
     )

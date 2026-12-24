@@ -66,10 +66,10 @@ def _learned_two_to_six() -> NightSetbackState:
     return state
 
 
-def test_an_active_episode_is_explained_inside_the_window_and_one_hour_after_it():
+def test_an_active_episode_is_explained_from_one_hour_before_the_window_to_one_after():
     state = _learned_two_to_six()
     state = step(state, now=_at(3, 1, 30), supply_missing=True)
-    assert not state.explained
+    assert state.explained
 
     explained = [
         step(state, now=_at(3, hour, minute), supply_missing=True).explained

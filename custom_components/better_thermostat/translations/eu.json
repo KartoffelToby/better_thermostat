@@ -331,10 +331,6 @@
       "title": "BT: {name} - balbula ihesduna edo irekita trabatua {entity}-(e)n",
       "description": "{name} gela helburuko tenperaturaren gainetik berotzen jarraitzen du, nahiz eta {entity} ixteko agindu den eta erradiadorearen hondar-beroa dagoeneko xahutu den.\n\nBegiratu {entity}-(r)en buruaren muntaketa, egokigailu-eraztuna eta balbularen ziria, balbula guztiz itxi dadin. Abisu hau berez desagertzen da ustekabeko berotzea gelditzean.\n\nJakinarazpen hauek gelditzeko, itzali «Anomalien detekzioa» etengailua {name} gailuaren orrian."
     },
-    "night_setback_detected": {
-      "title": "BT: {name} - gaueko jaitsiera detektatu da",
-      "description": "{name} gelako berogailuak ez du berorik eman {start} eta {end} artean bi egunez jarraian. Better Thermostat-ek galdararen edo bero-ponparen gaueko jaitsiera gisa ulertzen du. Ordu horietan eta hurrengo orduan ez du hornidura-hutsegiterik jakinarazten. Gehiago irauten duen hutsegitea jakinarazten da.\n\nGaueko jaitsiera nahita egina bada, jaitsi {name} gelako helburuko tenperatura ordu horietan, edo baztertu abisu hau. Bestela, aldatu galdararen edo bero-ponparen ordutegia. Gaueko jaitsierarik gabeko zazpi egunen ondoren Better Thermostat-ek ahaztu egiten du eta abisu hau berez desagertzen da.\n\nJakinarazpen hauek gelditzeko, itzali «Anomalien detekzioa» etengailua {name} gailuaren orrian."
-    },
     "calibration_offset_at_limit": {
       "title": "BT: {name} - {entity} entitatearen kalibrazio-desplazamendua bere mugan dago",
       "description": "Better Thermostatek {entity} entitatean idazten duen kalibrazio-desplazamenduak {minutes} minutu daramatza termostatoak onartzen duen tartearen mugan. Desplazamenduan oinarritutako kalibrazioak gelako tenperaturaren eta termostatoaren beraren irakurketaren arteko aldea gehitzen dio desplazamenduari; beraz, mugan geratzen den desplazamendu batek ez du zuzentzeko tarterik.\n\nOhiko kausak:\n- Termostatoak desplazamendua onartzen du, baina ez du aplikatzen; beraz, haren irakurketa ez da inoiz aldatzen. Matter termostato batzuek horrela jokatzen dute.\n- Termostatoak argitaratzen duena baino tarte estuagoan soilik aplikatzen ditu desplazamenduak.\n- Termostatoaren beraren irakurketa gelako tenperaturatik urrunago dago bere desplazamendu-tarteak iristen duena baino; adibidez, erradiadorearen gainean dagoelako.\n\nAldatu termostato hau **Helburu-tenperaturan oinarritua** kalibrazio motara (Ezarpenak → Gailuak eta zerbitzuak → Better Thermostat → Konfiguratu); ez dago desplazamenduaren mende. Arazo hau bere kabuz konpontzen da desplazamendua mugatik ateratzen denean edo termostatoak desplazamenduan oinarritutako kalibrazioa erabiltzeari uzten dionean."
@@ -573,6 +569,7 @@
               "devices_released": "Gailuak askatuta",
               "trvs_released": "TRVak askatuta",
               "learning_paused": "Ikaskuntza pausatuta",
+              "learning_held_by_airing": "Ikaskuntza zain (aireztapena)",
               "window_detection_off": "Leihoen detekzioa desaktibatuta"
             }
           }

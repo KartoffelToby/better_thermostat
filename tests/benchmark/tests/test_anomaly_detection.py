@@ -3,21 +3,17 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from unittest.mock import patch
 
 import pytest
 
 from custom_components.better_thermostat.core.desired import AnomalyCode
-from custom_components.better_thermostat.utils.anomaly_evidence import (
-    AnomalyEvidenceTracker,
-)
 
 from ..adapters.mpc_adapter import MpcAdapter
 from ..adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
 from ..adapters.pid_adapter import PidAdapter
 from ..adapters.tpi_adapter import TpiAdapter
 from ..plant import PROFILE_MEASURED_P10, PROFILE_MEASURED_P90, PROFILE_PIPE_DELAY
-from ..runner import run_scenario, run_scenario_with_series
+from ..runner import run_scenario_with_series
 from ..scenarios import (
     S01_SETPOINT_STEP_SMALL,
     S03_FROST_TO_COMFORT,
@@ -177,25 +173,3 @@ def test_baseline_scenarios_have_zero_false_positives(scenario, plant) -> None:
         if codes
     ]
     assert not non_empty, f"Unexpected anomalies: {non_empty[:5]}"
-
-
-def test_thermal_evidence_follows_an_overridden_plant() -> None:
-    """The envelope loss the detector is told is the simulated plant's.
-
-    A scenario run on another plant profile cools at that profile's rate.
-    Evidence built from the scenario's own plant would hold the room against
-    the wrong envelope.
-    """
-    scenario = replace(S09_WINDOW_OPEN_SHORT, anomaly_detection=True)
-    plant = replace(scenario.plant, tau_room_min=scenario.plant.tau_room_min / 2)
-    observe = AnomalyEvidenceTracker.observe_snapshot
-    told: set[float | None] = set()
-
-    def _spy(tracker, **readings):
-        told.add(readings["heat_loss_rate_kelvin_per_hour_per_kelvin"])
-        return observe(tracker, **readings)
-
-    with patch.object(AnomalyEvidenceTracker, "observe_snapshot", _spy):
-        run_scenario(TpiAdapter(), scenario, plant_params=plant)
-
-    assert told == {60.0 / plant.tau_room_min}

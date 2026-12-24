@@ -27,6 +27,11 @@ import pytest
 from custom_components.better_thermostat import calibration
 from custom_components.better_thermostat.climate import BetterThermostat
 from custom_components.better_thermostat.core.fsm.anomaly import AnomalyState
+from custom_components.better_thermostat.core.fsm.contact_recovery import (
+    ContactReading,
+    ContactRecovery,
+    step,
+)
 from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
 from custom_components.better_thermostat.core.outdoor import add_reading
 from custom_components.better_thermostat.utils import hvac_action
@@ -259,6 +264,8 @@ class _ProductionThermostat:
     _get_outdoor_temperature = BetterThermostat._get_outdoor_temperature
     heating_power = BetterThermostat.heating_power
     heat_loss_rate = BetterThermostat.heat_loss_rate
+    airing_holds_learning = BetterThermostat.airing_holds_learning
+    lasting_learning_held = BetterThermostat.lasting_learning_held
 
     def __init__(self, unique_id: str, entity_id: str) -> None:
         self.t = 0.0
@@ -307,9 +314,9 @@ class _ProductionThermostat:
         self.heat_target_temperature = 0.0
         self.room_temperature = 0.0
         self.contact_open = False
-        self.contact_sensed_open = False
         self.call_for_heat = True
         self.learning_held = False
+        self.contact_recovery = ContactRecovery()
         self.anomaly_evidence = AnomalyEvidenceTracker()
         self.is_removed = False
         self.dispatched_control_cycle: object | None = None
@@ -338,7 +345,14 @@ class _ProductionThermostat:
         self.t = ctx.t
         self.heat_target_temperature = ctx.target_temperature
         self.room_temperature = ctx.room_temperature
-        self.contact_open = self.contact_sensed_open = ctx.window_open
+        self.contact_open = ctx.window_open
+        self.contact_recovery = step(
+            self.contact_recovery,
+            ContactReading(
+                reported_open=ctx.window_open, confirmed_open=ctx.window_open
+            ),
+            self.clock.monotonic(),
+        )
         self.trv.current_temperature = ctx.trv_temperature
         self.trv.last_valve_percent = ctx.last_valve_percent
         # The outdoor sensor's listener feeds each new state to the filter.

@@ -331,10 +331,6 @@
       "title": "BT: {name} - leaking or stuck-open valve on {entity}",
       "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops.\n\nTo stop these reports, turn off the \"Anomali algılama\" switch on the device page of {name}."
     },
-    "night_setback_detected": {
-      "title": "BT: {name} - night setback detected",
-      "description": "The heating of {name} delivered no heat between {start} and {end} on two days in a row. Better Thermostat reads this as a night setback of the boiler or heat pump. It reports no heating supply failure in these hours or in the hour after them. A failure that lasts longer is still reported.\n\nIf the night setback is intended, lower the target temperature of {name} for these hours, or ignore this issue. If it is not intended, change the schedule of the boiler or heat pump. After seven days without a night setback Better Thermostat forgets it, and this issue clears itself.\n\nTo stop these reports, turn off the \"Anomali algılama\" switch on the device page of {name}."
-    },
     "calibration_offset_at_limit": {
       "title": "BT: {name} - {entity} kalibrasyon ofseti sınırında kalıyor",
       "description": "Better Thermostat'ın {entity} cihazına yazdığı kalibrasyon ofseti {minutes} dakikadır termostatın kabul ettiği aralığın sınırında duruyor. Ofsete dayalı kalibrasyon, oda sıcaklığı ile termostatın kendi ölçümü arasındaki farkı ofsete ekler; bu nedenle sınırda kalan bir ofsetin artık düzeltme payı yoktur.\n\nYaygın nedenler:\n- Termostat ofseti kabul eder ama uygulamaz, bu yüzden ölçümü hiç değişmez. Bazı Matter termostatları böyle davranır.\n- Termostat ofsetleri yalnızca yayınladığından daha dar bir aralıkta uygular.\n- Termostatın kendi ölçümü oda sıcaklığından, ofset aralığının yetişebileceğinden daha uzaktır; örneğin doğrudan radyatörün üzerinde durduğu için.\n\nBu termostatı **Hedef sıcaklığa dayalı** kalibrasyon türüne geçirin (Ayarlar → Cihazlar ve hizmetler → Better Thermostat → Yapılandır); bu tür ofsete bağlı değildir. Bu sorun, ofset sınırdan ayrıldığında veya termostat artık ofsete dayalı kalibrasyon kullanmadığında kendiliğinden kaybolur."
@@ -573,6 +569,7 @@
               "devices_released": "Cihazlar serbest bırakıldı",
               "trvs_released": "TRV'ler serbest bırakıldı",
               "learning_paused": "Öğrenme duraklatıldı",
+              "learning_held_by_airing": "Öğrenme beklemede (havalandırma)",
               "window_detection_off": "Pencere algılama kapalı"
             }
           }

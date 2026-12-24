@@ -12,7 +12,10 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from unittest.mock import patch
 
-from custom_components.better_thermostat.core.fsm.anomaly import ParasiticLossWatch
+from custom_components.better_thermostat.core.fsm.anomaly import (
+    FaultPhase,
+    ParasiticLossWatch,
+)
 from custom_components.better_thermostat.utils.anomaly_evidence import (
     AnomalyEvidenceTracker,
 )
@@ -27,11 +30,14 @@ class CommittedCycle:
     """What one committed control cycle of the scored run showed."""
 
     t_s: float
+    room_temperature: float | None
     loss_found: bool
     learning_held: bool
     reference_learned: bool
     watch: ParasiticLossWatch | None
     heating_shortfall_kelvin_per_min: float
+    no_heat_in_question: bool
+    no_heat_found: bool
 
 
 def committed_cycles(scenario: ScenarioConfig) -> list[CommittedCycle]:
@@ -51,6 +57,7 @@ def committed_cycles(scenario: ScenarioConfig) -> list[CommittedCycle]:
         cycles.append(
             CommittedCycle(
                 t_s=snapshot.now_monotonic,
+                room_temperature=snapshot.room_temperature,
                 loss_found=anomaly_state.parasitic_loss.is_visible,
                 learning_held=readings["learning_held"],
                 reference_learned=tracker.heating_reference_learned,
@@ -58,6 +65,10 @@ def committed_cycles(scenario: ScenarioConfig) -> list[CommittedCycle]:
                 heating_shortfall_kelvin_per_min=(
                     tracker.heating_shortfall_kelvin_per_min
                 ),
+                no_heat_in_question=(
+                    anomaly_state.no_heat_delivery.phase is not FaultPhase.CLEAR
+                ),
+                no_heat_found=anomaly_state.no_heat_delivery.is_visible,
             )
         )
 

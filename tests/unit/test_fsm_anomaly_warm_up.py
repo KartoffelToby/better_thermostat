@@ -60,6 +60,7 @@ def _watch(snapshot, state: an.AnomalyState | None = None) -> an.ParasiticLossWa
         control_mode=ControlMode.OPTIMAL,
         heating_blocked_by=None,
         contact_open=False,
+        addressed_trvs=("climate.trv1",),
     )
 
 

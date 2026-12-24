@@ -56,6 +56,11 @@ class BenchmarkContext:
     # pump heats hot water.
     heat_delivered: bool = True
     learning_paused: bool = False
+    # Whether the learners of lasting values hold, for a learner that
+    # measures from one control cycle to the next: with ``learning_paused``,
+    # while a window is open or the room recovers from it, and on the first
+    # control cycle after that.
+    learning_interval_held: bool = False
     # Whether ``room_temperature`` is the TRV's reading because no room
     # reading has been committed yet, as on production's sensor-fallback
     # rung.

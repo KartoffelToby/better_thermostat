@@ -1395,7 +1395,8 @@ class BetterThermostatAdditionalHeatSourceSensor(_BtObserverEnumSensor):
     """Sensor that says whether something other than the radiator heats the room.
 
     The MPC v2 observer measures the heat gain against the room's own
-    baseline and grades it. It cannot tell the source: sun through a
+    baseline, and the room confirms it by cooling less than it does by
+    itself. The sensor cannot tell the source: sun through a
     window, a stove and a second heater all read as a source of some
     strength.
     """
@@ -1409,6 +1410,12 @@ class BetterThermostatAdditionalHeatSourceSensor(_BtObserverEnumSensor):
     def native_value(self) -> str:
         """Return the strength of the gain the radiator does not explain."""
         return self._bt_climate.anomaly_evidence.heat_source_strength.value
+
+    @property
+    @override
+    def extra_state_attributes(self) -> dict[str, str | int]:
+        """Return whether the strength follows the room or is held."""
+        return {"reading": self._bt_climate.anomaly_evidence.heat_source_reading.value}
 
 
 class BetterThermostatPidOutputSensor(_BtPidSensorBase):

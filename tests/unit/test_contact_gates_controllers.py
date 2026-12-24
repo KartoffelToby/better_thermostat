@@ -51,7 +51,7 @@ from custom_components.better_thermostat.utils.const import (
     MpcV2PlantPreset,
 )
 from custom_components.better_thermostat.utils.weather import DampedSource
-from tests.factories import trv_record
+from tests.factories import NeverAiredRoom, trv_record
 
 
 class _InMemoryStateManager:
@@ -126,7 +126,7 @@ def _bt(
     call_for_heat: bool = True,
 ) -> Any:
     """Build a BT-shaped stand-in with a cold room asking for heat."""
-    return SimpleNamespace(
+    return NeverAiredRoom(
         real_trvs=real_trvs,
         call_for_heat=call_for_heat,
         heat_target_temperature=21.0,
