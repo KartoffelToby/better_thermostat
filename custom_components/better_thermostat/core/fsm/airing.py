@@ -76,10 +76,11 @@ class AiringRunning:
     ``started_at`` is the wall-clock time of the reading that opened the
     window, ``started_monotonic`` the same moment on the clock that ages are
     measured on. ``start_temperature`` is the first room temperature of this
-    airing, None until there is one. ``highest_humidity`` is the highest
-    absolute humidity of this airing. ``humidity_samples`` holds each value
-    from the moment it was first seen, oldest first, back to the one that held
-    ``SETTLING_SECONDS`` ago.
+    airing, None until there is one, and ``start_temperature_reported_at`` the
+    time of the report it came with, which can precede the opening.
+    ``highest_humidity`` is the highest absolute humidity of this airing.
+    ``humidity_samples`` holds each value from the moment it was first seen,
+    oldest first, back to the one that held ``SETTLING_SECONDS`` ago.
     """
 
     phase: ClassVar[AiringPhase] = AiringPhase.AIRING
@@ -87,6 +88,7 @@ class AiringRunning:
     started_at: datetime
     started_monotonic: float
     start_temperature: float | None = None
+    start_temperature_reported_at: datetime | None = None
     highest_humidity: HumiditySample | None = None
     humidity_samples: tuple[HumiditySample, ...] = ()
 
@@ -113,8 +115,10 @@ class AiringObservation:
     not come from the contact: the window is then as the region knows it.
     ``would_heat`` says whether the room would be heated with the window
     closed. Temperatures are in °C and the relative humidity in percent, each
-    None without a reading. ``humidity_reported_at`` is the wall-clock time of
-    the humidity sensor's last report, one that repeats its value included.
+    None without a reading. ``room_temperature_reported_at`` is the wall-clock
+    time of the report the room temperature came with, ``humidity_reported_at``
+    that of the humidity sensor's last report, one that repeats its value
+    included.
     ``readings_belong_together`` is False for an observation that a report of
     the room temperature caused: its humidity may still be on its way, so only
     the temperature is judged.
@@ -125,6 +129,7 @@ class AiringObservation:
     would_heat: bool
     window_open: bool | None = None
     room_temperature: float | None = None
+    room_temperature_reported_at: datetime | None = None
     relative_humidity: float | None = None
     humidity_reported_at: datetime | None = None
     outdoor_temperature: float | None = None
@@ -168,8 +173,12 @@ def step(
         state = AiringRunning(
             started_at=observation.now, started_monotonic=observation.now_monotonic
         )
-    if state.start_temperature is None:
-        state = replace(state, start_temperature=observation.room_temperature)
+    if state.start_temperature is None and observation.room_temperature is not None:
+        state = replace(
+            state,
+            start_temperature=observation.room_temperature,
+            start_temperature_reported_at=observation.room_temperature_reported_at,
+        )
     absolute_humidity = _absolute_humidity(observation)
     if observation.readings_belong_together:
         state = _with_humidity(state, absolute_humidity, observation.now_monotonic)

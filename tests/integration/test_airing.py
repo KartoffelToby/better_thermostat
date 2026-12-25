@@ -6,6 +6,7 @@ switch say, and call the airing finished once the open window only costs heat.
 """
 
 from datetime import timedelta
+import math
 import time
 
 from homeassistant.const import STATE_UNAVAILABLE
@@ -51,14 +52,21 @@ async def observations_taken(hass, *thermostats) -> None:
 
 
 class Room:
-    """A running thermostat whose minutes pass when the test says so."""
+    """A running thermostat whose minutes pass when the test says so.
+
+    Its clock starts on a whole second. Minutes added to a fraction are
+    rounded, and a limit reached to the second would then be missed on some
+    machines.
+    """
 
     def __init__(self, hass, bt) -> None:
         self.hass = hass
         self.bt = bt
         self.start = dt_util.utcnow()
         self.elapsed = 0.0
-        self.clock = FakeClock(monotonic_value=time.monotonic(), now_value=self.start)
+        self.clock = FakeClock(
+            monotonic_value=float(math.ceil(time.monotonic())), now_value=self.start
+        )
         bt.clock = self.clock
 
     async def let_pass(self, minutes: int) -> None:

@@ -462,6 +462,9 @@ def _airing_of(value: Json) -> AiringState:
         started_at=started_at,
         started_monotonic=_float_or_default(raw["started_monotonic"], 0.0),
         start_temperature=_float_or_none(raw["start_temperature"]),
+        start_temperature_reported_at=_datetime_or_none(
+            raw["start_temperature_reported_at"]
+        ),
         highest_humidity=(
             None
             if raw["highest_humidity"] is None

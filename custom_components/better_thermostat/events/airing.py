@@ -53,15 +53,17 @@ def _humidity_reported_at(self: BetterThermostat) -> datetime | None:
 
 
 def is_from_this_airing(self: BetterThermostat, report: State) -> bool:
-    """Return whether the room sensor sent the report after the window opened.
+    """Return whether the report can tell how far the room cooled in this airing.
 
     Reports are handled in turn, and one that waited behind a slow write to a
-    TRV can be older than the airing that runs by then.
+    TRV can be older than the airing that runs by then, or older than the
+    temperature the airing counts from.
     """
     airing = self.kernel_state.airing
-    return isinstance(airing, AiringRunning) and (
-        report.last_updated >= airing.started_at
-    )
+    if not isinstance(airing, AiringRunning) or report.last_updated < airing.started_at:
+        return False
+    counted_from = airing.start_temperature_reported_at
+    return counted_from is None or report.last_updated >= counted_from
 
 
 def step_airing(
@@ -97,6 +99,7 @@ def step_airing(
     if self.window_sensor_entity_id is None:
         return False
     before = self.kernel_state.airing
+    room_state = room_report or self.hass.states.get(self.sensor_entity_id)
     airing = airing_step(
         before,
         AiringObservation(
@@ -106,8 +109,9 @@ def step_airing(
             would_heat=(
                 self.call_for_heat and self.kernel_state.mode.hvac_mode != HvacMode.OFF
             ),
-            room_temperature=room_sensor_reading(
-                self, room_report or self.hass.states.get(self.sensor_entity_id)
+            room_temperature=room_sensor_reading(self, room_state),
+            room_temperature_reported_at=(
+                None if room_state is None else room_state.last_updated
             ),
             relative_humidity=_relative_humidity(self),
             humidity_reported_at=_humidity_reported_at(self),
