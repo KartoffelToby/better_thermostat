@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Final
@@ -208,6 +208,10 @@ def warm_up(
 ) -> PresenceState:
     """Start or end the warm-up before an expected return.
 
+    The return is a time of the local clock, and a warm-up takes real time.
+    Python adds to a local time on the clock, which is an hour off in a night
+    the clocks change, so the arithmetic runs in UTC.
+
     Parameters
     ----------
     state : PresenceState
@@ -226,6 +230,8 @@ def warm_up(
     PresenceState
         The region with the phase that holds from now on.
     """
+    if expected is not None:
+        expected = expected.astimezone(UTC)
     if state.phase is PresencePhase.PREHEATING:
         if expected is None:
             return replace(state, phase=PresencePhase.AWAY)

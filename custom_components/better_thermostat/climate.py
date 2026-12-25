@@ -6016,15 +6016,14 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         on_grid = self._onto_target_grid(in_range)
         return min(highest, max(lowest, in_range if on_grid is None else on_grid))
 
-    def _preset_cool_target(self, stored: float) -> float:
+    def _preset_cool_target(self, stored: float, heating: float) -> float:
         """Return the cooling target a preset's stored value applies as.
 
         Selecting the preset applies the stored value and then orders it above
-        the heating target, so a stored value at or below the heating target
+        the ``heating`` target, so a stored value at or below that target
         applies one step above it.
         """
         applied = self._applied_target(stored, cooling=True)
-        heating = self.heat_target_temperature
         if applied > heating:
             return applied
         return _cool_target_above(
@@ -6085,7 +6084,13 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 preset_stored = self._preset_cool_temperatures.get(self.preset_mgr.mode)
                 if (
                     preset_stored is None
-                    or abs(applied - self._preset_cool_target(preset_stored)) > 1e-3
+                    or abs(
+                        applied
+                        - self._preset_cool_target(
+                            preset_stored, self.heat_target_temperature
+                        )
+                    )
+                    > 1e-3
                 ):
                     deviating_target = applied
             if deviating_target is not None:
@@ -6669,12 +6674,14 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         """Return a pair of targets with the cooling one above the heating one.
 
         Of a pair that is not in order the heating target yields when
-        ``cool_leads``, and the cooling target otherwise.
+        ``cool_leads``, and the cooling target otherwise. The one that yields
+        stays in its range, also where that leaves the two on one value.
         """
         if heat is None or cool is None or cool > heat:
             return heat, cool
         if cool_leads:
-            return cool - normalize_step(self.bt_target_temperature_step), cool
+            below = cool - normalize_step(self.bt_target_temperature_step)
+            return max(below, get_heat_temperature_range(self)[0]), cool
         return heat, _cool_target_above(
             heat, self.bt_target_temperature_step, get_cool_temperature_bounds(self)[1]
         )
@@ -6687,17 +6694,16 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         cooling target of a room without a cooler, is ``None``.
         """
         if preset_mode == PRESET_NONE:
-            return self.preset_mgr.saved_temperature, self._preset_cool_temperature
-        heat = self.preset_mgr.get_temperature(preset_mode)
-        cool = (
-            None
-            if self.cooler_entity_id is None
-            else self._preset_cool_temperatures.get(preset_mode)
-        )
-        return (
-            None if heat is None else self._applied_target(heat),
-            None if cool is None else self._applied_target(cool, cooling=True),
-        )
+            heat = self.preset_mgr.saved_temperature
+            cool = self._preset_cool_temperature
+        else:
+            heat = self.preset_mgr.get_temperature(preset_mode)
+            cool = self._preset_cool_temperatures.get(preset_mode)
+        applied = None if heat is None else self._applied_target(heat)
+        if cool is None or self.cooler_entity_id is None:
+            return applied, None
+        heating = self.heat_target_temperature if applied is None else applied
+        return applied, self._preset_cool_target(cool, heating)
 
     # The synchronous half of the ClimateEntity preset API. Home Assistant core
     # calls `async_set_preset_mode`, so this entry point serves callers outside

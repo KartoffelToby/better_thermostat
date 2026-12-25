@@ -549,7 +549,8 @@ def keep_targets_for_return(
     They are remembered as the user's own targets, which a return without a
     preset brings back. A target that is not given stays what it is in the
     setting to return to, and yields to a given one it does not fit. Targets
-    that are the ones of the remembered preset leave that in place.
+    that are the ones of the remembered preset leave that in place. The state
+    is published with them, because a restart reads them from it.
 
     Parameters
     ----------
@@ -583,6 +584,7 @@ def keep_targets_for_return(
     if wanted != known:
         self.absence.return_preset = PRESET_NONE
         self.save_own_targets(*wanted)
+        self.async_write_ha_state()
     _follow_return_setting(self, cause, origin)
     return True
 

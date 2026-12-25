@@ -151,7 +151,9 @@ async def test_a_turn_held_back_by_a_cycle_outranks_the_change(
             step_presence(bt)
         else:
             hass.states.async_set(ANNA, "home")
-            await poll_until(hass, lambda: bt.absence.region.persons_gone_since is None)
+            assert await poll_until(
+                hass, lambda: bt.absence.region.persons_gone_since is None
+            )
         assert room.shown[0] == preset
         hold.release()
     await room.settle()

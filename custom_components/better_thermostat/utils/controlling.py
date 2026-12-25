@@ -1760,7 +1760,9 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
     head switched on inside the cycle asks for one as well, as its mode
     change does outside a cycle: the cache already holds the commanded mode,
     so the report moves nothing, yet the setpoint it was not adopted for
-    has to be driven back to the room target. A device answering inside
+    has to be driven back to the room target. So does a setpoint an automation
+    gave the device during an absence, which the room keeps for the return
+    and does not take now. A device answering inside
     every cycle with a report that carries nothing new would otherwise keep
     one cycle following the next.
 
@@ -1802,6 +1804,7 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
             context=Context(),
         )
         acted_on_before = _held_report_control_inputs(self, trv)
+        trv.setpoint_kept_for_return = False
         turn_hidden = held_turn is not None and _turn_hidden_by_later_report(
             self, trv, previous, state
         )
@@ -1877,6 +1880,7 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
             or switched_on
             or inputs_moved
             or locked_device_moved
+            or trv.setpoint_kept_for_return
             or _holds_superseded_setpoint(self, trv, state)
         ):
             # The cycle answers what moved its inputs: the held turn where

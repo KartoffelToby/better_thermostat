@@ -191,6 +191,12 @@ class Room:
         assert self.bt.clock is self.clock
         await self.settle()
 
+    async def adopt_reloaded_thermostat(self) -> None:
+        """Follow the thermostat a change of the options has set up anew."""
+        self.bt = await wait_for_startup(self.hass, self.entry)
+        self.bt.clock = self.clock
+        await self.settle()
+
     @property
     def shown(self) -> tuple[object, object]:
         """The preset and the target the thermostat shows."""

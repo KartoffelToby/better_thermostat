@@ -1643,6 +1643,7 @@ async def trigger_trv_change(
         ):
             _accept_user_setpoint = False
             _main_change = True
+            trv.setpoint_kept_for_return = True
         elif _accept_user_setpoint:
             _reported_display_target = (
                 _raw_heating_setpoint - target_offset

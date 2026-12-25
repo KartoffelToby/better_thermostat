@@ -132,8 +132,10 @@ settings — no temperature input is needed here.
 > choose its persons or presence sensors. It then also keeps a schedule from
 > heating the empty house, returns to the setting it had, and can warm the room
 > up before you are back. Use the blueprint for one automation over many
-> thermostats, for notifications or for a fixed preset on arrival. Both can run
-> at the same time. See [Presence](/setup/presence/#presence-here-or-in-a-blueprint).
+> thermostats, for notifications or for a fixed preset on arrival. The fixed
+> preset needs the blueprint alone: on a thermostat with a presence source of
+> its own, the earlier setting is back before the blueprint looks, and the
+> blueprint skips the room. See [Presence](/setup/presence/#presence-here-or-in-a-blueprint).
 
 Activates the **Away preset** on Better Thermostat devices when all tracked
 persons or device trackers are away from home, and restores a configurable
