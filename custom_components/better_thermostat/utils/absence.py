@@ -19,7 +19,7 @@ the persons. Neither appears in a log line or an attribute.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import logging
@@ -98,6 +98,9 @@ class RoomAbsence:
         The past absences it learns from, oldest first.
     announced_return : datetime | None
         The expected return the thermostat's entities were told last.
+    last_shown : Mapping[str, object] | None
+        What :func:`saved_absence` returned when the thermostat published its
+        last available state, ``None`` before there was one.
     """
 
     region: PresenceState = field(default_factory=PresenceState)
@@ -106,6 +109,7 @@ class RoomAbsence:
     learning: bool = False
     samples: tuple[AbsenceSample, ...] = ()
     announced_return: datetime | None = None
+    last_shown: Mapping[str, object] | None = None
 
 
 def saved_absence(self: BetterThermostat) -> dict[str, object]:
@@ -125,6 +129,20 @@ def saved_absence(self: BetterThermostat) -> dict[str, object]:
         "gave_up": region.gave_up,
         "learning": self.absence.learning,
     }
+
+
+def absence_to_save(self: BetterThermostat) -> dict[str, object]:
+    """Return the absence that belongs to the state a restart restores.
+
+    A thermostat without an available TRV has its last available state saved.
+    Somebody can return meanwhile, and that state would come back in Away with
+    no absence left to end it. So the absence of that state is saved with it.
+    The learning switch is no part of the absence and is saved as it is now.
+    """
+    shown = self.absence.last_shown
+    if self.available or shown is None:
+        return saved_absence(self)
+    return {**shown, "learning": self.absence.learning}
 
 
 def restore_absence(
@@ -178,6 +196,7 @@ def restore_absence(
         gave_up=record.get("gave_up") is True and is_absent,
     )
     self.absence.learning = record.get("learning") is True
+    self.absence.last_shown = record or None
     self.absence.samples = kept_samples(
         memory.samples,
         dt_util.as_local(self.absence.region.started_at or self.clock.utcnow()),
@@ -511,6 +530,7 @@ def keep_preset_for_return(
         return False
     if is_lowered(self) and preset not in _NOT_RETURNED_TO:
         self.absence.return_preset = preset
+        self.async_write_ha_state()
         _follow_return_setting(self, ChangeCause.PRESET, origin)
     return True
 

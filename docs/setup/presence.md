@@ -123,4 +123,4 @@ The [Away preset when nobody is home](/setup/automation-blueprints/#6--away-pres
 
 Use the blueprint if you want one automation for many thermostats, a notification when the house empties, or a fixed preset on arrival.
 
-Both can run at the same time, and neither leaves a room in Away once somebody is back. But the thermostat is faster on an arrival. It restores the earlier setting, and the blueprint then finds the room no longer in Away and skips it. For a fixed preset on arrival, use the blueprint alone and choose no presence source for that thermostat.
+Both can run at the same time, and neither leaves a room in Away once somebody is back. But which setting an arrival brings back is then open. Usually the thermostat is faster and restores the earlier setting, and the blueprint finds the room no longer in Away and skips it. While the thermostat still waits for a TRV, the blueprint can be first, and its preset applies. For a fixed preset on arrival, use the blueprint alone and choose no presence source for that thermostat.

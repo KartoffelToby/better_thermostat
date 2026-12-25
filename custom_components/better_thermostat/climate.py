@@ -149,6 +149,7 @@ from .switch import restored_child_lock, restored_window_detection
 from .trv import Trv
 from .utils.absence import (
     RoomAbsence,
+    absence_to_save,
     actor_behind,
     has_presence_source,
     hold_setting,
@@ -4944,7 +4945,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         """Save the running absence next to the state it goes with."""
         extra = super()._extra_restore_data()
         if has_presence_source(self):
-            extra["absence"] = saved_absence(self)
+            extra["absence"] = absence_to_save(self)
         return extra
 
     def _record_runtime_to_state(self) -> None:
@@ -5135,10 +5136,12 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
 
         A path that moved one of them without declaring a cause is recorded
         here, as the thermostat's own move, before the moved setting is
-        published.
+        published. The absence an available state shows is remembered with it.
         """
         attribute_changes(self)
         super()._async_write_ha_state()
+        if self.available and has_presence_source(self):
+            self.absence.last_shown = saved_absence(self)
 
     @property
     @override
