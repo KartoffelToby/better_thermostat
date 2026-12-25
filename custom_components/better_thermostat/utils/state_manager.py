@@ -74,6 +74,7 @@ from .const import (
     MIN_HEAT_LOSS,
     MIN_HEATING_POWER,
 )
+from .presence_memory import NO_PRESENCE, PresenceMemory, read_presence, write_presence
 from .stored_state import (
     StoredFilterState,
     StoredFlowReference,
@@ -186,6 +187,7 @@ class RuntimeState:
     thermal: ThermalStats = field(default_factory=ThermalStats)
     filters: FilterState = field(default_factory=FilterState)
     flow_reference: FlowReference = field(default_factory=FlowReference)
+    presence: PresenceMemory = NO_PRESENCE
     # Learned preset temperatures are user input and live in the preset
     # number entities (RestoreEntity is correct for genuine UI state);
     # they are deliberately not duplicated here.
@@ -194,7 +196,7 @@ class RuntimeState:
 # The sections of the store: one per controller, keyed by state key, and the
 # unkeyed sections, whose values belong to the whole thermostat.
 type StoreSection = Literal[
-    "mpc", "mpc_v2", "pid", "tpi", "thermal", "filters", "flow_reference"
+    "mpc", "mpc_v2", "pid", "tpi", "thermal", "filters", "flow_reference", "presence"
 ]
 
 # Serialization helpers
@@ -381,7 +383,7 @@ def _serialize(state: RuntimeState) -> StoredRuntimeState:
     Every container is a fresh copy, so the live state can change while
     the Store still holds the payload.
     """
-    return {
+    stored: StoredRuntimeState = {
         "version": state.version,
         "mpc": {key: write_mpc_state(mpc) for key, mpc in state.mpc.items()},
         "mpc_v2": {key: write_mpc_v2_state(data) for key, data in state.mpc_v2.items()},
@@ -394,6 +396,9 @@ def _serialize(state: RuntimeState) -> StoredRuntimeState:
         "filters": write_filters(state.filters),
         "flow_reference": write_flow_reference(state.flow_reference),
     }
+    if state.presence != NO_PRESENCE:
+        stored["presence"] = write_presence(state.presence)
+    return stored
 
 
 class _PoisonedStateError(ValueError):
@@ -1126,6 +1131,8 @@ def _deserialize(
         flow_source if isinstance(flow_source, str) else None,
     )
 
+    state.presence = read_presence(_stored_section(raw, "presence", poisoned))
+
     # A legacy "presets" section is ignored: preset temperatures are UI
     # state owned by the preset number entities.
 
@@ -1535,6 +1542,16 @@ class StateManager:
     def flow_reference(self) -> FlowReference:
         """Return the running mean of the flow temperature."""
         return self._state.flow_reference
+
+    @property
+    def presence(self) -> PresenceMemory:
+        """Return the persisted presence of the room."""
+        return self._state.presence
+
+    def record_presence(self, presence: PresenceMemory) -> None:
+        """Record the presence of the room before a save."""
+        self._state.presence = presence
+        self._dirty = True
 
     def record_filters(self, filters: FilterState) -> None:
         """Record the entity-held filter state before a save.

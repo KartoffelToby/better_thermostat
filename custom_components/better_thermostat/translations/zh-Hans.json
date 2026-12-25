@@ -39,7 +39,9 @@
               "door_sensors": "门传感器",
               "outdoor_sensor": "室外温度传感器",
               "flow_temperature_sensor": "供水温度传感器",
-              "weather": "用于获取室外温度的天气实体"
+              "weather": "用于获取室外温度的天气实体",
+              "persons": "人员",
+              "presence_sensors": "存在传感器"
             },
             "data_description": {
               "humidity_sensor": "可选。其读数会显示在温控器上，并用于触发湿度设备。",
@@ -47,7 +49,9 @@
               "door_sensors": "可选。工作方式类似窗户传感器，但有自己的延迟设置。",
               "outdoor_sensor": "可选。为室外温度阈值提供室外温度，并优先于天气实体。",
               "flow_temperature_sensor": "可选。仅由 MPC v2 校准模式使用。流向散热器的供暖热水温度，适用于供水温度会变化的供暖系统。供水温度恒定时不起作用。",
-              "weather": "可选。未选择室外传感器时，由它提供室外温度。"
+              "weather": "可选。未选择室外传感器时，由它提供室外温度。",
+              "persons": "可选。人员、设备跟踪器，或作为访客开关的布尔辅助元素。只要所有人都不在，温控器就保持离家预设，有人回来后恢复之前的设置。保存来源会启用离家预设。",
+              "presence_sensors": "可选。此房间的运动或存在传感器。只要未检测到任何人，即使有人在家，温控器也会保持离家预设。保存来源会启用离家预设。"
             }
           }
         }
@@ -81,6 +85,10 @@
           "weather": "用于获取室外温度的天气实体",
           "availability_guard": "可用性守护",
           "availability_guard_grace_seconds": "可用性守护开启后的宽限期",
+          "persons": "人员",
+          "person_delay_seconds": "所有人离开后房间视为无人前的延迟",
+          "presence_sensors": "存在传感器",
+          "room_delay_seconds": "空房间视为无人前的延迟",
           "target_temp_min": "目标最低温度",
           "target_temp_max": "目标最高温度",
           "target_temp_step": "目标温度步长",
@@ -106,6 +114,10 @@
           "weather": "可选。未选择室外传感器时，由它提供室外温度。",
           "availability_guard": "可选。一个 binary sensor、switch 或 input boolean，温控器有电时为开启。它关闭时，不可用的温控器不会产生警告或修复提示。",
           "availability_guard_grace_seconds": "可用性守护开启后，温控器可保持不可用多久才被报告。",
+          "persons": "可选。人员、设备跟踪器，或作为访客开关的布尔辅助元素。只要所有人都不在，温控器就保持离家预设，有人回来后恢复之前的设置。保存来源会启用离家预设。",
+          "person_delay_seconds": "所有人离开多久后，温控器才切换到离家。",
+          "presence_sensors": "可选。此房间的运动或存在传感器。只要未检测到任何人，即使有人在家，温控器也会保持离家预设。保存来源会启用离家预设。",
+          "room_delay_seconds": "房间空置多久后，温控器才切换到离家。有人回家时重新计时。",
           "target_temp_min": "可设置的最低目标温度。自动会采用设备报告的范围。",
           "target_temp_max": "可设置的最高目标温度。自动会采用设备报告的范围。",
           "target_temp_step": "每次调整目标温度的变化量。自动会采用温控器报告的最粗步长。",
@@ -190,6 +202,10 @@
           "weather": "用于获取室外温度的天气实体",
           "availability_guard": "可用性守护",
           "availability_guard_grace_seconds": "可用性守护开启后的宽限期",
+          "persons": "人员",
+          "person_delay_seconds": "所有人离开后房间视为无人前的延迟",
+          "presence_sensors": "存在传感器",
+          "room_delay_seconds": "空房间视为无人前的延迟",
           "target_temp_min": "目标最低温度",
           "target_temp_max": "目标最高温度",
           "target_temp_step": "目标温度步长",
@@ -215,6 +231,10 @@
           "weather": "可选。未选择室外传感器时，由它提供室外温度。",
           "availability_guard": "可选。一个 binary sensor、switch 或 input boolean，温控器有电时为开启。它关闭时，不可用的温控器不会产生警告或修复提示。",
           "availability_guard_grace_seconds": "可用性守护开启后，温控器可保持不可用多久才被报告。",
+          "persons": "可选。人员、设备跟踪器，或作为访客开关的布尔辅助元素。只要所有人都不在，温控器就保持离家预设，有人回来后恢复之前的设置。保存来源会启用离家预设。",
+          "person_delay_seconds": "所有人离开多久后，温控器才切换到离家。",
+          "presence_sensors": "可选。此房间的运动或存在传感器。只要未检测到任何人，即使有人在家，温控器也会保持离家预设。保存来源会启用离家预设。",
+          "room_delay_seconds": "房间空置多久后，温控器才切换到离家。有人回家时重新计时。",
           "target_temp_min": "可设置的最低目标温度。自动会采用设备报告的范围。",
           "target_temp_max": "可设置的最高目标温度。自动会采用设备报告的范围。",
           "target_temp_step": "每次调整目标温度的变化量。自动会采用温控器报告的最粗步长。",
@@ -657,6 +677,9 @@
       },
       "window_detection": {
         "name": "窗户检测"
+      },
+      "learn_return_times": {
+        "name": "学习返回时间"
       }
     },
     "sensor": {
@@ -734,6 +757,9 @@
           "set_temperature": "已设置目标",
           "set_hvac_mode": "已设置模式",
           "preset": "预设",
+          "absence": "无人在场",
+          "return": "返回",
+          "preheating": "返回前预热",
           "preset_temperature": "预设温度",
           "trv": "温控阀",
           "cooler": "制冷设备",
@@ -786,6 +812,9 @@
           "set_temperature": "已设置目标",
           "set_hvac_mode": "已设置模式",
           "preset": "预设",
+          "absence": "无人在场",
+          "return": "返回",
+          "preheating": "返回前预热",
           "preset_temperature": "预设温度",
           "trv": "温控阀",
           "cooler": "制冷设备",
@@ -828,6 +857,17 @@
             "name": "上下文 ID"
           }
         }
+      },
+      "presence": {
+        "name": "在场状态",
+        "state": {
+          "present": "在场",
+          "away": "离开",
+          "preheating": "预热中"
+        }
+      },
+      "expected_return": {
+        "name": "预计返回"
       },
       "trv_status": {
         "name": "TRV 状态",

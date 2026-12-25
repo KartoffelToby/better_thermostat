@@ -58,6 +58,8 @@ ENTITY_TRANSLATION_KEYS = {
         "target_change",
         "mode_change",
         "trv_status",
+        "presence",
+        "expected_return",
     },
     "number": {
         *(
@@ -91,6 +93,7 @@ ENTITY_TRANSLATION_KEYS = {
         "child_lock_no_trv",
         "pause_learning",
         "window_detection",
+        "learn_return_times",
     },
 }
 

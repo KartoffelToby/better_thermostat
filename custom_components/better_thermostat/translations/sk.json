@@ -39,7 +39,9 @@
               "door_sensors": "Snímač dverí",
               "outdoor_sensor": "Snímač vonkajšej teploty",
               "flow_temperature_sensor": "Snímač teploty prívodu",
-              "weather": "Váš meteorologický subjekt na zistenie vonkajšej teploty"
+              "weather": "Váš meteorologický subjekt na zistenie vonkajšej teploty",
+              "persons": "Osoby",
+              "presence_sensors": "Snímače prítomnosti"
             },
             "data_description": {
               "humidity_sensor": "Voliteľné. Hodnota sa zobrazuje na termostate a používajú ju spúšťače vlhkosti.",
@@ -47,7 +49,9 @@
               "door_sensors": "Voliteľné. Funguje ako snímač okna, s vlastnými oneskoreniami.",
               "outdoor_sensor": "Voliteľné. Dodáva vonkajšiu teplotu pre vonkajší prah a má prednosť pred entitou počasia.",
               "flow_temperature_sensor": "Voliteľné. Používa ho iba režim kalibrácie MPC v2. Teplota vykurovacej vody smerujúcej do radiátorov, pre vykurovacie systémy, v ktorých sa mení. Pri stálej teplote prívodu nemá žiadny účinok.",
-              "weather": "Voliteľné. Dodáva vonkajšiu teplotu, keď nie je zvolený vonkajší snímač."
+              "weather": "Voliteľné. Dodáva vonkajšiu teplotu, keď nie je zvolený vonkajší snímač.",
+              "persons": "Voliteľné. Osoby, sledovače zariadení alebo logický prepínač pre hostí. Kým sú všetci preč, termostat drží predvoľbu Preč a návrat obnoví predchádzajúce nastavenie. Uloženie zdroja povolí predvoľbu Preč.",
+              "presence_sensors": "Voliteľné. Snímače pohybu alebo prítomnosti v tejto miestnosti. Kým nikoho nezistia, termostat drží predvoľbu Preč, aj keď je niekto doma. Uloženie zdroja povolí predvoľbu Preč."
             }
           }
         }
@@ -81,6 +85,10 @@
           "weather": "Váš meteorologický subjekt na zistenie vonkajšej teploty",
           "availability_guard": "Strážca dostupnosti",
           "availability_guard_grace_seconds": "Ochranná lehota po zapnutí strážcu dostupnosti",
+          "persons": "Osoby",
+          "person_delay_seconds": "Oneskorenie, kým sa miestnosť považuje za opustenú po odchode všetkých",
+          "presence_sensors": "Snímače prítomnosti",
+          "room_delay_seconds": "Oneskorenie, kým sa prázdna miestnosť považuje za opustenú",
           "target_temp_min": "Minimálna cieľová teplota",
           "target_temp_max": "Maximálna cieľová teplota",
           "target_temp_step": "Krok cieľovej teploty",
@@ -106,6 +114,10 @@
           "weather": "Voliteľné. Dodáva vonkajšiu teplotu, keď nie je zvolený vonkajší snímač.",
           "availability_guard": "Voliteľné. Binárny senzor, spínač alebo input boolean, ktorý je zapnutý, kým majú termostaty napájanie. Kým je vypnutý, nedostupný termostat nevyvolá ani varovanie, ani opravu.",
           "availability_guard_grace_seconds": "Ako dlho môže termostat zostať nedostupný po zapnutí strážcu dostupnosti, kým bude nahlásený.",
+          "persons": "Voliteľné. Osoby, sledovače zariadení alebo logický prepínač pre hostí. Kým sú všetci preč, termostat drží predvoľbu Preč a návrat obnoví predchádzajúce nastavenie. Uloženie zdroja povolí predvoľbu Preč.",
+          "person_delay_seconds": "Ako dlho musia byť všetky osoby preč, kým termostat prepne na Preč.",
+          "presence_sensors": "Voliteľné. Snímače pohybu alebo prítomnosti v tejto miestnosti. Kým nikoho nezistia, termostat drží predvoľbu Preč, aj keď je niekto doma. Uloženie zdroja povolí predvoľbu Preč.",
+          "room_delay_seconds": "Ako dlho musí byť miestnosť prázdna, kým termostat prepne na Preč. Čas sa počíta odznova, keď sa niekto vráti domov.",
           "target_temp_min": "Najnižší cieľ, ktorý môžete nastaviť. Auto preberá rozsah, ktorý hlásia zariadenia.",
           "target_temp_max": "Najvyšší cieľ, ktorý môžete nastaviť. Auto preberá rozsah, ktorý hlásia zariadenia.",
           "target_temp_step": "O koľko sa cieľ zmení za jeden krok. Auto preberá najhrubší krok, ktorý hlásia termostaty.",
@@ -190,6 +202,10 @@
           "weather": "Váš meteorologický subjekt na zistenie vonkajšej teploty",
           "availability_guard": "Strážca dostupnosti",
           "availability_guard_grace_seconds": "Ochranná lehota po zapnutí strážcu dostupnosti",
+          "persons": "Osoby",
+          "person_delay_seconds": "Oneskorenie, kým sa miestnosť považuje za opustenú po odchode všetkých",
+          "presence_sensors": "Snímače prítomnosti",
+          "room_delay_seconds": "Oneskorenie, kým sa prázdna miestnosť považuje za opustenú",
           "target_temp_min": "Minimálna cieľová teplota",
           "target_temp_max": "Maximálna cieľová teplota",
           "target_temp_step": "Krok cieľovej teploty",
@@ -215,6 +231,10 @@
           "weather": "Voliteľné. Dodáva vonkajšiu teplotu, keď nie je zvolený vonkajší snímač.",
           "availability_guard": "Voliteľné. Binárny senzor, spínač alebo input boolean, ktorý je zapnutý, kým majú termostaty napájanie. Kým je vypnutý, nedostupný termostat nevyvolá ani varovanie, ani opravu.",
           "availability_guard_grace_seconds": "Ako dlho môže termostat zostať nedostupný po zapnutí strážcu dostupnosti, kým bude nahlásený.",
+          "persons": "Voliteľné. Osoby, sledovače zariadení alebo logický prepínač pre hostí. Kým sú všetci preč, termostat drží predvoľbu Preč a návrat obnoví predchádzajúce nastavenie. Uloženie zdroja povolí predvoľbu Preč.",
+          "person_delay_seconds": "Ako dlho musia byť všetky osoby preč, kým termostat prepne na Preč.",
+          "presence_sensors": "Voliteľné. Snímače pohybu alebo prítomnosti v tejto miestnosti. Kým nikoho nezistia, termostat drží predvoľbu Preč, aj keď je niekto doma. Uloženie zdroja povolí predvoľbu Preč.",
+          "room_delay_seconds": "Ako dlho musí byť miestnosť prázdna, kým termostat prepne na Preč. Čas sa počíta odznova, keď sa niekto vráti domov.",
           "target_temp_min": "Najnižší cieľ, ktorý môžete nastaviť. Auto preberá rozsah, ktorý hlásia zariadenia.",
           "target_temp_max": "Najvyšší cieľ, ktorý môžete nastaviť. Auto preberá rozsah, ktorý hlásia zariadenia.",
           "target_temp_step": "O koľko sa cieľ zmení za jeden krok. Auto preberá najhrubší krok, ktorý hlásia termostaty.",
@@ -657,6 +677,9 @@
       },
       "window_detection": {
         "name": "Detekcia okna"
+      },
+      "learn_return_times": {
+        "name": "Učiť sa časy návratu"
       }
     },
     "sensor": {
@@ -734,6 +757,9 @@
           "set_temperature": "Nastavenie cieľovej teploty",
           "set_hvac_mode": "Nastavenie režimu",
           "preset": "Predvoľba",
+          "absence": "Nikto nie je prítomný",
+          "return": "Návrat",
+          "preheating": "Predhrievanie pred návratom",
           "preset_temperature": "Teplota predvoľby",
           "trv": "Termostatický ventil",
           "cooler": "Chladiace zariadenie",
@@ -786,6 +812,9 @@
           "set_temperature": "Nastavenie cieľovej teploty",
           "set_hvac_mode": "Nastavenie režimu",
           "preset": "Predvoľba",
+          "absence": "Nikto nie je prítomný",
+          "return": "Návrat",
+          "preheating": "Predhrievanie pred návratom",
           "preset_temperature": "Teplota predvoľby",
           "trv": "Termostatický ventil",
           "cooler": "Chladiace zariadenie",
@@ -828,6 +857,17 @@
             "name": "ID kontextu"
           }
         }
+      },
+      "presence": {
+        "name": "Prítomnosť",
+        "state": {
+          "present": "Prítomný",
+          "away": "Neprítomný",
+          "preheating": "Predhrievanie"
+        }
+      },
+      "expected_return": {
+        "name": "Očakávaný návrat"
       },
       "trv_status": {
         "name": "Stav TRV",

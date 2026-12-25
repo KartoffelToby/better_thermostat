@@ -39,7 +39,9 @@
               "door_sensors": "Senzor vrata",
               "outdoor_sensor": "Senzor spoljašnje temperature",
               "flow_temperature_sensor": "Senzor temperature polaznog voda",
-              "weather": "Entitet vremenske prognoze za očitavanje spoljašnje temperature"
+              "weather": "Entitet vremenske prognoze za očitavanje spoljašnje temperature",
+              "persons": "Osobe",
+              "presence_sensors": "Senzori prisustva"
             },
             "data_description": {
               "humidity_sensor": "Opciono. Njegovo očitavanje se prikazuje na termostatu i koristi se u okidačima uređaja za vlažnost vazduha.",
@@ -47,7 +49,9 @@
               "door_sensors": "Opciono. Radi na isti način kao senzor prozora, sa sopstvenim vremenima odlaganja.",
               "outdoor_sensor": "Opciono. Pruža podatak o spoljašnjoj temperaturi za spoljašnji prag i ima prednost u odnosu na entitet vremenske prognoze.",
               "flow_temperature_sensor": "Opciono. Koristi ga samo režim kalibracije MPC v2. Temperatura vode za grejanje na putu ka radijatorima, za sisteme grejanja u kojima se ona menja. Pri stalnoj temperaturi polaznog voda nema uticaja.",
-              "weather": "Opciono. Pruža podatak o spoljašnjoj temperaturi kada nije izabran nijedan spoljašnji senzor."
+              "weather": "Opciono. Pruža podatak o spoljašnjoj temperaturi kada nije izabran nijedan spoljašnji senzor.",
+              "persons": "Opciono. Osobe, uređaji za praćenje ili logički prekidač za goste. Dok su svi odsutni, termostat drži podešavanje Odsutan, a povratak vraća prethodno podešavanje. Čuvanje izvora omogućava podešavanje Odsutan.",
+              "presence_sensors": "Opciono. Senzori pokreta ili prisustva u ovoj sobi. Dok nikoga ne otkrivaju, termostat drži podešavanje Odsutan, čak i kada je neko kod kuće. Čuvanje izvora omogućava podešavanje Odsutan."
             }
           }
         }
@@ -81,6 +85,10 @@
           "weather": "Entitet vremenske prognoze za očitavanje spoljašnje temperature",
           "availability_guard": "Zaštita dostupnosti",
           "availability_guard_grace_seconds": "Period počeka nakon uključivanja zaštite dostupnosti",
+          "persons": "Osobe",
+          "person_delay_seconds": "Odlaganje pre nego što se soba smatra napuštenom kada svi odu",
+          "presence_sensors": "Senzori prisustva",
+          "room_delay_seconds": "Odlaganje pre nego što se prazna soba smatra napuštenom",
           "target_temp_min": "Minimalna ciljna temperatura",
           "target_temp_max": "Maksimalna ciljna temperatura",
           "target_temp_step": "Korak ciljne temperature",
@@ -106,6 +114,10 @@
           "weather": "Opciono. Pruža podatak o spoljašnjoj temperaturi kada nije izabran nijedan spoljašnji senzor.",
           "availability_guard": "Opciono. Binarni senzor, prekidač ili pomoćni prekidač (input boolean) koji je uključen dok termostati imaju napajanje. Dok je isključen, nedostupan termostat ne pokreće upozorenje niti zahtev za popravku.",
           "availability_guard_grace_seconds": "Koliko dugo termostat može ostati nedostupan nakon uključivanja zaštite dostupnosti pre nego što se prijavi greška.",
+          "persons": "Opciono. Osobe, uređaji za praćenje ili logički prekidač za goste. Dok su svi odsutni, termostat drži podešavanje Odsutan, a povratak vraća prethodno podešavanje. Čuvanje izvora omogućava podešavanje Odsutan.",
+          "person_delay_seconds": "Koliko dugo sve osobe moraju da budu odsutne pre nego što termostat pređe na Odsutan.",
+          "presence_sensors": "Opciono. Senzori pokreta ili prisustva u ovoj sobi. Dok nikoga ne otkrivaju, termostat drži podešavanje Odsutan, čak i kada je neko kod kuće. Čuvanje izvora omogućava podešavanje Odsutan.",
+          "room_delay_seconds": "Koliko dugo soba mora da bude prazna pre nego što termostat pređe na Odsutan. Vreme počinje iznova kada se neko vrati kući.",
           "target_temp_min": "Najniža ciljna temperatura koju možete podesiti. Automatski (Auto) preuzima opseg koji prijavljuju vaši uređaji.",
           "target_temp_max": "Najviša ciljna temperatura koju možete podesiti. Automatski (Auto) preuzima opseg koji prijavljuju vaši uređaji.",
           "target_temp_step": "Za koliko se menja ciljna temperatura po jednom koraku. Automatski (Auto) preuzima najgrublji korak koji prijavljuju vaši termostati.",
@@ -190,6 +202,10 @@
           "weather": "Entitet vremenske prognoze za očitavanje spoljašnje temperature",
           "availability_guard": "Zaštita dostupnosti",
           "availability_guard_grace_seconds": "Period počeka nakon uključivanja zaštite dostupnosti",
+          "persons": "Osobe",
+          "person_delay_seconds": "Odlaganje pre nego što se soba smatra napuštenom kada svi odu",
+          "presence_sensors": "Senzori prisustva",
+          "room_delay_seconds": "Odlaganje pre nego što se prazna soba smatra napuštenom",
           "target_temp_min": "Minimalna ciljna temperatura",
           "target_temp_max": "Maksimalna ciljna temperatura",
           "target_temp_step": "Korak ciljne temperature",
@@ -215,6 +231,10 @@
           "weather": "Opciono. Pruža podatak o spoljašnjoj temperaturi kada nije izabran nijedan spoljašnji senzor.",
           "availability_guard": "Opciono. Binarni senzor, prekidač ili pomoćni prekidač (input boolean) koji je uključen dok termostati imaju napajanje. Dok je isključen, nedostupan termostat ne pokreće upozorenje niti zahtev za popravku.",
           "availability_guard_grace_seconds": "Koliko dugo termostat može ostati nedostupan nakon uključivanja zaštite dostupnosti pre nego što se prijavi greška.",
+          "persons": "Opciono. Osobe, uređaji za praćenje ili logički prekidač za goste. Dok su svi odsutni, termostat drži podešavanje Odsutan, a povratak vraća prethodno podešavanje. Čuvanje izvora omogućava podešavanje Odsutan.",
+          "person_delay_seconds": "Koliko dugo sve osobe moraju da budu odsutne pre nego što termostat pređe na Odsutan.",
+          "presence_sensors": "Opciono. Senzori pokreta ili prisustva u ovoj sobi. Dok nikoga ne otkrivaju, termostat drži podešavanje Odsutan, čak i kada je neko kod kuće. Čuvanje izvora omogućava podešavanje Odsutan.",
+          "room_delay_seconds": "Koliko dugo soba mora da bude prazna pre nego što termostat pređe na Odsutan. Vreme počinje iznova kada se neko vrati kući.",
           "target_temp_min": "Najniža ciljna temperatura koju možete podesiti. Automatski (Auto) preuzima opseg koji prijavljuju vaši uređaji.",
           "target_temp_max": "Najviša ciljna temperatura koju možete podesiti. Automatski (Auto) preuzima opseg koji prijavljuju vaši uređaji.",
           "target_temp_step": "Za koliko se menja ciljna temperatura po jednom koraku. Automatski (Auto) preuzima najgrublji korak koji prijavljuju vaši termostati.",
@@ -657,6 +677,9 @@
       },
       "window_detection": {
         "name": "Detekcija prozora"
+      },
+      "learn_return_times": {
+        "name": "Uči vremena povratka"
       }
     },
     "sensor": {
@@ -734,6 +757,9 @@
           "set_temperature": "Ciljna temperatura postavljena",
           "set_hvac_mode": "Režim postavljen",
           "preset": "Unapred definisano podešavanje",
+          "absence": "Nema nikoga",
+          "return": "Povratak",
+          "preheating": "Zagrevanje pre povratka",
           "preset_temperature": "Temperatura podešavanja",
           "trv": "Termostatska glava",
           "cooler": "Uređaj za hlađenje",
@@ -786,6 +812,9 @@
           "set_temperature": "Ciljna temperatura postavljena",
           "set_hvac_mode": "Režim postavljen",
           "preset": "Unapred definisano podešavanje",
+          "absence": "Nema nikoga",
+          "return": "Povratak",
+          "preheating": "Zagrevanje pre povratka",
           "preset_temperature": "Temperatura podešavanja",
           "trv": "Termostatska glava",
           "cooler": "Uređaj za hlađenje",
@@ -828,6 +857,17 @@
             "name": "ID konteksta"
           }
         }
+      },
+      "presence": {
+        "name": "Prisustvo",
+        "state": {
+          "present": "Prisutan",
+          "away": "Odsutan",
+          "preheating": "Predgrevanje"
+        }
+      },
+      "expected_return": {
+        "name": "Očekivani povratak"
       },
       "trv_status": {
         "name": "Status TRV glave",

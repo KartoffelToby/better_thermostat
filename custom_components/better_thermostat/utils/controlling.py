@@ -97,6 +97,7 @@ from custom_components.better_thermostat.model_fixes.types import (
     ValveReading,
 )
 from custom_components.better_thermostat.trv import BudgetRetry, WithdrawnHvacMode
+from custom_components.better_thermostat.utils.absence import step_presence
 from custom_components.better_thermostat.utils.advanced_flags import advanced_flag
 from custom_components.better_thermostat.utils.calibration.pid import resolve_unique_id
 from custom_components.better_thermostat.utils.clock import (
@@ -2285,6 +2286,7 @@ async def control_queue(self: BetterThermostat) -> None:
                             refresh_cached_trv_modes(self)
                         self.ignore_states = False
                         await read_reports_held_during_cycle(self)
+                        step_presence(self)
 
                 except Exception:
                     # This task runs every cycle the thermostat ever does and

@@ -39,7 +39,9 @@
               "door_sensors": "Sensor de puerta",
               "outdoor_sensor": "Sensor de temperatura exterior",
               "flow_temperature_sensor": "Sensor de temperatura de impulsión",
-              "weather": "Entidad meteorológica para obtener la temperatura exterior"
+              "weather": "Entidad meteorológica para obtener la temperatura exterior",
+              "persons": "Personas",
+              "presence_sensors": "Sensores de presencia"
             },
             "data_description": {
               "humidity_sensor": "Opcional. Su lectura se muestra en el termostato y la usan los desencadenantes de dispositivo de humedad.",
@@ -47,7 +49,9 @@
               "door_sensors": "Opcional. Funciona como el sensor de ventana, con sus propios retardos.",
               "outdoor_sensor": "Opcional. Proporciona la temperatura exterior para el umbral exterior y tiene prioridad sobre la entidad meteorológica.",
               "flow_temperature_sensor": "Opcional. Solo lo usa el modo de calibración MPC v2. La temperatura del agua de calefacción que va a los radiadores, para instalaciones en las que esa temperatura cambia. Con una temperatura de impulsión constante no tiene efecto.",
-              "weather": "Opcional. Proporciona la temperatura exterior cuando no hay ningún sensor exterior seleccionado."
+              "weather": "Opcional. Proporciona la temperatura exterior cuando no hay ningún sensor exterior seleccionado.",
+              "persons": "Opcional. Personas, rastreadores de dispositivos o un booleano como interruptor de invitados. Mientras todos estén fuera, el termostato mantiene el preajuste Ausente, y el regreso recupera el ajuste anterior. Guardar una fuente habilita el preajuste Ausente.",
+              "presence_sensors": "Opcional. Sensores de movimiento o presencia de esta habitación. Mientras no detecten a nadie, el termostato mantiene el preajuste Ausente, aunque haya alguien en casa. Guardar una fuente habilita el preajuste Ausente."
             }
           }
         }
@@ -81,6 +85,10 @@
           "weather": "Entidad meteorológica para obtener la temperatura exterior",
           "availability_guard": "Protección de disponibilidad",
           "availability_guard_grace_seconds": "Periodo de gracia tras activarse la protección de disponibilidad",
+          "persons": "Personas",
+          "person_delay_seconds": "Retardo antes de considerar la habitación ausente cuando todos se han ido",
+          "presence_sensors": "Sensores de presencia",
+          "room_delay_seconds": "Retardo antes de considerar ausente una habitación vacía",
           "target_temp_min": "Temperatura objetivo mínima",
           "target_temp_max": "Temperatura objetivo máxima",
           "target_temp_step": "Paso de la temperatura objetivo",
@@ -106,6 +114,10 @@
           "weather": "Opcional. Proporciona la temperatura exterior cuando no hay ningún sensor exterior seleccionado.",
           "availability_guard": "Opcional. Un sensor binario, interruptor o input boolean que está activado mientras los termostatos tienen alimentación. Mientras está desactivado, un termostato no disponible no genera ningún aviso ni ninguna reparación.",
           "availability_guard_grace_seconds": "Cuánto tiempo puede seguir no disponible un termostato tras activarse la protección de disponibilidad antes de que se notifique.",
+          "persons": "Opcional. Personas, rastreadores de dispositivos o un booleano como interruptor de invitados. Mientras todos estén fuera, el termostato mantiene el preajuste Ausente, y el regreso recupera el ajuste anterior. Guardar una fuente habilita el preajuste Ausente.",
+          "person_delay_seconds": "Cuánto tiempo deben llevar fuera todas las personas antes de que el termostato cambie a Ausente.",
+          "presence_sensors": "Opcional. Sensores de movimiento o presencia de esta habitación. Mientras no detecten a nadie, el termostato mantiene el preajuste Ausente, aunque haya alguien en casa. Guardar una fuente habilita el preajuste Ausente.",
+          "room_delay_seconds": "Cuánto tiempo debe estar vacía la habitación antes de que el termostato cambie a Ausente. El tiempo vuelve a empezar cuando una persona llega a casa.",
           "target_temp_min": "El objetivo más bajo que puedes establecer. Automático usa el rango que indican tus dispositivos.",
           "target_temp_max": "El objetivo más alto que puedes establecer. Automático usa el rango que indican tus dispositivos.",
           "target_temp_step": "Cuánto cambia el objetivo en cada paso. Automático usa el paso más grueso que indican tus termostatos.",
@@ -190,6 +202,10 @@
           "weather": "Entidad meteorológica para obtener la temperatura exterior",
           "availability_guard": "Protección de disponibilidad",
           "availability_guard_grace_seconds": "Periodo de gracia tras activarse la protección de disponibilidad",
+          "persons": "Personas",
+          "person_delay_seconds": "Retardo antes de considerar la habitación ausente cuando todos se han ido",
+          "presence_sensors": "Sensores de presencia",
+          "room_delay_seconds": "Retardo antes de considerar ausente una habitación vacía",
           "target_temp_min": "Temperatura objetivo mínima",
           "target_temp_max": "Temperatura objetivo máxima",
           "target_temp_step": "Paso de la temperatura objetivo",
@@ -215,6 +231,10 @@
           "weather": "Opcional. Proporciona la temperatura exterior cuando no hay ningún sensor exterior seleccionado.",
           "availability_guard": "Opcional. Un sensor binario, interruptor o input boolean que está activado mientras los termostatos tienen alimentación. Mientras está desactivado, un termostato no disponible no genera ningún aviso ni ninguna reparación.",
           "availability_guard_grace_seconds": "Cuánto tiempo puede seguir no disponible un termostato tras activarse la protección de disponibilidad antes de que se notifique.",
+          "persons": "Opcional. Personas, rastreadores de dispositivos o un booleano como interruptor de invitados. Mientras todos estén fuera, el termostato mantiene el preajuste Ausente, y el regreso recupera el ajuste anterior. Guardar una fuente habilita el preajuste Ausente.",
+          "person_delay_seconds": "Cuánto tiempo deben llevar fuera todas las personas antes de que el termostato cambie a Ausente.",
+          "presence_sensors": "Opcional. Sensores de movimiento o presencia de esta habitación. Mientras no detecten a nadie, el termostato mantiene el preajuste Ausente, aunque haya alguien en casa. Guardar una fuente habilita el preajuste Ausente.",
+          "room_delay_seconds": "Cuánto tiempo debe estar vacía la habitación antes de que el termostato cambie a Ausente. El tiempo vuelve a empezar cuando una persona llega a casa.",
           "target_temp_min": "El objetivo más bajo que puedes establecer. Automático usa el rango que indican tus dispositivos.",
           "target_temp_max": "El objetivo más alto que puedes establecer. Automático usa el rango que indican tus dispositivos.",
           "target_temp_step": "Cuánto cambia el objetivo en cada paso. Automático usa el paso más grueso que indican tus termostatos.",
@@ -657,6 +677,9 @@
       },
       "window_detection": {
         "name": "Detección de ventanas"
+      },
+      "learn_return_times": {
+        "name": "Aprender horas de regreso"
       }
     },
     "sensor": {
@@ -734,6 +757,9 @@
           "set_temperature": "Objetivo establecido",
           "set_hvac_mode": "Modo establecido",
           "preset": "Preajuste",
+          "absence": "Nadie presente",
+          "return": "Regreso",
+          "preheating": "Calentamiento antes del regreso",
           "preset_temperature": "Temperatura del preajuste",
           "trv": "Válvula termostática",
           "cooler": "Dispositivo de refrigeración",
@@ -786,6 +812,9 @@
           "set_temperature": "Objetivo establecido",
           "set_hvac_mode": "Modo establecido",
           "preset": "Preajuste",
+          "absence": "Nadie presente",
+          "return": "Regreso",
+          "preheating": "Calentamiento antes del regreso",
           "preset_temperature": "Temperatura del preajuste",
           "trv": "Válvula termostática",
           "cooler": "Dispositivo de refrigeración",
@@ -828,6 +857,17 @@
             "name": "ID de contexto"
           }
         }
+      },
+      "presence": {
+        "name": "Presencia",
+        "state": {
+          "present": "Presente",
+          "away": "Ausente",
+          "preheating": "Precalentando"
+        }
+      },
+      "expected_return": {
+        "name": "Regreso previsto"
       },
       "trv_status": {
         "name": "Estado de los TRV",

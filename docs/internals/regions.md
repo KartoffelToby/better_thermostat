@@ -9,7 +9,8 @@ Seven small, orthogonal state machines built from `core/fsm/` hold the
 discrete concerns: is a window open, is maintenance running, which
 fail-soft rung applies. Together they form the **regions** of the
 `KernelState`, and the door region is a second instance of the window
-machine. Two rules hold everywhere:
+machine. The [presence region](#presence-a-region-of-its-own) stands
+outside of it. Two rules hold everywhere:
 
 1. **Regions gate, controllers compute.** A region decides *whether*
    heating may happen; the continuous controllers (PID/MPC/TPI) decide
@@ -18,7 +19,7 @@ machine. Two rules hold everywhere:
    their inputs and through the decision cascade's precedence: data
    influence is allowed, state peeking is not.
 
-All regions are plain frozen dataclasses with pure transition
+These regions are plain frozen dataclasses with pure transition
 functions; none of them is persisted across restarts. They re-derive
 from live observations: lifecycle through the startup sequence,
 window/door/maintenance/mode from the first events, the ladder within
@@ -98,6 +99,36 @@ A validated mirror of the user's selected mode (off / heat / cool /
 heat-cool / auto), with the preset axis orthogonal to it. The mode tier
 of the cascade reads it; setting the mode on the entity advances the
 region.
+
+## Presence: a region of its own
+
+`core/fsm/presence.py` decides whether a room is `present`, `away` or
+`preheating`. It gates nothing, and `decide()` does not read it: its
+phases become preset selections, which reach the cascade as any other
+preset does. It gets the answers of the sources, the delays, the time and
+the expected return as arguments.
+
+The region is **not** a field of the `KernelState`. The flight recorder
+exports that state with every decision into a file users attach to public
+issues, and the region names the persons of a home. The entity keeps it in
+`absence.region` instead, so an export cannot contain it. The preset an
+absence selects is in the recording, next to its time, like any other. The
+region is also the
+one region that is persisted, because no observation tells when an absence
+began. [Persistence](/internals/persistence/) says where.
+
+Before an absence only live answers count, so a source that fails starts
+none. A running absence keeps the last answer of a silent source.
+
+`observe()` takes the answers and never changes the phase, `advance()`
+starts and ends an absence, `warm_up()` starts and ends the warm-up. The
+shell (`utils/absence.py`) observes on every source event and on the
+one-minute tick. It advances only while no TRV holds an unread report,
+since such a report can be a turn by the user, which outranks a preset the
+thermostat selects on its own.
+
+`core/expected_return.py` estimates the return from past absences. It is
+pure as well and compares in local wall time.
 
 ## Control mode: the fail-soft ladder
 

@@ -27,6 +27,7 @@ from .entity import (
 )
 from .events.contact import set_window_detection
 from .tracked_entities import SwitchKind, SwitchRef
+from .utils.absence import has_presence_source, set_learning
 from .utils.advanced_flags import advanced_flag
 from .utils.command_context import pass_call_context
 from .utils.const import CONF_CHILD_LOCK, DOMAIN
@@ -86,6 +87,8 @@ async def async_setup_entry(
 
     if bt_climate.has_contact_sensor:
         switches.append(BetterThermostatWindowDetectionSwitch(bt_climate))
+    if has_presence_source(bt_climate):
+        switches.append(BetterThermostatLearnReturnTimesSwitch(bt_climate))
 
     # Track created switch entities for cleanup
     entry.runtime_data.tracked_entities.switches = switch_unique_ids
@@ -372,6 +375,48 @@ class BetterThermostatWindowDetectionSwitch(
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Keep heating whatever the window and door sensors report."""
         await set_window_detection(self._bt_climate, False)
+        self.async_write_ha_state()
+
+
+class BetterThermostatLearnReturnTimesSwitch(FollowsThermostat, SwitchEntity):
+    """Switch that lets the thermostat learn when somebody returns.
+
+    While it is off, the thermostat records no absence, expects nobody and
+    warms no room up. The setting lives on the thermostat, which saves it
+    with its own state, so the switch needs no restore.
+    """
+
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_translation_key = "learn_return_times"
+
+    def __init__(self, bt_climate: BetterThermostat) -> None:
+        """Initialize the switch."""
+        self._bt_climate = bt_climate
+        self._attr_unique_id = f"{bt_climate.unique_id}_learn_return_times"
+
+    @property
+    @override
+    def device_info(self) -> DeviceInfo:
+        """Return the device info."""
+        return self._bt_climate.device_info
+
+    @property
+    @override
+    def is_on(self) -> bool:
+        """Return whether return times are learned."""
+        return self._bt_climate.absence.learning
+
+    @override
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Learn return times and act on them."""
+        set_learning(self._bt_climate, True)
+        self.async_write_ha_state()
+
+    @override
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Stop learning and expect nobody."""
+        set_learning(self._bt_climate, False)
         self.async_write_ha_state()
 
 

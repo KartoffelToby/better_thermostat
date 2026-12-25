@@ -274,6 +274,56 @@ rejected = ["valve_pos", "valve_pct"]
 note = "`valve_position` is what the device reports and `valve_max_opening` is the per-TRV cap. Neither is a spelling of this one."
 
 [[term]]
+name = "presence_phase"
+zone = "C"
+definition = "What the thermostat counts a room as: `present`, `away` or `preheating`. Published by the *Presence* sensor."
+rejected = ["occupancy", "occupancy_state", "presence_state"]
+note = "`away` is the phase, the Away preset is what the room is set to meanwhile."
+
+[[term]]
+name = "absence"
+zone = "C"
+definition = "The time from when the last source of a room went away until somebody is back. As a change cause, the switch to Away it brings."
+rejected = ["vacancy", "absent_period"]
+
+[[term]]
+name = "presence_source"
+zone = "A"
+definition = "An entity that says whether somebody is there: a person, a device tracker, an input boolean or a presence sensor."
+rejected = ["presence_entity", "occupancy_sensor"]
+
+[[term]]
+name = "person_delay_seconds"
+zone = "B"
+definition = "How long all persons have to be gone before the room is away."
+rejected = ["person_timeout"]
+
+[[term]]
+name = "room_delay_seconds"
+zone = "B"
+definition = "How long the presence sensors have to detect nobody before the room is away."
+rejected = ["empty_delay", "room_timeout"]
+
+[[term]]
+name = "return_preset"
+zone = "A"
+definition = "The preset an absence returns to; `none` stands for the user's own targets."
+rejected = ["restore_preset", "preset_to_restore"]
+
+[[term]]
+name = "expected_return"
+zone = "C"
+definition = "When somebody is expected back, learned from comparable absences; None without an expectation."
+rejected = ["return_eta", "predicted_return"]
+note = "Published by the *Expected return* sensor."
+
+[[term]]
+name = "absence_sample"
+zone = "A"
+definition = "One past absence the return times are learned from: when it began, in local time, and its length."
+rejected = ["return_sample", "absence_record"]
+
+[[term]]
 name = "calibration_offset"
 zone = "A"
 definition = "The offset value written to a device that calibrates by offset."

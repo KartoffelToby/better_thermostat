@@ -39,7 +39,9 @@
               "door_sensors": "Ateko sentsorea",
               "outdoor_sensor": "Kanpoko tenperatura-sentsorea",
               "flow_temperature_sensor": "Bulkada-tenperaturaren sentsorea",
-              "weather": "Kanpoko tenperatura lortzeko eguraldi-entitatea"
+              "weather": "Kanpoko tenperatura lortzeko eguraldi-entitatea",
+              "persons": "Pertsonak",
+              "presence_sensors": "Presentzia-sentsoreak"
             },
             "data_description": {
               "humidity_sensor": "Aukerakoa. Haren irakurketa termostatoan erakusten da, eta hezetasunaren gailu-abiarazleek erabiltzen dute.",
@@ -47,7 +49,9 @@
               "door_sensors": "Aukerakoa. Leihoko sentsorearen antzera funtzionatzen du, bere atzerapenekin.",
               "outdoor_sensor": "Aukerakoa. Kanpoko atalaserako kanpoko tenperatura ematen du, eta eguraldi-entitatearen gainetik lehentasuna du.",
               "flow_temperature_sensor": "Aukerakoa. MPC v2 kalibrazio moduak bakarrik erabiltzen du. Erradiadoreetara doan berokuntzako uraren tenperatura, tenperatura hori aldatzen den instalazioetarako. Bulkada-tenperatura konstantea bada, ez du eraginik.",
-              "weather": "Aukerakoa. Kanpoko tenperatura ematen du kanpoko sentsorerik hautatuta ez dagoenean."
+              "weather": "Aukerakoa. Kanpoko tenperatura ematen du kanpoko sentsorerik hautatuta ez dagoenean.",
+              "persons": "Aukerakoa. Pertsonak, gailu-jarraitzaileak edo gonbidatuentzako etengailu boolear bat. Denak kanpoan dauden bitartean, termostatoak Kanpoan aurrezarpenari eusten dio, eta itzulerak aurreko ezarpena berreskuratzen du. Iturri bat gordetzeak Kanpoan aurrezarpena gaitzen du.",
+              "presence_sensors": "Aukerakoa. Gela honetako mugimendu- edo presentzia-sentsoreak. Inor detektatzen ez duten bitartean, termostatoak Kanpoan aurrezarpenari eusten dio, norbait etxean egon arren. Iturri bat gordetzeak Kanpoan aurrezarpena gaitzen du."
             }
           }
         }
@@ -81,6 +85,10 @@
           "weather": "Kanpoko tenperatura lortzeko eguraldi-entitatea",
           "availability_guard": "Erabilgarritasun-babesa",
           "availability_guard_grace_seconds": "Grazia-epea erabilgarritasun-babesa aktibatu ondoren",
+          "persons": "Pertsonak",
+          "person_delay_seconds": "Denak joan ondoren gela hutsik dagoela jo aurreko atzerapena",
+          "presence_sensors": "Presentzia-sentsoreak",
+          "room_delay_seconds": "Gela huts bat kanpoan bezala hartu aurreko atzerapena",
           "target_temp_min": "Gutxieneko helburu-tenperatura",
           "target_temp_max": "Gehieneko helburu-tenperatura",
           "target_temp_step": "Helburu-tenperaturaren urratsa",
@@ -106,6 +114,10 @@
           "weather": "Aukerakoa. Kanpoko tenperatura ematen du kanpoko sentsorerik hautatuta ez dagoenean.",
           "availability_guard": "Aukerakoa. Termostatoek elikadura duten bitartean aktibatuta dagoen sentsore bitar, etengailu edo input boolean bat. Desaktibatuta dagoen bitartean, erabilgarri ez dagoen termostato batek ez du ez abisurik ez konponketarik sortzen.",
           "availability_guard_grace_seconds": "Erabilgarritasun-babesa aktibatu ondoren, termostato bat zenbat denboran egon daitekeen erabilgarri gabe, jakinarazi aurretik.",
+          "persons": "Aukerakoa. Pertsonak, gailu-jarraitzaileak edo gonbidatuentzako etengailu boolear bat. Denak kanpoan dauden bitartean, termostatoak Kanpoan aurrezarpenari eusten dio, eta itzulerak aurreko ezarpena berreskuratzen du. Iturri bat gordetzeak Kanpoan aurrezarpena gaitzen du.",
+          "person_delay_seconds": "Zenbat denboraz egon behar duten pertsona guztiek kanpoan termostatoa Kanpoan aurrezarpenera aldatu aurretik.",
+          "presence_sensors": "Aukerakoa. Gela honetako mugimendu- edo presentzia-sentsoreak. Inor detektatzen ez duten bitartean, termostatoak Kanpoan aurrezarpenari eusten dio, norbait etxean egon arren. Iturri bat gordetzeak Kanpoan aurrezarpena gaitzen du.",
+          "room_delay_seconds": "Zenbat denboraz egon behar duen gelak hutsik termostatoa Kanpoan aurrezarpenera aldatu aurretik. Denbora berriro hasten da pertsona bat etxera iristean.",
           "target_temp_min": "Ezar dezakezun helburu baxuena. Automatikoak zure gailuek adierazten duten tartea hartzen du.",
           "target_temp_max": "Ezar dezakezun helburu altuena. Automatikoak zure gailuek adierazten duten tartea hartzen du.",
           "target_temp_step": "Helburua zenbat aldatzen den urrats bakoitzean. Automatikoak zure termostatoek adierazten duten urratsik handiena hartzen du.",
@@ -190,6 +202,10 @@
           "weather": "Kanpoko tenperatura lortzeko eguraldi-entitatea",
           "availability_guard": "Erabilgarritasun-babesa",
           "availability_guard_grace_seconds": "Grazia-epea erabilgarritasun-babesa aktibatu ondoren",
+          "persons": "Pertsonak",
+          "person_delay_seconds": "Denak joan ondoren gela hutsik dagoela jo aurreko atzerapena",
+          "presence_sensors": "Presentzia-sentsoreak",
+          "room_delay_seconds": "Gela huts bat kanpoan bezala hartu aurreko atzerapena",
           "target_temp_min": "Gutxieneko helburu-tenperatura",
           "target_temp_max": "Gehieneko helburu-tenperatura",
           "target_temp_step": "Helburu-tenperaturaren urratsa",
@@ -215,6 +231,10 @@
           "weather": "Aukerakoa. Kanpoko tenperatura ematen du kanpoko sentsorerik hautatuta ez dagoenean.",
           "availability_guard": "Aukerakoa. Termostatoek elikadura duten bitartean aktibatuta dagoen sentsore bitar, etengailu edo input boolean bat. Desaktibatuta dagoen bitartean, erabilgarri ez dagoen termostato batek ez du ez abisurik ez konponketarik sortzen.",
           "availability_guard_grace_seconds": "Erabilgarritasun-babesa aktibatu ondoren, termostato bat zenbat denboran egon daitekeen erabilgarri gabe, jakinarazi aurretik.",
+          "persons": "Aukerakoa. Pertsonak, gailu-jarraitzaileak edo gonbidatuentzako etengailu boolear bat. Denak kanpoan dauden bitartean, termostatoak Kanpoan aurrezarpenari eusten dio, eta itzulerak aurreko ezarpena berreskuratzen du. Iturri bat gordetzeak Kanpoan aurrezarpena gaitzen du.",
+          "person_delay_seconds": "Zenbat denboraz egon behar duten pertsona guztiek kanpoan termostatoa Kanpoan aurrezarpenera aldatu aurretik.",
+          "presence_sensors": "Aukerakoa. Gela honetako mugimendu- edo presentzia-sentsoreak. Inor detektatzen ez duten bitartean, termostatoak Kanpoan aurrezarpenari eusten dio, norbait etxean egon arren. Iturri bat gordetzeak Kanpoan aurrezarpena gaitzen du.",
+          "room_delay_seconds": "Zenbat denboraz egon behar duen gelak hutsik termostatoa Kanpoan aurrezarpenera aldatu aurretik. Denbora berriro hasten da pertsona bat etxera iristean.",
           "target_temp_min": "Ezar dezakezun helburu baxuena. Automatikoak zure gailuek adierazten duten tartea hartzen du.",
           "target_temp_max": "Ezar dezakezun helburu altuena. Automatikoak zure gailuek adierazten duten tartea hartzen du.",
           "target_temp_step": "Helburua zenbat aldatzen den urrats bakoitzean. Automatikoak zure termostatoek adierazten duten urratsik handiena hartzen du.",
@@ -657,6 +677,9 @@
       },
       "window_detection": {
         "name": "Leihoen detekzioa"
+      },
+      "learn_return_times": {
+        "name": "Ikasi itzulera-orduak"
       }
     },
     "sensor": {
@@ -734,6 +757,9 @@
           "set_temperature": "Helburua ezarrita",
           "set_hvac_mode": "Modua ezarrita",
           "preset": "Aurrezarpena",
+          "absence": "Inor ez dago",
+          "return": "Itzulera",
+          "preheating": "Berotzea itzuli aurretik",
           "preset_temperature": "Aurrezarpenaren tenperatura",
           "trv": "Balbula termostatikoa",
           "cooler": "Hozte-gailua",
@@ -786,6 +812,9 @@
           "set_temperature": "Helburua ezarrita",
           "set_hvac_mode": "Modua ezarrita",
           "preset": "Aurrezarpena",
+          "absence": "Inor ez dago",
+          "return": "Itzulera",
+          "preheating": "Berotzea itzuli aurretik",
           "preset_temperature": "Aurrezarpenaren tenperatura",
           "trv": "Balbula termostatikoa",
           "cooler": "Hozte-gailua",
@@ -828,6 +857,17 @@
             "name": "Testuinguruaren IDa"
           }
         }
+      },
+      "presence": {
+        "name": "Presentzia",
+        "state": {
+          "present": "Bertan",
+          "away": "Kanpoan",
+          "preheating": "Aurrez berotzen"
+        }
+      },
+      "expected_return": {
+        "name": "Espero den itzulera"
       },
       "trv_status": {
         "name": "TRVen egoera",

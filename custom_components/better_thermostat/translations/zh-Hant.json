@@ -39,7 +39,9 @@
               "door_sensors": "門感測器",
               "outdoor_sensor": "室外溫度感測器",
               "flow_temperature_sensor": "供水溫度感測器",
-              "weather": "取得室外溫度的氣象實體"
+              "weather": "取得室外溫度的氣象實體",
+              "persons": "人員",
+              "presence_sensors": "存在感測器"
             },
             "data_description": {
               "humidity_sensor": "選填。其讀值會顯示在溫控器上，並供濕度裝置觸發器使用。",
@@ -47,7 +49,9 @@
               "door_sensors": "選填。運作方式與窗戶感測器相同，並有自己的延遲。",
               "outdoor_sensor": "選填。為室外門檻提供室外溫度，優先於氣象實體。",
               "flow_temperature_sensor": "選填。僅供 MPC v2 校準模式使用。流向散熱器的暖氣熱水溫度，適用於供水溫度會變化的暖氣系統。供水溫度固定時沒有作用。",
-              "weather": "選填。未選擇室外感測器時，由它提供室外溫度。"
+              "weather": "選填。未選擇室外感測器時，由它提供室外溫度。",
+              "persons": "選填。人員、裝置追蹤器，或作為訪客開關的布林輔助元件。只要所有人都不在，溫控器就保持離家預置，有人回來後恢復先前的設定。儲存來源會啟用離家預置。",
+              "presence_sensors": "選填。此房間的移動或存在感測器。只要未偵測到任何人，即使有人在家，溫控器也會保持離家預置。儲存來源會啟用離家預置。"
             }
           }
         }
@@ -81,6 +85,10 @@
           "weather": "取得室外溫度的氣象實體",
           "availability_guard": "可用性守衛",
           "availability_guard_grace_seconds": "可用性守衛開啟後的寬限期",
+          "persons": "人員",
+          "person_delay_seconds": "所有人離開後房間視為無人前的延遲",
+          "presence_sensors": "存在感測器",
+          "room_delay_seconds": "空房間視為無人前的延遲",
           "target_temp_min": "目標最低溫度",
           "target_temp_max": "目標最高溫度",
           "target_temp_step": "目標溫度級距",
@@ -106,6 +114,10 @@
           "weather": "選填。未選擇室外感測器時，由它提供室外溫度。",
           "availability_guard": "選填。在溫控器有電時保持開啟的二進位感測器、開關或 input boolean。當它關閉時，無法使用的溫控器不會產生警告，也不會建立修復。",
           "availability_guard_grace_seconds": "可用性守衛開啟後，溫控器可維持無法使用多久才會被回報。",
+          "persons": "選填。人員、裝置追蹤器，或作為訪客開關的布林輔助元件。只要所有人都不在，溫控器就保持離家預置，有人回來後恢復先前的設定。儲存來源會啟用離家預置。",
+          "person_delay_seconds": "所有人離開多久後，溫控器才切換到離家。",
+          "presence_sensors": "選填。此房間的移動或存在感測器。只要未偵測到任何人，即使有人在家，溫控器也會保持離家預置。儲存來源會啟用離家預置。",
+          "room_delay_seconds": "房間空置多久後，溫控器才切換到離家。有人回家時重新計時。",
           "target_temp_min": "可設定的最低目標。自動會採用裝置回報的範圍。",
           "target_temp_max": "可設定的最高目標。自動會採用裝置回報的範圍。",
           "target_temp_step": "每次調整目標的幅度。自動會採用溫控器回報的最粗級距。",
@@ -190,6 +202,10 @@
           "weather": "取得室外溫度的氣象實體",
           "availability_guard": "可用性守衛",
           "availability_guard_grace_seconds": "可用性守衛開啟後的寬限期",
+          "persons": "人員",
+          "person_delay_seconds": "所有人離開後房間視為無人前的延遲",
+          "presence_sensors": "存在感測器",
+          "room_delay_seconds": "空房間視為無人前的延遲",
           "target_temp_min": "目標最低溫度",
           "target_temp_max": "目標最高溫度",
           "target_temp_step": "目標溫度級距",
@@ -215,6 +231,10 @@
           "weather": "選填。未選擇室外感測器時，由它提供室外溫度。",
           "availability_guard": "選填。在溫控器有電時保持開啟的二進位感測器、開關或 input boolean。當它關閉時，無法使用的溫控器不會產生警告，也不會建立修復。",
           "availability_guard_grace_seconds": "可用性守衛開啟後，溫控器可維持無法使用多久才會被回報。",
+          "persons": "選填。人員、裝置追蹤器，或作為訪客開關的布林輔助元件。只要所有人都不在，溫控器就保持離家預置，有人回來後恢復先前的設定。儲存來源會啟用離家預置。",
+          "person_delay_seconds": "所有人離開多久後，溫控器才切換到離家。",
+          "presence_sensors": "選填。此房間的移動或存在感測器。只要未偵測到任何人，即使有人在家，溫控器也會保持離家預置。儲存來源會啟用離家預置。",
+          "room_delay_seconds": "房間空置多久後，溫控器才切換到離家。有人回家時重新計時。",
           "target_temp_min": "可設定的最低目標。自動會採用裝置回報的範圍。",
           "target_temp_max": "可設定的最高目標。自動會採用裝置回報的範圍。",
           "target_temp_step": "每次調整目標的幅度。自動會採用溫控器回報的最粗級距。",
@@ -657,6 +677,9 @@
       },
       "window_detection": {
         "name": "窗戶偵測"
+      },
+      "learn_return_times": {
+        "name": "學習返回時間"
       }
     },
     "sensor": {
@@ -734,6 +757,9 @@
           "set_temperature": "設定目標",
           "set_hvac_mode": "設定模式",
           "preset": "預置",
+          "absence": "無人在場",
+          "return": "返回",
+          "preheating": "返回前預熱",
           "preset_temperature": "預置溫度",
           "trv": "溫控器閥門",
           "cooler": "降溫裝置",
@@ -786,6 +812,9 @@
           "set_temperature": "設定目標",
           "set_hvac_mode": "設定模式",
           "preset": "預置",
+          "absence": "無人在場",
+          "return": "返回",
+          "preheating": "返回前預熱",
           "preset_temperature": "預置溫度",
           "trv": "溫控器閥門",
           "cooler": "降溫裝置",
@@ -828,6 +857,17 @@
             "name": "情境 ID"
           }
         }
+      },
+      "presence": {
+        "name": "在場狀態",
+        "state": {
+          "present": "在場",
+          "away": "離開",
+          "preheating": "預熱中"
+        }
+      },
+      "expected_return": {
+        "name": "預計返回"
       },
       "trv_status": {
         "name": "TRV 狀態",

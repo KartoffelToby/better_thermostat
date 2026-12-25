@@ -39,7 +39,9 @@
               "door_sensors": "Türsensor(en)",
               "outdoor_sensor": "Außentemperatursensor",
               "flow_temperature_sensor": "Vorlauftemperatursensor",
-              "weather": "Die Wetter-Entität für die Außentemperatur."
+              "weather": "Die Wetter-Entität für die Außentemperatur.",
+              "persons": "Personen",
+              "presence_sensors": "Präsenzsensoren"
             },
             "data_description": {
               "humidity_sensor": "Optional. Der Wert wird am Thermostat angezeigt und von den Luftfeuchtigkeits-Auslösern verwendet.",
@@ -47,7 +49,9 @@
               "door_sensors": "Optional. Funktioniert wie der Fenstersensor, mit eigenen Verzögerungen.",
               "outdoor_sensor": "Optional. Liefert die Außentemperatur für die Außenschwelle und hat Vorrang vor der Wetter-Entität.",
               "flow_temperature_sensor": "Optional. Wird nur vom Kalibrierungsmodus MPC v2 verwendet. Die Temperatur des Heizwassers auf dem Weg zu den Heizkörpern, für Heizungen mit wechselnder Vorlauftemperatur. Bei gleichbleibender Vorlauftemperatur hat er keine Wirkung.",
-              "weather": "Optional. Liefert die Außentemperatur, wenn kein Außensensor gewählt ist."
+              "weather": "Optional. Liefert die Außentemperatur, wenn kein Außensensor gewählt ist.",
+              "persons": "Optional. Personen, Geräte-Tracker oder ein Eingabe-Boolean als Gästeschalter. Solange alle abwesend sind, hält das Thermostat das Preset Abwesend, und die Rückkehr bringt die frühere Einstellung zurück. Das Speichern einer Quelle aktiviert das Preset Abwesend.",
+              "presence_sensors": "Optional. Bewegungs- oder Präsenzsensoren dieses Raums. Solange sie niemanden erkennen, hält das Thermostat das Preset Abwesend, auch wenn jemand zu Hause ist. Das Speichern einer Quelle aktiviert das Preset Abwesend."
             }
           }
         }
@@ -81,6 +85,10 @@
           "weather": "Die Wetter-Entität für die Außentemperatur.",
           "availability_guard": "Verfügbarkeitswächter",
           "availability_guard_grace_seconds": "Karenzzeit nach dem Einschalten des Verfügbarkeitswächters",
+          "persons": "Personen",
+          "person_delay_seconds": "Wartezeit, bevor der Raum als abwesend gilt, wenn alle gegangen sind",
+          "presence_sensors": "Präsenzsensoren",
+          "room_delay_seconds": "Wartezeit, bevor ein leerer Raum als abwesend gilt",
           "target_temp_min": "Sollminimumtemperatur",
           "target_temp_max": "Sollmaximumtemperatur",
           "target_temp_step": "Solltemperatur-Schritt",
@@ -106,6 +114,10 @@
           "weather": "Optional. Liefert die Außentemperatur, wenn kein Außensensor gewählt ist.",
           "availability_guard": "Optional. Ein Binärsensor, Schalter oder Eingabe-Boolean, der an ist, solange die Thermostate Strom haben. Solange er aus ist, löst ein nicht verfügbares Thermostat weder eine Warnung noch eine Reparaturmeldung aus.",
           "availability_guard_grace_seconds": "Wie lange ein Thermostat nach dem Einschalten des Verfügbarkeitswächters nicht verfügbar sein darf, bevor es gemeldet wird.",
+          "persons": "Optional. Personen, Geräte-Tracker oder ein Eingabe-Boolean als Gästeschalter. Solange alle abwesend sind, hält das Thermostat das Preset Abwesend, und die Rückkehr bringt die frühere Einstellung zurück. Das Speichern einer Quelle aktiviert das Preset Abwesend.",
+          "person_delay_seconds": "Wie lange alle Personen fort sein müssen, bevor das Thermostat auf Abwesend schaltet.",
+          "presence_sensors": "Optional. Bewegungs- oder Präsenzsensoren dieses Raums. Solange sie niemanden erkennen, hält das Thermostat das Preset Abwesend, auch wenn jemand zu Hause ist. Das Speichern einer Quelle aktiviert das Preset Abwesend.",
+          "room_delay_seconds": "Wie lange der Raum leer sein muss, bevor das Thermostat auf Abwesend schaltet. Die Zeit beginnt neu, wenn eine Person nach Hause kommt.",
           "target_temp_min": "Das niedrigste Ziel, das du einstellen kannst. Auto übernimmt den Bereich, den deine Geräte melden.",
           "target_temp_max": "Das höchste Ziel, das du einstellen kannst. Auto übernimmt den Bereich, den deine Geräte melden.",
           "target_temp_step": "Um wie viel sich das Ziel pro Schritt ändert. Auto übernimmt den gröbsten Schritt, den deine Thermostate melden.",
@@ -190,6 +202,10 @@
           "weather": "Die Wetter-Entität für die Außentemperatur.",
           "availability_guard": "Verfügbarkeitswächter",
           "availability_guard_grace_seconds": "Karenzzeit nach dem Einschalten des Verfügbarkeitswächters",
+          "persons": "Personen",
+          "person_delay_seconds": "Wartezeit, bevor der Raum als abwesend gilt, wenn alle gegangen sind",
+          "presence_sensors": "Präsenzsensoren",
+          "room_delay_seconds": "Wartezeit, bevor ein leerer Raum als abwesend gilt",
           "target_temp_min": "Sollminimumtemperatur",
           "target_temp_max": "Sollmaximumtemperatur",
           "target_temp_step": "Solltemperatur-Schritt",
@@ -215,6 +231,10 @@
           "weather": "Optional. Liefert die Außentemperatur, wenn kein Außensensor gewählt ist.",
           "availability_guard": "Optional. Ein Binärsensor, Schalter oder Eingabe-Boolean, der an ist, solange die Thermostate Strom haben. Solange er aus ist, löst ein nicht verfügbares Thermostat weder eine Warnung noch eine Reparaturmeldung aus.",
           "availability_guard_grace_seconds": "Wie lange ein Thermostat nach dem Einschalten des Verfügbarkeitswächters nicht verfügbar sein darf, bevor es gemeldet wird.",
+          "persons": "Optional. Personen, Geräte-Tracker oder ein Eingabe-Boolean als Gästeschalter. Solange alle abwesend sind, hält das Thermostat das Preset Abwesend, und die Rückkehr bringt die frühere Einstellung zurück. Das Speichern einer Quelle aktiviert das Preset Abwesend.",
+          "person_delay_seconds": "Wie lange alle Personen fort sein müssen, bevor das Thermostat auf Abwesend schaltet.",
+          "presence_sensors": "Optional. Bewegungs- oder Präsenzsensoren dieses Raums. Solange sie niemanden erkennen, hält das Thermostat das Preset Abwesend, auch wenn jemand zu Hause ist. Das Speichern einer Quelle aktiviert das Preset Abwesend.",
+          "room_delay_seconds": "Wie lange der Raum leer sein muss, bevor das Thermostat auf Abwesend schaltet. Die Zeit beginnt neu, wenn eine Person nach Hause kommt.",
           "target_temp_min": "Das niedrigste Ziel, das du einstellen kannst. Auto übernimmt den Bereich, den deine Geräte melden.",
           "target_temp_max": "Das höchste Ziel, das du einstellen kannst. Auto übernimmt den Bereich, den deine Geräte melden.",
           "target_temp_step": "Um wie viel sich das Ziel pro Schritt ändert. Auto übernimmt den gröbsten Schritt, den deine Thermostate melden.",
@@ -657,6 +677,9 @@
       },
       "window_detection": {
         "name": "Fenstererkennung"
+      },
+      "learn_return_times": {
+        "name": "Rückkehrzeiten lernen"
       }
     },
     "sensor": {
@@ -734,6 +757,9 @@
           "set_temperature": "Sollwert gesetzt",
           "set_hvac_mode": "Modus gesetzt",
           "preset": "Voreinstellung",
+          "absence": "Niemand da",
+          "return": "Rückkehr",
+          "preheating": "Vorwärmen vor der Rückkehr",
           "preset_temperature": "Temperatur der Voreinstellung",
           "trv": "Thermostatventil",
           "cooler": "Kühlgerät",
@@ -786,6 +812,9 @@
           "set_temperature": "Sollwert gesetzt",
           "set_hvac_mode": "Modus gesetzt",
           "preset": "Voreinstellung",
+          "absence": "Niemand da",
+          "return": "Rückkehr",
+          "preheating": "Vorwärmen vor der Rückkehr",
           "preset_temperature": "Temperatur der Voreinstellung",
           "trv": "Thermostatventil",
           "cooler": "Kühlgerät",
@@ -828,6 +857,17 @@
             "name": "Kontext-ID"
           }
         }
+      },
+      "presence": {
+        "name": "Anwesenheit",
+        "state": {
+          "present": "Anwesend",
+          "away": "Abwesend",
+          "preheating": "Wärmt vor"
+        }
+      },
+      "expected_return": {
+        "name": "Erwartete Rückkehr"
       },
       "trv_status": {
         "name": "TRV-Status",

@@ -40,6 +40,7 @@ from custom_components.better_thermostat.core.snapshot import (
 )
 from custom_components.better_thermostat.model_fixes import default as default_quirk
 from custom_components.better_thermostat.trv import Trv
+from custom_components.better_thermostat.utils.absence import RoomAbsence
 from custom_components.better_thermostat.utils.command_context import CommandContexts
 from custom_components.better_thermostat.utils.const import (
     GENERIC_MODEL,
@@ -299,8 +300,9 @@ STAND_IN_DEFAULTS: dict[str, Callable[[], object]] = {
     # The constructor arms no critical grace window: its end has passed.
     "_critical_grace_until": lambda: datetime.min.replace(tzinfo=UTC),
     # Built from config the constructor takes; these are the values of a
-    # thermostat configured without a temperature step and without an
-    # availability guard, before Home Assistant assigned it a unique id.
+    # thermostat configured without a temperature step, without an
+    # availability guard and without a presence source, before Home Assistant
+    # assigned it a unique id.
     "flight_recorder": FlightRecorder,
     "control_hold_changed": asyncio.Event,
     # The constructor builds a system clock; the stand-in's stands still.
@@ -311,6 +313,9 @@ STAND_IN_DEFAULTS: dict[str, Callable[[], object]] = {
     "task_manager": TaskManager,
     "bt_target_temperature_step": lambda: None,
     "availability_guard_entity_id": lambda: None,
+    "absence": RoomAbsence,
+    "person_entity_ids": tuple,
+    "presence_sensor_entity_ids": tuple,
     "_unique_id": lambda: None,
 }
 

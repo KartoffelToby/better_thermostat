@@ -34,6 +34,10 @@ from custom_components.better_thermostat.model_fixes.model_quirks import (
     trv_report_is_unreadable,
 )
 from custom_components.better_thermostat.trv import UnreadReport
+from custom_components.better_thermostat.utils.absence import (
+    actor_behind,
+    keep_targets_for_return,
+)
 from custom_components.better_thermostat.utils.advanced_flags import advanced_flag
 from custom_components.better_thermostat.utils.const import (
     CONF_CALIBRATION,
@@ -46,6 +50,7 @@ from custom_components.better_thermostat.utils.const import (
 from custom_components.better_thermostat.utils.held_offset import diverging_offset
 from custom_components.better_thermostat.utils.helpers import (
     TRV_SETPOINT_KEYS,
+    InboundSetpoint,
     SentCommand,
     adopt_reported_hvac_modes,
     attr_to_celsius,
@@ -903,6 +908,46 @@ def _decode_offset_turn(
     return decoded
 
 
+def _keep_report_for_return(
+    self: BetterThermostat,
+    trv: Trv,
+    setpoint: InboundSetpoint,
+    *,
+    cooling: bool,
+    origin: Context | None,
+) -> bool:
+    """Take a reported setpoint an automation set while nobody is there.
+
+    A turn at the device is the user's and applies. An automation that sets
+    the TRV itself is heard like one that sets the thermostat: the room
+    returns to that target, and the cycle requested for the report writes
+    the room's own target back to the TRV.
+    """
+    actor = actor_behind(origin, device_report=True)
+    if cooling:
+        return keep_targets_for_return(
+            self,
+            heat=None,
+            cool=setpoint.value,
+            cause=ChangeCause.COOLER,
+            actor=actor,
+            origin=origin,
+        )
+    target = (
+        setpoint.raw - target_offset_of(self)
+        if trv.commanded_setpoint is None
+        else _decode_offset_turn(self, setpoint.raw, trv.commanded_setpoint)
+    )
+    return keep_targets_for_return(
+        self,
+        heat=self._applied_target(target),
+        cool=None,
+        cause=ChangeCause.TRV,
+        actor=actor,
+        origin=origin,
+    )
+
+
 def _report_origin(self: BetterThermostat, context: Context) -> Context | None:
     """Return the cause a device report speaks for, or None for the device.
 
@@ -1589,7 +1634,16 @@ async def trigger_trv_change(
             trv.remember_setpoint_confirmed(
                 _raw_heating_setpoint, trv.confirmed_write_id
             )
-        if _accept_user_setpoint:
+        if _accept_user_setpoint and _keep_report_for_return(
+            self,
+            trv,
+            _setpoint,
+            cooling=_cooling_owns,
+            origin=_report_origin(self, report_context or event.context),
+        ):
+            _accept_user_setpoint = False
+            _main_change = True
+        elif _accept_user_setpoint:
             _reported_display_target = (
                 _raw_heating_setpoint - target_offset
                 if _cooling_owns or trv.commanded_setpoint is None

@@ -91,7 +91,9 @@ decide(snapshot, state) -> (desired, state')
   region), `maintenance` (valve exercise with a liveness
   bound), `lifecycle` (startup/running/stopped), `mode`, `control_mode`
   (the fail-soft ladder OPTIMAL → SENSOR_FALLBACK → HOLD), `reachability`
-  (per-TRV online/offline with retry backoff). Regions gate; controllers
+  (per-TRV online/offline with retry backoff). `presence` (present, away,
+  warming up) lives there too, but outside the `KernelState`, because the
+  flight recorder exports that. Regions gate; controllers
   compute. Regions never read each other's internals.
 - `safety.py` — the safety hull: clamps every outgoing setpoint, offset,
   and valve percentage to device limits and the frost floor. Every device

@@ -39,7 +39,9 @@
               "door_sensors": "Sensor drzwi",
               "outdoor_sensor": "Czujnik temperatury zewnętrznej",
               "flow_temperature_sensor": "Czujnik temperatury zasilania",
-              "weather": "Twoja jednostka pogodowa, aby uzyskać temperaturę zewnętrzną"
+              "weather": "Twoja jednostka pogodowa, aby uzyskać temperaturę zewnętrzną",
+              "persons": "Osoby",
+              "presence_sensors": "Czujniki obecności"
             },
             "data_description": {
               "humidity_sensor": "Opcjonalne. Odczyt jest pokazywany na termostacie i używany przez wyzwalacze wilgotności.",
@@ -47,7 +49,9 @@
               "door_sensors": "Opcjonalne. Działa jak czujnik okna, z własnymi opóźnieniami.",
               "outdoor_sensor": "Opcjonalne. Dostarcza temperaturę zewnętrzną dla progu zewnętrznego i ma pierwszeństwo przed encją pogody.",
               "flow_temperature_sensor": "Opcjonalne. Używany tylko przez tryb kalibracji MPC v2. Temperatura wody grzewczej płynącej do grzejników, dla instalacji, w których się ona zmienia. Przy stałej temperaturze zasilania nie ma wpływu.",
-              "weather": "Opcjonalne. Dostarcza temperaturę zewnętrzną, gdy nie wybrano czujnika zewnętrznego."
+              "weather": "Opcjonalne. Dostarcza temperaturę zewnętrzną, gdy nie wybrano czujnika zewnętrznego.",
+              "persons": "Opcjonalne. Osoby, urządzenia śledzące lub przełącznik logiczny dla gości. Dopóki wszyscy są poza domem, termostat utrzymuje ustawienie Poza domem, a powrót przywraca wcześniejsze ustawienie. Zapisanie źródła włącza ustawienie Poza domem.",
+              "presence_sensors": "Opcjonalne. Czujniki ruchu lub obecności w tym pokoju. Dopóki nikogo nie wykrywają, termostat utrzymuje ustawienie Poza domem, także gdy ktoś jest w domu. Zapisanie źródła włącza ustawienie Poza domem."
             }
           }
         }
@@ -81,6 +85,10 @@
           "weather": "Twoja jednostka pogodowa, aby uzyskać temperaturę zewnętrzną",
           "availability_guard": "Strażnik dostępności",
           "availability_guard_grace_seconds": "Okres karencji po włączeniu strażnika dostępności",
+          "persons": "Osoby",
+          "person_delay_seconds": "Opóźnienie, zanim pokój zostanie uznany za opuszczony po wyjściu wszystkich",
+          "presence_sensors": "Czujniki obecności",
+          "room_delay_seconds": "Opóźnienie, zanim pusty pokój zostanie uznany za opuszczony",
           "target_temp_min": "Minimalna temperatura docelowa",
           "target_temp_max": "Maksymalna temperatura docelowa",
           "target_temp_step": "Krok temperatury docelowej",
@@ -106,6 +114,10 @@
           "weather": "Opcjonalne. Dostarcza temperaturę zewnętrzną, gdy nie wybrano czujnika zewnętrznego.",
           "availability_guard": "Opcjonalnie. Czujnik binarny, przełącznik lub input boolean, który jest włączony, dopóki termostaty mają zasilanie. Gdy jest wyłączony, niedostępny termostat nie wywołuje ani ostrzeżenia, ani naprawy.",
           "availability_guard_grace_seconds": "Jak długo termostat może pozostać niedostępny po włączeniu strażnika dostępności, zanim zostanie zgłoszony.",
+          "persons": "Opcjonalne. Osoby, urządzenia śledzące lub przełącznik logiczny dla gości. Dopóki wszyscy są poza domem, termostat utrzymuje ustawienie Poza domem, a powrót przywraca wcześniejsze ustawienie. Zapisanie źródła włącza ustawienie Poza domem.",
+          "person_delay_seconds": "Jak długo wszystkie osoby muszą być nieobecne, zanim termostat przełączy się na Poza domem.",
+          "presence_sensors": "Opcjonalne. Czujniki ruchu lub obecności w tym pokoju. Dopóki nikogo nie wykrywają, termostat utrzymuje ustawienie Poza domem, także gdy ktoś jest w domu. Zapisanie źródła włącza ustawienie Poza domem.",
+          "room_delay_seconds": "Jak długo pokój musi być pusty, zanim termostat przełączy się na Poza domem. Czas liczy się od nowa, gdy ktoś wraca do domu.",
           "target_temp_min": "Najniższy cel, jaki można ustawić. Auto przyjmuje zakres zgłaszany przez urządzenia.",
           "target_temp_max": "Najwyższy cel, jaki można ustawić. Auto przyjmuje zakres zgłaszany przez urządzenia.",
           "target_temp_step": "O ile zmienia się cel na krok. Auto przyjmuje najgrubszy krok zgłaszany przez termostaty.",
@@ -190,6 +202,10 @@
           "weather": "Twoja jednostka pogodowa, aby uzyskać temperaturę zewnętrzną",
           "availability_guard": "Strażnik dostępności",
           "availability_guard_grace_seconds": "Okres karencji po włączeniu strażnika dostępności",
+          "persons": "Osoby",
+          "person_delay_seconds": "Opóźnienie, zanim pokój zostanie uznany za opuszczony po wyjściu wszystkich",
+          "presence_sensors": "Czujniki obecności",
+          "room_delay_seconds": "Opóźnienie, zanim pusty pokój zostanie uznany za opuszczony",
           "target_temp_min": "Minimalna temperatura docelowa",
           "target_temp_max": "Maksymalna temperatura docelowa",
           "target_temp_step": "Krok temperatury docelowej",
@@ -215,6 +231,10 @@
           "weather": "Opcjonalne. Dostarcza temperaturę zewnętrzną, gdy nie wybrano czujnika zewnętrznego.",
           "availability_guard": "Opcjonalnie. Czujnik binarny, przełącznik lub input boolean, który jest włączony, dopóki termostaty mają zasilanie. Gdy jest wyłączony, niedostępny termostat nie wywołuje ani ostrzeżenia, ani naprawy.",
           "availability_guard_grace_seconds": "Jak długo termostat może pozostać niedostępny po włączeniu strażnika dostępności, zanim zostanie zgłoszony.",
+          "persons": "Opcjonalne. Osoby, urządzenia śledzące lub przełącznik logiczny dla gości. Dopóki wszyscy są poza domem, termostat utrzymuje ustawienie Poza domem, a powrót przywraca wcześniejsze ustawienie. Zapisanie źródła włącza ustawienie Poza domem.",
+          "person_delay_seconds": "Jak długo wszystkie osoby muszą być nieobecne, zanim termostat przełączy się na Poza domem.",
+          "presence_sensors": "Opcjonalne. Czujniki ruchu lub obecności w tym pokoju. Dopóki nikogo nie wykrywają, termostat utrzymuje ustawienie Poza domem, także gdy ktoś jest w domu. Zapisanie źródła włącza ustawienie Poza domem.",
+          "room_delay_seconds": "Jak długo pokój musi być pusty, zanim termostat przełączy się na Poza domem. Czas liczy się od nowa, gdy ktoś wraca do domu.",
           "target_temp_min": "Najniższy cel, jaki można ustawić. Auto przyjmuje zakres zgłaszany przez urządzenia.",
           "target_temp_max": "Najwyższy cel, jaki można ustawić. Auto przyjmuje zakres zgłaszany przez urządzenia.",
           "target_temp_step": "O ile zmienia się cel na krok. Auto przyjmuje najgrubszy krok zgłaszany przez termostaty.",
@@ -657,6 +677,9 @@
       },
       "window_detection": {
         "name": "Wykrywanie okna"
+      },
+      "learn_return_times": {
+        "name": "Ucz się godzin powrotu"
       }
     },
     "sensor": {
@@ -734,6 +757,9 @@
           "set_temperature": "Ustawiono temperaturę docelową",
           "set_hvac_mode": "Ustawiono tryb",
           "preset": "Ustawienie predefiniowane",
+          "absence": "Nikogo nie ma",
+          "return": "Powrót",
+          "preheating": "Nagrzewanie przed powrotem",
           "preset_temperature": "Temperatura ustawienia predefiniowanego",
           "trv": "Zawór termostatyczny",
           "cooler": "Urządzenie chłodzące",
@@ -786,6 +812,9 @@
           "set_temperature": "Ustawiono temperaturę docelową",
           "set_hvac_mode": "Ustawiono tryb",
           "preset": "Ustawienie predefiniowane",
+          "absence": "Nikogo nie ma",
+          "return": "Powrót",
+          "preheating": "Nagrzewanie przed powrotem",
           "preset_temperature": "Temperatura ustawienia predefiniowanego",
           "trv": "Zawór termostatyczny",
           "cooler": "Urządzenie chłodzące",
@@ -828,6 +857,17 @@
             "name": "ID kontekstu"
           }
         }
+      },
+      "presence": {
+        "name": "Obecność",
+        "state": {
+          "present": "Obecny",
+          "away": "Nieobecny",
+          "preheating": "Nagrzewanie"
+        }
+      },
+      "expected_return": {
+        "name": "Oczekiwany powrót"
       },
       "trv_status": {
         "name": "Stan TRV",

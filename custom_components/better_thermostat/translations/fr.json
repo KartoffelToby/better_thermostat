@@ -39,7 +39,9 @@
               "door_sensors": "Capteur de porte",
               "outdoor_sensor": "Capteur de température extérieure",
               "flow_temperature_sensor": "Capteur de température de départ",
-              "weather": "Votre entité météo pour obtenir la température extérieure"
+              "weather": "Votre entité météo pour obtenir la température extérieure",
+              "persons": "Personnes",
+              "presence_sensors": "Capteurs de présence"
             },
             "data_description": {
               "humidity_sensor": "Facultatif. Sa valeur s’affiche sur le thermostat et sert aux déclencheurs d’humidité.",
@@ -47,7 +49,9 @@
               "door_sensors": "Facultatif. Fonctionne comme le capteur de fenêtre, avec ses propres délais.",
               "outdoor_sensor": "Facultatif. Fournit la température extérieure pour le seuil extérieur et prime sur l’entité météo.",
               "flow_temperature_sensor": "Facultatif. Utilisé uniquement par le mode de calibration MPC v2. La température de l’eau de chauffage envoyée aux radiateurs, pour les installations où elle varie. Avec une température de départ constante, il n’a aucun effet.",
-              "weather": "Facultatif. Fournit la température extérieure lorsqu’aucun capteur extérieur n’est choisi."
+              "weather": "Facultatif. Fournit la température extérieure lorsqu’aucun capteur extérieur n’est choisi.",
+              "persons": "Facultatif. Personnes, traqueurs d’appareils ou un booléen comme interrupteur invité. Tant que tout le monde est absent, le thermostat maintient le préréglage Absent, et le retour rétablit le réglage précédent. Enregistrer une source active le préréglage Absent.",
+              "presence_sensors": "Facultatif. Capteurs de mouvement ou de présence de cette pièce. Tant qu’ils ne détectent personne, le thermostat maintient le préréglage Absent, même si quelqu’un est à la maison. Enregistrer une source active le préréglage Absent."
             }
           }
         }
@@ -81,6 +85,10 @@
           "weather": "Votre entité météo pour obtenir la température extérieure",
           "availability_guard": "Garde de disponibilité",
           "availability_guard_grace_seconds": "Délai de grâce après l’activation de la garde de disponibilité",
+          "persons": "Personnes",
+          "person_delay_seconds": "Délai avant que la pièce soit considérée comme absente une fois tout le monde parti",
+          "presence_sensors": "Capteurs de présence",
+          "room_delay_seconds": "Délai avant qu’une pièce vide soit considérée comme absente",
           "target_temp_min": "Température cible minimale",
           "target_temp_max": "Température cible maximale",
           "target_temp_step": "Pas de la température cible",
@@ -106,6 +114,10 @@
           "weather": "Facultatif. Fournit la température extérieure lorsqu’aucun capteur extérieur n’est choisi.",
           "availability_guard": "Facultatif. Un capteur binaire, un interrupteur ou un input boolean qui est activé tant que les thermostats sont alimentés. Tant qu’il est désactivé, un thermostat indisponible ne déclenche ni avertissement ni réparation.",
           "availability_guard_grace_seconds": "Combien de temps un thermostat peut rester indisponible après l’activation de la garde de disponibilité avant d’être signalé.",
+          "persons": "Facultatif. Personnes, traqueurs d’appareils ou un booléen comme interrupteur invité. Tant que tout le monde est absent, le thermostat maintient le préréglage Absent, et le retour rétablit le réglage précédent. Enregistrer une source active le préréglage Absent.",
+          "person_delay_seconds": "Durée pendant laquelle toutes les personnes doivent être parties avant que le thermostat passe à Absent.",
+          "presence_sensors": "Facultatif. Capteurs de mouvement ou de présence de cette pièce. Tant qu’ils ne détectent personne, le thermostat maintient le préréglage Absent, même si quelqu’un est à la maison. Enregistrer une source active le préréglage Absent.",
+          "room_delay_seconds": "Durée pendant laquelle la pièce doit être vide avant que le thermostat passe à Absent. Le délai repart de zéro lorsqu’une personne rentre.",
           "target_temp_min": "La consigne la plus basse que vous pouvez régler. Auto reprend la plage indiquée par vos appareils.",
           "target_temp_max": "La consigne la plus haute que vous pouvez régler. Auto reprend la plage indiquée par vos appareils.",
           "target_temp_step": "De combien la consigne change à chaque pas. Auto reprend le pas le plus grossier de vos thermostats.",
@@ -190,6 +202,10 @@
           "weather": "Votre entité météo pour obtenir la température extérieure",
           "availability_guard": "Garde de disponibilité",
           "availability_guard_grace_seconds": "Délai de grâce après l’activation de la garde de disponibilité",
+          "persons": "Personnes",
+          "person_delay_seconds": "Délai avant que la pièce soit considérée comme absente une fois tout le monde parti",
+          "presence_sensors": "Capteurs de présence",
+          "room_delay_seconds": "Délai avant qu’une pièce vide soit considérée comme absente",
           "target_temp_min": "Température cible minimale",
           "target_temp_max": "Température cible maximale",
           "target_temp_step": "Pas de la température cible",
@@ -215,6 +231,10 @@
           "weather": "Facultatif. Fournit la température extérieure lorsqu’aucun capteur extérieur n’est choisi.",
           "availability_guard": "Facultatif. Un capteur binaire, un interrupteur ou un input boolean qui est activé tant que les thermostats sont alimentés. Tant qu’il est désactivé, un thermostat indisponible ne déclenche ni avertissement ni réparation.",
           "availability_guard_grace_seconds": "Combien de temps un thermostat peut rester indisponible après l’activation de la garde de disponibilité avant d’être signalé.",
+          "persons": "Facultatif. Personnes, traqueurs d’appareils ou un booléen comme interrupteur invité. Tant que tout le monde est absent, le thermostat maintient le préréglage Absent, et le retour rétablit le réglage précédent. Enregistrer une source active le préréglage Absent.",
+          "person_delay_seconds": "Durée pendant laquelle toutes les personnes doivent être parties avant que le thermostat passe à Absent.",
+          "presence_sensors": "Facultatif. Capteurs de mouvement ou de présence de cette pièce. Tant qu’ils ne détectent personne, le thermostat maintient le préréglage Absent, même si quelqu’un est à la maison. Enregistrer une source active le préréglage Absent.",
+          "room_delay_seconds": "Durée pendant laquelle la pièce doit être vide avant que le thermostat passe à Absent. Le délai repart de zéro lorsqu’une personne rentre.",
           "target_temp_min": "La consigne la plus basse que vous pouvez régler. Auto reprend la plage indiquée par vos appareils.",
           "target_temp_max": "La consigne la plus haute que vous pouvez régler. Auto reprend la plage indiquée par vos appareils.",
           "target_temp_step": "De combien la consigne change à chaque pas. Auto reprend le pas le plus grossier de vos thermostats.",
@@ -657,6 +677,9 @@
       },
       "window_detection": {
         "name": "Détection de fenêtre"
+      },
+      "learn_return_times": {
+        "name": "Apprendre les heures de retour"
       }
     },
     "sensor": {
@@ -734,6 +757,9 @@
           "set_temperature": "Consigne définie",
           "set_hvac_mode": "Mode défini",
           "preset": "Préréglage",
+          "absence": "Personne sur place",
+          "return": "Retour",
+          "preheating": "Préchauffage avant le retour",
           "preset_temperature": "Température du préréglage",
           "trv": "Vanne thermostatique",
           "cooler": "Dispositif de refroidissement",
@@ -786,6 +812,9 @@
           "set_temperature": "Consigne définie",
           "set_hvac_mode": "Mode défini",
           "preset": "Préréglage",
+          "absence": "Personne sur place",
+          "return": "Retour",
+          "preheating": "Préchauffage avant le retour",
           "preset_temperature": "Température du préréglage",
           "trv": "Vanne thermostatique",
           "cooler": "Dispositif de refroidissement",
@@ -828,6 +857,17 @@
             "name": "ID de contexte"
           }
         }
+      },
+      "presence": {
+        "name": "Présence",
+        "state": {
+          "present": "Présent",
+          "away": "Absent",
+          "preheating": "Préchauffage"
+        }
+      },
+      "expected_return": {
+        "name": "Retour prévu"
       },
       "trv_status": {
         "name": "État des TRV",

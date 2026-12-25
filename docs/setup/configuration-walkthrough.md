@@ -23,7 +23,7 @@ Choose **`Easy (recommended)`** on the first dialog to skip Screen 1 and Screen 
 
 1. **`Name`**, **`The real thermostat`** and **`Room temperature sensor`**. The room temperature sensor is required, as in **`Advanced`**.
 2. **`The cooling device (optional)`**.
-3. **`Optional sensors`** (collapsed section): humidity, window, door, outdoor temperature and weather entity. Every field can stay empty.
+3. **`Optional sensors`** (collapsed section): humidity, window, door, outdoor temperature, weather entity, persons and presence sensors. Every field can stay empty.
 4. **`Room type`**: `Living room or office`, `Bedroom or nursery`, `Bathroom`, `Kitchen` or `Hallway or other`.
 5. **`Room size`**: `Small (under 12 m²)`, `Medium (12–25 m²)`, `Large (over 25 m²)` or `Not sure`. The preselected value is `Not sure`.
 
@@ -99,6 +99,7 @@ If you have no room yet and Home Assistant has exactly one `weather.*` entity, t
   - **Recommended threshold:** Set **`15`–`17` °C** instead of the `20 °C` starting value, because Better Thermostat smooths outdoor readings over **24 hours including cool nights** ([Summer mode explained](/deep-explanations/summer-mode/)).
 - **`Tolerance, to prevent the thermostat from turning on and off too often`** — **Change this from `0.0` to `0.3` °C** (`0.5 °C` for underfloor heating). At `21.0 °C` target with `0.3 °C` tolerance, Better Thermostat heats to `21.0 °C` and rests quietly until the room cools to `20.7 °C`. *(You can also adjust `Tolerance` and `Outdoor Temperature Threshold` live later via `number` entities on the device page without reloading!)*
 - **`Availability guard`** *(and grace period)* — Leave empty for standard battery TRVs. Only needed if your thermostats lose electrical power whenever your central boiler or heat pump turns off ([Missing entity & availability guard](/faq/missing-entity/)).
+- **`Persons`** and **`Presence sensors`** *(and their delays)* — Lower the room to the `Away` preset while nobody is there, and bring your setting back on the return. Selecting one enables the `Away` preset ([Presence](/setup/presence/)).
 - **`Target minimum temperature`**, **`Target maximum temperature`**, **`Target temperature step`** — Leave min/max on `Auto` unless you want to restrict how low or high family members/voice assistants can set the dial.
 - **`Enabled Presets`** — Pick which preset buttons appear on your thermostat card (`Eco` is enabled by default; enable `Comfort`, `Sleep`, and `Away` if you plan to use the [Weekly Heating Schedule blueprint](/setup/automation-blueprints/)).
 - **`Split the valve opening by each TRV's own temperature`** — Leave **Off** (default) unless your room has two or more TRVs running `MPC Predictive` or `(AI) MPC v2` with a noticeably colder radiator corner; when enabled, colder TRVs receive `+8 %` extra valve opening per `°C` below the warmest TRV ([All settings reference](/configuration/#first-step)).

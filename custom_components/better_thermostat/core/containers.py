@@ -49,6 +49,10 @@ class BtConfig:
     availability_guard_entity_id: str | None = None
     availability_guard_grace_seconds: float = 0.0
     distribute_valve_by_trv_temperature: bool = False
+    person_entity_ids: tuple[str, ...] = ()
+    presence_sensor_entity_ids: tuple[str, ...] = ()
+    person_delay_seconds: float = 0.0
+    room_delay_seconds: float = 0.0
 
 
 @dataclass

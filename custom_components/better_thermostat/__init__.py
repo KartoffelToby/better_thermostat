@@ -31,6 +31,7 @@ from .utils.const import (
     CONF_NO_OFF_SYSTEM_MODE,
     CONF_OFF_TEMPERATURE,
     CONF_OUTDOOR_SENSOR,
+    CONF_PERSONS,
     CONF_THERMOSTAT,
     CONF_TOLERANCE,
     CONF_WEATHER,
@@ -555,6 +556,15 @@ async def _move_stored_state(
         state_mgr.close()
 
 
+def _names_a_person(entry: BetterThermostatConfigEntry, entity_id: str) -> bool:
+    """Return whether ``entity_id`` is one of the persons of the room.
+
+    Their names are private and appear in no log line above debug.
+    """
+    persons = entry_settings(entry).get(CONF_PERSONS)
+    return isinstance(persons, list) and entity_id in persons
+
+
 def _follow_entity_rename(
     hass: HomeAssistant,
     entry: BetterThermostatConfigEntry,
@@ -609,7 +619,8 @@ def _follow_entity_rename(
             climate.write_logs.move(old_entity_id, new_entity_id)
         else:
             record_thermostat_move(hass, entry.entry_id, old_entity_id, new_entity_id)
-    _LOGGER.info(
+    _LOGGER.log(
+        logging.DEBUG if _names_a_person(entry, old_entity_id) else logging.INFO,
         "better_thermostat %s: %s is now %s; the settings follow the new entity id",
         entry_name(entry),
         old_entity_id,

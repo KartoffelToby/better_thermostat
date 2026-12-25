@@ -128,6 +128,13 @@ settings — no temperature input is needed here.
 
 **File:** `blueprints/presence_away_preset.yaml`
 
+> **Built in as well:** A thermostat can do this without an automation, once you
+> choose its persons or presence sensors. It then also keeps a schedule from
+> heating the empty house, returns to the setting it had, and can warm the room
+> up before you are back. Use the blueprint for one automation over many
+> thermostats, for notifications or for a fixed preset on arrival. Both can run
+> at the same time. See [Presence](/setup/presence/#presence-here-or-in-a-blueprint).
+
 Activates the **Away preset** on Better Thermostat devices when all tracked
 persons or device trackers are away from home, and restores a configurable
 preset (default: `none`) when the first person arrives back. Only that first
@@ -236,7 +243,9 @@ All 8 BT presets are available per slot per day type: `none`, `eco`, `away`,
 
 > **Tip:** Combine this blueprint with the *Away preset when nobody is home*
 > blueprint by pointing both to the same presence entity — or simply use the
-> built-in presence mode in this blueprint and skip the separate one.
+> built-in presence mode in this blueprint and skip the separate one. A
+> thermostat with [presence sources](/setup/presence/) of its own needs neither:
+> it stays in Away while nobody is there and returns to the slot of the moment.
 
 | Input group | Inputs |
 |---|---|

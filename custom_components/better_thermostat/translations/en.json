@@ -39,7 +39,9 @@
               "door_sensors": "Door sensor",
               "outdoor_sensor": "Outdoor temperature sensor",
               "flow_temperature_sensor": "Flow temperature sensor",
-              "weather": "Weather entity to get the outdoor temperature"
+              "weather": "Weather entity to get the outdoor temperature",
+              "persons": "Persons",
+              "presence_sensors": "Presence sensors"
             },
             "data_description": {
               "humidity_sensor": "Optional. Its reading is shown on the thermostat and used by the humidity device triggers.",
@@ -47,7 +49,9 @@
               "door_sensors": "Optional. Works like the window sensor, with delays of its own.",
               "outdoor_sensor": "Optional. Supplies the outdoor temperature for the outdoor threshold and takes precedence over the weather entity.",
               "flow_temperature_sensor": "Optional. Only used by the MPC v2 calibration mode. The temperature of the heating water on its way to the radiators, for a heating system whose flow temperature changes. With a constant flow temperature it has no effect.",
-              "weather": "Optional. Supplies the outdoor temperature when no outdoor sensor is selected."
+              "weather": "Optional. Supplies the outdoor temperature when no outdoor sensor is selected.",
+              "persons": "Optional. Persons, device trackers or an input boolean as a guest switch. While all of them are away, the thermostat holds the Away preset, and the return brings the earlier setting back. Saving a source enables the Away preset.",
+              "presence_sensors": "Optional. Motion or presence sensors of this room. While they detect nobody, the thermostat holds the Away preset, also when somebody is at home. Saving a source enables the Away preset."
             }
           }
         }
@@ -81,6 +85,10 @@
           "weather": "Weather entity to get the outdoor temperature",
           "availability_guard": "Availability guard",
           "availability_guard_grace_seconds": "Grace period after the availability guard turns on",
+          "persons": "Persons",
+          "person_delay_seconds": "Delay before the room counts as away once everybody has left",
+          "presence_sensors": "Presence sensors",
+          "room_delay_seconds": "Delay before an empty room counts as away",
           "target_temp_min": "Target minimum temperature",
           "target_temp_max": "Target maximum temperature",
           "target_temp_step": "Target temperature step",
@@ -106,6 +114,10 @@
           "weather": "Optional. Supplies the outdoor temperature when no outdoor sensor is selected.",
           "availability_guard": "Optional. A binary sensor, switch or input boolean that is on while the thermostats have power. While it is off, an unavailable thermostat raises no warning and no repair.",
           "availability_guard_grace_seconds": "How long a thermostat may stay unavailable after the availability guard turns on before it is reported.",
+          "persons": "Optional. Persons, device trackers or an input boolean as a guest switch. While all of them are away, the thermostat holds the Away preset, and the return brings the earlier setting back. Saving a source enables the Away preset.",
+          "person_delay_seconds": "How long all persons have to be gone before the thermostat switches to Away.",
+          "presence_sensors": "Optional. Motion or presence sensors of this room. While they detect nobody, the thermostat holds the Away preset, also when somebody is at home. Saving a source enables the Away preset.",
+          "room_delay_seconds": "How long the room has to be empty before the thermostat switches to Away. The time starts anew when a person comes home.",
           "target_temp_min": "The lowest target you can set. Auto takes the range your devices report.",
           "target_temp_max": "The highest target you can set. Auto takes the range your devices report.",
           "target_temp_step": "How far the target moves per step. Auto takes the coarsest step your thermostats report.",
@@ -190,6 +202,10 @@
           "weather": "Weather entity to get the outdoor temperature",
           "availability_guard": "Availability guard",
           "availability_guard_grace_seconds": "Grace period after the availability guard turns on",
+          "persons": "Persons",
+          "person_delay_seconds": "Delay before the room counts as away once everybody has left",
+          "presence_sensors": "Presence sensors",
+          "room_delay_seconds": "Delay before an empty room counts as away",
           "target_temp_min": "Target minimum temperature",
           "target_temp_max": "Target maximum temperature",
           "target_temp_step": "Target temperature step",
@@ -215,6 +231,10 @@
           "weather": "Optional. Supplies the outdoor temperature when no outdoor sensor is selected.",
           "availability_guard": "Optional. A binary sensor, switch or input boolean that is on while the thermostats have power. While it is off, an unavailable thermostat raises no warning and no repair.",
           "availability_guard_grace_seconds": "How long a thermostat may stay unavailable after the availability guard turns on before it is reported.",
+          "persons": "Optional. Persons, device trackers or an input boolean as a guest switch. While all of them are away, the thermostat holds the Away preset, and the return brings the earlier setting back. Saving a source enables the Away preset.",
+          "person_delay_seconds": "How long all persons have to be gone before the thermostat switches to Away.",
+          "presence_sensors": "Optional. Motion or presence sensors of this room. While they detect nobody, the thermostat holds the Away preset, also when somebody is at home. Saving a source enables the Away preset.",
+          "room_delay_seconds": "How long the room has to be empty before the thermostat switches to Away. The time starts anew when a person comes home.",
           "target_temp_min": "The lowest target you can set. Auto takes the range your devices report.",
           "target_temp_max": "The highest target you can set. Auto takes the range your devices report.",
           "target_temp_step": "How far the target moves per step. Auto takes the coarsest step your thermostats report.",
@@ -657,6 +677,9 @@
       },
       "window_detection": {
         "name": "Window Detection"
+      },
+      "learn_return_times": {
+        "name": "Learn return times"
       }
     },
     "sensor": {
@@ -734,6 +757,9 @@
           "set_temperature": "Target set",
           "set_hvac_mode": "Mode set",
           "preset": "Preset",
+          "absence": "Nobody there",
+          "return": "Return",
+          "preheating": "Warm-up before the return",
           "preset_temperature": "Preset temperature",
           "trv": "Thermostat valve",
           "cooler": "Cooler",
@@ -786,6 +812,9 @@
           "set_temperature": "Target set",
           "set_hvac_mode": "Mode set",
           "preset": "Preset",
+          "absence": "Nobody there",
+          "return": "Return",
+          "preheating": "Warm-up before the return",
           "preset_temperature": "Preset temperature",
           "trv": "Thermostat valve",
           "cooler": "Cooler",
@@ -828,6 +857,17 @@
             "name": "Context ID"
           }
         }
+      },
+      "presence": {
+        "name": "Presence",
+        "state": {
+          "present": "Present",
+          "away": "Away",
+          "preheating": "Warming up"
+        }
+      },
+      "expected_return": {
+        "name": "Expected return"
       },
       "trv_status": {
         "name": "TRV status",
