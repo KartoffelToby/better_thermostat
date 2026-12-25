@@ -343,6 +343,13 @@ rejected = ["ventilation", "venting"]
 note = "An `AiringState` in the kernel state, published as `ATTR_STATE_AIRING`. It follows the contact ahead of the window delays, and a door starts none."
 
 [[term]]
+name = "airing_started_at"
+zone = "C"
+definition = "When the window opened that is being aired through; None while it is closed."
+rejected = []
+note = "Published as `ATTR_STATE_AIRING_STARTED_AT`, so an automation reads it from the state that triggered it."
+
+[[term]]
 name = "airing_finished"
 zone = "C"
 definition = "The moment from which an open window only costs heat."

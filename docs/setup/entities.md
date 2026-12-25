@@ -151,7 +151,7 @@ Its attributes are empty while they do not apply:
 | `finished_at` | When the airing was finished. |
 | `reason` | What finished it: `temperature_drop`, `humidity` or `time`. |
 
-[When an airing is finished](/faq/window-sensor/#when-an-airing-is-finished) explains the three reasons. The thermostat publishes the same value in its `airing` attribute, which the trigger `better_thermostat.airing_finished` and the condition `better_thermostat.is_airing_finished` read; see [Triggers](/setup/actions-and-conditions/#triggers). The sensor covers only the time a window is open. Better Thermostat gives no advice on when to open one.
+[When an airing is finished](/faq/window-sensor/#when-an-airing-is-finished) explains the three reasons. The thermostat publishes the same value in its `airing` attribute and the time the window opened in `airing_started_at`. The `airing` attribute is what the trigger `better_thermostat.airing_finished` and the condition `better_thermostat.is_airing_finished` read; see [Triggers](/setup/actions-and-conditions/#triggers). The sensor covers only the time a window is open. Better Thermostat gives no advice on when to open one.
 
 ### Why the target changed
 

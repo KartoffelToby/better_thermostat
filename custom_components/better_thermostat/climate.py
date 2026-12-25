@@ -85,7 +85,7 @@ from .core.clock import Clock
 from .core.containers import BtConfig, BtRuntime
 from .core.decide import KernelState
 from .core.desired import DesiredState, HeatingBlock
-from .core.fsm.airing import DEFAULT_TEMPERATURE_DROP_KELVIN
+from .core.fsm.airing import DEFAULT_TEMPERATURE_DROP_KELVIN, AiringClosed
 from .core.fsm.control_mode import LADDER_TICK_S, ControlMode, start_on_rung
 from .core.fsm.lifecycle import (
     startup_finished as lifecycle_startup_finished,
@@ -115,7 +115,7 @@ from .entity import (
     announce_thermostat_renamed,
     publish_when_availability_changed,
 )
-from .events.airing import step_airing
+from .events.airing import is_from_this_airing, step_airing
 from .events.contact import CLOSED_WORDS, INACTIVE_WORDS, OPEN_WORDS
 from .events.cooler import COOLING_MODES, trigger_cooler_change
 from .events.door import door_queue, trigger_door_change
@@ -155,6 +155,7 @@ from .utils.command_context import CommandContexts, call_context
 from .utils.const import (
     ATTR_STATE_ACTIVE_OVERRIDES,
     ATTR_STATE_AIRING,
+    ATTR_STATE_AIRING_STARTED_AT,
     ATTR_STATE_BATTERIES,
     ATTR_STATE_CALL_FOR_HEAT,
     ATTR_STATE_DEGRADED_FOR_SECONDS,
@@ -1338,11 +1339,16 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             return
         threshold_changed = config.off_temperature != self.config.off_temperature
         tolerance_changed = config.tolerance != self.config.tolerance
+        airing_drop_changed = (
+            config.airing_temperature_drop_kelvin
+            != self.config.airing_temperature_drop_kelvin
+        )
         self.config = config
         self.async_write_ha_state()
         if self.startup_running:
             return
-        self.observe_airing()
+        if airing_drop_changed:
+            self.observe_airing(readings_belong_together=False)
         if threshold_changed:
             self._spawn_owned(
                 self._trigger_check_weather(self.clock.utcnow()),
@@ -2180,7 +2186,11 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         self.observe_airing()
 
     def observe_airing(
-        self, *, window_open: bool | None = None, readings_belong_together: bool = True
+        self,
+        *,
+        window_open: bool | None = None,
+        room_report: State | None = None,
+        readings_belong_together: bool = True,
     ) -> None:
         """Step the airing on the readings of now and publish a change of phase.
 
@@ -2189,15 +2199,29 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         window_open : bool or None
             The reading of the window contact when the contact reported, None
             for every other observation.
+        room_report : State or None
+            The state the room sensor reported when that report is the
+            occasion, None for every other observation.
         readings_belong_together : bool
-            False when a report of the room temperature is the occasion.
+            False when the temperature and the humidity may be from different
+            moments.
         """
         if step_airing(
             self,
             window_open=window_open,
+            room_report=room_report,
             readings_belong_together=readings_belong_together,
         ):
             self.async_write_ha_state()
+
+    def observe_airing_on_room_report(self, report: State | None) -> None:
+        """Judge the temperature drop on the reading a room sensor report carries.
+
+        A newer report may have arrived while the thermostat handled this one,
+        so the report's own reading counts and not the sensor's state of now.
+        """
+        if report is not None and is_from_this_airing(self, report):
+            self.observe_airing(room_report=report, readings_belong_together=False)
 
     async def _trigger_time(self, event: datetime | None = None) -> None:
         await check_and_update_degraded_mode(self)
@@ -2289,7 +2313,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             await check_critical_entities(self)
             self.async_set_context(event.context)
             await trigger_temperature_change(self, event)
-            self.observe_airing(readings_belong_together=False)
+            self.observe_airing_on_room_report(event.data.get("new_state"))
 
     async def _external_temperature_keepalive(
         self, event: datetime | None = None
@@ -5060,7 +5084,13 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             )
 
         if self.window_sensor_entity_id is not None:
-            dev_specific[ATTR_STATE_AIRING] = str(self.kernel_state.airing.phase)
+            airing = self.kernel_state.airing
+            dev_specific[ATTR_STATE_AIRING] = str(airing.phase)
+            dev_specific[ATTR_STATE_AIRING_STARTED_AT] = (
+                None
+                if isinstance(airing, AiringClosed)
+                else airing.started_at.isoformat()
+            )
 
         # Optional: summarize last valve method per TRV (adapter vs override)
         methods = {

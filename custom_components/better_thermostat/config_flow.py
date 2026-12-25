@@ -66,6 +66,7 @@ from .model_fixes.ZWA021 import (
 )
 from .utils.advanced_flags import as_bool as _as_bool
 from .utils.const import (
+    CONF_AIRING_TEMPERATURE_DROP,
     CONF_AVAILABILITY_GUARD,
     CONF_AVAILABILITY_GUARD_GRACE_SECONDS,
     CONF_CALIBRATION,
@@ -2361,6 +2362,30 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
 
+SETTINGS_WITHOUT_A_FORM_FIELD: Final = (CONF_AIRING_TEMPERATURE_DROP,)
+
+
+def _with_settings_of_the_entry(
+    options: Mapping[str, object], entry: BetterThermostatConfigEntry
+) -> dict[str, object]:
+    """Return ``options`` with the settings no form shows as ``entry`` holds them.
+
+    The flow reads the entry in its first step and writes it after the last.
+    A setting without a field can change through its number in between, and
+    the user of the form decided nothing about it.
+    """
+    stored = entry_settings(entry)
+    kept = {
+        key: value
+        for key, value in options.items()
+        if key not in SETTINGS_WITHOUT_A_FORM_FIELD
+    }
+    current = {
+        key: stored[key] for key in SETTINGS_WITHOUT_A_FORM_FIELD if key in stored
+    }
+    return kept | current
+
+
 class OptionsFlowHandler(config_entries.OptionsFlow):
     """Handle a option flow for a config entry."""
 
@@ -2435,7 +2460,10 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     self._active_trv = None
                     return await self.async_step_advanced(None, self.trv_bundle[self.i])
 
-                options = _stored_settings(self.updated_config, self.trv_bundle)
+                options = _with_settings_of_the_entry(
+                    _stored_settings(self.updated_config, self.trv_bundle),
+                    self._config_entry,
+                )
                 _LOGGER.debug("Updated config: %s", options)
                 _LOGGER.debug(
                     "OptionsFlow writing heater bundle: %s", options[CONF_THERMOSTAT]

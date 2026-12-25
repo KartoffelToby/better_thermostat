@@ -54,12 +54,7 @@ triggers:
 
 variables:
   room: "{{ trigger.to_state.name }}"
-  # The Airing sensor on the thermostat's device knows when the window opened.
-  opened_at: >
-    {{ expand(device_entities(device_id(trigger.entity_id)))
-       | selectattr('attributes.started_at', 'defined')
-       | selectattr('attributes.finished_at', 'defined')
-       | map(attribute='attributes.started_at') | first | default('', true) }}
+  opened_at: "{{ trigger.to_state.attributes.airing_started_at | default('', true) }}"
   minutes: >
     {{ ((now() - as_datetime(opened_at)).total_seconds() / 60) | round | int
        if opened_at else '?' }}

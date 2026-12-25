@@ -338,8 +338,7 @@ The blueprint never tells you to open a window, and it does not take a message
 back when you close the window.
 
 > **Prerequisite:** The thermostats need a window sensor, and the phones the
-> Home Assistant app with notifications allowed. Keep the **Airing** sensor
-> enabled: the blueprint reads from it how long the window has been open.
+> Home Assistant app with notifications allowed.
 
 | Input | Description | Default |
 |---|---|---|
