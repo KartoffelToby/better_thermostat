@@ -534,6 +534,14 @@
               "learning_paused": "學習已暫停",
               "window_detection_off": "窗戶偵測已關閉"
             }
+          },
+          "airing": {
+            "name": "通風",
+            "state": {
+              "closed": "窗戶已關閉",
+              "airing": "正在通風",
+              "finished": "通風完成"
+            }
           }
         }
       }
@@ -634,6 +642,9 @@
       },
       "target_offset": {
         "name": "目標偏移"
+      },
+      "airing_temperature_drop": {
+        "name": "通風時的溫度下降"
       }
     },
     "switch": {
@@ -846,6 +857,30 @@
             "name": "TRV"
           }
         }
+      },
+      "airing": {
+        "name": "通風",
+        "state": {
+          "closed": "窗戶已關閉",
+          "airing": "正在通風",
+          "finished": "通風完成"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "原因",
+            "state": {
+              "temperature_drop": "房間已變冷",
+              "humidity": "濕氣已排出",
+              "time": "通風時間已到"
+            }
+          },
+          "started_at": {
+            "name": "開始時間"
+          },
+          "finished_at": {
+            "name": "完成時間"
+          }
+        }
       }
     }
   },
@@ -923,6 +958,18 @@
     }
   },
   "triggers": {
+    "airing_finished": {
+      "name": "通風完成",
+      "description": "當開啟的窗戶已讓一個或多個溫控器所在房間充分通風、此後只會損失熱量時觸發。",
+      "fields": {
+        "behavior": {
+          "name": "觸發條件"
+        },
+        "for": {
+          "name": "持續至少"
+        }
+      }
+    },
     "degraded_mode_entered": {
       "name": "進入降級模式",
       "description": "當一個或多個溫控器失去感測器並以降級模式繼續運作時觸發。",
@@ -980,6 +1027,18 @@
     "has_device_error": {
       "name": "溫控器有裝置錯誤",
       "description": "測試一個或多個溫控器是否回報某個 TRV 無法使用或不接受其設定點。",
+      "fields": {
+        "behavior": {
+          "name": "如果成立、判斷式通過"
+        },
+        "for": {
+          "name": "持續至少"
+        }
+      }
+    },
+    "is_airing_finished": {
+      "name": "房間已通風完成",
+      "description": "測試一個或多個溫控器所在房間的窗戶開啟時間是否已超過通風所需。",
       "fields": {
         "behavior": {
           "name": "如果成立、判斷式通過"

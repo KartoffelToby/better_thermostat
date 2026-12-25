@@ -534,6 +534,14 @@
               "learning_paused": "Uczenie wstrzymane",
               "window_detection_off": "Wykrywanie okna wyłączone"
             }
+          },
+          "airing": {
+            "name": "Wietrzenie",
+            "state": {
+              "closed": "Okno zamknięte",
+              "airing": "Trwa wietrzenie",
+              "finished": "Zakończone"
+            }
           }
         }
       }
@@ -634,6 +642,9 @@
       },
       "target_offset": {
         "name": "Przesunięcie temperatury docelowej"
+      },
+      "airing_temperature_drop": {
+        "name": "Spadek temperatury przy wietrzeniu"
       }
     },
     "switch": {
@@ -846,6 +857,30 @@
             "name": "TRVs"
           }
         }
+      },
+      "airing": {
+        "name": "Wietrzenie",
+        "state": {
+          "closed": "Okno zamknięte",
+          "airing": "Trwa wietrzenie",
+          "finished": "Zakończone"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Powód",
+            "state": {
+              "temperature_drop": "Pomieszczenie się wychłodziło",
+              "humidity": "Wilgoć została usunięta",
+              "time": "Czas wietrzenia minął"
+            }
+          },
+          "started_at": {
+            "name": "Rozpoczęto"
+          },
+          "finished_at": {
+            "name": "Zakończono"
+          }
+        }
       }
     }
   },
@@ -923,6 +958,18 @@
     }
   },
   "triggers": {
+    "airing_finished": {
+      "name": "Wietrzenie zakończone",
+      "description": "Uruchamia się, gdy otwarte okno wystarczająco przewietrzyło pomieszczenie jednego lub większej liczby termostatów i odtąd powoduje już tylko utratę ciepła.",
+      "fields": {
+        "behavior": {
+          "name": "Uruchom, gdy"
+        },
+        "for": {
+          "name": "Przez co najmniej"
+        }
+      }
+    },
     "degraded_mode_entered": {
       "name": "Rozpoczęto tryb ograniczony",
       "description": "Uruchamia się, gdy jeden lub więcej termostatów traci czujnik i działa dalej w trybie ograniczonym.",
@@ -980,6 +1027,18 @@
     "has_device_error": {
       "name": "Termostat ma błąd urządzenia",
       "description": "Sprawdza, czy jeden lub więcej termostatów zgłasza głowicę TRV, która jest niedostępna lub nie przyjmuje swojej nastawy.",
+      "fields": {
+        "behavior": {
+          "name": "Warunek spełniony, jeśli"
+        },
+        "for": {
+          "name": "Przez co najmniej"
+        }
+      }
+    },
+    "is_airing_finished": {
+      "name": "Wietrzenie jest zakończone",
+      "description": "Sprawdza, czy okno w pomieszczeniu jednego lub większej liczby termostatów jest otwarte dłużej, niż wymaga tego wietrzenie.",
       "fields": {
         "behavior": {
           "name": "Warunek spełniony, jeśli"

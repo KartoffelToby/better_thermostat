@@ -5,9 +5,9 @@ sidebar:
 description: Ready-made Home Assistant automation blueprints for weekly heating schedules, night mode, presence setbacks, pause learning, and alerts.
 ---
 
-Because Better Thermostat focuses on **how** to regulate your room hardware rather than embedding a rigid internal timetable, it ships **9 ready-made Home Assistant automation blueprints** for **when** to switch presets, pause learning, and send alerts.
+Because Better Thermostat focuses on **how** to regulate your room hardware rather than embedding a rigid internal timetable, it ships **10 ready-made Home Assistant automation blueprints** for **when** to switch presets, pause learning, and send alerts.
 
-The first four use Better Thermostat's purpose-specific device triggers; the night mode, presence, weekly schedule, and pause-learning blueprints react to schedule helpers, presence entities, sensors, and the clock instead. Every blueprint imports into Home Assistant with one click and is configured cleanly in the UI—no YAML editing required.
+The first four use Better Thermostat's purpose-specific device triggers, and the airing message uses a [trigger that takes areas and labels](/setup/actions-and-conditions/#triggers); the night mode, presence, weekly schedule, and pause-learning blueprints react to schedule helpers, presence entities, sensors, and the clock instead. Every blueprint imports into Home Assistant with one click and is configured cleanly in the UI—no YAML editing required.
 
 For custom scenarios no blueprint covers, see **[Automation recipes](/setup/automation-recipes/)**.
 
@@ -319,6 +319,37 @@ fire is not restored.
 | Thermostats for the preset | Better Thermostat devices / climate entities for the preset; left empty, the devices of the selected Pause Learning switches | – |
 
 [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FKartoffelToby%2Fbetter_thermostat%2Fblob%2Fmaster%2Fblueprints%2Fpause_learning_fireplace.yaml)
+
+---
+
+### 10 · Airing finished message
+
+**File:** `blueprints/airing_finished_notify.yaml`
+
+Sends a message to one or several phones once a window has been open long
+enough and only costs heat from then on. Each airing sends one message per
+thermostat; two that finish at the same time send one each. The title is the
+name of the thermostat. A restart or a reload with the window open starts a new
+airing, so a second message can follow.
+
+What counts as long enough is described under
+[When an airing is finished](/faq/window-sensor/#when-an-airing-is-finished).
+The blueprint never tells you to open a window, and it does not take a message
+back when you close the window.
+
+> **Prerequisite:** The thermostats need a window sensor, and the phones the
+> Home Assistant app with notifications allowed. Keep the **Airing** sensor
+> enabled: the blueprint reads from it how long the window has been open.
+
+| Input | Description | Default |
+|---|---|---|
+| Thermostats | Thermostats, areas, floors or labels to watch | – |
+| Phones | One or several `notify.*` entities of the mobile app | – |
+| Text | The message; `{room}` becomes the name of the thermostat, `{minutes}` the minutes the window has been open. An empty text sends the default | "{room} has been aired for {minutes} minutes. You can close the window now." |
+
+[![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FKartoffelToby%2Fbetter_thermostat%2Fblob%2Fmaster%2Fblueprints%2Fairing_finished_notify.yaml)
+
+---
 
 ### Both pause-learning blueprints in one room
 

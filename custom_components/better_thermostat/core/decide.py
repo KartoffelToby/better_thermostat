@@ -54,6 +54,7 @@ from .desired import (
     Suppression,
     TrvDesired,
 )
+from .fsm.airing import AiringClosed, AiringState
 from .fsm.control_mode import ControlModeState
 from .fsm.lifecycle import LifecyclePhase, LifecycleState, tick as lifecycle_tick
 from .fsm.maintenance import DUE_AT_FIRST_TICK, MaintenanceIdle, MaintenanceState
@@ -87,6 +88,9 @@ class KernelState:
     regions keep tracking their sensors either way, so learning still
     sees an open window. The switch entity restores the flag across
     restarts.
+
+    ``airing`` tells the user when an open window has done its work.
+    ``decide()`` does not read it.
     """
 
     window: WindowState = field(default_factory=WindowState)
@@ -98,6 +102,7 @@ class KernelState:
     mode: ModeState = field(default_factory=ModeState)
     control_mode: ControlModeState = field(default_factory=ControlModeState)
     reachability: Mapping[str, ReachabilityState] = field(default_factory=dict)
+    airing: AiringState = field(default_factory=AiringClosed)
     window_detection: bool = True
     # Watchdog heartbeat: monotonic time of the last completed control pass.
     last_control_monotonic: float | None = None

@@ -656,6 +656,10 @@ class TestRoundtripCompleteness:
             Suppression,
             TrvDesired,
         )
+        from custom_components.better_thermostat.core.fsm.airing import (
+            AiringFinished,
+            AiringReason,
+        )
         from custom_components.better_thermostat.core.fsm.control_mode import (
             ControlMode,
             ControlModeState,
@@ -735,6 +739,11 @@ class TestRoundtripCompleteness:
                     offline_since=700.0, retry_count=2, retry_at=1100.0
                 )
             },
+            "airing": AiringFinished(
+                started_at=datetime(2026, 1, 10, 6, 40, tzinfo=UTC),
+                finished_at=datetime(2026, 1, 10, 6, 55, tzinfo=UTC),
+                reason=AiringReason.TIME,
+            ),
             "window_detection": False,
             "last_control_monotonic": 990.0,
         }

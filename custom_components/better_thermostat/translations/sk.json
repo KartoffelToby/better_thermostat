@@ -534,6 +534,14 @@
               "learning_paused": "Učenie pozastavené",
               "window_detection_off": "Detekcia okna vypnutá"
             }
+          },
+          "airing": {
+            "name": "Vetranie",
+            "state": {
+              "closed": "Okno zatvorené",
+              "airing": "Vetrá sa",
+              "finished": "Dokončené"
+            }
           }
         }
       }
@@ -634,6 +642,9 @@
       },
       "target_offset": {
         "name": "Posun cieľovej teploty"
+      },
+      "airing_temperature_drop": {
+        "name": "Pokles teploty pri vetraní"
       }
     },
     "switch": {
@@ -846,6 +857,30 @@
             "name": "TRVs"
           }
         }
+      },
+      "airing": {
+        "name": "Vetranie",
+        "state": {
+          "closed": "Okno zatvorené",
+          "airing": "Vetrá sa",
+          "finished": "Dokončené"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Dôvod",
+            "state": {
+              "temperature_drop": "Miestnosť vychladla",
+              "humidity": "Vlhkosť je preč",
+              "time": "Čas vetrania uplynul"
+            }
+          },
+          "started_at": {
+            "name": "Začiatok"
+          },
+          "finished_at": {
+            "name": "Dokončené o"
+          }
+        }
       }
     }
   },
@@ -923,6 +958,18 @@
     }
   },
   "triggers": {
+    "airing_finished": {
+      "name": "Vetranie dokončené",
+      "description": "Spustí sa, keď otvorené okno dostatočne vyvetralo miestnosť jedného alebo viacerých termostatov a odvtedy už len uniká teplo.",
+      "fields": {
+        "behavior": {
+          "name": "Spustiť, keď"
+        },
+        "for": {
+          "name": "Aspoň"
+        }
+      }
+    },
     "degraded_mode_entered": {
       "name": "Začal sa obmedzený režim",
       "description": "Spustí sa, keď jeden alebo viac termostatov stratí snímač a pokračuje v obmedzenom režime.",
@@ -980,6 +1027,18 @@
     "has_device_error": {
       "name": "Termostat má chybu zariadenia",
       "description": "Testuje, či jeden alebo viac termostatov hlási TRV, ktorý je nedostupný alebo neprijíma svoju cieľovú teplotu.",
+      "fields": {
+        "behavior": {
+          "name": "Podmienka splnená, ak"
+        },
+        "for": {
+          "name": "Aspoň"
+        }
+      }
+    },
+    "is_airing_finished": {
+      "name": "Vetranie je dokončené",
+      "description": "Testuje, či je okno v miestnosti jedného alebo viacerých termostatov otvorené dlhšie, než vetranie potrebuje.",
       "fields": {
         "behavior": {
           "name": "Podmienka splnená, ak"

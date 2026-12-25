@@ -534,6 +534,14 @@
               "learning_paused": "Learning paused",
               "window_detection_off": "Window detection off"
             }
+          },
+          "airing": {
+            "name": "Airing",
+            "state": {
+              "closed": "Window closed",
+              "airing": "Airing",
+              "finished": "Finished"
+            }
           }
         }
       }
@@ -634,6 +642,9 @@
       },
       "target_offset": {
         "name": "Target Offset"
+      },
+      "airing_temperature_drop": {
+        "name": "Airing Temperature Drop"
       }
     },
     "switch": {
@@ -846,6 +857,30 @@
             "name": "TRVs"
           }
         }
+      },
+      "airing": {
+        "name": "Airing",
+        "state": {
+          "closed": "Window closed",
+          "airing": "Airing",
+          "finished": "Finished"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Reason",
+            "state": {
+              "temperature_drop": "Room has cooled down",
+              "humidity": "Moisture is out",
+              "time": "Airing time is over"
+            }
+          },
+          "started_at": {
+            "name": "Started at"
+          },
+          "finished_at": {
+            "name": "Finished at"
+          }
+        }
       }
     }
   },
@@ -911,6 +946,18 @@
     }
   },
   "triggers": {
+    "airing_finished": {
+      "name": "Airing finished",
+      "description": "Triggers when an open window has aired the room of one or more thermostats long enough and only costs heat from then on.",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
     "degraded_mode_entered": {
       "name": "Degraded mode entered",
       "description": "Triggers when one or more thermostats lose a sensor and carry on in degraded mode.",
@@ -968,6 +1015,18 @@
     "has_device_error": {
       "name": "Thermostat has a device error",
       "description": "Tests if one or more thermostats report a TRV that is unavailable or does not take its setpoint.",
+      "fields": {
+        "behavior": {
+          "name": "Condition passes if"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
+    "is_airing_finished": {
+      "name": "Airing is finished",
+      "description": "Tests if a window in the room of one or more thermostats has been open for longer than the airing needs.",
       "fields": {
         "behavior": {
           "name": "Condition passes if"

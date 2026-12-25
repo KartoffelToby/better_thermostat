@@ -71,6 +71,9 @@
     "window_open": null
   },
   "state": {
+    "airing": {
+      "phase": "closed"
+    },
     "control_mode": {
       "degraded_since": 700.0,
       "mode": "sensor_fallback",

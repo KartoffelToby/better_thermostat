@@ -17,12 +17,14 @@ import yaml
 
 from custom_components.better_thermostat.climate import BetterThermostat
 from custom_components.better_thermostat.core.desired import HeatingBlock
+from custom_components.better_thermostat.core.fsm.airing import AiringPhase
 from custom_components.better_thermostat.utils.automation_state import (
     SELECTABLE_HEATING_BLOCKS,
 )
 from custom_components.better_thermostat.utils.calibration.pid import PID_GAIN_LIMITS
 from custom_components.better_thermostat.utils.const import (
     ATTR_STATE_ACTIVE_OVERRIDES,
+    ATTR_STATE_AIRING,
     ATTR_STATE_HEATING_BLOCKED_BY,
     Override,
 )
@@ -58,6 +60,7 @@ ENTITY_TRANSLATION_KEYS = {
         "target_change",
         "mode_change",
         "trv_status",
+        "airing",
     },
     "number": {
         *(
@@ -82,6 +85,7 @@ ENTITY_TRANSLATION_KEYS = {
         "valve_max_opening",
         "valve_max_opening_no_trv",
         "target_offset",
+        "airing_temperature_drop",
     },
     "switch": {
         "release_devices",
@@ -232,12 +236,16 @@ def test_climate_attribute_values_are_translated(lang: str):
     assert set(attributes) == {
         ATTR_STATE_HEATING_BLOCKED_BY,
         ATTR_STATE_ACTIVE_OVERRIDES,
+        ATTR_STATE_AIRING,
     }
     assert set(_section(attributes, ATTR_STATE_HEATING_BLOCKED_BY, "state")) == {
         block.value for block in HeatingBlock
     }
     assert set(_section(attributes, ATTR_STATE_ACTIVE_OVERRIDES, "state")) == {
         override.value for override in Override
+    }
+    assert set(_section(attributes, ATTR_STATE_AIRING, "state")) == {
+        phase.value for phase in AiringPhase
     }
 
 

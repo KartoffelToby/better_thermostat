@@ -534,6 +534,14 @@
               "learning_paused": "Apprentissage suspendu",
               "window_detection_off": "Détection de fenêtre désactivée"
             }
+          },
+          "airing": {
+            "name": "Aération",
+            "state": {
+              "closed": "Fenêtre fermée",
+              "airing": "Aération en cours",
+              "finished": "Terminée"
+            }
           }
         }
       }
@@ -634,6 +642,9 @@
       },
       "target_offset": {
         "name": "Décalage de la température cible"
+      },
+      "airing_temperature_drop": {
+        "name": "Baisse de température à l'aération"
       }
     },
     "switch": {
@@ -846,6 +857,30 @@
             "name": "TRVs"
           }
         }
+      },
+      "airing": {
+        "name": "Aération",
+        "state": {
+          "closed": "Fenêtre fermée",
+          "airing": "Aération en cours",
+          "finished": "Terminée"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Raison",
+            "state": {
+              "temperature_drop": "La pièce s'est refroidie",
+              "humidity": "L'humidité est évacuée",
+              "time": "La durée d'aération est écoulée"
+            }
+          },
+          "started_at": {
+            "name": "Commencée le"
+          },
+          "finished_at": {
+            "name": "Terminée le"
+          }
+        }
       }
     }
   },
@@ -923,6 +958,18 @@
     }
   },
   "triggers": {
+    "airing_finished": {
+      "name": "Aération terminée",
+      "description": "Se déclenche quand une fenêtre ouverte a assez aéré la pièce d'un ou plusieurs thermostats et ne fait plus que perdre de la chaleur.",
+      "fields": {
+        "behavior": {
+          "name": "Déclencher lorsque"
+        },
+        "for": {
+          "name": "Pendant au moins"
+        }
+      }
+    },
     "degraded_mode_entered": {
       "name": "Passage en mode dégradé",
       "description": "Se déclenche quand un ou plusieurs thermostats perdent un capteur et continuent en mode dégradé.",
@@ -980,6 +1027,18 @@
     "has_device_error": {
       "name": "Le thermostat a une erreur de périphérique",
       "description": "Vérifie si un ou plusieurs thermostats signalent une TRV indisponible ou qui n'accepte pas sa consigne.",
+      "fields": {
+        "behavior": {
+          "name": "Condition remplie pour"
+        },
+        "for": {
+          "name": "Pendant au moins"
+        }
+      }
+    },
+    "is_airing_finished": {
+      "name": "L'aération est terminée",
+      "description": "Vérifie si une fenêtre de la pièce d'un ou plusieurs thermostats est ouverte plus longtemps que l'aération ne le demande.",
       "fields": {
         "behavior": {
           "name": "Condition remplie pour"

@@ -534,6 +534,14 @@
               "learning_paused": "Ikaskuntza pausatuta",
               "window_detection_off": "Leihoen detekzioa desaktibatuta"
             }
+          },
+          "airing": {
+            "name": "Aireztapena",
+            "state": {
+              "closed": "Leihoa itxita",
+              "airing": "Aireztatzen",
+              "finished": "Amaituta"
+            }
           }
         }
       }
@@ -634,6 +642,9 @@
       },
       "target_offset": {
         "name": "Helburu-tenperaturaren desplazamendua"
+      },
+      "airing_temperature_drop": {
+        "name": "Tenperatura-jaitsiera aireztatzean"
       }
     },
     "switch": {
@@ -846,6 +857,30 @@
             "name": "TRVak"
           }
         }
+      },
+      "airing": {
+        "name": "Aireztapena",
+        "state": {
+          "closed": "Leihoa itxita",
+          "airing": "Aireztatzen",
+          "finished": "Amaituta"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Arrazoia",
+            "state": {
+              "temperature_drop": "Gela hoztu egin da",
+              "humidity": "Hezetasuna atera da",
+              "time": "Aireztatzeko denbora igaro da"
+            }
+          },
+          "started_at": {
+            "name": "Hasiera"
+          },
+          "finished_at": {
+            "name": "Amaiera"
+          }
+        }
       }
     }
   },
@@ -923,6 +958,18 @@
     }
   },
   "triggers": {
+    "airing_finished": {
+      "name": "Aireztapena amaitu da",
+      "description": "Leiho ireki batek termostato baten edo gehiagoren gela nahikoa aireztatu duenean abiarazten da, hortik aurrera beroa galtzen baita soilik.",
+      "fields": {
+        "behavior": {
+          "name": "Abiarazi honako hau gertatzean"
+        },
+        "for": {
+          "name": "Gutxienez honenbestez"
+        }
+      }
+    },
     "degraded_mode_entered": {
       "name": "Modu degradatua hasi da",
       "description": "Termostato batek edo gehiagok sentsore bat galdu eta modu degradatuan jarraitzen duenean abiarazten da.",
@@ -980,6 +1027,18 @@
     "has_device_error": {
       "name": "Termostatoak gailu-errore bat du",
       "description": "Termostato batek edo gehiagok erabilgarri ez dagoen edo bere kontsigna onartzen ez duen TRV baten berri ematen duen egiaztatzen du.",
+      "fields": {
+        "behavior": {
+          "name": "Baldintza betetzen da baldin eta"
+        },
+        "for": {
+          "name": "Gutxienez honenbestez"
+        }
+      }
+    },
+    "is_airing_finished": {
+      "name": "Gela aireztatuta dago",
+      "description": "Termostato baten edo gehiagoren gelako leiho bat aireztatzeko behar dena baino denbora luzeagoan irekita dagoen egiaztatzen du.",
       "fields": {
         "behavior": {
           "name": "Baldintza betetzen da baldin eta"

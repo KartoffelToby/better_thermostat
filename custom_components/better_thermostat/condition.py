@@ -30,9 +30,14 @@ from .utils.automation_state import (
     SELECTABLE_HEATING_BLOCKS,
     bt_thermostats,
     has_device_error,
+    is_airing_finished,
     is_target_temperature_reached,
 )
-from .utils.const import ATTR_STATE_ERRORS, ATTR_STATE_HEATING_BLOCKED_BY
+from .utils.const import (
+    ATTR_STATE_AIRING,
+    ATTR_STATE_ERRORS,
+    ATTR_STATE_HEATING_BLOCKED_BY,
+)
 
 HEATING_BLOCKED_CONDITION_SCHEMA = ENTITY_STATE_CONDITION_SCHEMA_ANY_ALL.extend(
     {
@@ -99,6 +104,24 @@ class DegradedModeCondition(_ThermostatConditionBase, EntityStateConditionBase):
     _states = {True}
 
 
+class AiringFinishedCondition(_ThermostatConditionBase):
+    """Passes while a window is open for longer than the airing needs."""
+
+    _domain_specs = {CLIMATE_DOMAIN: DomainSpec(value_source=ATTR_STATE_AIRING)}
+
+    @override
+    def is_valid_state(self, entity_state: State) -> bool:
+        """Return whether the airing is finished and the window still open."""
+        return is_airing_finished(entity_state) is True
+
+    @override
+    def _should_include(self, _state: State) -> bool:
+        """Leave out a thermostat without a window sensor."""
+        return (
+            super()._should_include(_state) and is_airing_finished(_state) is not None
+        )
+
+
 class HeatingBlockedCondition(_ThermostatConditionBase, EntityStateConditionBase):
     """Passes while one of the chosen reasons blocks the heating."""
 
@@ -116,6 +139,7 @@ class HeatingBlockedCondition(_ThermostatConditionBase, EntityStateConditionBase
 
 CONDITIONS: Final[dict[str, type[Condition]]] = {
     "has_device_error": DeviceErrorCondition,
+    "is_airing_finished": AiringFinishedCondition,
     "is_degraded": DegradedModeCondition,
     "is_heating_blocked": HeatingBlockedCondition,
     "is_target_temperature_reached": TargetTemperatureReachedCondition,

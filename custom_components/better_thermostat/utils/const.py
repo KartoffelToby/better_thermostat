@@ -103,6 +103,7 @@ CONF_PRESETS: Final = "presets"
 CONF_INTEGRATION: Final = "integration"
 CONF_NO_OFF_SYSTEM_MODE: Final = "no_off_system_mode"
 CONF_TOLERANCE: Final = "tolerance"
+CONF_AIRING_TEMPERATURE_DROP: Final = "airing_temperature_drop"
 CONF_DISTRIBUTE_VALVE_BY_TRV_TEMPERATURE: Final = "distribute_valve_by_trv_temperature"
 CONF_TARGET_TEMP_MIN: Final = "target_temp_min"
 CONF_TARGET_TEMP_MAX: Final = "target_temp_max"
@@ -125,6 +126,7 @@ SUPPORT_FLAGS: Final = (
 ATTR_STATE_WINDOW_OPEN: Final = "window_open"
 ATTR_STATE_DOOR_OPEN: Final = "door_open"
 ATTR_STATE_WINDOW_DETECTION: Final = "window_detection"
+ATTR_STATE_AIRING: Final = "airing"
 ATTR_STATE_CALL_FOR_HEAT: Final = "call_for_heat"
 ATTR_STATE_DEVICES_RELEASED: Final = "devices_released"
 ATTR_STATE_TRV_ENTITY_IDS: Final = "trv_entity_ids"
@@ -246,6 +248,9 @@ VALVE_HOLD_OPENING_PERCENT: Final = 25
 # is in OFF / ON mode) and rejected at the BT input boundary.
 MIN_REASONABLE_TEMPERATURE = -50.0
 MAX_REASONABLE_TEMPERATURE = 60.0
+
+MIN_AIRING_TEMPERATURE_DROP_KELVIN: Final = 1.0
+MAX_AIRING_TEMPERATURE_DROP_KELVIN: Final = 10.0
 
 # Default temperature bounds / setpoint for the BT climate entity (Celsius),
 # used until the underlying TRV reports its own min/max/target.

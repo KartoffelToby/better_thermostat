@@ -24,14 +24,16 @@ from homeassistant.helpers.trigger import (
 )
 import probatio as vol
 
+from .core.fsm.airing import AiringPhase
 from .utils.automation_state import (
     CONF_REASON,
     SELECTABLE_HEATING_BLOCKS,
     bt_thermostats,
     has_device_error,
+    is_airing_finished,
     is_target_temperature_reached,
 )
-from .utils.const import ATTR_STATE_HEATING_BLOCKED_BY
+from .utils.const import ATTR_STATE_AIRING, ATTR_STATE_HEATING_BLOCKED_BY
 
 HEATING_BLOCKED_TRIGGER_SCHEMA = ENTITY_STATE_TRIGGER_SCHEMA_WITH_BEHAVIOR.extend(
     {
@@ -103,6 +105,19 @@ class DegradedModeEnteredTrigger(_ThermostatTriggerBase, EntityTransitionTrigger
     _to_states = {True}
 
 
+class AiringFinishedTrigger(_ThermostatTriggerBase, EntityTransitionTriggerBase):
+    """Fires when an open window has aired the room and only costs heat."""
+
+    _domain_specs = {CLIMATE_DOMAIN: DomainSpec(value_source=ATTR_STATE_AIRING)}
+    _from_states = {AiringPhase.AIRING}
+    _to_states = {AiringPhase.FINISHED}
+
+    @override
+    def _should_include(self, state: State) -> bool:
+        """Leave out a thermostat without a window sensor."""
+        return super()._should_include(state) and is_airing_finished(state) is not None
+
+
 class HeatingBlockedTrigger(_ThermostatTriggerBase, EntityTargetStateTriggerBase):
     """Fires when one of the chosen reasons starts to block the heating.
 
@@ -122,6 +137,7 @@ class HeatingBlockedTrigger(_ThermostatTriggerBase, EntityTargetStateTriggerBase
 
 
 TRIGGERS: Final[dict[str, type[Trigger]]] = {
+    "airing_finished": AiringFinishedTrigger,
     "degraded_mode_entered": DegradedModeEnteredTrigger,
     "device_error_detected": DeviceErrorDetectedTrigger,
     "heating_blocked": HeatingBlockedTrigger,

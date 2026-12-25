@@ -534,6 +534,14 @@
               "learning_paused": "Učenje pauzirano",
               "window_detection_off": "Detekcija prozora isključena"
             }
+          },
+          "airing": {
+            "name": "Provetravanje",
+            "state": {
+              "closed": "Zatvoren prozor",
+              "airing": "Provetrava se",
+              "finished": "Završeno"
+            }
           }
         }
       }
@@ -634,6 +642,9 @@
       },
       "target_offset": {
         "name": "Ciljni ofset"
+      },
+      "airing_temperature_drop": {
+        "name": "Pad temperature pri provetravanju"
       }
     },
     "switch": {
@@ -846,6 +857,30 @@
             "name": "TRV glave"
           }
         }
+      },
+      "airing": {
+        "name": "Provetravanje",
+        "state": {
+          "closed": "Zatvoren prozor",
+          "airing": "Provetrava se",
+          "finished": "Završeno"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Razlog",
+            "state": {
+              "temperature_drop": "Prostorija se ohladila",
+              "humidity": "Vlaga je izašla",
+              "time": "Vreme provetravanja je isteklo"
+            }
+          },
+          "started_at": {
+            "name": "Početak"
+          },
+          "finished_at": {
+            "name": "Završeno u"
+          }
+        }
       }
     }
   },
@@ -923,6 +958,18 @@
     }
   },
   "triggers": {
+    "airing_finished": {
+      "name": "Provetravanje završeno",
+      "description": "Pokreće se kada otvoren prozor dovoljno provetri prostoriju jednog ili više termostata i od tada se samo gubi toplota.",
+      "fields": {
+        "behavior": {
+          "name": "Pokreni kada"
+        },
+        "for": {
+          "name": "U trajanju od najmanje"
+        }
+      }
+    },
     "degraded_mode_entered": {
       "name": "Započet ograničeni režim",
       "description": "Pokreće se kada jedan ili više termostata izgube senzor i nastave u ograničenom režimu.",
@@ -980,6 +1027,18 @@
     "has_device_error": {
       "name": "Termostat ima grešku uređaja",
       "description": "Proverava da li jedan ili više termostata prijavljuju termostatsku glavu (TRV) koja je nedostupna ili ne prihvata svoju ciljnu temperaturu.",
+      "fields": {
+        "behavior": {
+          "name": "Uslov je ispunjen ako je"
+        },
+        "for": {
+          "name": "U trajanju od najmanje"
+        }
+      }
+    },
+    "is_airing_finished": {
+      "name": "Provetravanje je završeno",
+      "description": "Proverava da li je prozor u prostoriji jednog ili više termostata otvoren duže nego što je potrebno za provetravanje.",
       "fields": {
         "behavior": {
           "name": "Uslov je ispunjen ako je"

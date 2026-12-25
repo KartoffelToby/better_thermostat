@@ -270,6 +270,9 @@ async def trigger_contact_change(
     # state it already had is exactly the case that leaves the issue behind.
     ir.async_delete_issue(self.hass, DOMAIN, _issue_id(self, role))
 
+    if role is WINDOW and new_state not in INACTIVE_WORDS:
+        self.observe_airing(window_open=new_contact_open)
+
     # Skip only readings that confirm the committed state while no
     # transition is pending. A flip during a pending transition must
     # reach the region so it can cancel a false positive or restart
@@ -301,6 +304,7 @@ async def trigger_contact_change(
             params=_contact_params(self, role),
         ),
     )
+    _end_airing_of_a_closed_window(self, role)
     try:
         role.queue_of(self).put_nowait(was_open)
     except asyncio.QueueFull:
@@ -351,6 +355,17 @@ async def _settle_contact_region(self: BetterThermostat, role: ContactRole) -> N
                 params=_contact_params(self, role),
             ),
         )
+        _end_airing_of_a_closed_window(self, role)
+
+
+def _end_airing_of_a_closed_window(self: BetterThermostat, role: ContactRole) -> None:
+    """End the airing once the window region has committed to closed.
+
+    A contact that reports the window closed has ended it before. This is the
+    end of an airing whose contact stopped answering.
+    """
+    if role is WINDOW and self.kernel_state.window.phase is WindowPhase.CLOSED:
+        self.observe_airing(window_open=False)
 
 
 def _sensor_reads_open(self: BetterThermostat, role: ContactRole) -> bool:
@@ -433,6 +448,7 @@ async def set_window_detection(self: BetterThermostat, enabled: bool) -> None:
             params=_contact_params(self, role),
         )
         self.kernel_state = role.with_region(self.kernel_state, region)
+        _end_airing_of_a_closed_window(self, role)
         # The settle worker compares later commits against this state, so a
         # window that opens fully after the delay is announced.
         self.announced_contact_open[role.kind] = region.effective_open

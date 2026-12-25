@@ -534,6 +534,14 @@
               "learning_paused": "学习已暂停",
               "window_detection_off": "窗户检测已关闭"
             }
+          },
+          "airing": {
+            "name": "通风",
+            "state": {
+              "closed": "窗户已关闭",
+              "airing": "正在通风",
+              "finished": "通风完成"
+            }
           }
         }
       }
@@ -634,6 +642,9 @@
       },
       "target_offset": {
         "name": "目标温度偏移"
+      },
+      "airing_temperature_drop": {
+        "name": "通风时的温度下降"
       }
     },
     "switch": {
@@ -846,6 +857,30 @@
             "name": "TRVs"
           }
         }
+      },
+      "airing": {
+        "name": "通风",
+        "state": {
+          "closed": "窗户已关闭",
+          "airing": "正在通风",
+          "finished": "通风完成"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "原因",
+            "state": {
+              "temperature_drop": "房间已变冷",
+              "humidity": "湿气已排出",
+              "time": "通风时间已到"
+            }
+          },
+          "started_at": {
+            "name": "开始时间"
+          },
+          "finished_at": {
+            "name": "完成时间"
+          }
+        }
       }
     }
   },
@@ -923,6 +958,18 @@
     }
   },
   "triggers": {
+    "airing_finished": {
+      "name": "通风完成",
+      "description": "当打开的窗户已让一个或多个温控器所在房间充分通风、此后只会损失热量时触发。",
+      "fields": {
+        "behavior": {
+          "name": "触发条件"
+        },
+        "for": {
+          "name": "至少"
+        }
+      }
+    },
     "degraded_mode_entered": {
       "name": "进入降级模式",
       "description": "当一个或多个温控器失去传感器并以降级模式继续运行时触发。",
@@ -980,6 +1027,18 @@
     "has_device_error": {
       "name": "温控器存在设备错误",
       "description": "测试一个或多个温控器是否报告某个 TRV 不可用或不接受其设定点。",
+      "fields": {
+        "behavior": {
+          "name": "条件通过，如果"
+        },
+        "for": {
+          "name": "至少"
+        }
+      }
+    },
+    "is_airing_finished": {
+      "name": "房间已通风完成",
+      "description": "测试一个或多个温控器所在房间的窗户打开时间是否已超过通风所需。",
       "fields": {
         "behavior": {
           "name": "条件通过，如果"

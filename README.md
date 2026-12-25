@@ -39,7 +39,7 @@ Display open-window status, Summer Mode, ambient humidity, and heating/cooling s
 - **24-hour damped Summer Mode:** Smooths outdoor sensors or weather forecasts over 24 hours with a `1.0 °C` (`1.8 °F`) hysteresis band so sunny sensor spikes or cool spring mornings don't flip heating erratically.
 - **Selectable Presets with live sliders:** Enable `Eco`, `Comfort`, `Sleep`, `Away`, `Home`, `Activity`, or `Boost`—each backed by persistent `number` entities (`Min`/`Max` pairs when a cooler is configured).
 - **Pause Learning & Device Release switches:** Freeze model adaptation while a fireplace burns or a boiler heats tap water, or hand TRVs back to manual control with one toggle.
-- **9 ready-made Automation Blueprints:** Including a 4-slot [Weekly Heating Schedule](https://better-thermostat.org/setup/automation-blueprints/), Night Mode, Presence Away, Pause Learning, and battery/humidity alerts.
+- **10 ready-made Automation Blueprints:** Including a 4-slot [Weekly Heating Schedule](https://better-thermostat.org/setup/automation-blueprints/), Night Mode, Presence Away, Pause Learning, and battery/humidity alerts.
 - **Fail-soft & observable:** Steps down gracefully (`optimal` → `sensor_fallback` → `hold`) if sensors drop offline, spaces radio writes (30 s default / 10 min HomematicIP) to protect batteries, and includes a 50-cycle deterministic flight recorder in Home Assistant Diagnostics.
 
 ---

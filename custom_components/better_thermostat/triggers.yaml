@@ -16,6 +16,7 @@
       selector:
         duration:
 
+airing_finished: *trigger_common
 degraded_mode_entered: *trigger_common
 device_error_detected: *trigger_common
 target_temperature_reached: *trigger_common

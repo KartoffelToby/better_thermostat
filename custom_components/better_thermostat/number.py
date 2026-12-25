@@ -27,7 +27,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util.unit_conversion import TemperatureConverter
 
-from . import BetterThermostatConfigEntry, store_live_setting
+from . import BetterThermostatConfigEntry, LiveSetting, store_live_setting
 from .climate import _supersede_held_reports
 from .core.target_change import ChangeCause
 from .entity import (
@@ -54,8 +54,11 @@ from .utils.calibration.pid import (
 )
 from .utils.command_context import call_context, pass_call_context
 from .utils.const import (
+    CONF_AIRING_TEMPERATURE_DROP,
     CONF_OFF_TEMPERATURE,
     CONF_TOLERANCE,
+    MAX_AIRING_TEMPERATURE_DROP_KELVIN,
+    MIN_AIRING_TEMPERATURE_DROP_KELVIN,
     CalibrationMode,
     CalibrationOutput,
 )
@@ -136,6 +139,8 @@ _OFF_TEMPERATURE_STEP: Final = 1.0
 # wider one too but warns that it makes the control sluggish.
 _TOLERANCE_MAX_KELVIN: Final = 10.0
 _TOLERANCE_STEP: Final = 0.1
+
+_AIRING_DROP_STEP_KELVIN: Final = 0.5
 
 
 def _is_usable_setting(
@@ -235,6 +240,10 @@ async def async_setup_entry(
     if bt_climate.outdoor_sensor_entity_id or bt_climate.weather_entity_id:
         numbers.append(BetterThermostatOffTemperatureNumber(bt_climate, entry, unit))
     numbers.append(BetterThermostatToleranceNumber(bt_climate, entry, unit))
+    if bt_climate.window_sensor_entity_id is not None:
+        numbers.append(
+            BetterThermostatAiringTemperatureDropNumber(bt_climate, entry, unit)
+        )
     if has_heater:
         numbers.append(BetterThermostatTargetOffsetNumber(bt_climate, unit))
 
@@ -906,20 +915,19 @@ class BetterThermostatOffTemperatureNumber(FollowsThermostat, NumberEntity):
         self.async_write_ha_state()
 
 
-class BetterThermostatToleranceNumber(FollowsThermostat, NumberEntity):
-    """The tolerance the room drops below its target before heating resumes.
+class _TemperatureDifferenceNumber(FollowsThermostat, NumberEntity):
+    """A temperature difference that is one of the entry's live settings.
 
-    The tolerance is a temperature difference, so Home Assistant converts it
-    between units as one. Like the outdoor threshold, it lives in the entry's
-    settings and applies without a reload.
+    Home Assistant converts a difference between units as one, without the
+    offset of an absolute temperature. Like the outdoor threshold, the value
+    lives in the entry's settings and applies without a reload.
     """
 
     _attr_has_entity_name = True
-    _attr_translation_key = "tolerance"
     _attr_mode = NumberMode.BOX
     _attr_entity_category = EntityCategory.CONFIG
-    _attr_native_min_value = 0.0
-    _attr_native_step = _TOLERANCE_STEP
+    _setting: LiveSetting
+    _setting_name: str
 
     def __init__(
         self,
@@ -932,18 +940,17 @@ class BetterThermostatToleranceNumber(FollowsThermostat, NumberEntity):
         Parameters
         ----------
         bt_climate : BetterThermostat
-            The thermostat the tolerance belongs to.
+            The thermostat the setting belongs to.
         entry : BetterThermostatConfigEntry
-            The config entry the tolerance is stored in.
+            The config entry the setting is stored in.
         unit : UnitOfTemperature
-            The system unit, the one the tolerance is stored in.
+            The system unit, the one the setting is stored in.
         """
         self._bt_climate = bt_climate
         self._entry = entry
-        self._attr_unique_id = f"{bt_climate.unique_id}_tolerance"
+        self._attr_unique_id = f"{bt_climate.unique_id}_{self._setting}"
         self._attr_native_unit_of_measurement = unit
         self._per_kelvin = 1.8 if unit == UnitOfTemperature.FAHRENHEIT else 1.0
-        self._attr_native_max_value = _TOLERANCE_MAX_KELVIN * self._per_kelvin
 
     # See BetterThermostatPresetNumber.device_class.
     @property
@@ -958,16 +965,74 @@ class BetterThermostatToleranceNumber(FollowsThermostat, NumberEntity):
         """Return the device info."""
         return self._bt_climate.device_info
 
+    def _in_kelvin(self) -> float:
+        """Return the value the thermostat runs on."""
+        raise NotImplementedError
+
     @property
     @override
     def native_value(self) -> float:
-        """Return the tolerance the thermostat runs on, in the system unit."""
-        return round(self._bt_climate.tolerance * self._per_kelvin, 2)
+        """Return the value the thermostat runs on, in the system unit."""
+        return round(self._in_kelvin() * self._per_kelvin, 2)
 
     @override
     async def async_set_native_value(self, value: float) -> None:
-        """Store a new tolerance."""
-        if not _is_usable_setting(self._bt_climate, value, "tolerance"):
+        """Store a new value."""
+        if not _is_usable_setting(self._bt_climate, value, self._setting_name):
             return
-        store_live_setting(self.hass, self._entry, CONF_TOLERANCE, round(value, 2))
+        store_live_setting(self.hass, self._entry, self._setting, round(value, 2))
         self.async_write_ha_state()
+
+
+class BetterThermostatToleranceNumber(_TemperatureDifferenceNumber):
+    """The tolerance the room drops below its target before heating resumes."""
+
+    _attr_translation_key = "tolerance"
+    _attr_native_min_value = 0.0
+    _attr_native_step = _TOLERANCE_STEP
+    _setting = CONF_TOLERANCE
+    _setting_name = "tolerance"
+
+    def __init__(
+        self,
+        bt_climate: BetterThermostat,
+        entry: BetterThermostatConfigEntry,
+        unit: UnitOfTemperature,
+    ) -> None:
+        """Initialize the number with its widest tolerance in the system unit."""
+        super().__init__(bt_climate, entry, unit)
+        self._attr_native_max_value = _TOLERANCE_MAX_KELVIN * self._per_kelvin
+
+    @override
+    def _in_kelvin(self) -> float:
+        """Return the tolerance the thermostat runs on."""
+        return self._bt_climate.tolerance
+
+
+class BetterThermostatAiringTemperatureDropNumber(_TemperatureDifferenceNumber):
+    """How far the room may cool before an airing counts as finished."""
+
+    _attr_translation_key = "airing_temperature_drop"
+    _setting = CONF_AIRING_TEMPERATURE_DROP
+    _setting_name = "airing temperature drop"
+
+    def __init__(
+        self,
+        bt_climate: BetterThermostat,
+        entry: BetterThermostatConfigEntry,
+        unit: UnitOfTemperature,
+    ) -> None:
+        """Initialize the number with its range and step in the system unit."""
+        super().__init__(bt_climate, entry, unit)
+        self._attr_native_min_value = (
+            MIN_AIRING_TEMPERATURE_DROP_KELVIN * self._per_kelvin
+        )
+        self._attr_native_max_value = (
+            MAX_AIRING_TEMPERATURE_DROP_KELVIN * self._per_kelvin
+        )
+        self._attr_native_step = _AIRING_DROP_STEP_KELVIN * self._per_kelvin
+
+    @override
+    def _in_kelvin(self) -> float:
+        """Return the drop the thermostat runs on."""
+        return self._bt_climate.airing_temperature_drop_kelvin

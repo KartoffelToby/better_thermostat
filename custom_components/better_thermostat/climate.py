@@ -85,6 +85,7 @@ from .core.clock import Clock
 from .core.containers import BtConfig, BtRuntime
 from .core.decide import KernelState
 from .core.desired import DesiredState, HeatingBlock
+from .core.fsm.airing import DEFAULT_TEMPERATURE_DROP_KELVIN
 from .core.fsm.control_mode import LADDER_TICK_S, ControlMode, start_on_rung
 from .core.fsm.lifecycle import (
     startup_finished as lifecycle_startup_finished,
@@ -114,6 +115,7 @@ from .entity import (
     announce_thermostat_renamed,
     publish_when_availability_changed,
 )
+from .events.airing import step_airing
 from .events.contact import CLOSED_WORDS, INACTIVE_WORDS, OPEN_WORDS
 from .events.cooler import COOLING_MODES, trigger_cooler_change
 from .events.door import door_queue, trigger_door_change
@@ -152,6 +154,7 @@ from .utils.clock import SystemClock, wait_for_change, wait_for_ha_timer
 from .utils.command_context import CommandContexts, call_context
 from .utils.const import (
     ATTR_STATE_ACTIVE_OVERRIDES,
+    ATTR_STATE_AIRING,
     ATTR_STATE_BATTERIES,
     ATTR_STATE_CALL_FOR_HEAT,
     ATTR_STATE_DEGRADED_FOR_SECONDS,
@@ -177,6 +180,7 @@ from .utils.const import (
     ATTR_STATE_TRV_ENTITY_IDS,
     ATTR_STATE_WINDOW_DETECTION,
     ATTR_STATE_WINDOW_OPEN,
+    CONF_AIRING_TEMPERATURE_DROP,
     CONF_AVAILABILITY_GUARD,
     CONF_AVAILABILITY_GUARD_GRACE_SECONDS,
     CONF_CHILD_LOCK,
@@ -209,6 +213,8 @@ from .utils.const import (
     DEFAULT_TARGET_TEMP,
     DEPRECATED_STATE_ATTRIBUTES,
     DOMAIN,
+    MAX_AIRING_TEMPERATURE_DROP_KELVIN,
+    MIN_AIRING_TEMPERATURE_DROP_KELVIN,
     SUPPORT_FLAGS,
     VERSION,
     CalibrationMode,
@@ -981,6 +987,27 @@ def _configured_tolerance(
     return tolerance
 
 
+def _configured_airing_temperature_drop(
+    value: str | float | None, device_name: str, unit: UnitOfTemperature
+) -> float:
+    """Return how far the room may cool during an airing, in kelvin.
+
+    The number stores it in the system unit. No value and one that does not
+    read as a finite number mean the default; any other is kept to the range
+    the number offers.
+    """
+    if value is None:
+        return DEFAULT_TEMPERATURE_DROP_KELVIN
+    drop = convert_to_float(value, device_name, "_configured_airing_temperature_drop()")
+    if drop is None:
+        return DEFAULT_TEMPERATURE_DROP_KELVIN
+    if unit == UnitOfTemperature.FAHRENHEIT:
+        drop = drop * 5.0 / 9.0
+    return _bound_into(
+        drop, MIN_AIRING_TEMPERATURE_DROP_KELVIN, MAX_AIRING_TEMPERATURE_DROP_KELVIN
+    )
+
+
 def _configured_bt_config(settings: BtSettings, unit: UnitOfTemperature) -> BtConfig:
     """Return the static configuration of a thermostat from its settings.
 
@@ -1015,6 +1042,9 @@ def _configured_bt_config(settings: BtSettings, unit: UnitOfTemperature) -> BtCo
             settings.get(CONF_OFF_TEMPERATURE), name, unit
         ),
         tolerance=_configured_tolerance(settings.get(CONF_TOLERANCE), name, unit),
+        airing_temperature_drop_kelvin=_configured_airing_temperature_drop(
+            settings.get(CONF_AIRING_TEMPERATURE_DROP), name, unit
+        ),
         availability_guard_entity_id=settings.get(CONF_AVAILABILITY_GUARD) or None,
         availability_guard_grace_seconds=_configured_availability_guard_grace(
             settings.get(CONF_AVAILABILITY_GUARD_GRACE_SECONDS), name
@@ -1272,14 +1302,20 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         """Return the configured tolerance in Kelvin."""
         return self.config.tolerance
 
-    def apply_live_settings(self, settings: BtSettings) -> None:
-        """Take the outdoor threshold and the tolerance from ``settings``.
+    @property
+    def airing_temperature_drop_kelvin(self) -> float:
+        """Return how far the room may cool before an airing is finished."""
+        return self.config.airing_temperature_drop_kelvin
 
-        Both are read the way setup reads them, and both take effect without
-        a reload. A changed threshold runs the outdoor check again, which
-        requests a control cycle when its decision flips; a changed tolerance
-        requests a control cycle. While the startup sequence runs, its own
-        checks and its first cycle read the new values.
+    def apply_live_settings(self, settings: BtSettings) -> None:
+        """Take the settings that need no reload from ``settings``.
+
+        Each is read the way setup reads it. A changed threshold runs the
+        outdoor check again, which requests a control cycle when its decision
+        flips; a changed tolerance requests a control cycle; a changed airing
+        temperature drop counts for the window that is open now. While the
+        startup sequence runs, its own checks and its first cycle read the new
+        values.
 
         Parameters
         ----------
@@ -1294,6 +1330,9 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             tolerance=_configured_tolerance(
                 settings.get(CONF_TOLERANCE), self.device_name, self._unit
             ),
+            airing_temperature_drop_kelvin=_configured_airing_temperature_drop(
+                settings.get(CONF_AIRING_TEMPERATURE_DROP), self.device_name, self._unit
+            ),
         )
         if config == self.config:
             return
@@ -1303,6 +1342,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         self.async_write_ha_state()
         if self.startup_running:
             return
+        self.observe_airing()
         if threshold_changed:
             self._spawn_owned(
                 self._trigger_check_weather(self.clock.utcnow()),
@@ -2130,9 +2170,34 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         It queues no control cycle and writes to no device; a committed rung
         requests its own cycle. The recompute lives in ``_trigger_time`` and
         stays gated on the calibration mode.
+
+        An airing that ends by time or by humidity ends here too. Nothing
+        reports when the time is up, and between two ticks the reports of the
+        humidity and of the temperature have both arrived.
         """
         await check_and_update_degraded_mode(self)
         await check_critical_entities(self)
+        self.observe_airing()
+
+    def observe_airing(
+        self, *, window_open: bool | None = None, readings_belong_together: bool = True
+    ) -> None:
+        """Step the airing on the readings of now and publish a change of phase.
+
+        Parameters
+        ----------
+        window_open : bool or None
+            The reading of the window contact when the contact reported, None
+            for every other observation.
+        readings_belong_together : bool
+            False when a report of the room temperature is the occasion.
+        """
+        if step_airing(
+            self,
+            window_open=window_open,
+            readings_belong_together=readings_belong_together,
+        ):
+            self.async_write_ha_state()
 
     async def _trigger_time(self, event: datetime | None = None) -> None:
         await check_and_update_degraded_mode(self)
@@ -2224,6 +2289,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             await check_critical_entities(self)
             self.async_set_context(event.context)
             await trigger_temperature_change(self, event)
+            self.observe_airing(readings_belong_together=False)
 
     async def _external_temperature_keepalive(
         self, event: datetime | None = None
@@ -2922,6 +2988,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 self, self.door_sensor_entity_id, "door"
             ),
         )
+        self.observe_airing(window_open=self.kernel_state.window.effective_open)
 
     async def _restore_state(self, states: list[State]) -> None:
         """Restore the state saved before the last stop or fall back to defaults."""
@@ -4991,6 +5058,9 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             dev_specific[ATTR_STATE_WINDOW_DETECTION] = (
                 self.kernel_state.window_detection
             )
+
+        if self.window_sensor_entity_id is not None:
+            dev_specific[ATTR_STATE_AIRING] = str(self.kernel_state.airing.phase)
 
         # Optional: summarize last valve method per TRV (adapter vs override)
         methods = {

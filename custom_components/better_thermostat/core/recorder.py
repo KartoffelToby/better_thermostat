@@ -17,6 +17,15 @@ from typing import Final, NamedTuple, TypedDict
 
 from .decide import KernelState, decide
 from .desired import DesiredState, HeatingBlock, Suppression, TrvDesired
+from .fsm.airing import (
+    AiringClosed,
+    AiringFinished,
+    AiringPhase,
+    AiringReason,
+    AiringRunning,
+    AiringState,
+    HumiditySample,
+)
 from .fsm.control_mode import ControlMode, ControlModeState, PendingWindow
 from .fsm.lifecycle import LifecyclePhase, LifecycleState
 from .fsm.maintenance import (
@@ -94,6 +103,12 @@ def _dict_of(value: Json) -> dict[str, Json]:
     return value
 
 
+def _list_of(value: Json) -> list[Json]:
+    if not isinstance(value, list):
+        raise ValueError(f"expected a list, got {type(value).__name__}")
+    return value
+
+
 def _str_of(value: Json) -> str:
     if not isinstance(value, str):
         raise ValueError(f"expected a string, got {type(value).__name__}")
@@ -147,6 +162,10 @@ def _int_of(value: Json) -> int:
 def _datetime_or_none(value: Json) -> datetime | None:
     if value is None:
         return None
+    return _datetime_of(value)
+
+
+def _datetime_of(value: Json) -> datetime:
     return datetime.fromisoformat(_str_of(value))
 
 
@@ -184,6 +203,11 @@ def _maintenance_asdict(state: MaintenanceState) -> dict[str, _Recordable]:
     }
 
 
+def _airing_asdict(state: AiringState) -> dict[str, _Recordable]:
+    """Return the exported form of the airing region: its phase and its fields."""
+    return {"phase": state.phase, **asdict(state)}
+
+
 def _state_asdict(state: KernelState) -> dict[str, _Recordable]:
     """Return ``asdict``-equivalent output for a ``KernelState``.
 
@@ -213,6 +237,7 @@ def _state_asdict(state: KernelState) -> dict[str, _Recordable]:
         "reachability": {
             entity_id: asdict(entry) for entity_id, entry in state.reachability.items()
         },
+        "airing": _airing_asdict(state.airing),
         "window_detection": state.window_detection,
         "last_control_monotonic": state.last_control_monotonic,
     }
@@ -406,6 +431,48 @@ def _maintenance_of(raw: dict[str, Json]) -> MaintenanceState:
     raise ValueError(f"unknown maintenance phase {phase!r}")
 
 
+def _humidity_sample_of(value: Json) -> HumiditySample:
+    """Read one humidity an airing remembers."""
+    raw = _dict_of(value)
+    return HumiditySample(
+        seen_monotonic=_float_or_default(raw["seen_monotonic"], 0.0),
+        absolute_humidity=_float_or_default(raw["absolute_humidity"], 0.0),
+    )
+
+
+def _airing_of(value: Json) -> AiringState:
+    """Read the airing region from its exported form.
+
+    An export from before the region existed carries none and loads as closed.
+    """
+    if value is None:
+        return AiringClosed()
+    raw = _dict_of(value)
+    phase = AiringPhase(_str_of(raw["phase"]))
+    if phase is AiringPhase.CLOSED:
+        return AiringClosed()
+    started_at = _datetime_of(raw["started_at"])
+    if phase is AiringPhase.FINISHED:
+        return AiringFinished(
+            started_at=started_at,
+            finished_at=_datetime_of(raw["finished_at"]),
+            reason=AiringReason(_str_of(raw["reason"])),
+        )
+    return AiringRunning(
+        started_at=started_at,
+        started_monotonic=_float_or_default(raw["started_monotonic"], 0.0),
+        start_temperature=_float_or_none(raw["start_temperature"]),
+        highest_humidity=(
+            None
+            if raw["highest_humidity"] is None
+            else _humidity_sample_of(raw["highest_humidity"])
+        ),
+        humidity_samples=tuple(
+            _humidity_sample_of(sample) for sample in _list_of(raw["humidity_samples"])
+        ),
+    )
+
+
 def state_from_dict(data: dict[str, Json]) -> KernelState:
     """Reconstruct a KernelState from its exported form."""
     window = _dict_of(data["window"])
@@ -457,6 +524,7 @@ def state_from_dict(data: dict[str, Json]) -> KernelState:
             pending=_pending_window_of(control_mode),
         ),
         reachability=reachability,
+        airing=_airing_of(data.get("airing")),
         # An export without the flag was recorded with window detection on.
         window_detection=_bool_of(data.get("window_detection", True)),
         last_control_monotonic=_float_or_none(data["last_control_monotonic"]),

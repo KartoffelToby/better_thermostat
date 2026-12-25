@@ -534,6 +534,14 @@
               "learning_paused": "Aprendizaje en pausa",
               "window_detection_off": "Detección de ventanas desactivada"
             }
+          },
+          "airing": {
+            "name": "Ventilación",
+            "state": {
+              "closed": "Ventana cerrada",
+              "airing": "Ventilando",
+              "finished": "Terminada"
+            }
           }
         }
       }
@@ -634,6 +642,9 @@
       },
       "target_offset": {
         "name": "Desfase de la temperatura objetivo"
+      },
+      "airing_temperature_drop": {
+        "name": "Descenso de temperatura al ventilar"
       }
     },
     "switch": {
@@ -846,6 +857,30 @@
             "name": "TRV"
           }
         }
+      },
+      "airing": {
+        "name": "Ventilación",
+        "state": {
+          "closed": "Ventana cerrada",
+          "airing": "Ventilando",
+          "finished": "Terminada"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Motivo",
+            "state": {
+              "temperature_drop": "La habitación se ha enfriado",
+              "humidity": "La humedad ha salido",
+              "time": "El tiempo de ventilación ha pasado"
+            }
+          },
+          "started_at": {
+            "name": "Inicio"
+          },
+          "finished_at": {
+            "name": "Fin"
+          }
+        }
       }
     }
   },
@@ -923,6 +958,18 @@
     }
   },
   "triggers": {
+    "airing_finished": {
+      "name": "Ventilación terminada",
+      "description": "Se dispara cuando una ventana abierta ha ventilado lo suficiente la habitación de uno o más termostatos y a partir de entonces solo pierde calor.",
+      "fields": {
+        "behavior": {
+          "name": "Disparar cuando"
+        },
+        "for": {
+          "name": "Durante al menos"
+        }
+      }
+    },
     "degraded_mode_entered": {
       "name": "Modo degradado iniciado",
       "description": "Se dispara cuando uno o más termostatos pierden un sensor y siguen en modo degradado.",
@@ -980,6 +1027,18 @@
     "has_device_error": {
       "name": "El termostato tiene un error de dispositivo",
       "description": "Comprueba si uno o más termostatos informan de un TRV que no está disponible o no acepta su consigna.",
+      "fields": {
+        "behavior": {
+          "name": "La condición se cumple si"
+        },
+        "for": {
+          "name": "Durante al menos"
+        }
+      }
+    },
+    "is_airing_finished": {
+      "name": "La ventilación está terminada",
+      "description": "Comprueba si una ventana de la habitación de uno o más termostatos lleva abierta más tiempo del que necesita la ventilación.",
       "fields": {
         "behavior": {
           "name": "La condición se cumple si"

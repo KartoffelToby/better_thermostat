@@ -64,6 +64,13 @@
           "offset_at_limit": "mdi:arrow-collapse-vertical",
           "initializing": "mdi:progress-clock"
         }
+      },
+      "airing": {
+        "default": "mdi:window-closed-variant",
+        "state": {
+          "airing": "mdi:window-open-variant",
+          "finished": "mdi:window-shutter-alert"
+        }
       }
     },
     "switch": {
@@ -120,6 +127,9 @@
     }
   },
   "triggers": {
+    "airing_finished": {
+      "trigger": "mdi:window-shutter-alert"
+    },
     "degraded_mode_entered": {
       "trigger": "mdi:thermometer-alert"
     },
@@ -136,6 +146,9 @@
   "conditions": {
     "has_device_error": {
       "condition": "mdi:alert-circle-outline"
+    },
+    "is_airing_finished": {
+      "condition": "mdi:window-shutter-alert"
     },
     "is_degraded": {
       "condition": "mdi:thermometer-alert"

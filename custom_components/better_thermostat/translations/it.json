@@ -534,6 +534,14 @@
               "learning_paused": "Apprendimento sospeso",
               "window_detection_off": "Rilevamento finestra disattivato"
             }
+          },
+          "airing": {
+            "name": "Aerazione",
+            "state": {
+              "closed": "Finestra chiusa",
+              "airing": "Aerazione in corso",
+              "finished": "Terminata"
+            }
           }
         }
       }
@@ -634,6 +642,9 @@
       },
       "target_offset": {
         "name": "Offset della temperatura target"
+      },
+      "airing_temperature_drop": {
+        "name": "Calo di temperatura durante l'aerazione"
       }
     },
     "switch": {
@@ -846,6 +857,30 @@
             "name": "TRVs"
           }
         }
+      },
+      "airing": {
+        "name": "Aerazione",
+        "state": {
+          "closed": "Finestra chiusa",
+          "airing": "Aerazione in corso",
+          "finished": "Terminata"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Motivo",
+            "state": {
+              "temperature_drop": "La stanza si è raffreddata",
+              "humidity": "L'umidità è uscita",
+              "time": "Il tempo di aerazione è trascorso"
+            }
+          },
+          "started_at": {
+            "name": "Iniziata il"
+          },
+          "finished_at": {
+            "name": "Terminata il"
+          }
+        }
       }
     }
   },
@@ -923,6 +958,18 @@
     }
   },
   "triggers": {
+    "airing_finished": {
+      "name": "Aerazione terminata",
+      "description": "Si attiva quando una finestra aperta ha arieggiato abbastanza la stanza di uno o più termostati e da quel momento disperde solo calore.",
+      "fields": {
+        "behavior": {
+          "name": "Attiva quando"
+        },
+        "for": {
+          "name": "Per almeno"
+        }
+      }
+    },
     "degraded_mode_entered": {
       "name": "Modalità degradata iniziata",
       "description": "Si attiva quando uno o più termostati perdono un sensore e continuano in modalità degradata.",
@@ -980,6 +1027,18 @@
     "has_device_error": {
       "name": "Il termostato ha un errore dispositivo",
       "description": "Verifica se uno o più termostati segnalano una TRV non disponibile o che non accetta il suo setpoint.",
+      "fields": {
+        "behavior": {
+          "name": "La condizione è soddisfatta se"
+        },
+        "for": {
+          "name": "Per almeno"
+        }
+      }
+    },
+    "is_airing_finished": {
+      "name": "L'aerazione è terminata",
+      "description": "Verifica se una finestra nella stanza di uno o più termostati è aperta più a lungo di quanto serva all'aerazione.",
       "fields": {
         "behavior": {
           "name": "La condizione è soddisfatta se"
