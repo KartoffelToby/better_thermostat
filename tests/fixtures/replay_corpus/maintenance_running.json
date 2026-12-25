@@ -54,6 +54,7 @@
     "window_open": null
   },
   "state": {
+    "boost": null,
     "control_mode": {
       "degraded_since": null,
       "mode": "optimal",

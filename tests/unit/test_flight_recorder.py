@@ -656,6 +656,7 @@ class TestRoundtripCompleteness:
             Suppression,
             TrvDesired,
         )
+        from custom_components.better_thermostat.core.fsm.boost import RunningBoost
         from custom_components.better_thermostat.core.fsm.control_mode import (
             ControlMode,
             ControlModeState,
@@ -716,6 +717,11 @@ class TestRoundtripCompleteness:
             "door": WindowState(phase=WindowPhase.CLOSING, pending_since=920.0),
             "maintenance": MaintenanceRunning(
                 next_due=datetime(2026, 2, 1, tzinfo=UTC), running_since=950.0
+            ),
+            "boost": RunningBoost(
+                started_at=datetime(2026, 1, 10, 6, 0, tzinfo=UTC),
+                preset_before=Preset.ECO,
+                was_below_target=True,
             ),
             "lifecycle": LifecycleState(
                 phase=LifecyclePhase.RUNNING,

@@ -71,6 +71,17 @@ actions:
 
 A template reads the block the same way, for example `{{ state_attr('climate.living_room', 'heating_blocked_by') == 'window' }}` to show a card only while an open window holds the heating off. Automations compare against the values in both tables, so the values stay as they are; a later version may add a value but does not rename one.
 
+### When a boost ends
+
+The thermostat's `boost_ends_at` attribute holds the time at which the running boost ends at the latest, for example `2026-01-10T18:30:00+00:00`. The boost ends earlier when the room reaches the boost temperature first. The attribute is empty (`null`) without a boost and while **Boost duration** is `0`. This template shows the minutes that are left:
+
+```jinja
+{% set end = state_attr('climate.living_room', 'boost_ends_at') %}
+{{ ((as_datetime(end) - now()).total_seconds() / 60) | round(0) if end else 'no boost' }}
+```
+
+The attributes `boost_started_at`, `boost_preset_before` and `boost_was_below_target` hold when the boost started, the preset it returns to, and whether the room has been colder than the boost temperature since then. Better Thermostat reads them back after a restart, so a boost keeps its end.
+
 ## Numbers
 
 All numbers are in the *Configuration* section of the device page.
@@ -87,6 +98,28 @@ With a cooler configured, each enabled preset has two numbers instead of one:
 | Eco Max, Away Max, Boost Max, Comfort Max, Home Max, Sleep Max, Activity Max | The cooling target of the preset |
 
 The Min number replaces the plain preset number, so a device with a cooler has *Eco Min* and *Eco Max* but no *Eco*. While a preset is active, a Max value at or below the heating target is raised to one step above it.
+
+### Boost duration
+
+**Boost duration** exists while the Boost preset is enabled. It sets how many minutes a boost lasts before it ends by itself, from 0 to 1440, which is one day. With `0` a boost lasts until you end it. A change takes effect at once, also for a boost that is running, and it needs no restart of the device. A new thermostat starts with 120 minutes; one that existed before this setting was added starts with `0`. See [How long a boost lasts](/setup/presets/#how-long-a-boost-lasts).
+
+To give a single boost a duration of its own, let an automation set this number before it selects Boost:
+
+```yaml
+actions:
+  - action: number.set_value
+    target:
+      entity_id: number.bathroom_boost_duration
+    data:
+      value: 45
+  - action: climate.set_preset_mode
+    target:
+      entity_id: climate.bathroom
+    data:
+      preset_mode: boost
+```
+
+The number keeps the new value for later boosts.
 
 ### PID gains
 
@@ -138,6 +171,7 @@ These sensors exist for every device.
 | `set_temperature` | Someone set the thermostat's target, from a dashboard, an automation, a script or another integration. |
 | `set_hvac_mode` | Someone switched the thermostat's mode. This value shows up on **Last mode change**. |
 | `preset` | A preset was selected or left. |
+| `boost_ended` | A boost ended by itself, and the preset or target from before it came back. |
 | `preset_temperature` | The number of the active preset was changed. |
 | `trv` | A TRV reported a new setpoint and the room took it over. That is a turn at the TRV, the TRV's own schedule, or a call made on the TRV entity rather than on the thermostat. |
 | `cooler` | The cooler reported a new setpoint and the room took it over. |
@@ -180,7 +214,7 @@ The states, the `actor` values and the event's name and data are a contract like
 
 ### Why the mode changed
 
-**Last mode change** does for the HVAC mode and the preset what **Last target change** does for the target. Its state is one of the causes in the table above: `set_hvac_mode` for a mode someone set, `set_temperature` for a target set together with a mode or one that left the preset, `preset` for a preset someone selected, `trv` for a TRV switched at the device, a TRV without an off mode turned to its minimum, or a turn at a TRV that left the preset, and `cooler` for a press on the cooler that left the preset. The attribute `actor` names who stood behind it, with the same values as above. The attributes `hvac_mode_before` and `hvac_mode_after`, and `preset_before` and `preset_after`, hold the mode and the preset around the change. The mode is the one the thermostat shows, so a room with a cooler names `heat_cool`. `source_entity_id`, `changed_at`, `user_id` and `context_id` mean the same as on **Last target change**.
+**Last mode change** does for the HVAC mode and the preset what **Last target change** does for the target. Its state is one of the causes in the table above: `set_hvac_mode` for a mode someone set, `set_temperature` for a target set together with a mode or one that left the preset, `preset` for a preset someone selected, `boost_ended` for a boost that ended by itself, `trv` for a TRV switched at the device, a TRV without an off mode turned to its minimum, or a turn at a TRV that left the preset, and `cooler` for a press on the cooler that left the preset. The attribute `actor` names who stood behind it, with the same values as above. The attributes `hvac_mode_before` and `hvac_mode_after`, and `preset_before` and `preset_after`, hold the mode and the preset around the change. The mode is the one the thermostat shows, so a room with a cooler names `heat_cool`. `source_entity_id`, `changed_at`, `user_id` and `context_id` mean the same as on **Last target change**.
 
 Each change appears in the logbook, for example *Living room switched the mode: Heat → Off (Thermostat valve, Device)*, and Better Thermostat fires the event `better_thermostat_mode_changed`. Its data holds `entity_id`, `cause` and the attributes of the sensor. The diagnostics download lists up to 20 mode changes since the start as well. An open window does not appear here: it holds the heating off without switching the mode, and `heating_blocked_by` names it.
 

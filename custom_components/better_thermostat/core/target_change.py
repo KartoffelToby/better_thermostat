@@ -28,6 +28,8 @@ class ChangeCause(StrEnum):
     SET_HVAC_MODE = "set_hvac_mode"
     # A preset was selected, or left.
     PRESET = "preset"
+    # A boost ended by itself, and the preset before it came back.
+    BOOST_ENDED = "boost_ended"
     # The temperature of the active preset was changed through its number.
     PRESET_TEMPERATURE = "preset_temperature"
     # A heating device reported a new setpoint or mode and the room took it

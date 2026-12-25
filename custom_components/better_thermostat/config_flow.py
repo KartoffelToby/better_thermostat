@@ -68,6 +68,7 @@ from .utils.advanced_flags import as_bool as _as_bool
 from .utils.const import (
     CONF_AVAILABILITY_GUARD,
     CONF_AVAILABILITY_GUARD_GRACE_SECONDS,
+    CONF_BOOST_DURATION_MINUTES,
     CONF_CALIBRATION,
     CONF_CALIBRATION_MODE,
     CONF_CHILD_LOCK,
@@ -101,6 +102,7 @@ from .utils.const import (
     CONF_WINDOW_SENSORS,
     DEFAULT_AVAILABILITY_GUARD_GRACE_SECONDS,
     DEFAULT_CALIBRATION_MODE,
+    NEW_ENTRY_BOOST_DURATION_MINUTES,
     SIGNAL_CONFIG_CHANGED,
     TARGET_TEMP_BOUND_AUTO,
     VALVE_CALIBRATION_MODES,
@@ -2079,7 +2081,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         assert self.data is not None and self._user_draft is not None
         name = self._user_draft[CONF_NAME]
         entity_ids = [trv.entity_id for trv in self.trv_bundle]
-        options = _stored_settings(self.data, self.trv_bundle)
+        options = _stored_settings(self.data, self.trv_bundle) | {
+            CONF_BOOST_DURATION_MINUTES: NEW_ENTRY_BOOST_DURATION_MINUTES
+        }
         _LOGGER.debug("Confirm: %s", options[CONF_THERMOSTAT])
         unique_trv_string = "_".join(entity_ids)
         await self.async_set_unique_id(f"{name}_{unique_trv_string}")
