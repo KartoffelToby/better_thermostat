@@ -3079,7 +3079,11 @@ _MODELS_WITH_A_PAIRED_VALVE = frozenset({"trv-zbt", "trvzb"})
 
 
 async def find_valve_entity(
-    self: AdapterProbeHost, entity_id: str, *, trv: Trv | None = None
+    self: AdapterProbeHost,
+    entity_id: str,
+    *,
+    trv: Trv | None = None,
+    accepts: Callable[[er.RegistryEntry], bool] | None = None,
 ) -> ValveEntityInfo | None:
     """Locate a per-TRV valve position helper entity, if available.
 
@@ -3092,6 +3096,9 @@ async def find_valve_entity(
     trv : Trv or None
         Record of the TRV, which remembers the warning about a disabled
         helper so it is logged once; None where no record exists yet.
+    accepts : Callable or None
+        Predicate a registry entry has to pass to be considered as the valve
+        entity; None considers every entity of the device.
 
     Returns
     -------
@@ -3219,6 +3226,8 @@ async def find_valve_entity(
     for entity in entity_entries:
         uid = entity.unique_id or ""
         if not _device_matches(entity) or _is_closing_degree(entity):
+            continue
+        if accepts is not None and not accepts(entity):
             continue
 
         # Prefer translation_key (stable, language-independent) over string matching

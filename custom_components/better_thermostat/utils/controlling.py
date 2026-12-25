@@ -102,7 +102,6 @@ from custom_components.better_thermostat.events.trv import (
     trigger_trv_change,
 )
 from custom_components.better_thermostat.model_fixes.model_quirks import (
-    offset_from_device,
     override_set_temperature,
     trv_report_is_unreadable,
     trv_state_unknown_as_available,
@@ -132,6 +131,10 @@ from custom_components.better_thermostat.utils.const import (
     VALVE_HOLD_OPENING_PERCENT,
     CalibrationMode,
     CalibrationOutput,
+)
+from custom_components.better_thermostat.utils.held_offset import (
+    diverging_offset,
+    offset_match_tolerance,
 )
 from custom_components.better_thermostat.utils.helpers import (
     COOLER_QUANTIZATION_TOLERANCE_K,
@@ -219,16 +222,6 @@ WRITE_BUDGET_TOLERANCE_S = 0.001
 HOMEMATICIP_MIN_WRITE_INTERVAL_S = 600.0
 # Device tolerance when comparing commanded vs reported setpoints.
 RECONCILE_TOLERANCE_K = 0.05
-# Floor for the commanded-vs-reported offset comparison. One declared offset
-# step is the right window only while that step describes the grid the device
-# reports on; an adapter declaring a nominal 0.01 K step describes a
-# continuous range instead, and any report rounded coarser than that then reads
-# as a divergence the write gate re-asserts on every control cycle. The floor
-# covers those roundings and stays below the 0.1 K resolution a TRV reports its
-# own temperature at, so no calibration error the room can feel hides beneath
-# it. The setpoint channel's read-back tolerance describes a different
-# comparison, so the offset channel carries its own floor.
-OFFSET_MATCH_TOLERANCE_K = 0.05
 # Resend throttle for the cooler path: cooler commands go straight to the
 # service call (no reconciler in between), so an identical command is
 # suppressed while the device's state feedback lags. A changed desired value
@@ -1100,80 +1093,13 @@ def _reconcile_tolerance(self: BetterThermostat, state: State) -> float:
     return max(RECONCILE_TOLERANCE_K, step / 2.0 + 1e-6)
 
 
-def _calibration_match_tolerance(self: BetterThermostat, entity_id: str) -> float:
-    """Per-device tolerance for the commanded-vs-reported offset comparison.
-
-    A written offset travels to the device as a count of its declared
-    step, and the ZHA number platform truncates that count toward zero
-    (``int(value / step)``). Float division lands just short of the
-    whole number, so a value written as 6.3 arrives as
-    ``int(6.3 / 0.1) == 62`` counts and the device reports 6.2: the
-    truncated count lands one step nearer zero than the command, in
-    either sign. A device whose own grid is one declared step coarser
-    lands there too. A report within one step of the command is
-    therefore the command or its truncated neighbour, and a report
-    further away is a lost write.
-    OFFSET_MATCH_TOLERANCE_K is the floor: it covers devices that report
-    no usable step and those whose declared step is finer than the grid
-    they actually report on.
-
-    Parameters
-    ----------
-    self : BetterThermostat
-        The Better Thermostat climate entity instance
-    entity_id : str
-        Entity ID of the TRV whose offset step decides the tolerance
-
-    Returns
-    -------
-    float
-        Tolerance in Kelvin for an offset comparison
-    """
-    step = convert_to_float(
-        str(self.real_trvs[entity_id].local_calibration_step),
-        self.device_name,
-        "controlling()",
-    )
-    if step is None or step <= 0:
-        return OFFSET_MATCH_TOLERANCE_K
-    # Slack against float noise when the difference is exactly one step.
-    return max(OFFSET_MATCH_TOLERANCE_K, step + 1e-6)
-
-
 def _offset_diverges(self: BetterThermostat, trv: Trv) -> bool:
     """Whether the device's calibration offset left the commanded value.
 
-    Compared only once the device has confirmed the last write — an
-    in-flight write is the write path's business, not the reconciler's.
-    The comparison shares its tolerance with that write path, so what
-    the reconciler calls a divergence is what the gate re-asserts.
+    The comparison shares its tolerance with the write path, so what the
+    reconciler calls a divergence is what the gate re-asserts.
     """
-    if not trv.capabilities().supports_offset_write:
-        return False
-    if trv.calibration is not CalibrationOutput.LOCAL_BASED:
-        # Only the offset calibration commands an offset; any other TRV's
-        # offset is the device's own and no control cycle writes to it.
-        return False
-    if trv.local_temperature_calibration_entity is None:
-        # Service-call ecosystems have no readable calibration entity;
-        # divergence is only verifiable through one.
-        return False
-    if trv.calibration_received is not True:
-        return False
-    state = self.hass.states.get(trv.local_temperature_calibration_entity)
-    if not state_is_live(state):
-        return False
-    if convert_to_float(state.state, self.device_name, "reconcile()") is None:
-        return False
-    # A reserved value is no offset; the write path reads it as 0 and so
-    # does the comparison here.
-    reading = published_reading(state)
-    reported = offset_from_device(
-        self, trv.entity_id, 0.0 if reading is None else reading
-    )
-    return abs(trv.last_calibration - reported) > _calibration_match_tolerance(
-        self, trv.entity_id
-    )
+    return diverging_offset(self, trv) is not None
 
 
 class ValveReadback(Enum):
@@ -3907,7 +3833,7 @@ async def control_trv(
                     )
 
                 trv = self.real_trvs[entity_id]
-                _offset_tolerance = _calibration_match_tolerance(self, entity_id)
+                _offset_tolerance = offset_match_tolerance(self, entity_id)
                 # An adapter reads an offset entity that reports nothing as
                 # 0.0, which is no offset the TRV holds.
                 _offset_entity = trv.local_temperature_calibration_entity
@@ -4729,7 +4655,7 @@ async def check_calibration(
     """
     _timed_out = False
     trv = self.real_trvs[entity_id]
-    _tolerance = _calibration_match_tolerance(self, entity_id)
+    _tolerance = offset_match_tolerance(self, entity_id)
     _watched = [entity_id]
     if trv.local_temperature_calibration_entity is not None:
         _watched.append(trv.local_temperature_calibration_entity)

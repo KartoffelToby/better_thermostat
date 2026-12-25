@@ -153,6 +153,9 @@ class DeviceProfile:
     ``max_temp`` it publishes: a write above it lands on the ceiling. ``None``
     holds every setpoint up to ``max_temp``.
 
+    ``valve_name`` is the name the integration gives the valve number, and
+    ``None`` is a number it leaves unnamed.
+
     ``rejects_hvac_mode_writes`` makes every mode write raise
     ``NotImplementedError``, as Home Assistant's climate entity does for a
     device that implements none: a Shelly BLU TRV.
@@ -196,6 +199,7 @@ class DeviceProfile:
     mode_write_setpoint: float | None = None
     setpoint_ceiling: float | None = None
     valve_unique_id: str | None = None
+    valve_name: str | None = None
     blu_trv_external_temperature: bool = False
     danfoss_ally_external_sensor: bool = False
     copies_setpoint_of: str | None = None
@@ -595,6 +599,19 @@ controller. The model id selects the quirk module that keeps the demand
 written; the model is the device name Zigbee2MQTT publishes beside it.
 """
 
+ESPHOME_VALVE_TRV = DeviceProfile(
+    name="esphome_valve_trv",
+    integration="esphome",
+    calibration="direct_valve_based",
+    calibration_mode="mpc_v2_calibration",
+    has_device_registry_entry=True,
+    model="esp32dev",
+    current_temperature=19.0,
+    valve_channel=ValveChannel.NUMBER_ENTITY,
+    valve_name="Valve position",
+)
+"""An ESPHome node with one climate entity and one valve position number."""
+
 SHELLY_BLU_VALVE_TRV = DeviceProfile(
     name="shelly_blu_valve_trv",
     integration="shelly",
@@ -955,6 +972,7 @@ SINGLE_ROLE_PROFILES = (
     TADO_OFFSET_TRV,
     VALVE_TRV,
     BOSCH_BTH_RA_VALVE_TRV,
+    ESPHOME_VALVE_TRV,
     SHELLY_BLU_VALVE_TRV,
     SHELLY_BLU_THERMOSTAT_TRV,
     ZHA_DANFOSS_ALLY_TRV,

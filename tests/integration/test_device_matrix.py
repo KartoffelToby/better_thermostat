@@ -43,6 +43,7 @@ from .device_profiles import (
     AUTO_COOL_AC,
     AUTO_ONLY_TRV,
     DUAL_ROLE,
+    ESPHOME_VALVE_TRV,
     FAHRENHEIT_TRV,
     GENERIC_HEAT_TRV,
     GROUP_SCENARIOS,
@@ -469,7 +470,9 @@ async def test_offset_reaches_the_ecosystem_service(hass, fake_trv):
     assert payload["offset"] == pytest.approx(expected_offset)
 
 
-@pytest.mark.parametrize("fake_trv", [VALVE_TRV], indirect=True, ids=profile_id)
+@pytest.mark.parametrize(
+    "fake_trv", [VALVE_TRV, ESPHOME_VALVE_TRV], indirect=True, ids=profile_id
+)
 async def test_valve_percentage_reaches_the_valve_number_entity(hass, fake_trv):
     """A valve-driven device is controlled by percentage, not by setpoint.
 
