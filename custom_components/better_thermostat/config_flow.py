@@ -2365,6 +2365,28 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
 
+SETTINGS_WITHOUT_A_FORM_FIELD: Final[tuple[str, ...]] = (CONF_BOOST_DURATION_MINUTES,)
+
+
+def _with_current_fieldless_settings(
+    options: Mapping[str, object], stored: Mapping[str, object]
+) -> dict[str, object]:
+    """Return ``options`` with the settings no form shows as ``stored`` has them.
+
+    The options flow reads the entry in its first step and writes it in the
+    last. A setting without a form field can change in between, through its
+    number for example, and the user submitted no word on it. One that
+    ``stored`` does not carry is left out.
+    """
+    current = dict(options)
+    for key in SETTINGS_WITHOUT_A_FORM_FIELD:
+        if key in stored:
+            current[key] = stored[key]
+        else:
+            current.pop(key, None)
+    return current
+
+
 class OptionsFlowHandler(config_entries.OptionsFlow):
     """Handle a option flow for a config entry."""
 
@@ -2439,7 +2461,10 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     self._active_trv = None
                     return await self.async_step_advanced(None, self.trv_bundle[self.i])
 
-                options = _stored_settings(self.updated_config, self.trv_bundle)
+                options = _with_current_fieldless_settings(
+                    _stored_settings(self.updated_config, self.trv_bundle),
+                    entry_settings(self._config_entry),
+                )
                 _LOGGER.debug("Updated config: %s", options)
                 _LOGGER.debug(
                     "OptionsFlow writing heater bundle: %s", options[CONF_THERMOSTAT]

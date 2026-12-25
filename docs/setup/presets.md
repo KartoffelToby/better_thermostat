@@ -56,7 +56,7 @@ The number **Boost duration** in the *Configuration* section of the device sets 
 Two things affect when the room counts as warm:
 
 - **Target Offset counts.** With an offset of 2 °C and a boost temperature of 24 °C, the thermostat heats the room to 26 °C, and the boost ends at 26 °C.
-- **Only your room temperature sensor counts.** While it has no reading, the boost ends when its time is up. After the sensor returns, it takes about five minutes until its readings count again.
+- **Only your room temperature sensor counts.** While it has no reading, the boost ends when its time is up. If the sensor was away for less than about two minutes, its readings count again at once. After a longer outage, Better Thermostat first waits until the sensor has delivered readings for about five minutes without another gap.
 
 The thermostat then returns to the preset that was active before the boost. If there was none, it returns to the target you had set yourself. With 60 minutes, a boost over Eco puts the room back on Eco after an hour at the latest.
 

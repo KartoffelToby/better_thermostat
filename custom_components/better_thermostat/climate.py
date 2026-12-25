@@ -389,10 +389,15 @@ def _measured_room_temperature(self: BetterThermostat) -> float | None:
     ``None`` on the lower rungs of the ladder: ``room_temperature`` then
     holds the sensor's last reading, or since the startup the internal
     temperature of a TRV, which its radiator heats well above the room.
+
+    The value is on the grid of :func:`compared_heat_target`, so a room at
+    its target compares equal to it.
     """
     if self.kernel_state.control_mode.mode != ControlMode.OPTIMAL:
         return None
-    return self.native_current_temperature
+    return convert_to_float(
+        self.native_current_temperature, self.device_name, "boost room temperature"
+    )
 
 
 def _select_preset(
