@@ -1,0 +1,72 @@
+blueprint:
+  name: "Better Thermostat: Airing finished message"
+  description: >
+    Sends a message to one or several phones when a window has been open long
+    enough: the moisture is out of the room, the room has cooled down as far as
+    you allow, or the time that fits the weather has passed. From then on the
+    open window only costs heat. Each airing sends one message per thermostat.
+    Needs thermostats with a window sensor. It never tells you to open a window.
+  domain: automation
+  source_url: https://github.com/KartoffelToby/better_thermostat/blob/master/blueprints/airing_finished_notify.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    thermostat_target:
+      name: Thermostats
+      description: >
+        The rooms to watch: single thermostats, areas, floors or labels. A
+        thermostat without a window sensor sends nothing.
+      selector:
+        target:
+          entity:
+            - integration: better_thermostat
+              domain: climate
+
+    phones:
+      name: Phones
+      description: The phones that get the message, by their entities of the mobile app.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - integration: mobile_app
+              domain: notify
+
+    message:
+      name: Text (optional)
+      description: >
+        The text of the message. `{room}` stands for the name of the thermostat
+        and `{minutes}` for the minutes the window has been open. Without a text
+        the standard one is sent. The title of the message is the name of the
+        thermostat.
+      default: &standard_text >-
+        {room} has been aired for {minutes} minutes. You can close the window now.
+      selector:
+        text:
+          multiline: true
+
+mode: parallel
+max: 50
+
+triggers:
+  - trigger: better_thermostat.airing_finished
+    target: !input thermostat_target
+
+variables:
+  room: "{{ trigger.to_state.name }}"
+  opened_at: "{{ trigger.to_state.attributes.airing_started_at | default('', true) }}"
+  minutes: >
+    {{ ((now() - as_datetime(opened_at)).total_seconds() / 60) | round | int
+       if opened_at else '?' }}
+  standard_text: *standard_text
+  message: !input message
+
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: !input phones
+    data:
+      title: "{{ room }}"
+      message: >
+        {{ (message | default('', true) | string | trim or standard_text)
+           | replace('{room}', room) | replace('{minutes}', minutes | string) }}

@@ -20,14 +20,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, fields
 
+from .fsm.airing import DEFAULT_TEMPERATURE_DROP_KELVIN
+
 
 @dataclass(frozen=True)
 class BtConfig:
     """Static configuration: set at setup, frozen.
 
-    The outdoor threshold, the tolerance and the boost duration apply
-    without a reload, so a change of any replaces the whole container; no
-    field is written in place. The room temperature sensor is required, so
+    The outdoor threshold, the tolerance, the airing temperature drop and the
+    boost duration apply without a reload, so a change of any replaces the
+    whole container; no field is written in place. The room temperature
+    sensor is required, so
     it has no default.
     """
 
@@ -47,6 +50,7 @@ class BtConfig:
     flow_sensor_entity_id: str | None = None
     off_temperature: float | None = None
     tolerance: float = 0.0
+    airing_temperature_drop_kelvin: float = DEFAULT_TEMPERATURE_DROP_KELVIN
     boost_duration_minutes: float = 0.0
     availability_guard_entity_id: str | None = None
     availability_guard_grace_seconds: float = 0.0

@@ -87,13 +87,13 @@ The room does not warm up while its mode is off, while a setting you selected ho
 
 Until you turn **Learn return times** on, no history of absences is recorded.
 
-The examples stay for 8 weeks, at most 200 of them, in Better Thermostat's own file in Home Assistant's storage. The same file holds the times of the absence that is running, so that it survives a restart. Better Thermostat sends none of it anywhere. No attribute and no log line contains an example.
+The examples are kept in Better Thermostat's own file in Home Assistant's storage, at most 200 of them. Those older than 8 weeks are removed while somebody is there. During an absence nothing is removed, so an example can outlive the 8 weeks until somebody is back. The same file holds the times of the absence that is running, so that it survives a restart. Better Thermostat sends none of it anywhere. No attribute and no log line contains an example.
 
 **Check a diagnostics download before you attach it to a public issue.** Of the examples it contains only their number, and the persons you chose are removed from its list of settings. But it shows what the thermostat did lately, as it does without this feature: the latest changes of the preset and the target, the latest decisions and the latest writes to the TRVs, each with its time. An Away in there says that nobody was in the room, and when. These times are needed to find a fault, so they stay in the file.
 
 Home Assistant itself records the state of the sensors **Presence** and **Expected return**, like that of any other entity. Exclude them from the [recorder](https://www.home-assistant.io/integrations/recorder/) if you do not want that history.
 
-Turning the switch off stops the recording and the warm-up. Examples already recorded stay until they are 8 weeks old. Deleting the thermostat in Home Assistant deletes them at once.
+Turning the switch off stops the recording and the warm-up. It deletes no example: those already recorded are removed as described above, once they are older than 8 weeks and somebody is there. Deleting the thermostat in Home Assistant deletes them at once.
 
 ## Using it in automations
 

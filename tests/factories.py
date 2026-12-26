@@ -433,9 +433,9 @@ STAND_IN_DEFAULTS: dict[str, Callable[[], object]] = {
     # The constructor arms no critical grace window: its end has passed.
     "_critical_grace_until": lambda: datetime.min.replace(tzinfo=UTC),
     # Built from config the constructor takes; these are the values of a
-    # thermostat configured without a temperature step, without an
-    # availability guard, without a presence source and without a boost
-    # duration, before Home Assistant assigned it a unique id.
+    # thermostat configured without a temperature step, a window sensor, an
+    # availability guard, a presence source and a boost duration, before Home
+    # Assistant assigned it a unique id.
     "flight_recorder": FlightRecorder,
     "contact_recovery": ContactRecovery,
     "anomaly_evidence": AnomalyEvidenceTracker,
@@ -451,6 +451,7 @@ STAND_IN_DEFAULTS: dict[str, Callable[[], object]] = {
     "absence": RoomAbsence,
     "person_entity_ids": tuple,
     "presence_sensor_entity_ids": tuple,
+    "window_sensor_entity_id": lambda: None,
     # A thermostat configured without a window and without a door sensor.
     "has_contact_sensor": lambda: False,
     "boost_duration_minutes": lambda: 0.0,

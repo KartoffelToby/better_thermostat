@@ -16,7 +16,8 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util.json import json_loads
 
 from ..core.desired import HeatingBlock
-from .const import ATTR_STATE_ERRORS
+from ..core.fsm.airing import AiringPhase
+from .const import ATTR_STATE_AIRING, ATTR_STATE_ERRORS
 from .helpers import is_bt_climate_entity
 
 CONF_REASON: Final = "reason"
@@ -96,3 +97,21 @@ def has_device_error(state: State) -> bool | None:
     except ValueError:
         return None
     return bool(errors) if isinstance(errors, list) else None
+
+
+def is_airing_finished(state: State) -> bool | None:
+    """Return whether the window in the room is open for longer than it is of use.
+
+    Parameters
+    ----------
+    state : State
+        A published state of the thermostat.
+
+    Returns
+    -------
+    bool or None
+        None for a thermostat without a window sensor, which publishes no
+        phase.
+    """
+    phase: object = state.attributes.get(ATTR_STATE_AIRING)
+    return None if phase is None else phase == AiringPhase.FINISHED

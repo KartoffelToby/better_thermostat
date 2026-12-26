@@ -102,6 +102,13 @@
       "expected_return": {
         "default": "mdi:home-clock"
       },
+      "airing": {
+        "default": "mdi:window-closed-variant",
+        "state": {
+          "airing": "mdi:window-open-variant",
+          "finished": "mdi:window-shutter-alert"
+        }
+      },
       "heat_supply": {
         "default": "mdi:radiator",
         "state": {
@@ -237,6 +244,9 @@
     }
   },
   "triggers": {
+    "airing_finished": {
+      "trigger": "mdi:window-shutter-alert"
+    },
     "heat_loss_detected": {
       "trigger": "mdi:weather-windy"
     },
@@ -274,6 +284,9 @@
   "conditions": {
     "has_device_error": {
       "condition": "mdi:alert-circle-outline"
+    },
+    "is_airing_finished": {
+      "condition": "mdi:window-shutter-alert"
     },
     "is_degraded": {
       "condition": "mdi:thermometer-alert"

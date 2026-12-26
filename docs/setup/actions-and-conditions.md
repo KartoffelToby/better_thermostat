@@ -5,7 +5,7 @@ sidebar:
 description: The actions, triggers and conditions Better Thermostat adds to Home Assistant, their fields, and the device conditions it offers in automations.
 ---
 
-Better Thermostat adds three actions, four triggers, four conditions and two device conditions of its own. Everything else, such as setting a target or a preset, goes through Home Assistant's `climate` actions, which every Better Thermostat accepts. The same goes for Home Assistant's climate triggers and conditions: *Thermostat started heating* or *Thermostat mode changed* work with a Better Thermostat as with any other thermostat.
+Better Thermostat adds three actions, five triggers, five conditions and two device conditions of its own. Everything else, such as setting a target or a preset, goes through Home Assistant's `climate` actions, which every Better Thermostat accepts. The same goes for Home Assistant's climate triggers and conditions: *Thermostat started heating* or *Thermostat mode changed* work with a Better Thermostat as with any other thermostat.
 
 ## Actions
 
@@ -73,6 +73,7 @@ These triggers take a target: one thermostat, several, or every Better Thermosta
 | `better_thermostat.device_error_detected` | The thermostat had no TRV in error and now has one: a TRV that is unavailable or does not take the setpoint written to it. A second TRV in error does not fire it again. |
 | `better_thermostat.degraded_mode_entered` | A sensor of the thermostat drops out and Better Thermostat carries on without it. See [Degraded mode](/faq/degraded-mode/). |
 | `better_thermostat.heating_blocked` | Something starts to keep the room from being heated. |
+| `better_thermostat.airing_finished` | A window has been open long enough and only costs heat from then on. See [When an airing is finished](/faq/window-sensor/#when-an-airing-is-finished). |
 
 Every trigger takes these options:
 
@@ -103,6 +104,21 @@ actions:
       message: "{{ trigger.to_state.name }}: a window is still open."
 ```
 
+`better_thermostat.airing_finished` fires once per airing. A restart or a reload with the window open starts a new airing, and so does a window contact that drops out for longer than the close delay; the trigger can then fire a second time. A thermostat without a window sensor never fires it and does not count for `behavior: all`. This automation names the rooms on the upper floor whose window can be closed:
+
+```yaml
+triggers:
+  - trigger: better_thermostat.airing_finished
+    target:
+      floor_id: upstairs
+actions:
+  - action: notify.notify
+    data:
+      message: "{{ trigger.to_state.name }}: you can close the window."
+```
+
+The *Airing finished message* [blueprint](/setup/automation-blueprints/#10--airing-finished-message) does the same for phones you pick from a list. No trigger tells you to open a window: Better Thermostat gives no advice on when to air a room.
+
 A thermostat that comes back from `unavailable`, for example after a restart of Home Assistant, does not fire a trigger for a state that is already there. Use the matching condition to test for it.
 
 The exception is `better_thermostat.device_error_detected`. The list of TRVs in error is empty after a restart or a reload, and an unavailable TRV gets a few minutes to come back before it is listed. A TRV that turns out to be still in error fires the trigger again.
@@ -119,6 +135,7 @@ These conditions take the same targets as the triggers. You find them under **Ad
 | `better_thermostat.has_device_error` | At least one TRV of the thermostat is in error. |
 | `better_thermostat.is_degraded` | The thermostat runs without one of its sensors. |
 | `better_thermostat.is_heating_blocked` | Something keeps the room from being heated. Takes `reason` like the trigger. |
+| `better_thermostat.is_airing_finished` | A window is still open although the airing is finished. A thermostat without a window sensor is left out. |
 
 Every condition takes `behavior` (`any`, the default, or `all` thermostats of the target) and `for` (how long the state must have lasted). Thermostats that are unavailable are left out. If none is left, a condition with `any` fails and one with `all` passes, as with every condition of this kind in Home Assistant.
 

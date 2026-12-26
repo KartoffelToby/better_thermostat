@@ -33,6 +33,7 @@ import probatio as vol
 
 from . import BetterThermostatData
 from .core.desired import AnomalyCode
+from .core.fsm.airing import AiringPhase
 from .core.fsm.anomaly import ParasiticLossWatch
 from .utils.anomaly_evidence import HeatSourceStrength
 from .utils.automation_state import (
@@ -40,9 +41,15 @@ from .utils.automation_state import (
     SELECTABLE_HEATING_BLOCKS,
     bt_thermostats,
     has_device_error,
+    is_airing_finished,
     is_target_temperature_reached,
 )
-from .utils.const import ATTR_STATE_ANOMALIES, ATTR_STATE_HEATING_BLOCKED_BY, DOMAIN
+from .utils.const import (
+    ATTR_STATE_AIRING,
+    ATTR_STATE_ANOMALIES,
+    ATTR_STATE_HEATING_BLOCKED_BY,
+    DOMAIN,
+)
 
 CONF_STRENGTH: Final = "strength"
 STRENGTH_ANY: Final = "any"
@@ -397,6 +404,19 @@ class DegradedModeEnteredTrigger(_ThermostatTriggerBase, EntityTransitionTrigger
     _to_states = {True}
 
 
+class AiringFinishedTrigger(_ThermostatTriggerBase, EntityTransitionTriggerBase):
+    """Fires when an open window has aired the room and only costs heat."""
+
+    _domain_specs = {CLIMATE_DOMAIN: DomainSpec(value_source=ATTR_STATE_AIRING)}
+    _from_states = {AiringPhase.AIRING}
+    _to_states = {AiringPhase.FINISHED}
+
+    @override
+    def _should_include(self, state: State) -> bool:
+        """Leave out a thermostat without a window sensor."""
+        return super()._should_include(state) and is_airing_finished(state) is not None
+
+
 class HeatingBlockedTrigger(_ThermostatTriggerBase, EntityTargetStateTriggerBase):
     """Fires when one of the chosen reasons starts to block the heating.
 
@@ -416,6 +436,7 @@ class HeatingBlockedTrigger(_ThermostatTriggerBase, EntityTargetStateTriggerBase
 
 
 TRIGGERS: Final[dict[str, type[Trigger]]] = {
+    "airing_finished": AiringFinishedTrigger,
     "additional_heat_source_detected": AdditionalHeatSourceDetectedTrigger,
     "degraded_mode_entered": DegradedModeEnteredTrigger,
     "device_error_detected": DeviceErrorDetectedTrigger,

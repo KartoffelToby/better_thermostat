@@ -42,6 +42,7 @@ EN_JSON = COMPONENT / "translations" / "en.json"
 ICONS_JSON = COMPONENT / "icons.json"
 
 EXPECTED_TRIGGERS = {
+    "airing_finished",
     "heat_loss_detected",
     "suspected_open_window_detected",
     "window_opened",
