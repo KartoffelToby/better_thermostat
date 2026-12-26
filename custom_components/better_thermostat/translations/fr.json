@@ -684,6 +684,9 @@
       "tolerance": {
         "name": "Tolérance"
       },
+      "boost_duration": {
+        "name": "Durée du boost"
+      },
       "target_offset": {
         "name": "Décalage de la température cible"
       }
@@ -834,6 +837,7 @@
           "set_temperature": "Consigne définie",
           "set_hvac_mode": "Mode défini",
           "preset": "Préréglage",
+          "boost_ended": "Boost terminé",
           "preset_temperature": "Température du préréglage",
           "trv": "Vanne thermostatique",
           "cooler": "Dispositif de refroidissement",
@@ -886,6 +890,7 @@
           "set_temperature": "Consigne définie",
           "set_hvac_mode": "Mode défini",
           "preset": "Préréglage",
+          "boost_ended": "Boost terminé",
           "preset_temperature": "Température du préréglage",
           "trv": "Vanne thermostatique",
           "cooler": "Dispositif de refroidissement",

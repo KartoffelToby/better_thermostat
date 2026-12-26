@@ -89,7 +89,8 @@ decide(snapshot, state) -> (desired, state')
 - `fsm/` — one small state machine per concern (*region*): `window`
   (debounced open/closed; instantiated twice, as the window and the door
   region), `maintenance` (valve exercise with a liveness
-  bound), `lifecycle` (startup/running/stopped), `mode`, `control_mode`
+  bound), `lifecycle` (startup/running/stopped), `mode`, `boost` (when a
+  running boost ends by itself), `control_mode`
   (the fail-soft ladder OPTIMAL → SENSOR_FALLBACK → HOLD), `reachability`
   (per-TRV online/offline with retry backoff). Regions gate; controllers
   compute. Regions never read each other's internals.

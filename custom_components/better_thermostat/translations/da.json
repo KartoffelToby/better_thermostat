@@ -684,6 +684,9 @@
       "tolerance": {
         "name": "Tolerance"
       },
+      "boost_duration": {
+        "name": "Boost-varighed"
+      },
       "target_offset": {
         "name": "Måltemperaturforskydning"
       }
@@ -834,6 +837,7 @@
           "set_temperature": "Mål indstillet",
           "set_hvac_mode": "Tilstand indstillet",
           "preset": "Forudindstilling",
+          "boost_ended": "Boost afsluttet",
           "preset_temperature": "Forudindstillet temperatur",
           "trv": "Termostatventil",
           "cooler": "Køleenhed",
@@ -886,6 +890,7 @@
           "set_temperature": "Mål indstillet",
           "set_hvac_mode": "Tilstand indstillet",
           "preset": "Forudindstilling",
+          "boost_ended": "Boost afsluttet",
           "preset_temperature": "Forudindstillet temperatur",
           "trv": "Termostatventil",
           "cooler": "Køleenhed",

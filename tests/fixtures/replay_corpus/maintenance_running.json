@@ -91,6 +91,7 @@
     },
     "anomaly_detection": false,
     "anomaly_suppression": false,
+    "boost": null,
     "control_mode": {
       "degraded_since": null,
       "mode": "optimal",

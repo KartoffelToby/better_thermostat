@@ -684,6 +684,9 @@
       "tolerance": {
         "name": "Tolerans"
       },
+      "boost_duration": {
+        "name": "Boost süresi"
+      },
       "target_offset": {
         "name": "Hedef sıcaklık ofseti"
       }
@@ -834,6 +837,7 @@
           "set_temperature": "Hedef ayarlandı",
           "set_hvac_mode": "Mod ayarlandı",
           "preset": "Ön ayar",
+          "boost_ended": "Boost sona erdi",
           "preset_temperature": "Ön ayar sıcaklığı",
           "trv": "Termostatik vana",
           "cooler": "Soğutma cihazı",
@@ -886,6 +890,7 @@
           "set_temperature": "Hedef ayarlandı",
           "set_hvac_mode": "Mod ayarlandı",
           "preset": "Ön ayar",
+          "boost_ended": "Boost sona erdi",
           "preset_temperature": "Ön ayar sıcaklığı",
           "trv": "Termostatik vana",
           "cooler": "Soğutma cihazı",

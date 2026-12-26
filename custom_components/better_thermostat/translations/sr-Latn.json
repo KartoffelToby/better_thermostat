@@ -684,6 +684,9 @@
       "tolerance": {
         "name": "Tolerancija"
       },
+      "boost_duration": {
+        "name": "Trajanje pojačanog režima"
+      },
       "target_offset": {
         "name": "Ciljni ofset"
       }
@@ -834,6 +837,7 @@
           "set_temperature": "Ciljna temperatura postavljena",
           "set_hvac_mode": "Režim postavljen",
           "preset": "Unapred definisano podešavanje",
+          "boost_ended": "Pojačani režim završen",
           "preset_temperature": "Temperatura podešavanja",
           "trv": "Termostatska glava",
           "cooler": "Uređaj za hlađenje",
@@ -886,6 +890,7 @@
           "set_temperature": "Ciljna temperatura postavljena",
           "set_hvac_mode": "Režim postavljen",
           "preset": "Unapred definisano podešavanje",
+          "boost_ended": "Pojačani režim završen",
           "preset_temperature": "Temperatura podešavanja",
           "trv": "Termostatska glava",
           "cooler": "Uređaj za hlađenje",

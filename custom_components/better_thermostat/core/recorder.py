@@ -18,6 +18,7 @@ from typing import Final, NamedTuple, TypedDict
 from .decide import KernelState, decide
 from .desired import AnomalyCode, DesiredState, HeatingBlock, Suppression, TrvDesired
 from .fsm.anomaly import AnomalyState, FaultPhase, FaultSlot, TrvFaultState
+from .fsm.boost import RunningBoost
 from .fsm.control_mode import ControlMode, ControlModeState, PendingWindow
 from .fsm.lifecycle import LifecyclePhase, LifecycleState
 from .fsm.maintenance import (
@@ -40,6 +41,7 @@ from .fsm.window import WindowPhase, WindowState
 from .snapshot import (
     HeatingReference,
     ObserverReading,
+    Preset,
     ThermalEvidence,
     TrvReported,
     WorldSnapshot,
@@ -244,6 +246,7 @@ def _state_asdict(state: KernelState) -> dict[str, _Recordable]:
         "maintenance": _maintenance_asdict(state.maintenance),
         "lifecycle": asdict(state.lifecycle),
         "mode": asdict(state.mode),
+        "boost": None if state.boost is None else asdict(state.boost),
         "control_mode": asdict(state.control_mode),
         "reachability": {
             entity_id: asdict(entry) for entity_id, entry in state.reachability.items()
@@ -669,6 +672,25 @@ def night_setback_from_mapping(value: object) -> NightSetbackState:
     )
 
 
+def _boost_of(raw: Json) -> RunningBoost | None:
+    """Read the boost region from its exported form.
+
+    ``None`` is no boost; an export from before the region existed carries
+    none either.
+    """
+    if raw is None:
+        return None
+    boost = _dict_of(raw)
+    started_at = _datetime_or_none(boost["started_at"])
+    if started_at is None:
+        raise ValueError("boost export lacks a parseable 'started_at'")
+    return RunningBoost(
+        started_at=started_at,
+        preset_before=Preset(_str_of(boost["preset_before"])),
+        was_below_target=_bool_of(boost["was_below_target"]),
+    )
+
+
 def state_from_dict(data: dict[str, Json]) -> KernelState:
     """Reconstruct a KernelState from its exported form."""
     window = _dict_of(data["window"])
@@ -713,6 +735,7 @@ def state_from_dict(data: dict[str, Json]) -> KernelState:
             or ModeState().hvac_mode,
             preset=parse_preset(_str_or_none(mode["preset"])),
         ),
+        boost=_boost_of(data.get("boost")),
         control_mode=ControlModeState(
             mode=ControlMode(_str_of(control_mode["mode"])),
             unavailable_sensors=tuple(_str_of(item) for item in unavailable),

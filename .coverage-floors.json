@@ -28,6 +28,7 @@
   "custom_components/better_thermostat/core/desired.py": 100.0,
   "custom_components/better_thermostat/core/fsm/__init__.py": 100.0,
   "custom_components/better_thermostat/core/fsm/anomaly.py": 100.0,
+  "custom_components/better_thermostat/core/fsm/boost.py": 100.0,
   "custom_components/better_thermostat/core/fsm/contact_recovery.py": 100.0,
   "custom_components/better_thermostat/core/fsm/control_mode.py": 100.0,
   "custom_components/better_thermostat/core/fsm/lifecycle.py": 100.0,

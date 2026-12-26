@@ -122,6 +122,15 @@ def _raw_window_open(self: BetterThermostat) -> bool | None:
     return state.state not in ("off", "false", "closed")
 
 
+def compared_heat_target(self: BetterThermostat) -> float:
+    """Return the heating target as the room temperature is compared with it.
+
+    It is on the 0.01 grid ``convert_to_float`` puts the room temperature on,
+    so a room resting on its target compares equal to it.
+    """
+    return round_by_step(regulation_target(self), 0.01)
+
+
 def build_snapshot(self: BetterThermostat) -> WorldSnapshot:
     """Build the immutable world snapshot for one control cycle.
 
@@ -182,9 +191,7 @@ def build_snapshot(self: BetterThermostat) -> WorldSnapshot:
     return WorldSnapshot(
         now=self.clock.now(),
         now_monotonic=now_monotonic,
-        # The 0.01 grid convert_to_float puts the room temperature on, so a
-        # room resting on its target compares equal to it.
-        heat_target_temperature=round_by_step(regulation_target(self), 0.01),
+        heat_target_temperature=compared_heat_target(self),
         cool_target_temperature=_as_float(self, self.cool_target_temperature),
         hvac_mode=parse_hvac_mode(self.bt_hvac_mode),
         # A snapshot can be asked for before startup has measured the room

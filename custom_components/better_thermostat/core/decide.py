@@ -60,6 +60,7 @@ from .fsm.anomaly import (
     step as anomaly_step,
     visible_codes as anomaly_visible_codes,
 )
+from .fsm.boost import RunningBoost
 from .fsm.control_mode import ControlModeState
 from .fsm.lifecycle import LifecyclePhase, LifecycleState, tick as lifecycle_tick
 from .fsm.maintenance import DUE_AT_FIRST_TICK, MaintenanceIdle, MaintenanceState
@@ -82,13 +83,15 @@ class KernelState:
     the mirrored snapshot flags (those remain pure observations for the
     flight recorder and annunciation).
 
-    One region is persisted across restarts: the night setback, which
-    learns over days. The others are re-derived from live observations:
-    lifecycle through the startup sequence, window/door/maintenance/mode
-    from the first events, and the ladder and reachability within one
-    debounce window. Persisted state (the night setback, PID/TPI/MPC,
-    thermal stats, filters) goes through the StateManager, never through
-    entity attributes.
+    Two regions are persisted across restarts. The night setback learns
+    over days and persists via the StateManager. The boost comes back from
+    the entity's attributes, as the active preset does, because no
+    observation tells when it started. The others are re-derived from live
+    observations: lifecycle through the startup sequence,
+    window/door/maintenance/mode from the first events, and the ladder and
+    reachability within one debounce window. Controller state with learning
+    value (PID/TPI/MPC, thermal stats, filters) persists via the
+    StateManager, never through entity attributes.
 
     The night setback steps only while ``anomaly_detection`` is on, as
     the anomaly region does; off, both stand empty.
@@ -107,6 +110,7 @@ class KernelState:
     )
     lifecycle: LifecycleState = field(default_factory=LifecycleState)
     mode: ModeState = field(default_factory=ModeState)
+    boost: RunningBoost | None = None
     control_mode: ControlModeState = field(default_factory=ControlModeState)
     reachability: Mapping[str, ReachabilityState] = field(default_factory=dict)
     anomaly: AnomalyState = field(default_factory=AnomalyState)
