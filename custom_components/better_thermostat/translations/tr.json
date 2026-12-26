@@ -54,11 +54,23 @@
       },
       "quick_confirm": {
         "title": "Kolay kurulumu onayla",
-        "description": "`{name}` Home Assistant'a eklenecek.\n\nBetter Thermostat şu ayarları seçti.\n\nTermostatlar (kalibrasyon türü · kalibrasyon modu · MPC v2 oda boyutu):\n{trvs}\n\nOda:\n- Tolerans: {tolerance}\n- Pencere: termostat {window_open_delay} sonra kapanır, {window_close_delay} sonra yeniden açılır (dakika:saniye)\n- Kapı: termostat {door_open_delay} sonra kapanır, {door_close_delay} sonra yeniden açılır (dakika:saniye)\n- Yaz kesintisi: {summer_cutoff}\n\nHer değeri daha sonra \"Yapılandır\" altında değiştirebilirsiniz."
+        "description": "`{name}` Home Assistant'a eklenecek.\n\nBetter Thermostat şu ayarları seçti.\n\nTermostatlar (kalibrasyon türü · kalibrasyon modu · MPC v2 oda boyutu):\n{trvs}\n\nOda:\n- Tolerans: {tolerance}\n- Pencere: termostat {window_open_delay} sonra kapanır, {window_close_delay} sonra yeniden açılır (dakika:saniye)\n- Kapı: termostat {door_open_delay} sonra kapanır, {door_close_delay} sonra yeniden açılır (dakika:saniye)\n- Yaz kesintisi: {summer_cutoff}\n\nHer değeri daha sonra \"Yapılandır\" altında değiştirebilirsiniz.",
+        "data": {
+          "predictive_disturbance": "Oda davranışını öğren"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat odanın kendi kendine düzenli olarak ne zaman ısındığını — örneğin güneş ışığı, yemek pişirme veya odadaki kişiler nedeniyle — öğrenir ve odanın aşırı ısınmaması için ısıtmayı önceden kısar. Bu özellik birkaç günlük normal çalışmadan sonra etkisini gösterir; bir hava durumu varlığıyla güneş ışığı da hesaba katılır."
+        }
       },
       "quick_confirm_no_off_mode": {
         "title": "Kolay kurulumu onayla",
-        "description": "`{name}` Home Assistant'a eklenecek.\n\nBetter Thermostat şu ayarları seçti.\n\nTermostatlar (kalibrasyon türü · kalibrasyon modu · MPC v2 oda boyutu):\n{trvs}\n\nOda:\n- Tolerans: {tolerance}\n- Pencere: termostat {window_open_delay} sonra kapanır, {window_close_delay} sonra yeniden açılır (dakika:saniye)\n- Kapı: termostat {door_open_delay} sonra kapanır, {door_close_delay} sonra yeniden açılır (dakika:saniye)\n- Yaz kesintisi: {summer_cutoff}\n\nBu termostatların kapalı modu yok: {trv_without_off_mode}. Better Thermostat bunlar için kapatma yerine minimum sıcaklığı kullanır.\n\nHer değeri daha sonra \"Yapılandır\" altında değiştirebilirsiniz."
+        "description": "`{name}` Home Assistant'a eklenecek.\n\nBetter Thermostat şu ayarları seçti.\n\nTermostatlar (kalibrasyon türü · kalibrasyon modu · MPC v2 oda boyutu):\n{trvs}\n\nOda:\n- Tolerans: {tolerance}\n- Pencere: termostat {window_open_delay} sonra kapanır, {window_close_delay} sonra yeniden açılır (dakika:saniye)\n- Kapı: termostat {door_open_delay} sonra kapanır, {door_close_delay} sonra yeniden açılır (dakika:saniye)\n- Yaz kesintisi: {summer_cutoff}\n\nBu termostatların kapalı modu yok: {trv_without_off_mode}. Better Thermostat bunlar için kapatma yerine minimum sıcaklığı kullanır.\n\nHer değeri daha sonra \"Yapılandır\" altında değiştirebilirsiniz.",
+        "data": {
+          "predictive_disturbance": "Oda davranışını öğren"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat odanın kendi kendine düzenli olarak ne zaman ısındığını — örneğin güneş ışığı, yemek pişirme veya odadaki kişiler nedeniyle — öğrenir ve odanın aşırı ısınmaması için ısıtmayı önceden kısar. Bu özellik birkaç günlük normal çalışmadan sonra etkisini gösterir; bir hava durumu varlığıyla güneş ışığı da hesaba katılır."
+        }
       },
       "user": {
         "description": "Better Thermostat'ınızı Home Assistant ile entegre etmek için yapılandırın\n\n**Detaylı Bilgiler:** {docs_url}",
@@ -125,7 +137,8 @@
           "calibration_mode": "Kalibrasyon modu",
           "no_off_system_mode": "'Kapalı' yerine minimum sıcaklığı kullan",
           "mpc_v2_plant_preset": "MPC v2 oda boyutu",
-          "keep_sensor_selection": "TRV'nin sensör seçimini koru"
+          "keep_sensor_selection": "TRV'nin sensör seçimini koru",
+          "predictive_disturbance": "Öngörülü bozucu öğrenimi"
         },
         "data_description": {
           "protect_overheating": "Bazı TRV'ler sıcaklığa ulaşıldığında vanayı tamamen kapatmaz. Veya radyatör çok fazla artık ısıya sahiptir. Bu aşırı ısınmaya neden olabilir. Bu seçenek bunu önleyebilir.",
@@ -137,7 +150,8 @@
           "calibration_mode": "Kalibrasyonun nasıl hesaplanacağı\n***Zamana dayalı yapay zekâ (varsayılan)***: Odanızın ısıtma gücünü zamanla öğrenir ve kalibrasyonu buradan türetir.\n***Yalnızca harici sensör ofseti***: TRV'nin dahili sensörünü harici sıcaklık sensörünüzle düzeltir. Üzerinde ek bir denetleyici çalışmaz.\n***MPC öngörülü (beta)***: Oda sıcaklığını tahmin eder ve buradan bir vana açıklığı hesaplar. Odanızın ısıl davranışını öğrenir.\n***(Yapay zekâ) MPC v2 (QP + Kalman, deneysel)***: Odanın durumunu bir Kalman filtresiyle tahmin eder ve model öngörülü bir denetleyiciyle vana açıklığını hesaplar. MPC v2 oda boyutu ayarı oda modelini seçer: orta büyüklükte bir odanınki (Otomatik) veya seçilen bir oda boyutununki (küçük, orta, büyük).\n***Agresif***: Oda ısınırken kalibrasyona bir artış ekler ve tolerans gecikmesini atlar, böylece TRV ısıtmaya daha erken başlar. Odanız yavaş ısınıyorsa kullanışlıdır.\n***TPI denetleyici***: Isıtma döngülerinin açık kalma süresini sıcaklık farkından hesaplar.\n***PID denetleyici***: Oransal, integral ve türev terimleriyle sıcaklık hatasından bir vana açıklığı hesaplar.\n***Kalibrasyon yok***: Hedef sıcaklığı TRV'ye değiştirmeden gönderir ve düzeltme uygulamaz.",
           "no_off_system_mode": "Bu seçenekle Better Thermostat, TRV'ye 'kapalı' yerine minimum sıcaklığını gönderir. Minimum sıcaklığını bildiren bir TRV kapalı sayılır: odadaki tüm TRV'ler kapalıysa oda kapanır, bir düğme yukarı çevrildiğinde yeniden açılır. Bir pencere veya kapı açıkken yapılan çevirme de sayılır; ısıtma bu durumda tüm pencereler ve kapılar kapanana kadar bekler. Kapalı modu olmayan bir TRV, bu seçenek olmadan da minimum sıcaklığını alır. Kapalı modu çalışmayan bir TRV için ya da düğmesi Better Thermostat'ı açıp kapatması gereken, kapalı modu olmayan bir TRV için etkinleştirin.",
           "mpc_v2_plant_preset": "Yalnızca MPC v2 kalibrasyon modu tarafından kullanılır.\n***Otomatik***: Orta büyüklükte bir odanın modelini kullanır ve modelin kapsamadığı güneş ya da açık kapı gibi ısı kazanç ve kayıplarına uyum sağlar. Oda modelini odanın verilerinden öğrenmez.\n***Küçük, orta veya büyük oda***: O oda boyutu için sabit bir oda modelinden başlar.",
-          "keep_sensor_selection": "Harici bir sıcaklığa göre düzenleme yapabilen TRV'ler için (Sonoff TRVZB ve TRV-ZBT, Aqara SRTS-A01). Kapalı: Better Thermostat, TRV'yi yazdığı harici sıcaklığa geçirir; sıfırlama veya yeniden eşleştirmeden sonra da. Açık: TRV'de seçtiğiniz sensör seçili kalır ve oda sıcaklığı harici girişe yazılmaya devam eder. Kendi sensörüne geri dönen bir TRV bu durumda geri değiştirilmez."
+          "keep_sensor_selection": "Harici bir sıcaklığa göre düzenleme yapabilen TRV'ler için (Sonoff TRVZB ve TRV-ZBT, Aqara SRTS-A01). Kapalı: Better Thermostat, TRV'yi yazdığı harici sıcaklığa geçirir; sıfırlama veya yeniden eşleştirmeden sonra da. Açık: TRV'de seçtiğiniz sensör seçili kalır ve oda sıcaklığı harici girişe yazılmaya devam eder. Kendi sensörüne geri dönen bir TRV bu durumda geri değiştirilmez.",
+          "predictive_disturbance": "Kapalı: MPC v2 ufku yalnızca mevcut bozucu tahminiyle planlar. Açık: Better Thermostat yarım saatlik kovalarda tekrarlayan ısı kazançlarını (varlık, yemek pişirme, güneş) öğrenir ve önümüzdeki iki saatin beklenen kazancını plana verir. Güneş kısmı için hava durumu varlığının saatlik tahminini ve faydalı olması için birkaç gün temiz MPC v2 döngüsü gerekir. Tahmin kanıtlanana kadar varsayılan olarak kapalıdır; odanızda tekrarlayan gündüz kazancı görüldüğünde açın."
         }
       },
       "confirm": {
@@ -235,7 +249,8 @@
           "calibration_mode": "Kalibrasyon modu",
           "no_off_system_mode": "'Kapalı' yerine minimum sıcaklığı kullan",
           "mpc_v2_plant_preset": "MPC v2 oda boyutu",
-          "keep_sensor_selection": "TRV'nin sensör seçimini koru"
+          "keep_sensor_selection": "TRV'nin sensör seçimini koru",
+          "predictive_disturbance": "Öngörülü bozucu öğrenimi"
         },
         "data_description": {
           "protect_overheating": "Bazı TRV'ler sıcaklığa ulaşıldığında vanayı tamamen kapatmaz. Veya radyatör çok fazla artık ısıya sahiptir. Bu aşırı ısınmaya neden olabilir. Bu seçenek bunu önleyebilir.",
@@ -247,7 +262,8 @@
           "calibration_mode": "Kalibrasyonun nasıl hesaplanacağı\n***Zamana dayalı yapay zekâ (varsayılan)***: Odanızın ısıtma gücünü zamanla öğrenir ve kalibrasyonu buradan türetir.\n***Yalnızca harici sensör ofseti***: TRV'nin dahili sensörünü harici sıcaklık sensörünüzle düzeltir. Üzerinde ek bir denetleyici çalışmaz.\n***MPC öngörülü (beta)***: Oda sıcaklığını tahmin eder ve buradan bir vana açıklığı hesaplar. Odanızın ısıl davranışını öğrenir.\n***(Yapay zekâ) MPC v2 (QP + Kalman, deneysel)***: Odanın durumunu bir Kalman filtresiyle tahmin eder ve model öngörülü bir denetleyiciyle vana açıklığını hesaplar. MPC v2 oda boyutu ayarı oda modelini seçer: orta büyüklükte bir odanınki (Otomatik) veya seçilen bir oda boyutununki (küçük, orta, büyük).\n***Agresif***: Oda ısınırken kalibrasyona bir artış ekler ve tolerans gecikmesini atlar, böylece TRV ısıtmaya daha erken başlar. Odanız yavaş ısınıyorsa kullanışlıdır.\n***TPI denetleyici***: Isıtma döngülerinin açık kalma süresini sıcaklık farkından hesaplar.\n***PID denetleyici***: Oransal, integral ve türev terimleriyle sıcaklık hatasından bir vana açıklığı hesaplar.\n***Kalibrasyon yok***: Hedef sıcaklığı TRV'ye değiştirmeden gönderir ve düzeltme uygulamaz.",
           "no_off_system_mode": "Bu seçenekle Better Thermostat, TRV'ye 'kapalı' yerine minimum sıcaklığını gönderir. Minimum sıcaklığını bildiren bir TRV kapalı sayılır: odadaki tüm TRV'ler kapalıysa oda kapanır, bir düğme yukarı çevrildiğinde yeniden açılır. Bir pencere veya kapı açıkken yapılan çevirme de sayılır; ısıtma bu durumda tüm pencereler ve kapılar kapanana kadar bekler. Kapalı modu olmayan bir TRV, bu seçenek olmadan da minimum sıcaklığını alır. Kapalı modu çalışmayan bir TRV için ya da düğmesi Better Thermostat'ı açıp kapatması gereken, kapalı modu olmayan bir TRV için etkinleştirin.",
           "mpc_v2_plant_preset": "Yalnızca MPC v2 kalibrasyon modu tarafından kullanılır.\n***Otomatik***: Orta büyüklükte bir odanın modelini kullanır ve modelin kapsamadığı güneş ya da açık kapı gibi ısı kazanç ve kayıplarına uyum sağlar. Oda modelini odanın verilerinden öğrenmez.\n***Küçük, orta veya büyük oda***: O oda boyutu için sabit bir oda modelinden başlar.",
-          "keep_sensor_selection": "Harici bir sıcaklığa göre düzenleme yapabilen TRV'ler için (Sonoff TRVZB ve TRV-ZBT, Aqara SRTS-A01). Kapalı: Better Thermostat, TRV'yi yazdığı harici sıcaklığa geçirir; sıfırlama veya yeniden eşleştirmeden sonra da. Açık: TRV'de seçtiğiniz sensör seçili kalır ve oda sıcaklığı harici girişe yazılmaya devam eder. Kendi sensörüne geri dönen bir TRV bu durumda geri değiştirilmez."
+          "keep_sensor_selection": "Harici bir sıcaklığa göre düzenleme yapabilen TRV'ler için (Sonoff TRVZB ve TRV-ZBT, Aqara SRTS-A01). Kapalı: Better Thermostat, TRV'yi yazdığı harici sıcaklığa geçirir; sıfırlama veya yeniden eşleştirmeden sonra da. Açık: TRV'de seçtiğiniz sensör seçili kalır ve oda sıcaklığı harici girişe yazılmaya devam eder. Kendi sensörüne geri dönen bir TRV bu durumda geri değiştirilmez.",
+          "predictive_disturbance": "Kapalı: MPC v2 ufku yalnızca mevcut bozucu tahminiyle planlar. Açık: Better Thermostat yarım saatlik kovalarda tekrarlayan ısı kazançlarını (varlık, yemek pişirme, güneş) öğrenir ve önümüzdeki iki saatin beklenen kazancını plana verir. Güneş kısmı için hava durumu varlığının saatlik tahminini ve faydalı olması için birkaç gün temiz MPC v2 döngüsü gerekir. Tahmin kanıtlanana kadar varsayılan olarak kapalıdır; odanızda tekrarlayan gündüz kazancı görüldüğünde açın."
         }
       }
     },
@@ -303,6 +319,18 @@
       "title": "BT: {name} - {entity} hedef sıcaklığı almıyor",
       "description": "Better Thermostat hedef sıcaklık {wanted} değerini {entity} cihazına tekrar tekrar yazıyor, ancak termostat hâlâ {held} bildiriyor. Oda, Better Thermostat'un amaçladığı şekilde ısıtılmıyor.\n\nYaygın nedenler:\n- Termostatın, yayımladığı maksimumun altında kendi ayar noktası sınırı vardır, örneğin Zigbee2MQTT'deki `max_heat_setpoint_limit`.\n- Termostat, hedef sıcaklıkları yok saydığı bir mod veya ön ayardadır, örneğin bir program modu.\n- Termostat radyo bağlantısını kaybetmiş veya pili zayıftır.\n\nBetter Thermostat hedef sıcaklığı yazmaya devam eder, en fazla saatte bir kez. Termostat hedef sıcaklığı bildirdiğinde bu sorun kendiliğinden kaybolur."
     },
+    "heating_supply_failure": {
+      "title": "BT: {name} - heating supply failure detected",
+      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again.\n\nTo stop these reports, turn off the \"Anomali algılama\" switch on the device page of {name}."
+    },
+    "trv_no_heat_response": {
+      "title": "BT: {name} - {entity} is not producing heat",
+      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns.\n\nTo stop these reports, turn off the \"Anomali algılama\" switch on the device page of {name}."
+    },
+    "valve_leak_detected": {
+      "title": "BT: {name} - leaking or stuck-open valve on {entity}",
+      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops.\n\nTo stop these reports, turn off the \"Anomali algılama\" switch on the device page of {name}."
+    },
     "calibration_offset_at_limit": {
       "title": "BT: {name} - {entity} kalibrasyon ofseti sınırında kalıyor",
       "description": "Better Thermostat'ın {entity} cihazına yazdığı kalibrasyon ofseti {minutes} dakikadır termostatın kabul ettiği aralığın sınırında duruyor. Ofsete dayalı kalibrasyon, oda sıcaklığı ile termostatın kendi ölçümü arasındaki farkı ofsete ekler; bu nedenle sınırda kalan bir ofsetin artık düzeltme payı yoktur.\n\nYaygın nedenler:\n- Termostat ofseti kabul eder ama uygulamaz, bu yüzden ölçümü hiç değişmez. Bazı Matter termostatları böyle davranır.\n- Termostat ofsetleri yalnızca yayınladığından daha dar bir aralıkta uygular.\n- Termostatın kendi ölçümü oda sıcaklığından, ofset aralığının yetişebileceğinden daha uzaktır; örneğin doğrudan radyatörün üzerinde durduğu için.\n\nBu termostatı **Hedef sıcaklığa dayalı** kalibrasyon türüne geçirin (Ayarlar → Cihazlar ve hizmetler → Better Thermostat → Yapılandır); bu tür ofsete bağlı değildir. Bu sorun, ofset sınırdan ayrıldığında veya termostat artık ofsete dayalı kalibrasyon kullanmadığında kendiliğinden kaybolur."
@@ -348,6 +376,7 @@
         "hvac_off": "Termostat kapalı",
         "window": "Pencere açık",
         "door": "Kapı açık",
+        "suspected_window": "Açık olduğundan şüphelenilen pencere",
         "no_call_for_heat": "Isı talebi yok"
       }
     },
@@ -508,6 +537,13 @@
         "large": "Büyük (25 m² üstü)",
         "auto": "Emin değilim"
       }
+    },
+    "heat_source_strength": {
+      "options": {
+        "any": "Herhangi",
+        "weak": "Zayıf",
+        "strong": "Güçlü"
+      }
     }
   },
   "entity": {
@@ -523,6 +559,7 @@
               "hvac_off": "Termostat kapalı",
               "window": "Pencere açık",
               "door": "Kapı açık",
+              "suspected_window": "Açık olduğundan şüphelenilen pencere",
               "no_call_for_heat": "Isı talebi yok"
             }
           },
@@ -532,10 +569,25 @@
               "devices_released": "Cihazlar serbest bırakıldı",
               "trvs_released": "TRV'ler serbest bırakıldı",
               "learning_paused": "Öğrenme duraklatıldı",
+              "learning_held_by_airing": "Öğrenme beklemede (havalandırma)",
               "window_detection_off": "Pencere algılama kapalı"
             }
           }
         }
+      }
+    },
+    "binary_sensor": {
+      "suspected_open_window": {
+        "name": "Açık olduğundan şüphelenilen pencere"
+      },
+      "window_door": {
+        "name": "Pencere/kapı"
+      },
+      "no_heat_delivery": {
+        "name": "Isı iletimi yok"
+      },
+      "valve_stuck_open": {
+        "name": "Vana açık konumda sıkışmış"
       }
     },
     "number": {
@@ -660,6 +712,12 @@
       },
       "window_detection": {
         "name": "Pencere algılama"
+      },
+      "anomaly_detection": {
+        "name": "Anomali algılama"
+      },
+      "anomaly_suppression": {
+        "name": "Şüpheli açık pencerede ısıtmayı durdurma"
       }
     },
     "sensor": {
@@ -674,6 +732,16 @@
           "degraded_mode_resolved": "tüm sensörler kullanılabilir olduğu için kısıtlı moddan çıkıldı",
           "door_open": "bir kapı açıldığı için kapatıldı",
           "door_close": "bir kapı kapatıldığı için ısıtmaya devam edildi",
+          "anomaly_heating_supply_failure": "detected a heating supply failure",
+          "anomaly_heating_supply_failure_resolved": "heating supply failure resolved",
+          "anomaly_trv_no_heat_response": "detected no heating response from a radiator thermostat",
+          "anomaly_trv_no_heat_response_resolved": "radiator thermostat heating response restored",
+          "anomaly_valve_leak_detected": "detected a leaking or stuck-open radiator valve",
+          "anomaly_valve_leak_detected_resolved": "radiator valve leak resolved",
+          "anomaly_rapid_heat_loss": "detected rapid heat loss (suspected open window)",
+          "anomaly_rapid_heat_loss_resolved": "rapid heat loss ended",
+          "anomaly_sustained_parasitic_loss": "detected sustained elevated heat loss",
+          "anomaly_sustained_parasitic_loss_resolved": "sustained elevated heat loss ended",
           "target_changed": "hedef sıcaklığı değiştirdi",
           "cooling_target_changed": "soğutma hedefini değiştirdi",
           "mode_changed": "modu değiştirdi",
@@ -690,10 +758,10 @@
         "name": "Sıcaklık değişim hızı"
       },
       "heating_power": {
-        "name": "Isıtma gücü"
+        "name": "Öğrenilen ısınma hızı"
       },
       "heat_loss": {
-        "name": "Isı kaybı"
+        "name": "Öğrenilen soğuma hızı"
       },
       "virtual_temp": {
         "name": "Sanal sıcaklık"
@@ -716,6 +784,9 @@
       "mpc_v2_disturbance": {
         "name": "MPC v2 bozucu etki"
       },
+      "mpc_v2_predicted_disturbance": {
+        "name": "MPC v2 Öngörülen bozucu etki"
+      },
       "mpc_v2_room_time_constant": {
         "name": "MPC v2 oda zaman sabiti"
       },
@@ -724,6 +795,35 @@
       },
       "pid_error": {
         "name": "PID hatası"
+      },
+      "sustained_heat_loss_detection": {
+        "name": "Sürekli ısı kaybı",
+        "state": {
+          "monitoring": "İzleniyor",
+          "paused": "Duraklatıldı",
+          "loss_above_target": "Kayıp görüldü, oda hedefin üzerinde",
+          "loss_after_warm_up": "Kayıp görüldü, oda yakın zamanda ısıtıldı",
+          "checking": "Kontrol ediliyor",
+          "detected": "Algılandı"
+        }
+      },
+      "insulation": {
+        "name": "Yalıtım",
+        "state": {
+          "additional_loss": "Ek kayıp",
+          "not_learned": "Öğrenilmedi",
+          "poor": "Zayıf",
+          "average": "Orta",
+          "good": "İyi"
+        }
+      },
+      "additional_heat_source": {
+        "name": "Ek ısı kaynağı",
+        "state": {
+          "none": "Yok",
+          "weak": "Zayıf",
+          "strong": "Güçlü"
+        }
       },
       "pid_i_term": {
         "name": "PID integral terimi"
@@ -851,6 +951,46 @@
             "name": "TRVs"
           }
         }
+      },
+      "heat_supply": {
+        "name": "Isı beslemesi",
+        "state": {
+          "normal": "Normal",
+          "night_setback": "Gece düşüşü",
+          "failure": "Arıza"
+        }
+      },
+      "trv_operating_status": {
+        "name": "{trv_name} Eylem",
+        "state": {
+          "cooling": "Soğutuyor",
+          "defrosting": "Buz çözüyor",
+          "drying": "Nem alıyor",
+          "fan": "Fan",
+          "heating": "Isıtıyor",
+          "idle": "Boşta",
+          "off": "Kapalı",
+          "preheating": "Ön ısıtma"
+        }
+      },
+      "trv_operating_status_no_trv": {
+        "name": "TRV eylemi",
+        "state": {
+          "cooling": "Soğutuyor",
+          "defrosting": "Buz çözüyor",
+          "drying": "Nem alıyor",
+          "fan": "Fan",
+          "heating": "Isıtıyor",
+          "idle": "Boşta",
+          "off": "Kapalı",
+          "preheating": "Ön ısıtma"
+        }
+      },
+      "trv_battery": {
+        "name": "{trv_name} Pil"
+      },
+      "trv_battery_no_trv": {
+        "name": "TRV pili"
       }
     }
   },
@@ -928,6 +1068,94 @@
     }
   },
   "triggers": {
+    "heat_loss_detected": {
+      "name": "Isı kaybı algılandı",
+      "description": "Better Thermostat odada beklenmeyen bir ısı kaybı algıladığında tetiklenir.",
+      "fields": {
+        "behavior": {
+          "name": "Tetikleme zamanı"
+        },
+        "for": {
+          "name": "En az"
+        }
+      }
+    },
+    "suspected_open_window_detected": {
+      "name": "Açık olduğundan şüphelenilen pencere algılandı",
+      "description": "Better Thermostat hızlı ısı kaybından dolayı açık bir pencereden şüphelendiğinde tetiklenir.",
+      "fields": {
+        "behavior": {
+          "name": "Tetikleme zamanı"
+        },
+        "for": {
+          "name": "En az"
+        }
+      }
+    },
+    "window_opened": {
+      "name": "Pencere veya kapı açıldı",
+      "description": "Better Thermostat pencere veya kapı sensörü açılmayı onayladığında tetiklenir.",
+      "fields": {
+        "behavior": {
+          "name": "Tetikleme zamanı"
+        },
+        "for": {
+          "name": "En az"
+        }
+      }
+    },
+    "window_closed": {
+      "name": "Pencere veya kapı kapandı",
+      "description": "Better Thermostat pencere veya kapı sensörü kapanmayı onayladığında tetiklenir.",
+      "fields": {
+        "behavior": {
+          "name": "Tetikleme zamanı"
+        },
+        "for": {
+          "name": "En az"
+        }
+      }
+    },
+    "additional_heat_source_detected": {
+      "name": "Ek ısı kaynağı algılandı",
+      "description": "Better Thermostat ek bir kaynaktan gelen ısı algıladığında tetiklenir.",
+      "fields": {
+        "behavior": {
+          "name": "Tetikleme zamanı"
+        },
+        "for": {
+          "name": "En az"
+        },
+        "strength": {
+          "name": "Güç",
+          "description": "Ek ısı kaynağının en düşük veya tam gücü."
+        }
+      }
+    },
+    "no_heat_delivery_detected": {
+      "name": "Isı iletimi olmadığı algılandı",
+      "description": "Better Thermostat istenen ısıtmanın ulaşmadığını algıladığında tetiklenir.",
+      "fields": {
+        "behavior": {
+          "name": "Tetikleme zamanı"
+        },
+        "for": {
+          "name": "En az"
+        }
+      }
+    },
+    "sustained_heat_loss_detected": {
+      "name": "Sürekli ısı kaybı algılandı",
+      "description": "Better Thermostat kalıcı ek ısı kaybı algıladığında tetiklenir.",
+      "fields": {
+        "behavior": {
+          "name": "Tetikleme zamanı"
+        },
+        "for": {
+          "name": "En az"
+        }
+      }
+    },
     "degraded_mode_entered": {
       "name": "Düşük performans moduna geçildi",
       "description": "Bir veya daha fazla termostat bir sensörü kaybedip düşük performans modunda devam ettiğinde tetiklenir.",

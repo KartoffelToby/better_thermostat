@@ -24,7 +24,7 @@ This is benchmark-only code: never imported by production.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import replace
+from dataclasses import asdict, replace
 from itertools import count
 import math
 from typing import Any, NamedTuple, override
@@ -299,6 +299,7 @@ class MpcV2ProductionAdapter(ControlCycleGate):
                     ctx.last_valve_percent if self._direct_valve else None
                 ),
                 room_temperature_from_trvs=ctx.room_from_trv,
+                learning_paused=ctx.learning_paused,
             ),
             params,
             state=state,
@@ -326,12 +327,7 @@ class MpcV2ProductionAdapter(ControlCycleGate):
         diagnostics = out.diagnostics
         return BenchmarkOutput(
             valve_percent=float(out.valve_percent),
-            diagnostics={
-                "tau_room_min": diagnostics.tau_room_min,
-                "T_room_hat": diagnostics.T_room_hat,
-                "D_hat_K_per_min": diagnostics.D_hat_K_per_min,
-                "bucket": key,
-            },
+            diagnostics={**asdict(diagnostics), "bucket": key},
         )
 
     def controller_for(self, target_temperature: float) -> MpcV2Controller | None:

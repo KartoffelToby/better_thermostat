@@ -95,6 +95,7 @@ CONF_CHILD_LOCK: Final = "child_lock"
 CONF_PROTECT_OVERHEATING: Final = "protect_overheating"
 CONF_CALIBRATION_MODE: Final = "calibration_mode"
 CONF_MPC_V2_PLANT_PRESET: Final = "mpc_v2_plant_preset"
+CONF_PREDICTIVE_DISTURBANCE: Final = "predictive_disturbance"
 CONF_HEAT_AUTO_SWAPPED: Final = "heat_auto_swapped"
 CONF_MODEL: Final = "model"
 CONF_HOMEMATICIP: Final = "homematicip"
@@ -132,6 +133,7 @@ ATTR_STATE_CALL_FOR_HEAT: Final = "call_for_heat"
 ATTR_STATE_DEVICES_RELEASED: Final = "devices_released"
 ATTR_STATE_TRV_ENTITY_IDS: Final = "trv_entity_ids"
 ATTR_STATE_RELEASED_TRVS: Final = "released_trvs"
+ATTR_STATE_TRV_ENTITIES: Final = "trv_entities"
 ATTR_STATE_PRESET_TEMPERATURE: Final = "preset_temperature"
 ATTR_STATE_PRESET_COOL_TEMPERATURE: Final = "preset_cool_temperature"
 ATTR_STATE_PRESET_COOL_TEMPERATURES: Final = "preset_cool_temperatures"
@@ -160,6 +162,8 @@ ATTR_STATE_LEARNING_PAUSED: Final = "learning_paused"
 ATTR_STATE_NEXT_VALVE_MAINTENANCE: Final = "next_valve_maintenance"
 ATTR_STATE_HEATING_BLOCKED_BY: Final = "heating_blocked_by"
 ATTR_STATE_ACTIVE_OVERRIDES: Final = "active_overrides"
+ATTR_STATE_ANOMALIES: Final = "anomalies"
+ATTR_STATE_TRV_ANOMALIES: Final = "trv_anomalies"
 ATTR_HEATING_POWER_NORMALIZED: Final = "heating_power_normalized"
 ATTR_PID_ERROR: Final = "pid_error_kelvin"
 ATTR_PID_MEASUREMENT_FILTERED: Final = "pid_measurement_filtered"
@@ -212,17 +216,21 @@ BETTERTHERMOSTAT_RESET_PID_SCHEMA: Final = make_entity_service_schema(
 
 
 class Override(StrEnum):
-    """A switch the user holds away from its default.
+    """What keeps the thermostat from its normal work.
 
     The thermostat lists the ones in effect in its ``active_overrides``
-    attribute, whatever the kernel decides meanwhile, so a switch an
-    automation forgot to turn back does not act unseen. The values are a
-    public contract: automations compare against them.
+    attribute, whatever the kernel decides meanwhile. All but one are
+    switches the user holds away from their default, so a switch an
+    automation forgot to turn back does not act unseen.
+    ``LEARNING_HELD_BY_AIRING`` comes and goes on its own: a contact is
+    open, or the room still recovers from it. The values are a public
+    contract: automations compare against them.
     """
 
     DEVICES_RELEASED = "devices_released"
     TRVS_RELEASED = "trvs_released"
     LEARNING_PAUSED = "learning_paused"
+    LEARNING_HELD_BY_AIRING = "learning_held_by_airing"
     WINDOW_DETECTION_OFF = "window_detection_off"
 
 

@@ -685,3 +685,16 @@ def test_ramses_mode_option_visibility(ramses, option):
     )
 
     assert any(marker == option for marker in fields) is not ramses
+
+
+def test_no_advanced_field_carries_a_validation_message_of_its_own():
+    """A field's error is voluptuous' own, not another field's name."""
+    fields = _build_advanced_fields(
+        sources=[{}],
+        default_calibration=CalibrationOutput.TARGET_TEMP_BASED,
+        homematic=False,
+        has_auto=False,
+        system_unit=UnitOfTemperature.CELSIUS,
+    )
+
+    assert {str(marker): marker.msg for marker in fields if marker.msg} == {}

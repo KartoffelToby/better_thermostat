@@ -54,7 +54,12 @@ from homeassistant.core import (
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
+from ..core.fsm.night_setback import NightSetbackState
+from ..core.recorder import night_setback_from_mapping
+from .anomaly_evidence import HEATING_SHORTFALL_BOUND_KELVIN_PER_MIN, HeatingShortfall
+from .calibration.disturbance_profile import DisturbanceProfile
 from .calibration.flow_reference import FlowReference
 from .calibration.mpc import MpcState, TrvProfile
 from .calibration.mpc_v2 import (
@@ -75,10 +80,13 @@ from .const import (
     MIN_HEATING_POWER,
 )
 from .stored_state import (
+    StoredDisturbanceProfile,
     StoredFilterState,
     StoredFlowReference,
+    StoredHeatingShortfall,
     StoredMpcState,
     StoredMpcV2State,
+    StoredNightSetback,
     StoredPidState,
     StoredRuntimeState,
     StoredThermalStats,
@@ -148,6 +156,7 @@ class ThermalStats:
 
     heating_power: float | None = None
     heat_loss_rate: float | None = None
+    cooling_time_constant_minutes: float | None = None
 
 
 @dataclass
@@ -181,10 +190,13 @@ class RuntimeState:
     version: int = CURRENT_VERSION
     mpc: dict[str, MpcState] = field(default_factory=dict)
     mpc_v2: dict[str, MpcV2StateData] = field(default_factory=dict)
+    disturbance_profile: dict[str, DisturbanceProfile] = field(default_factory=dict)
     pid: dict[str, PIDState] = field(default_factory=dict)
     tpi: dict[str, TpiState] = field(default_factory=dict)
     thermal: ThermalStats = field(default_factory=ThermalStats)
     filters: FilterState = field(default_factory=FilterState)
+    night_setback: NightSetbackState = field(default_factory=NightSetbackState)
+    heating_shortfall: HeatingShortfall = field(default_factory=HeatingShortfall)
     flow_reference: FlowReference = field(default_factory=FlowReference)
     # Learned preset temperatures are user input and live in the preset
     # number entities (RestoreEntity is correct for genuine UI state);
@@ -194,7 +206,16 @@ class RuntimeState:
 # The sections of the store: one per controller, keyed by state key, and the
 # unkeyed sections, whose values belong to the whole thermostat.
 type StoreSection = Literal[
-    "mpc", "mpc_v2", "pid", "tpi", "thermal", "filters", "flow_reference"
+    "mpc",
+    "mpc_v2",
+    "disturbance_profile",
+    "pid",
+    "tpi",
+    "thermal",
+    "filters",
+    "night_setback",
+    "heating_shortfall",
+    "flow_reference",
 ]
 
 # Serialization helpers
@@ -306,6 +327,17 @@ def write_mpc_v2_state(data: MpcV2StateData) -> StoredMpcV2State:
     }
 
 
+def write_disturbance_profile(profile: DisturbanceProfile) -> StoredDisturbanceProfile:
+    """Return the stored form of one learned disturbance profile."""
+    return {
+        "routine_gain_kelvin_per_min": list(profile.routine_gain_kelvin_per_min),
+        "solar_gain_kelvin_per_min": list(profile.solar_gain_kelvin_per_min),
+        "routine_samples": list(profile.routine_samples),
+        "solar_samples": list(profile.solar_samples),
+        "last_learned_ts": profile.last_learned_ts,
+    }
+
+
 def write_pid_state(state: PIDState, *, loop_entry: bool = False) -> StoredPidState:
     """Return the stored form of one PID state.
 
@@ -348,6 +380,7 @@ def write_thermal(stats: ThermalStats) -> StoredThermalStats:
     return {
         "heating_power": stats.heating_power,
         "heat_loss_rate": stats.heat_loss_rate,
+        "cooling_time_constant_minutes": stats.cooling_time_constant_minutes,
     }
 
 
@@ -357,6 +390,37 @@ def write_filters(filters: FilterState) -> StoredFilterState:
         "external_temp_ema": filters.room_temperature_ema,
         "temp_slope": filters.temperature_slope,
         "room_temperature_ema_recorded_at": filters.room_temperature_ema_recorded_at,
+    }
+
+
+def write_night_setback(region: NightSetbackState) -> StoredNightSetback:
+    """Return the stored form of the night setback region.
+
+    The window with its last confirmation and the closed supply episodes
+    are kept. The episode in progress and what the last step did are not:
+    a restart reads them afresh from the room.
+    """
+    window = region.window
+    return {
+        "window": None
+        if window is None
+        else {
+            "start": window.start.isoformat(),
+            "end": window.end.isoformat(),
+            "last_confirmed": window.last_confirmed.isoformat(),
+        },
+        "episodes": [
+            {"start": episode.start.isoformat(), "end": episode.end.isoformat()}
+            for episode in region.episodes
+        ],
+    }
+
+
+def write_heating_shortfall(shortfall: HeatingShortfall) -> StoredHeatingShortfall:
+    """Return the stored form of the learned heating shortfall."""
+    return {
+        "kelvin_per_min": shortfall.kelvin_per_min,
+        "heating_seconds": shortfall.heating_seconds,
     }
 
 
@@ -385,6 +449,10 @@ def _serialize(state: RuntimeState) -> StoredRuntimeState:
         "version": state.version,
         "mpc": {key: write_mpc_state(mpc) for key, mpc in state.mpc.items()},
         "mpc_v2": {key: write_mpc_v2_state(data) for key, data in state.mpc_v2.items()},
+        "disturbance_profile": {
+            key: write_disturbance_profile(profile)
+            for key, profile in state.disturbance_profile.items()
+        },
         "pid": {
             key: write_pid_state(pid, loop_entry=_is_pid_loop_key(key))
             for key, pid in state.pid.items()
@@ -392,6 +460,8 @@ def _serialize(state: RuntimeState) -> StoredRuntimeState:
         "tpi": {key: write_tpi_state(tpi) for key, tpi in state.tpi.items()},
         "thermal": write_thermal(state.thermal),
         "filters": write_filters(state.filters),
+        "night_setback": write_night_setback(state.night_setback),
+        "heating_shortfall": write_heating_shortfall(state.heating_shortfall),
         "flow_reference": write_flow_reference(state.flow_reference),
     }
 
@@ -1069,6 +1139,84 @@ def _stored_optional_number(
     return number
 
 
+def _stored_night_setback(
+    raw: Mapping[str, object], poisoned: list[str]
+) -> NightSetbackState:
+    """Return the stored night setback, or nothing learned when it is unusable.
+
+    A store from before the region carries no section and loads as nothing
+    learned, silently. A section that cannot be read loads the same way and
+    is named, since the next save replaces it. A window whose last
+    confirmation lies in the future would never be forgotten while the
+    clock catches up, so it loads as nothing learned too.
+    """
+    try:
+        region = night_setback_from_mapping(raw.get("night_setback"))
+    except ValueError:
+        _LOGGER.warning(
+            "better_thermostat: stored night_setback section cannot be read; "
+            "the night setback is learned again"
+        )
+        poisoned.append("night_setback")
+        return NightSetbackState()
+    if region.window is not None and region.window.last_confirmed > dt_util.utcnow():
+        _LOGGER.warning(
+            "better_thermostat: stored night setback was confirmed in the future; "
+            "the night setback is learned again"
+        )
+        return NightSetbackState()
+    return NightSetbackState(window=region.window, episodes=region.episodes)
+
+
+def _finite_real(value: object) -> float | None:
+    """Return *value* when it is a finite JSON number, else ``None``.
+
+    A string or a bool is not read as a number here: neither is what the
+    store writes for one.
+    """
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
+
+
+def _stored_heating_shortfall(
+    raw: Mapping[str, object], poisoned: list[str]
+) -> HeatingShortfall:
+    """Return the stored heating shortfall, or one still learning when it is unusable.
+
+    A store from before the shortfall carries no entry and loads as
+    learning, silently. An entry of the wrong shape, or with a shortfall
+    past the observer's bound or a heating time that is not a finite count
+    of seconds, loads the same way and is named, since the next save
+    replaces it.
+    """
+    if "heating_shortfall" not in raw:
+        return HeatingShortfall()
+    entry = raw["heating_shortfall"]
+    kelvin_per_min = (
+        _finite_real(entry.get("kelvin_per_min")) if is_json_object(entry) else None
+    )
+    heating_seconds = (
+        _finite_real(entry.get("heating_seconds")) if is_json_object(entry) else None
+    )
+    if (
+        kelvin_per_min is None
+        or heating_seconds is None
+        or abs(kelvin_per_min) > HEATING_SHORTFALL_BOUND_KELVIN_PER_MIN
+        or heating_seconds < 0.0
+    ):
+        _LOGGER.warning(
+            "better_thermostat: stored heating_shortfall section cannot be read; "
+            "the heating shortfall is learned again"
+        )
+        poisoned.append("heating_shortfall")
+        return HeatingShortfall()
+    return HeatingShortfall(
+        kelvin_per_min=kelvin_per_min, heating_seconds=heating_seconds
+    )
+
+
 def _deserialize(
     raw: Mapping[str, object], *, poisoned: list[str] | None = None
 ) -> RuntimeState:
@@ -1091,6 +1239,11 @@ def _deserialize(
         if mpc_v2 is not None:
             state.mpc_v2[key] = mpc_v2
 
+    for key, entry in _stored_entries(raw, "disturbance_profile", poisoned):
+        state.disturbance_profile[key] = DisturbanceProfile.from_mapping(
+            entry, key=key, poisoned=poisoned
+        )
+
     for key, entry in _stored_entries(raw, "pid", poisoned):
         state.pid[key] = deserialize_pid(entry, key=key, poisoned=poisoned)
 
@@ -1102,6 +1255,9 @@ def _deserialize(
         heating_power=_stored_optional_number(thermal_raw, "thermal", "heating_power"),
         heat_loss_rate=_stored_optional_number(
             thermal_raw, "thermal", "heat_loss_rate"
+        ),
+        cooling_time_constant_minutes=_stored_optional_number(
+            thermal_raw, "thermal", "cooling_time_constant_minutes"
         ),
     )
 
@@ -1118,6 +1274,8 @@ def _deserialize(
         ),
     )
 
+    state.night_setback = _stored_night_setback(raw, poisoned)
+    state.heating_shortfall = _stored_heating_shortfall(raw, poisoned)
     flow_raw = _stored_section(raw, "flow_reference", poisoned)
     flow_source = flow_raw.get("source")
     state.flow_reference = FlowReference.from_stored(
@@ -1379,6 +1537,15 @@ class StateManager:
             if persistable is not None:
                 self._state.mpc_v2[key] = persistable
 
+    def get_disturbance_profile(self, key: str) -> DisturbanceProfile:
+        """Return the learned disturbance profile of a key, zero when new."""
+        return self._state.disturbance_profile.get(key, DisturbanceProfile())
+
+    def set_disturbance_profile(self, key: str, profile: DisturbanceProfile) -> None:
+        """Store one learned disturbance profile and mark the state dirty."""
+        self._state.disturbance_profile[key] = profile
+        self._dirty = True
+
     def get_pid(self, key: str) -> PIDState:
         """Get or create PID state for a key."""
         if key not in self._state.pid:
@@ -1439,6 +1606,7 @@ class StateManager:
             + move(self._state.mpc_v2)
             + move(self._state.pid)
             + move(self._state.tpi)
+            + move(self._state.disturbance_profile)
             + move(self._mpc_v2_live)
         )
         if moved:
@@ -1474,6 +1642,7 @@ class StateManager:
             + forget(self._state.mpc_v2)
             + forget(self._state.pid)
             + forget(self._state.tpi)
+            + forget(self._state.disturbance_profile)
             + forget(self._mpc_v2_live)
         )
         if dropped:
@@ -1505,12 +1674,18 @@ class StateManager:
         thermal = self._state.thermal
         heating_power = thermal.heating_power
         heat_loss_rate = thermal.heat_loss_rate
+        time_constant = thermal.cooling_time_constant_minutes
         return ThermalStats(
             heating_power=clamp(heating_power, MIN_HEATING_POWER, MAX_HEATING_POWER)
             if heating_power is not None and math.isfinite(heating_power)
             else None,
             heat_loss_rate=clamp(heat_loss_rate, MIN_HEAT_LOSS, MAX_HEAT_LOSS)
             if heat_loss_rate is not None and math.isfinite(heat_loss_rate)
+            else None,
+            cooling_time_constant_minutes=time_constant
+            if time_constant is not None
+            and math.isfinite(time_constant)
+            and time_constant > 0.0
             else None,
         )
 
@@ -1524,6 +1699,9 @@ class StateManager:
         self.thermal = ThermalStats(
             heating_power=finite_or_none(stats.heating_power),
             heat_loss_rate=finite_or_none(stats.heat_loss_rate),
+            cooling_time_constant_minutes=finite_or_none(
+                stats.cooling_time_constant_minutes
+            ),
         )
 
     @property
@@ -1551,6 +1729,27 @@ class StateManager:
             ),
         )
         self._dirty = True
+
+    # -- Night setback ---------------------------------------------------------
+
+    @property
+    def night_setback(self) -> NightSetbackState:
+        """Return the stored night setback region."""
+        return self._state.night_setback
+
+    def record_night_setback(self, region: NightSetbackState) -> None:
+        """Record the kernel's night setback region before a save."""
+        self._state.night_setback = region
+        self._dirty = True
+
+    @property
+    def heating_shortfall(self) -> HeatingShortfall:
+        """Return the stored heating shortfall of the anomaly evidence tracker."""
+        return self._state.heating_shortfall
+
+    def record_heating_shortfall(self, shortfall: HeatingShortfall) -> None:
+        """Record the tracker's heating shortfall before a save."""
+        self._state.heating_shortfall = shortfall
 
     # -- Load / Save ---------------------------------------------------------
 

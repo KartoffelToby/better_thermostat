@@ -199,18 +199,44 @@ async def test_every_entity_belongs_to_the_entrys_one_described_device(hass):
     assert device_problems == []
 
 
+# The entities Home Assistant lists on the device's sensors card, which is
+# every entity without a category: the room's findings and the TRV status,
+# which a user acts on. Every other reading is a diagnostic.
+PRIMARY_ENTITIES = {
+    ("binary_sensor", "suspected_open_window"),
+    ("binary_sensor", "no_heat_delivery"),
+    ("binary_sensor", "valve_stuck_open"),
+    ("sensor", "sustained_heat_loss_detection"),
+    ("sensor", "insulation"),
+    ("sensor", "additional_heat_source"),
+    ("sensor", "heat_supply"),
+    ("sensor", "trv_status"),
+}
+
+
 @pytest.mark.quality_rule("entity-category")
 async def test_every_entity_but_the_thermostat_has_a_category(every_entity):
     """Settings are configuration, readings of the algorithm are diagnostics.
 
-    The thermostat is what the room is controlled with and stays uncategorised.
+    The thermostat is what the room is controlled with and stays uncategorised,
+    and so do the primary entities of ``PRIMARY_ENTITIES``: they and only they
+    stand on the device's sensors card.
     """
     uncategorised = sorted(
         e.entity_id
         for e in every_entity
-        if e.domain != "climate" and e.entity_category is None
+        if e.domain != "climate"
+        and e.entity_category is None
+        and (e.domain, e.translation_key) not in PRIMARY_ENTITIES
+    )
+    categorised_primaries = sorted(
+        e.entity_id
+        for e in every_entity
+        if (e.domain, e.translation_key) in PRIMARY_ENTITIES
+        and e.entity_category is not None
     )
     assert uncategorised == []
+    assert categorised_primaries == []
 
 
 @pytest.mark.quality_rule("entity-device-class")

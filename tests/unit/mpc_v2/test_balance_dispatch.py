@@ -17,9 +17,13 @@ from custom_components.better_thermostat.calibration import (
     _damped_outdoor_temperature,
 )
 from custom_components.better_thermostat.core.clock import FakeClock
+from custom_components.better_thermostat.core.fsm.anomaly import AnomalyState
 from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
 from custom_components.better_thermostat.core.outdoor import start_damping
 from custom_components.better_thermostat.trv import Trv
+from custom_components.better_thermostat.utils.anomaly_evidence import (
+    AnomalyEvidenceTracker,
+)
 from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
     MpcV2Input,
     MpcV2Params,
@@ -42,7 +46,7 @@ from custom_components.better_thermostat.utils.const import (
 from custom_components.better_thermostat.utils.entry_schema import StoredChoice
 from custom_components.better_thermostat.utils.state_manager import StateManager
 from custom_components.better_thermostat.utils.weather import DampedSource
-from tests.factories import make_entity_registry, trv_record
+from tests.factories import NeverAiredRoom, make_entity_registry, trv_record
 
 
 def _make_manager() -> StateManager:
@@ -70,7 +74,7 @@ def _make_trv(entity_id: str, preset: StoredChoice) -> Trv:
 
 def _make_bt(preset: StoredChoice = MpcV2PlantPreset.AUTO) -> Any:
     """Build a minimal BT-shaped namespace with a real StateManager."""
-    return SimpleNamespace(
+    return NeverAiredRoom(
         real_trvs={"climate.x": _make_trv("climate.x", preset)},
         heat_target_temperature=21.0,
         room_temperature=19.5,
@@ -81,7 +85,10 @@ def _make_bt(preset: StoredChoice = MpcV2PlantPreset.AUTO) -> Any:
         call_for_heat=True,
         contact_sensed_open=False,
         kernel_state=SimpleNamespace(
-            control_mode=SimpleNamespace(mode=ControlMode.OPTIMAL)
+            control_mode=SimpleNamespace(mode=ControlMode.OPTIMAL),
+            anomaly_detection=False,
+            anomaly_suppression=False,
+            anomaly=AnomalyState(),
         ),
         device_name="BT_TEST",
         bt_hvac_mode=HVACMode.HEAT,
@@ -96,6 +103,7 @@ def _make_bt(preset: StoredChoice = MpcV2PlantPreset.AUTO) -> Any:
         hass=None,
         unique_id=None,
         state_mgr=_make_manager(),
+        anomaly_evidence=AnomalyEvidenceTracker(),
         clock=FakeClock(monotonic_value=1_000_000.0),
         schedule_save_state=MagicMock(),
         is_removed=False,

@@ -54,11 +54,23 @@
       },
       "quick_confirm": {
         "title": "確認簡易設定",
-        "description": "你即將把 `{name}` 加入 Home Assistant。\n\nBetter Thermostat 選擇了以下設定。\n\n溫控器（校準類型 · 校準模式 · MPC v2 房間大小）：\n{trvs}\n\n房間：\n- 容差：{tolerance}\n- 窗戶：溫控器會在 {window_open_delay} 後關閉，並在 {window_close_delay} 後再次開啟（分:秒）\n- 門：溫控器會在 {door_open_delay} 後關閉，並在 {door_close_delay} 後再次開啟（分:秒）\n- 夏季停用：{summer_cutoff}\n\n之後可在「設定」中變更每一個值。"
+        "description": "你即將把 `{name}` 加入 Home Assistant。\n\nBetter Thermostat 選擇了以下設定。\n\n溫控器（校準類型 · 校準模式 · MPC v2 房間大小）：\n{trvs}\n\n房間：\n- 容差：{tolerance}\n- 窗戶：溫控器會在 {window_open_delay} 後關閉，並在 {window_close_delay} 後再次開啟（分:秒）\n- 門：溫控器會在 {door_open_delay} 後關閉，並在 {door_close_delay} 後再次開啟（分:秒）\n- 夏季停用：{summer_cutoff}\n\n之後可在「設定」中變更每一個值。",
+        "data": {
+          "predictive_disturbance": "學習房間行為"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat 會學習房間何時經常自行升溫（例如日照、烹飪或室內有人），並提前減少加熱，避免房間過熱。正常運作幾天後開始生效；若有天氣實體，也會將日照納入考量。"
+        }
       },
       "quick_confirm_no_off_mode": {
         "title": "確認簡易設定",
-        "description": "你即將把 `{name}` 加入 Home Assistant。\n\nBetter Thermostat 選擇了以下設定。\n\n溫控器（校準類型 · 校準模式 · MPC v2 房間大小）：\n{trvs}\n\n房間：\n- 容差：{tolerance}\n- 窗戶：溫控器會在 {window_open_delay} 後關閉，並在 {window_close_delay} 後再次開啟（分:秒）\n- 門：溫控器會在 {door_open_delay} 後關閉，並在 {door_close_delay} 後再次開啟（分:秒）\n- 夏季停用：{summer_cutoff}\n\n這些溫控器沒有關閉模式：{trv_without_off_mode}。Better Thermostat 對它們改用最低溫度代替關閉。\n\n之後可在「設定」中變更每一個值。"
+        "description": "你即將把 `{name}` 加入 Home Assistant。\n\nBetter Thermostat 選擇了以下設定。\n\n溫控器（校準類型 · 校準模式 · MPC v2 房間大小）：\n{trvs}\n\n房間：\n- 容差：{tolerance}\n- 窗戶：溫控器會在 {window_open_delay} 後關閉，並在 {window_close_delay} 後再次開啟（分:秒）\n- 門：溫控器會在 {door_open_delay} 後關閉，並在 {door_close_delay} 後再次開啟（分:秒）\n- 夏季停用：{summer_cutoff}\n\n這些溫控器沒有關閉模式：{trv_without_off_mode}。Better Thermostat 對它們改用最低溫度代替關閉。\n\n之後可在「設定」中變更每一個值。",
+        "data": {
+          "predictive_disturbance": "學習房間行為"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat 會學習房間何時經常自行升溫（例如日照、烹飪或室內有人），並提前減少加熱，避免房間過熱。正常運作幾天後開始生效；若有天氣實體，也會將日照納入考量。"
+        }
       },
       "user": {
         "description": "設定你的 Better Thermostat 以整合至 Home Assistant\n\n**詳細資訊：** {docs_url}",
@@ -125,7 +137,8 @@
           "calibration_mode": "校準模式",
           "no_off_system_mode": "使用最低溫度代替「關閉」",
           "mpc_v2_plant_preset": "MPC v2 房間大小",
-          "keep_sensor_selection": "保留 TRV 的感測器選擇"
+          "keep_sensor_selection": "保留 TRV 的感測器選擇",
+          "predictive_disturbance": "預測性干擾學習"
         },
         "data_description": {
           "protect_overheating": "有些 TRV 在達到溫度時不會完全關閉閥門，或者暖氣片仍有大量餘熱。這可能造成過熱。此選項可以避免。",
@@ -137,7 +150,8 @@
           "calibration_mode": "校準如何計算\n***(AI) 基於時間（預設）***：隨時間學習你房間的加熱功率，並據此推算校準。\n***僅外部感測器偏移***：用你的外部溫度感測器校正 TRV 的內部感測器。其上不再執行控制器。\n***MPC 預測（Beta）***：預測室溫並據此計算閥門開度。會學習房間的熱行為。\n***(AI) MPC v2（QP + Kalman，實驗性）***：以 Kalman 濾波器估計房間狀態，並以模型預測控制器計算閥門開度。MPC v2 房間大小設定決定房間模型：中等房間的模型（自動），或所選房間大小的模型（小、中、大）。\n***積極***：房間加熱時為校準加上加成，並跳過容差延遲，讓 TRV 更早開始加熱。房間升溫慢時很有用。\n***TPI 控制器***：依溫差計算加熱工作週期。\n***PID 控制器***：依溫度誤差，以比例、積分與微分項計算閥門開度。\n***無校準***：將目標溫度原樣傳送給 TRV，不做任何修正。",
           "no_off_system_mode": "啟用此選項後，Better Thermostat 會以最低溫度代替「關閉」傳送給 TRV。轉到最低溫度的 TRV 視為已關閉：一旦房間內每個 TRV 都關閉，房間就會關閉；把旋鈕往上轉則會重新開啟。窗戶或門開啟時的轉動也會計入；此時暖氣會等到所有窗戶與門都關閉。沒有「關閉」模式的 TRV，即使不啟用此選項也會收到最低溫度。若某個 TRV 的「關閉」模式無法運作，或某個沒有「關閉」模式的 TRV 希望用旋鈕開關 Better Thermostat，請為它啟用此選項。",
           "mpc_v2_plant_preset": "僅由 MPC v2 校準模式使用。\n***自動***：使用中等房間的房間模型，並適應模型未涵蓋的得熱與熱損失，例如日照或開啟的門。不會從房間資料學習房間模型。\n***小、中或大房間***：使用該房間大小對應的固定房間模型，不從房間資料學習。",
-          "keep_sensor_selection": "適用於能依外部溫度調節的 TRV（Sonoff TRVZB 與 TRV-ZBT、Aqara SRTS-A01）。關閉：Better Thermostat 會把 TRV 切換到它寫入的外部溫度，重設或重新配對後也一樣。開啟：你在 TRV 上選擇的感測器會保持選取，室溫仍會寫入外部輸入。之後退回自身感測器的 TRV 不會被切換回來。"
+          "keep_sensor_selection": "適用於能依外部溫度調節的 TRV（Sonoff TRVZB 與 TRV-ZBT、Aqara SRTS-A01）。關閉：Better Thermostat 會把 TRV 切換到它寫入的外部溫度，重設或重新配對後也一樣。開啟：你在 TRV 上選擇的感測器會保持選取，室溫仍會寫入外部輸入。之後退回自身感測器的 TRV 不會被切換回來。",
+          "predictive_disturbance": "關閉：MPC v2 的預測範圍僅依目前的干擾估計進行規劃。開啟：Better Thermostat 以半小時為區段學習重複出現的熱增益（有人、烹飪、日照），並將未來兩小時的預期增益納入規劃。日照部分需要天氣實體的逐時預報，且至少需累積數天乾淨的 MPC v2 週期才有幫助。預報尚未驗證前預設關閉；當房間呈現可重複的白天增益時再開啟。"
         }
       },
       "confirm": {
@@ -235,7 +249,8 @@
           "calibration_mode": "校準模式",
           "no_off_system_mode": "使用最低溫度代替「關閉」",
           "mpc_v2_plant_preset": "MPC v2 房間大小",
-          "keep_sensor_selection": "保留 TRV 的感測器選擇"
+          "keep_sensor_selection": "保留 TRV 的感測器選擇",
+          "predictive_disturbance": "預測性干擾學習"
         },
         "data_description": {
           "protect_overheating": "有些 TRV 在達到溫度時不會完全關閉閥門，或者暖氣片仍有大量餘熱。這可能造成過熱。此選項可以避免。",
@@ -247,7 +262,8 @@
           "calibration_mode": "校準如何計算\n***(AI) 基於時間（預設）***：隨時間學習你房間的加熱功率，並據此推算校準。\n***僅外部感測器偏移***：用你的外部溫度感測器校正 TRV 的內部感測器。其上不再執行控制器。\n***MPC 預測（Beta）***：預測室溫並據此計算閥門開度。會學習房間的熱行為。\n***(AI) MPC v2（QP + Kalman，實驗性）***：以 Kalman 濾波器估計房間狀態，並以模型預測控制器計算閥門開度。MPC v2 房間大小設定決定房間模型：中等房間的模型（自動），或所選房間大小的模型（小、中、大）。\n***積極***：房間加熱時為校準加上加成，並跳過容差延遲，讓 TRV 更早開始加熱。房間升溫慢時很有用。\n***TPI 控制器***：依溫差計算加熱工作週期。\n***PID 控制器***：依溫度誤差，以比例、積分與微分項計算閥門開度。\n***無校準***：將目標溫度原樣傳送給 TRV，不做任何修正。",
           "no_off_system_mode": "啟用此選項後，Better Thermostat 會以最低溫度代替「關閉」傳送給 TRV。轉到最低溫度的 TRV 視為已關閉：一旦房間內每個 TRV 都關閉，房間就會關閉；把旋鈕往上轉則會重新開啟。窗戶或門開啟時的轉動也會計入；此時暖氣會等到所有窗戶與門都關閉。沒有「關閉」模式的 TRV，即使不啟用此選項也會收到最低溫度。若某個 TRV 的「關閉」模式無法運作，或某個沒有「關閉」模式的 TRV 希望用旋鈕開關 Better Thermostat，請為它啟用此選項。",
           "mpc_v2_plant_preset": "僅由 MPC v2 校準模式使用。\n***自動***：使用中等房間的房間模型，並適應模型未涵蓋的得熱與熱損失，例如日照或開啟的門。不會從房間資料學習房間模型。\n***小、中或大房間***：使用該房間大小對應的固定房間模型，不從房間資料學習。",
-          "keep_sensor_selection": "適用於能依外部溫度調節的 TRV（Sonoff TRVZB 與 TRV-ZBT、Aqara SRTS-A01）。關閉：Better Thermostat 會把 TRV 切換到它寫入的外部溫度，重設或重新配對後也一樣。開啟：你在 TRV 上選擇的感測器會保持選取，室溫仍會寫入外部輸入。之後退回自身感測器的 TRV 不會被切換回來。"
+          "keep_sensor_selection": "適用於能依外部溫度調節的 TRV（Sonoff TRVZB 與 TRV-ZBT、Aqara SRTS-A01）。關閉：Better Thermostat 會把 TRV 切換到它寫入的外部溫度，重設或重新配對後也一樣。開啟：你在 TRV 上選擇的感測器會保持選取，室溫仍會寫入外部輸入。之後退回自身感測器的 TRV 不會被切換回來。",
+          "predictive_disturbance": "關閉：MPC v2 的預測範圍僅依目前的干擾估計進行規劃。開啟：Better Thermostat 以半小時為區段學習重複出現的熱增益（有人、烹飪、日照），並將未來兩小時的預期增益納入規劃。日照部分需要天氣實體的逐時預報，且至少需累積數天乾淨的 MPC v2 週期才有幫助。預報尚未驗證前預設關閉；當房間呈現可重複的白天增益時再開啟。"
         }
       }
     },
@@ -303,6 +319,18 @@
       "title": "BT：{name} - {entity} 未採用目標溫度",
       "description": "Better Thermostat 持續將目標溫度 {wanted} 寫入 {entity}，但溫控器仍回報 {held}。房間未依 Better Thermostat 的預期加熱。\n\n常見原因：\n- 溫控器自身的設定點上限低於它公布的最大值，例如 Zigbee2MQTT 中的 `max_heat_setpoint_limit`。\n- 溫控器處於會忽略目標溫度的模式或預置，例如排程模式。\n- 溫控器失去無線連線或電量不足。\n\nBetter Thermostat 會持續寫入目標溫度，每小時最多一次。當溫控器回報目標溫度後，此問題會自行解除。"
     },
+    "heating_supply_failure": {
+      "title": "BT：{name} - 偵測到供暖中斷",
+      "description": "{name} 的所有暖氣片溫控器長時間要求大量熱量，但房間仍低於目標溫度且未升溫。\n\n請檢查鍋爐、熱泵或循環泵是否開啟並供應熱水，並確認系統水壓是否足夠。房間恢復對加熱的反應後，此問題會自行清除。\n\n若要停止這些回報，請在 {name} 的裝置頁面關閉「異常偵測」開關。"
+    },
+    "trv_no_heat_response": {
+      "title": "BT：{name} - {entity} 未產生熱量",
+      "description": "{name} 中的暖氣片溫控器 {entity} 長時間要求加熱，房間卻沒有變暖。\n\n請檢查暖氣片是否需要排氣、{entity} 下方的閥針是否卡在關閉位置，以及溫控頭是否安裝牢固。加熱反應恢復後，此問題會自行清除。\n\n若要停止這些回報，請在 {name} 的裝置頁面關閉「異常偵測」開關。"
+    },
+    "valve_leak_detected": {
+      "title": "BT：{name} - {entity} 的閥門洩漏或卡在開啟狀態",
+      "description": "即使已命令 {entity} 關閉，且暖氣片餘熱已散去，{name} 房間仍持續升溫超過目標溫度。\n\n請檢查 {entity} 的溫控頭安裝、轉接環和閥針，確保閥門能完全關閉。異常升溫停止後，此問題會自行清除。\n\n若要停止這些回報，請在 {name} 的裝置頁面關閉「異常偵測」開關。"
+    },
     "calibration_offset_at_limit": {
       "title": "BT：{name} - {entity} 的校準偏移一直停在極限值",
       "description": "Better Thermostat 寫入 {entity} 的校準偏移，已在溫控器可接受範圍的極限停留 {minutes} 分鐘。基於偏移的校準會把室溫與溫控器自身讀值之間的差距加到偏移上，因此一直停在極限的偏移已沒有可用的修正量。\n\n常見原因：\n- 溫控器接受偏移但不套用，因此其讀值從未變動。部分 Matter 溫控器會這樣。\n- 溫控器只在比公布範圍更窄的區間內套用偏移。\n- 溫控器自身讀值與室溫的差距超出其偏移範圍可及之處，例如它就裝在暖氣片正上方。\n\n請將此溫控器切換為 **基於目標溫度** 的校準類型（設定 → 裝置與服務 → Better Thermostat → 設定）；它不依賴偏移。當偏移離開極限，或溫控器不再使用基於偏移的校準後，此問題會自行解除。"
@@ -348,6 +376,7 @@
         "hvac_off": "溫控器關閉",
         "window": "窗戶開啟",
         "door": "門開啟",
+        "suspected_window": "疑似開窗",
         "no_call_for_heat": "無供熱需求"
       }
     },
@@ -508,6 +537,13 @@
         "large": "大（25 m² 以上）",
         "auto": "不確定"
       }
+    },
+    "heat_source_strength": {
+      "options": {
+        "any": "任意",
+        "weak": "弱",
+        "strong": "強"
+      }
     }
   },
   "entity": {
@@ -523,6 +559,7 @@
               "hvac_off": "溫控器關閉",
               "window": "窗戶開啟",
               "door": "門開啟",
+              "suspected_window": "疑似開窗",
               "no_call_for_heat": "無供熱需求"
             }
           },
@@ -532,10 +569,25 @@
               "devices_released": "裝置已釋放",
               "trvs_released": "TRV 已釋放",
               "learning_paused": "學習已暫停",
+              "learning_held_by_airing": "學習已暫停（通風）",
               "window_detection_off": "窗戶偵測已關閉"
             }
           }
         }
+      }
+    },
+    "binary_sensor": {
+      "suspected_open_window": {
+        "name": "疑似開窗"
+      },
+      "window_door": {
+        "name": "窗戶/門"
+      },
+      "no_heat_delivery": {
+        "name": "無熱量供應"
+      },
+      "valve_stuck_open": {
+        "name": "閥門卡在開啟狀態"
       }
     },
     "number": {
@@ -660,6 +712,12 @@
       },
       "window_detection": {
         "name": "窗戶偵測"
+      },
+      "anomaly_detection": {
+        "name": "異常偵測"
+      },
+      "anomaly_suppression": {
+        "name": "疑似開窗抑制"
       }
     },
     "sensor": {
@@ -674,6 +732,16 @@
           "degraded_mode_resolved": "因所有感測器恢復而退出降級模式",
           "door_open": "因門開啟而關閉",
           "door_close": "因門關閉而恢復加熱",
+          "anomaly_heating_supply_failure": "偵測到供暖中斷",
+          "anomaly_heating_supply_failure_resolved": "供暖中斷已解除",
+          "anomaly_trv_no_heat_response": "偵測到某暖氣片溫控器沒有加熱反應",
+          "anomaly_trv_no_heat_response_resolved": "暖氣片溫控器加熱反應已恢復",
+          "anomaly_valve_leak_detected": "偵測到暖氣片閥門洩漏或卡住",
+          "anomaly_valve_leak_detected_resolved": "暖氣片閥門洩漏已解除",
+          "anomaly_rapid_heat_loss": "偵測到快速熱損失（疑似開窗）",
+          "anomaly_rapid_heat_loss_resolved": "快速熱損失已結束",
+          "anomaly_sustained_parasitic_loss": "偵測到持續偏高的熱損失",
+          "anomaly_sustained_parasitic_loss_resolved": "持續偏高的熱損失已結束",
           "target_changed": "變更了目標溫度",
           "cooling_target_changed": "變更了降溫目標",
           "mode_changed": "切換了模式",
@@ -690,10 +758,10 @@
         "name": "溫度斜率"
       },
       "heating_power": {
-        "name": "加熱功率"
+        "name": "學習到的升溫速率"
       },
       "heat_loss": {
-        "name": "熱損失"
+        "name": "學習到的降溫速率"
       },
       "virtual_temp": {
         "name": "虛擬溫度"
@@ -716,6 +784,9 @@
       "mpc_v2_disturbance": {
         "name": "MPC v2 干擾"
       },
+      "mpc_v2_predicted_disturbance": {
+        "name": "MPC v2 預測干擾"
+      },
       "mpc_v2_room_time_constant": {
         "name": "MPC v2 房間時間常數"
       },
@@ -724,6 +795,35 @@
       },
       "pid_error": {
         "name": "PID 誤差"
+      },
+      "sustained_heat_loss_detection": {
+        "name": "持續熱損失",
+        "state": {
+          "monitoring": "監測中",
+          "paused": "已暫停",
+          "loss_above_target": "偵測到損失，室溫高於目標",
+          "loss_after_warm_up": "偵測到損失，房間剛升溫",
+          "checking": "檢查中",
+          "detected": "已偵測"
+        }
+      },
+      "insulation": {
+        "name": "隔熱",
+        "state": {
+          "additional_loss": "額外損失",
+          "not_learned": "尚未學習",
+          "poor": "差",
+          "average": "普通",
+          "good": "良好"
+        }
+      },
+      "additional_heat_source": {
+        "name": "額外熱源",
+        "state": {
+          "none": "無",
+          "weak": "弱",
+          "strong": "強"
+        }
       },
       "pid_i_term": {
         "name": "PID 積分項"
@@ -851,6 +951,46 @@
             "name": "TRV"
           }
         }
+      },
+      "heat_supply": {
+        "name": "供熱",
+        "state": {
+          "normal": "正常",
+          "night_setback": "夜間降溫",
+          "failure": "故障"
+        }
+      },
+      "trv_operating_status": {
+        "name": "{trv_name} 動作",
+        "state": {
+          "cooling": "製冷中",
+          "defrosting": "除霜中",
+          "drying": "除濕中",
+          "fan": "送風中",
+          "heating": "加熱中",
+          "idle": "閒置",
+          "off": "關閉",
+          "preheating": "預熱中"
+        }
+      },
+      "trv_operating_status_no_trv": {
+        "name": "TRV 動作",
+        "state": {
+          "cooling": "製冷中",
+          "defrosting": "除霜中",
+          "drying": "除濕中",
+          "fan": "送風中",
+          "heating": "加熱中",
+          "idle": "閒置",
+          "off": "關閉",
+          "preheating": "預熱中"
+        }
+      },
+      "trv_battery": {
+        "name": "{trv_name} 電池"
+      },
+      "trv_battery_no_trv": {
+        "name": "TRV 電池"
       }
     }
   },
@@ -977,6 +1117,94 @@
         },
         "for": {
           "name": "持續至少"
+        }
+      }
+    },
+    "heat_loss_detected": {
+      "name": "偵測到熱損失",
+      "description": "當 Better Thermostat 偵測到房間有異常熱損失時觸發。",
+      "fields": {
+        "behavior": {
+          "name": "觸發時機"
+        },
+        "for": {
+          "name": "至少持續"
+        }
+      }
+    },
+    "suspected_open_window_detected": {
+      "name": "偵測到疑似開窗",
+      "description": "當 Better Thermostat 因快速熱損失懷疑有開窗時觸發。",
+      "fields": {
+        "behavior": {
+          "name": "觸發時機"
+        },
+        "for": {
+          "name": "至少持續"
+        }
+      }
+    },
+    "window_opened": {
+      "name": "窗戶或門已開啟",
+      "description": "當 Better Thermostat 的窗戶或門感測器確認開啟時觸發。",
+      "fields": {
+        "behavior": {
+          "name": "觸發時機"
+        },
+        "for": {
+          "name": "至少持續"
+        }
+      }
+    },
+    "window_closed": {
+      "name": "窗戶或門已關閉",
+      "description": "當 Better Thermostat 的窗戶或門感測器確認關閉時觸發。",
+      "fields": {
+        "behavior": {
+          "name": "觸發時機"
+        },
+        "for": {
+          "name": "至少持續"
+        }
+      }
+    },
+    "additional_heat_source_detected": {
+      "name": "偵測到額外熱源",
+      "description": "當 Better Thermostat 偵測到來自額外熱源的熱量時觸發。",
+      "fields": {
+        "behavior": {
+          "name": "觸發時機"
+        },
+        "for": {
+          "name": "至少持續"
+        },
+        "strength": {
+          "name": "強度",
+          "description": "額外熱源的最低或確切強度。"
+        }
+      }
+    },
+    "no_heat_delivery_detected": {
+      "name": "偵測到無熱量供應",
+      "description": "當 Better Thermostat 偵測到要求的加熱未送達時觸發。",
+      "fields": {
+        "behavior": {
+          "name": "觸發時機"
+        },
+        "for": {
+          "name": "至少持續"
+        }
+      }
+    },
+    "sustained_heat_loss_detected": {
+      "name": "偵測到持續熱損失",
+      "description": "當 Better Thermostat 偵測到持續的額外熱損失時觸發。",
+      "fields": {
+        "behavior": {
+          "name": "觸發時機"
+        },
+        "for": {
+          "name": "至少持續"
         }
       }
     }

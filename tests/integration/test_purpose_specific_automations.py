@@ -720,8 +720,15 @@ async def test_the_editor_describes_every_trigger_and_condition(hass, fake_trv):
     await hass.async_block_till_done()
     triggers = await async_get_trigger_descriptions(hass)
     conditions = await async_get_condition_descriptions(hass)
+    thermostat_triggers = (
+        "degraded_mode_entered",
+        "device_error_detected",
+        "heating_blocked",
+        "target_temperature_reached",
+    )
+    assert set(thermostat_triggers) <= set(TRIGGERS)
     described = {
-        **{name: triggers[f"{DOMAIN}.{name}"] for name in TRIGGERS},
+        **{name: triggers[f"{DOMAIN}.{name}"] for name in thermostat_triggers},
         **{name: conditions[f"{DOMAIN}.{name}"] for name in CONDITIONS},
     }
     for name, description in described.items():

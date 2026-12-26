@@ -87,6 +87,7 @@ from .utils.const import (
     CONF_NO_OFF_SYSTEM_MODE,
     CONF_OFF_TEMPERATURE,
     CONF_OUTDOOR_SENSOR,
+    CONF_PREDICTIVE_DISTURBANCE,
     CONF_PRESETS,
     CONF_PROTECT_OVERHEATING,
     CONF_TARGET_TEMP_MAX,
@@ -379,6 +380,7 @@ _AdvancedDraft = TypedDict(  # noqa: UP013
         "child_lock": bool,
         "homematicip": bool,
         "keep_sensor_selection": bool,
+        "predictive_disturbance": bool,
     },
 )
 
@@ -574,6 +576,7 @@ def _stored_advanced(draft: _AdvancedDraft) -> TrvAdvanced:
     stored[CONF_CHILD_LOCK] = draft[CONF_CHILD_LOCK]
     stored[CONF_HOMEMATICIP] = draft[CONF_HOMEMATICIP]
     stored[CONF_KEEP_SENSOR_SELECTION] = draft[CONF_KEEP_SENSOR_SELECTION]
+    stored[CONF_PREDICTIVE_DISTURBANCE] = draft[CONF_PREDICTIVE_DISTURBANCE]
     return stored
 
 
@@ -590,6 +593,7 @@ def _advanced_draft(settings: QuickTrvSettings) -> _AdvancedDraft:
         CONF_CHILD_LOCK: settings.child_lock,
         CONF_HOMEMATICIP: settings.homematicip,
         CONF_KEEP_SENSOR_SELECTION: settings.keep_sensor_selection,
+        CONF_PREDICTIVE_DISTURBANCE: False,
     }
 
 
@@ -904,6 +908,12 @@ def _build_advanced_fields(
             default=get_bool(CONF_KEEP_SENSOR_SELECTION, False),
         )
     ] = bool
+    ordered[
+        vol.Optional(
+            CONF_PREDICTIVE_DISTURBANCE,
+            default=get_bool(CONF_PREDICTIVE_DISTURBANCE, False),
+        )
+    ] = bool
 
     return ordered
 
@@ -945,6 +955,9 @@ def _normalize_advanced_submission(
         CONF_HOMEMATICIP: _as_bool(data.get(CONF_HOMEMATICIP), homematic),
         CONF_KEEP_SENSOR_SELECTION: _as_bool(
             data.get(CONF_KEEP_SENSOR_SELECTION), False
+        ),
+        CONF_PREDICTIVE_DISTURBANCE: _as_bool(
+            data.get(CONF_PREDICTIVE_DISTURBANCE), False
         ),
     }
     if CONF_MPC_V2_PLANT_PRESET in data:
@@ -1340,6 +1353,11 @@ def _quick_schema(excluded_climates: list[str]) -> vol.Schema:
             ): ROOM_SIZE_SELECTOR,
         }
     )
+
+
+def _quick_confirm_schema() -> vol.Schema:
+    """Return the quick confirm form schema when MPC v2 was chosen."""
+    return vol.Schema({vol.Optional(CONF_PREDICTIVE_DISTURBANCE, default=False): bool})
 
 
 def _flat_quick_submission(user_input: Mapping[str, object]) -> dict[str, object]:
@@ -2295,16 +2313,25 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             },
         )
 
+    def _apply_quick_confirm_input(self, user_input: dict[str, object] | None) -> None:
+        """Apply the room-behavior learning option from the quick confirm step."""
+        if user_input and user_input.get(CONF_PREDICTIVE_DISTURBANCE):
+            for trv in self.trv_bundle:
+                assert trv.advanced is not None
+                trv.advanced[CONF_PREDICTIVE_DISTURBANCE] = True
+
     async def async_step_quick_confirm(
         self, user_input: dict[str, object] | None = None
     ) -> config_entries.ConfigFlowResult:
         """Create the entry the quick step's summary showed."""
+        self._apply_quick_confirm_input(user_input)
         return await self._create_entry()
 
     async def async_step_quick_confirm_no_off_mode(
         self, user_input: dict[str, object] | None = None
     ) -> config_entries.ConfigFlowResult:
         """Create the entry the quick step's summary showed."""
+        self._apply_quick_confirm_input(user_input)
         return await self._create_entry()
 
     async def _show_quick_summary(
@@ -2317,6 +2344,10 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         placeholders = _quick_summary(
             draft, chosen, labels, self.hass.config.units.temperature_unit
         )
+        uses_mpc_v2 = any(
+            settings.calibration_mode is CalibrationMode.MPC_V2_CALIBRATION
+            for _, settings in chosen
+        )
         step_id = "quick_confirm"
         if without_off_mode := _trvs_without_off_mode(chosen):
             step_id = "quick_confirm_no_off_mode"
@@ -2324,7 +2355,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 f"`{entity_id}`" for entity_id in without_off_mode
             )
         return self.async_show_form(
-            step_id=step_id, description_placeholders=placeholders
+            step_id=step_id,
+            data_schema=_quick_confirm_schema() if uses_mpc_v2 else None,
+            description_placeholders=placeholders,
         )
 
     async def async_step_full(

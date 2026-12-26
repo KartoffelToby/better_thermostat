@@ -34,6 +34,9 @@ from homeassistant.util.json import json_loads
 import pytest
 from pytest_homeassistant.common import async_fire_time_changed
 
+from custom_components.better_thermostat.utils.calibration.disturbance_profile import (
+    DisturbanceProfile,
+)
 from custom_components.better_thermostat.utils.calibration.mpc import TrvProfile
 from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
     MpcV2Params,
@@ -1686,6 +1689,17 @@ class TestResetPidStates:
         assert mgr.dirty is False
 
 
+def test_a_stored_disturbance_profile_is_read_back_and_a_new_key_starts_empty():
+    mgr = _make_manager()
+    profile = DisturbanceProfile(last_learned_ts=42.0)
+
+    mgr.set_disturbance_profile("room", profile)
+
+    assert mgr.get_disturbance_profile("room") == profile
+    assert mgr.get_disturbance_profile("other") == DisturbanceProfile()
+    assert mgr.dirty is True
+
+
 def _manager_with_every_section(entity_id: str) -> StateManager:
     """Return a manager holding one entry for ``entity_id`` in every section."""
     mgr = _make_manager()
@@ -1694,6 +1708,7 @@ def _manager_with_every_section(entity_id: str) -> StateManager:
     mgr.state.mpc_v2[key] = MpcV2StateData(last_percent=40.0)
     mgr.set_pid(key, PIDState(pid_kp=77.0))
     mgr.set_tpi(key, TpiState(last_percent=35.0))
+    mgr.set_disturbance_profile(key, DisturbanceProfile(last_learned_ts=1.0))
     mgr.set_mpc_v2_live(key, MpcV2State())
     return mgr
 
@@ -1704,6 +1719,7 @@ def _sections(mgr: StateManager) -> list[dict[str, object]]:
         dict(mgr.state.mpc_v2),
         dict(mgr.state.pid),
         dict(mgr.state.tpi),
+        dict(mgr.state.disturbance_profile),
         dict(mgr._mpc_v2_live),
     ]
 
@@ -1717,10 +1733,10 @@ class TestMoveThermostat:
 
         moved = mgr.move_thermostat("climate.old", "climate.new")
 
-        assert moved == 5
+        assert moved == 6
         assert [set(section) for section in _sections(mgr)] == [
             {"uid:climate.new:t21.0"}
-        ] * 5
+        ] * 6
         assert mgr.state.pid["uid:climate.new:t21.0"].pid_kp == 77.0
         assert mgr.dirty is True
 
@@ -1776,8 +1792,8 @@ class TestForgetThermostatsExcept:
 
         dropped = mgr.forget_thermostats_except(["climate.kept"])
 
-        assert dropped == 5
-        assert _sections(mgr) == [{}] * 5
+        assert dropped == 6
+        assert _sections(mgr) == [{}] * 6
         assert mgr.dirty is True
 
     def test_configured_thermostats_the_room_and_shared_keys_stay(self):
@@ -2063,12 +2079,22 @@ class TestUnreadableStoreIsKeptForRecovery:
             {"version": 1, "mpc": {"k1": "not_a_dict"}},
             {"version": 1, "pid": ["not", "a", "mapping"]},
             {"version": 1, "thermal": "not_a_mapping"},
+            {
+                "version": 1,
+                "disturbance_profile": {
+                    "k1": {
+                        **DisturbanceProfile().to_mapping(),
+                        "routine_gain_kelvin_per_min": [0.01],
+                    }
+                },
+            },
         ],
     )
     async def test_a_misshapen_part_is_set_aside_before_it_is_dropped(self, payload):
         """A dropped section or entry is kept aside like a poisoned one.
 
-        That covers a section or entry of the wrong shape. Their entities
+        That covers a section or entry of the wrong shape and a learned
+        profile one of whose bucket lists has the wrong length. Their entities
         start from defaults, and those overwrite the stored payload on the
         next save.
         """

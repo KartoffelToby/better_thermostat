@@ -6,31 +6,49 @@ from collections.abc import Iterator, Mapping, Sequence
 import logging
 import math
 from time import monotonic
-from typing import TYPE_CHECKING, Literal, override
+from typing import TYPE_CHECKING, Final, Literal, NamedTuple, override
 
-from homeassistant.components.climate.const import HVACMode
+from homeassistant.components.climate.const import HVACAction, HVACMode
 from homeassistant.components.sensor import (
     RestoreSensor,
     SensorDeviceClass,
     SensorEntity,
     SensorStateClass,
 )
-from homeassistant.const import EntityCategory, Platform, UnitOfTemperature, UnitOfTime
-from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.const import (
+    PERCENTAGE,
+    EntityCategory,
+    Platform,
+    UnitOfTemperature,
+    UnitOfTime,
+)
+from homeassistant.core import (
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    State,
+    callback,
+)
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.entity_registry import (
     EntityRegistry,
     async_get as async_get_entity_registry,
 )
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util.unit_conversion import TemperatureConverter
 
 from . import BetterThermostatConfigEntry
+from .core.fsm.anomaly import ParasiticLossWatch
+from .core.fsm.night_setback import HeatSupply, heat_supply
 from .core.target_change import ChangeCause, ModeChange, TargetChange
 from .core.trv_status import TrvStatus
 from .entity import (
     CYCLE_DONE_SIGNAL,
+    FollowsThermostat,
+    TrvNamedEntity,
     async_track_thermostat_state,
+    current_trv_name,
     remove_unclaimed_registry_entries,
 )
 from .number import BetterThermostatPIDNumber, BetterThermostatPresetNumber
@@ -42,6 +60,7 @@ from .tracked_entities import (
     SwitchRef,
     TrackedEntities,
 )
+from .utils.anomaly_evidence import HeatSourceStrength
 from .utils.calibration.pid import PID_GAIN_LIMITS
 from .utils.const import (
     CONF_CALIBRATION_MODE,
@@ -50,7 +69,12 @@ from .utils.const import (
     SIGNAL_TARGET_CHANGED,
     CalibrationMode,
 )
-from .utils.helpers import async_normalize_bt_entity_ids, configured_calibration_mode
+from .utils.helpers import (
+    async_normalize_bt_entity_ids,
+    configured_calibration_mode,
+    convert_to_float,
+)
+from .utils.hvac_action import parse_hvac_action
 from .utils.target_changes import (
     MODE_CHANGE_ATTRIBUTES,
     TARGET_CHANGE_ATTRIBUTES,
@@ -59,6 +83,7 @@ from .utils.target_changes import (
     target_change_attributes,
 )
 from .utils.trv_status import room_trv_statuses
+from .utils.watcher import UNAVAILABLE_OR_UNKNOWN_STATES, is_trv_available
 
 if TYPE_CHECKING:
     from .climate import BetterThermostat
@@ -68,6 +93,21 @@ _LOGGER = logging.getLogger(__name__)
 
 # Every entity is pushed and none polls; actions are not limited per platform.
 PARALLEL_UPDATES = 0
+
+INSULATION_AVERAGE_FROM_MINUTES: Final = 480.0
+INSULATION_GOOD_FROM_MINUTES: Final = 960.0
+
+
+class RoomTimeConstant(NamedTuple):
+    """The room time constant that grades the insulation, and its origin.
+
+    ``source`` is ``cooling``: the time constant the room's idle cooling
+    taught the heat loss tracker.
+    """
+
+    minutes: float
+    source: Literal["cooling"]
+
 
 # The algorithms that bring diagnostic sensors of their own; only these are
 # ever tracked in ``TrackedEntities.algorithm_sensors``.
@@ -104,7 +144,9 @@ async def async_setup_entry(
         BetterThermostatTargetChangeSensor(bt_climate),
         BetterThermostatModeChangeSensor(bt_climate),
         BetterThermostatTrvStatusSensor(bt_climate),
+        BetterThermostatHeatSupplySensor(bt_climate),
     ]
+    sensors.extend(trv_diagnostic_sensors(bt_climate))
 
     algorithm_sensors = await _setup_algorithm_sensors(hass, entry, bt_climate)
     sensors.extend(algorithm_sensors)
@@ -198,7 +240,11 @@ async def _setup_algorithm_sensors(
                 BetterThermostatMpcV2VirtualTempSensor(bt_climate),
                 BetterThermostatMpcV2CouplingSensor(bt_climate),
                 BetterThermostatMpcV2DisturbanceSensor(bt_climate),
+                BetterThermostatMpcV2PredictedDisturbanceSensor(bt_climate),
                 BetterThermostatMpcV2RoomTimeConstantSensor(bt_climate),
+                BetterThermostatSustainedHeatLossDetectionSensor(bt_climate),
+                BetterThermostatInsulationSensor(bt_climate),
+                BetterThermostatAdditionalHeatSourceSensor(bt_climate),
             ],
         )
         algorithm_sensors.extend(mpc_v2_sensors)
@@ -681,7 +727,8 @@ class _BtSensorBase(SensorEntity):
     """Base class for all Better Thermostat sensors.
 
     Every sensor reports what the thermostat computes; the room is read and
-    controlled through the climate entity, so the sensors are diagnostics.
+    controlled through the climate entity, so a sensor is a diagnostic
+    unless it is a finding a user acts on.
 
     A subclass with more to restore or to follow does so in
     ``_async_prepare`` and keys nothing on its own entity_id, which can
@@ -754,6 +801,7 @@ class _FollowsCycleEnd(_BtSensorBase):
     @override
     async def _async_prepare(self) -> None:
         """Follow the end of the thermostat's control cycles."""
+        await super()._async_prepare()
         self.async_on_remove(
             async_dispatcher_connect(
                 self.hass,
@@ -771,7 +819,11 @@ class _FollowsCycleEnd(_BtSensorBase):
 
 type MpcSensorKey = Literal["mpc_virtual_temp", "mpc_gain", "mpc_loss", "mpc_ka"]
 type MpcV2SensorKey = Literal[
-    "T_room_hat", "coupling_rad_room", "D_hat_K_per_min", "tau_room_min"
+    "T_room_hat",
+    "coupling_rad_room",
+    "D_hat_K_per_min",
+    "tau_room_min",
+    "predicted_disturbance_kelvin_per_min",
 ]
 type PidSensorKey = Literal["u", "e_K", "i", "d"]
 
@@ -1077,6 +1129,16 @@ class BetterThermostatMpcV2DisturbanceSensor(_BtMpcV2SensorBase):
     _shared_unique_id_suffix = "mpc_loss"
 
 
+class BetterThermostatMpcV2PredictedDisturbanceSensor(_BtMpcV2SensorBase):
+    """Representation of the MPC v2 predicted exogenous heat gain."""
+
+    _attr_translation_key = "mpc_v2_predicted_disturbance"
+    _attr_native_unit_of_measurement = "K/min"
+    _v2_debug_key = "predicted_disturbance_kelvin_per_min"
+    _unique_id_suffix = "mpc_v2_predicted_disturbance"
+    _shared_unique_id_suffix = "mpc_v2_predicted_disturbance"
+
+
 class BetterThermostatMpcV2RoomTimeConstantSensor(_BtMpcV2SensorBase):
     """Representation of the MPC v2 room time constant."""
 
@@ -1086,6 +1148,274 @@ class BetterThermostatMpcV2RoomTimeConstantSensor(_BtMpcV2SensorBase):
     _v2_debug_key = "tau_room_min"
     _unique_id_suffix = "mpc_v2_room_time_constant"
     _shared_unique_id_suffix = "mpc_ka"
+
+
+class BetterThermostatSustainedHeatLossDetectionSensor(
+    _BtSensorBase, FollowsThermostat
+):
+    """Sensor that says what the sustained heat loss detector makes of the room.
+
+    A detector that reports nothing is reading a room without a loss, not
+    reading the room at all, or reading a loss it does not count because
+    the room stands above its target. The anomaly alone shows none of the
+    three, so this sensor names the one that holds.
+
+    Only the MPC v2 observer feeds the detector, so the sensor exists for
+    the rooms MPC v2 controls. While anomaly detection is off nothing
+    watches the room and the sensor is unavailable. It is the room's
+    sustained heat loss finding, so it stands with the device's sensors.
+    """
+
+    _attr_translation_key = "sustained_heat_loss_detection"
+    _attr_entity_category = None
+    _unique_id_suffix = "sustained_heat_loss_detection"
+    _attr_state_class = None
+    _attr_options = [watch.value for watch in ParasiticLossWatch]
+
+    # SensorEntity types _attr_device_class as SensorDeviceClass | None and the
+    # Entity base reached through FollowsThermostat as str | None, so no
+    # assignment to it satisfies both; the property is declared by
+    # SensorEntity alone.
+    @property
+    @override
+    def device_class(self) -> SensorDeviceClass:
+        """Return the enumeration device class."""
+        return SensorDeviceClass.ENUM
+
+    @override
+    async def async_added_to_hass(self) -> None:
+        """Follow the thermostat, and the changes its state does not carry.
+
+        The watch is no attribute of the thermostat, so a change of it alone
+        is announced; the value is read when the sensor is published.
+        """
+        self._follow_thermostat()
+
+    @callback
+    @override
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Run on under the new entity_id; the value follows the thermostat's id."""
+        super().async_entity_id_changed(old_entity_id)
+
+    @property
+    @override
+    def available(self) -> bool:
+        """Return whether the detector watches the room."""
+        return (
+            self._bt_climate._available
+            and self._bt_climate.anomaly_evidence.parasitic_loss_watch is not None
+        )
+
+    @property
+    @override
+    def native_value(self) -> str | None:
+        """Return the watch of the last committed cycle."""
+        watch = self._bt_climate.anomaly_evidence.parasitic_loss_watch
+        return None if watch is None else watch.value
+
+    @property
+    @override
+    def extra_state_attributes(self) -> dict[str, str]:
+        """Return whether a loss the heating makes up for is judged yet.
+
+        Until the heating reference is learned, the detector reads a held
+        room by its cooling only.
+        """
+        return {
+            "heating_reference": (
+                self._bt_climate.anomaly_evidence.heating_reference_state.value
+            )
+        }
+
+
+class BetterThermostatHeatSupplySensor(_BtSensorBase, FollowsThermostat):
+    """Sensor that says whether the radiators get heat.
+
+    A heating supply failure inside the learned night setback is not
+    reported, so this sensor shows it as the night setback instead: the
+    detector stays visible while it stays silent. The attributes name the
+    learned setback window. While anomaly detection is off nothing watches
+    the supply and the sensor is unavailable.
+    """
+
+    _attr_translation_key = "heat_supply"
+    _attr_entity_category = None
+    _unique_id_suffix = "heat_supply"
+    _attr_state_class = None
+    _attr_options = [supply.value for supply in HeatSupply]
+
+    @property
+    @override
+    def device_class(self) -> SensorDeviceClass:
+        """Return the enumeration device class."""
+        return SensorDeviceClass.ENUM
+
+    @override
+    async def async_added_to_hass(self) -> None:
+        """Follow the thermostat and the announcements of the night setback."""
+        self._follow_thermostat()
+
+    @callback
+    @override
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Run on under the new entity_id; the value follows the thermostat's id."""
+        super().async_entity_id_changed(old_entity_id)
+
+    @property
+    @override
+    def available(self) -> bool:
+        """Return whether anomaly detection watches the supply."""
+        return (
+            self._bt_climate._available
+            and self._bt_climate.kernel_state.anomaly_detection
+        )
+
+    @property
+    @override
+    def native_value(self) -> str:
+        """Return the heat supply of the last committed cycle."""
+        state = self._bt_climate.kernel_state
+        return heat_supply(
+            state.night_setback,
+            supply_missing=state.anomaly.no_heat_delivery.is_visible,
+        ).value
+
+    @property
+    @override
+    def extra_state_attributes(self) -> dict[str, str]:
+        """Return the learned setback window as local ``HH:MM``."""
+        window = self._bt_climate.kernel_state.night_setback.window
+        if window is None:
+            return {}
+        return {
+            "setback_start": window.start.strftime("%H:%M"),
+            "setback_end": window.end.strftime("%H:%M"),
+        }
+
+
+class _BtObserverEnumSensor(_BtSensorBase, FollowsThermostat):
+    """Base class for the sensors that name what the MPC v2 observer reads.
+
+    Each one describes the room, so it stands with the device's sensors.
+    Without a fresh observer reading nothing is known about the room and
+    the sensor is unavailable.
+    """
+
+    _attr_entity_category = None
+    _attr_state_class = None
+
+    @property
+    @override
+    def device_class(self) -> SensorDeviceClass:
+        """Return the enumeration device class."""
+        return SensorDeviceClass.ENUM
+
+    @override
+    async def async_added_to_hass(self) -> None:
+        """Follow the thermostat, whose announcements carry each observer reading."""
+        self._follow_thermostat()
+
+    @callback
+    @override
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Run on under the new entity_id; the value follows the thermostat's id."""
+        super().async_entity_id_changed(old_entity_id)
+
+    @property
+    @override
+    def available(self) -> bool:
+        """Return whether a fresh observer reading is there to name."""
+        if not self._bt_climate._available:
+            return False
+        return (
+            self._bt_climate.anomaly_evidence.fresh_observer_disturbance(
+                self._bt_climate.clock.monotonic()
+            )
+            is not None
+        )
+
+    @property
+    @override
+    def extra_state_attributes(self) -> dict[str, str | int]:
+        """Return whether the reading follows the room or is held."""
+        return {"reading": self._bt_climate.anomaly_evidence.source_reading.value}
+
+
+class BetterThermostatInsulationSensor(_BtObserverEnumSensor):
+    """Sensor that says how well the room holds its heat.
+
+    The grade comes from the room time constant: the longer the room takes
+    to follow the outdoor temperature, the better it holds its heat. The
+    idle cooling of the room teaches it to the heat loss tracker, which needs
+    an outdoor temperature. While
+    the room loses more heat than it usually does, as through a draught or
+    an open door, the grade does not describe it and the sensor names the
+    additional loss instead.
+    """
+
+    _attr_translation_key = "insulation"
+    _unique_id_suffix = "insulation"
+    _attr_options = ["additional_loss", "not_learned", "poor", "average", "good"]
+
+    def _room_time_constant(self) -> RoomTimeConstant | None:
+        """Return the time constant that grades the room, or ``None``."""
+        learned = self._bt_climate.cooling_time_constant_minutes
+        if learned is not None:
+            return RoomTimeConstant(learned, "cooling")
+        return None
+
+    @property
+    @override
+    def native_value(self) -> str:
+        """Return the additional loss while there is one, else the grade."""
+        if self._bt_climate.anomaly_evidence.cool_source_active:
+            return "additional_loss"
+        time_constant = self._room_time_constant()
+        if time_constant is None:
+            return "not_learned"
+        if time_constant.minutes < INSULATION_AVERAGE_FROM_MINUTES:
+            return "poor"
+        if time_constant.minutes < INSULATION_GOOD_FROM_MINUTES:
+            return "average"
+        return "good"
+
+    @property
+    @override
+    def extra_state_attributes(self) -> dict[str, str | int]:
+        """Return the reading and the time constant behind the grade."""
+        attributes = super().extra_state_attributes
+        time_constant = self._room_time_constant()
+        if time_constant is not None:
+            attributes["time_constant_minutes"] = round(time_constant.minutes)
+            attributes["time_constant_source"] = time_constant.source
+        return attributes
+
+
+class BetterThermostatAdditionalHeatSourceSensor(_BtObserverEnumSensor):
+    """Sensor that says whether something other than the radiator heats the room.
+
+    The MPC v2 observer measures the heat gain against the room's own
+    baseline, and the room confirms it by cooling less than it does by
+    itself. The sensor cannot tell the source: sun through a
+    window, a stove and a second heater all read as a source of some
+    strength.
+    """
+
+    _attr_translation_key = "additional_heat_source"
+    _unique_id_suffix = "additional_heat_source"
+    _attr_options = [strength.value for strength in HeatSourceStrength]
+
+    @property
+    @override
+    def native_value(self) -> str:
+        """Return the strength of the gain the radiator does not explain."""
+        return self._bt_climate.anomaly_evidence.heat_source_strength.value
+
+    @property
+    @override
+    def extra_state_attributes(self) -> dict[str, str | int]:
+        """Return whether the strength follows the room or is held."""
+        return {"reading": self._bt_climate.anomaly_evidence.heat_source_reading.value}
 
 
 class BetterThermostatPidOutputSensor(_BtPidSensorBase):
@@ -1279,6 +1609,7 @@ class BetterThermostatModeChangeSensor(_BtSensorBase, RestoreSensor):
 
 
 _TRV_STATUSES: tuple[str, ...] = tuple(status.value for status in TrvStatus)
+_TRV_ACTIONS: tuple[str, ...] = tuple(action.value for action in HVACAction)
 
 
 class BetterThermostatTrvStatusSensor(_FollowsCycleEnd):
@@ -1287,9 +1618,13 @@ class BetterThermostatTrvStatusSensor(_FollowsCycleEnd):
     The state is the most severe state among the TRVs; the ``trvs``
     attribute holds each TRV's state and what it rests on. The sensor
     follows the thermostat's state and the end of every control cycle.
+
+    A cycle can change how the thermostat's writes to its TRVs stand
+    without changing the thermostat's own state.
     """
 
     _attr_translation_key = "trv_status"
+    _attr_entity_category = None
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_state_class = None
     _attr_options = list(_TRV_STATUSES)
@@ -1301,3 +1636,181 @@ class BetterThermostatTrvStatusSensor(_FollowsCycleEnd):
         room, details = room_trv_statuses(self._bt_climate)
         self._attr_native_value = room.value
         self._attr_extra_state_attributes = {"trvs": details}
+
+
+def _trv_hvac_action(
+    bt_climate: BetterThermostat, trv_entity_id: str
+) -> HVACAction | None:
+    """Return the current HVAC action reported by one TRV.
+
+    Reads the live Home Assistant state of the TRV first so changes published
+    by the TRV appear without waiting for a control cycle, and falls back to
+    cached TRV attributes and its valve position entity when the climate state
+    carries no ``hvac_action``.
+    """
+    trv_state = (
+        bt_climate.hass.states.get(trv_entity_id)
+        if bt_climate.hass is not None
+        else None
+    )
+    if isinstance(trv_state, State):
+        if trv_state.state in UNAVAILABLE_OR_UNKNOWN_STATES:
+            return None
+        raw_action = trv_state.attributes.get("hvac_action")
+        if raw_action is None:
+            raw_action = trv_state.attributes.get("action")
+        if (
+            raw_action is not None
+            and (parsed := parse_hvac_action(raw_action)) is not None
+        ):
+            return parsed
+        if trv_state.state == HVACMode.OFF:
+            return HVACAction.OFF
+        raw_valve = trv_state.attributes.get("valve_position")
+        if isinstance(raw_valve, str | int | float):
+            position = convert_to_float(
+                raw_valve, bt_climate.device_name, "trv_hvac_action"
+            )
+            if position is not None:
+                return HVACAction.HEATING if position > 0 else HVACAction.IDLE
+
+    trv = bt_climate.real_trvs.get(trv_entity_id)
+    if trv is None:
+        return None
+    if trv.hvac_action is not None:
+        return trv.hvac_action
+    if trv.hvac_mode == HVACMode.OFF:
+        return HVACAction.OFF
+    if trv.valve_position is not None:
+        return HVACAction.HEATING if trv.valve_position > 0 else HVACAction.IDLE
+    if trv.valve_position_entity is not None and bt_climate.hass is not None:
+        valve_state = bt_climate.hass.states.get(trv.valve_position_entity)
+        if (
+            isinstance(valve_state, State)
+            and valve_state.state not in UNAVAILABLE_OR_UNKNOWN_STATES
+        ):
+            position = convert_to_float(
+                valve_state.state, bt_climate.device_name, "trv_hvac_action"
+            )
+            if position is not None:
+                return HVACAction.HEATING if position > 0 else HVACAction.IDLE
+    return None
+
+
+def trv_diagnostic_sensors(bt_climate: BetterThermostat) -> list[_BtTrvSensorBase]:
+    """Return the action and battery sensors of each TRV of the thermostat."""
+    several = len(bt_climate.real_trvs) > 1
+    sensors: list[_BtTrvSensorBase] = []
+    for trv_entity_id in bt_climate.real_trvs:
+        sensors.append(
+            BetterThermostatTrvOperatingStatusSensor(
+                bt_climate, trv_entity_id, show_trv_name=several
+            )
+        )
+        sensors.append(
+            BetterThermostatTrvBatterySensor(
+                bt_climate, trv_entity_id, show_trv_name=several
+            )
+        )
+    return sensors
+
+
+class _BtTrvSensorBase(_BtSensorBase, TrvNamedEntity):
+    """Diagnostic sensor of one TRV, named after it while the room has several."""
+
+    _base_translation_key: str
+
+    def __init__(
+        self, bt_climate: BetterThermostat, trv_entity_id: str, show_trv_name: bool
+    ) -> None:
+        """Initialize the sensor for ``trv_entity_id``."""
+        super().__init__(bt_climate)
+        self._trv_entity_id = trv_entity_id
+        if show_trv_name:
+            self._attr_translation_key = self._base_translation_key
+            self._attr_translation_placeholders = {
+                "trv_name": current_trv_name(bt_climate.hass, trv_entity_id)
+            }
+        else:
+            self._attr_translation_key = f"{self._base_translation_key}_no_trv"
+
+    @property
+    @override
+    def unique_id(self) -> str:
+        """Return the thermostat's unique id joined with the TRV and the suffix."""
+        return (
+            f"{self._bt_climate.unique_id}_{self._trv_entity_id}"
+            f"_{self._unique_id_suffix}"
+        )
+
+    @override
+    async def _async_prepare(self) -> None:
+        """Follow the TRV's name."""
+        await super()._async_prepare()
+        self._follow_trv_name()
+
+
+class BetterThermostatTrvOperatingStatusSensor(_FollowsCycleEnd, _BtTrvSensorBase):
+    """Current HVAC action reported by one TRV (heating, idle, off, and similar)."""
+
+    _base_translation_key = "trv_operating_status"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_state_class = None
+    _attr_options = list(_TRV_ACTIONS)
+    _unique_id_suffix = "operating_status"
+
+    @property
+    @override
+    def available(self) -> bool:
+        """Return whether the underlying TRV is available."""
+        return is_trv_available(self._bt_climate, self._trv_entity_id)
+
+    @override
+    async def _async_prepare(self) -> None:
+        """Follow control cycles, the TRV's name, and the TRV's own state."""
+        await super()._async_prepare()
+        self.async_on_remove(
+            async_track_state_change_event(
+                self.hass, [self._trv_entity_id], self._on_trv_update
+            )
+        )
+
+    @callback
+    def _on_trv_update(self, event: Event[EventStateChangedData]) -> None:
+        """Publish when the TRV itself reports a new action or availability."""
+        self._update_state()
+        self.async_write_ha_state()
+
+    @override
+    def _update_state(self) -> None:
+        """Read the TRV's current HVAC action from the thermostat."""
+        action = _trv_hvac_action(self._bt_climate, self._trv_entity_id)
+        self._attr_native_value = None if action is None else action.value
+
+
+class BetterThermostatTrvBatterySensor(_BtTrvSensorBase):
+    """Battery level of one TRV, as the thermostat last read it.
+
+    The sensor is unavailable while the thermostat knows no battery entity
+    on the TRV's device: before its startup has looked for one, and for a
+    TRV without a battery.
+    """
+
+    _base_translation_key = "trv_battery"
+    _attr_device_class = SensorDeviceClass.BATTERY
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _unique_id_suffix = "battery"
+
+    @property
+    @override
+    def available(self) -> bool:
+        """Return whether the thermostat found a battery entity for the TRV."""
+        return self._trv_entity_id in self._bt_climate.devices_states
+
+    @override
+    def _update_state(self) -> None:
+        """Read the TRV's battery level from the thermostat's device states."""
+        reading = self._bt_climate.devices_states.get(self._trv_entity_id, {})
+        self._attr_native_value = convert_to_float(
+            reading.get("battery"), self._bt_climate.device_name, "trv_battery"
+        )
