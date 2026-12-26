@@ -154,6 +154,7 @@ CREATED_OPTIONS = {
     "target_temp_step": "0.5",
     "distribute_valve_by_trv_temperature": True,
     "model": "generic/generic",
+    "boost_duration_minutes": 120,
 }
 
 

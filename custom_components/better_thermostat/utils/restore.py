@@ -10,6 +10,7 @@ and assigns the results to entity attributes.
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
+from datetime import datetime
 import logging
 import math
 from statistics import mean
@@ -21,7 +22,12 @@ from homeassistant.components.climate.const import (
 from homeassistant.const import ATTR_TEMPERATURE
 from homeassistant.core import State
 
+from ..core.fsm.boost import RunningBoost, cap_start
+from ..core.snapshot import Preset
 from .const import (
+    ATTR_STATE_BOOST_PRESET_BEFORE,
+    ATTR_STATE_BOOST_STARTED_AT,
+    ATTR_STATE_BOOST_WAS_BELOW_TARGET,
     ATTR_STATE_TARGET_OFFSET,
     MAX_HEAT_LOSS,
     MAX_HEATING_POWER,
@@ -235,6 +241,54 @@ def restore_target_temperature(
         )
         return high
     return value
+
+
+def restore_boost(
+    attributes: Mapping[str, object], offered_presets: Collection[str], now: datetime
+) -> RunningBoost:
+    """Return the boost a thermostat that comes back in Boost continues.
+
+    A saved start that is no time with a zone, or lies ahead of ``now``, is
+    ignored, and the boost counts from ``now``. A saved preset before the
+    boost that is not among ``offered_presets``, or is Boost itself, gives
+    way to ``Preset.NONE``.
+
+    Parameters
+    ----------
+    attributes : Mapping[str, object]
+        The attributes of the state the thermostat saved.
+    offered_presets : Collection[str]
+        The presets the thermostat offers now.
+    now : datetime
+        The time of the restore.
+
+    Returns
+    -------
+    RunningBoost
+        The boost in progress.
+    """
+    started_at = _saved_moment(attributes.get(ATTR_STATE_BOOST_STARTED_AT))
+    preset = attributes.get(ATTR_STATE_BOOST_PRESET_BEFORE)
+    is_usable_preset = (
+        isinstance(preset, str) and preset in offered_presets and preset != Preset.BOOST
+    )
+    saved = RunningBoost(
+        started_at=now if started_at is None else started_at,
+        preset_before=Preset(preset) if is_usable_preset else Preset.NONE,
+        was_below_target=attributes.get(ATTR_STATE_BOOST_WAS_BELOW_TARGET) is True,
+    )
+    return cap_start(saved, now)
+
+
+def _saved_moment(saved: object) -> datetime | None:
+    """Return a saved ISO time, or ``None`` if it is none or names no zone."""
+    if not isinstance(saved, str):
+        return None
+    try:
+        moment = datetime.fromisoformat(saved)
+    except ValueError:
+        return None
+    return None if moment.utcoffset() is None else moment
 
 
 def clamp_heating_power(raw: object, device_name: str) -> float:

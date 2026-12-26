@@ -55,6 +55,7 @@ from .desired import (
     TrvDesired,
 )
 from .fsm.airing import AiringClosed, AiringState
+from .fsm.boost import RunningBoost
 from .fsm.control_mode import ControlModeState
 from .fsm.lifecycle import LifecyclePhase, LifecycleState, tick as lifecycle_tick
 from .fsm.maintenance import DUE_AT_FIRST_TICK, MaintenanceIdle, MaintenanceState
@@ -76,12 +77,14 @@ class KernelState:
     the mirrored snapshot flags (those remain pure observations for the
     flight recorder and annunciation).
 
-    None of the regions is persisted across restarts. They are
-    re-derived from live observations: lifecycle through the startup
-    sequence, window/door/maintenance/mode from the first events, and the
-    ladder and reachability within one debounce window. Only controller
-    state with learning value (PID/TPI/MPC, thermal stats, filters)
-    persists — via the StateManager, never through entity attributes.
+    Of the regions only the boost is persisted across restarts: it comes
+    back from the entity's attributes, as the active preset does, because
+    no observation tells when it started. The others are re-derived from
+    live observations: lifecycle through the startup sequence,
+    window/door/maintenance/mode from the first events, and the ladder and
+    reachability within one debounce window. Controller state with learning
+    value (PID/TPI/MPC, thermal stats, filters) persists via the
+    StateManager, never through entity attributes.
 
     ``window_detection`` is no region but the user's switch over the
     window/door tier: off, neither region reaches the control law. The
@@ -100,6 +103,7 @@ class KernelState:
     )
     lifecycle: LifecycleState = field(default_factory=LifecycleState)
     mode: ModeState = field(default_factory=ModeState)
+    boost: RunningBoost | None = None
     control_mode: ControlModeState = field(default_factory=ControlModeState)
     reachability: Mapping[str, ReachabilityState] = field(default_factory=dict)
     airing: AiringState = field(default_factory=AiringClosed)

@@ -640,6 +640,9 @@
       "tolerance": {
         "name": "Tolerancia"
       },
+      "boost_duration": {
+        "name": "Trvanie boostu"
+      },
       "target_offset": {
         "name": "Posun cieľovej teploty"
       },
@@ -745,6 +748,7 @@
           "set_temperature": "Nastavenie cieľovej teploty",
           "set_hvac_mode": "Nastavenie režimu",
           "preset": "Predvoľba",
+          "boost_ended": "Boost skončil",
           "preset_temperature": "Teplota predvoľby",
           "trv": "Termostatický ventil",
           "cooler": "Chladiace zariadenie",
@@ -797,6 +801,7 @@
           "set_temperature": "Nastavenie cieľovej teploty",
           "set_hvac_mode": "Nastavenie režimu",
           "preset": "Predvoľba",
+          "boost_ended": "Boost skončil",
           "preset_temperature": "Teplota predvoľby",
           "trv": "Termostatický ventil",
           "cooler": "Chladiace zariadenie",

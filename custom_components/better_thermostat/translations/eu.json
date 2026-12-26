@@ -640,6 +640,9 @@
       "tolerance": {
         "name": "Tolerantzia"
       },
+      "boost_duration": {
+        "name": "Bultzadaren iraupena"
+      },
       "target_offset": {
         "name": "Helburu-tenperaturaren desplazamendua"
       },
@@ -745,6 +748,7 @@
           "set_temperature": "Helburua ezarrita",
           "set_hvac_mode": "Modua ezarrita",
           "preset": "Aurrezarpena",
+          "boost_ended": "Bultzada amaituta",
           "preset_temperature": "Aurrezarpenaren tenperatura",
           "trv": "Balbula termostatikoa",
           "cooler": "Hozte-gailua",
@@ -797,6 +801,7 @@
           "set_temperature": "Helburua ezarrita",
           "set_hvac_mode": "Modua ezarrita",
           "preset": "Aurrezarpena",
+          "boost_ended": "Bultzada amaituta",
           "preset_temperature": "Aurrezarpenaren tenperatura",
           "trv": "Balbula termostatikoa",
           "cooler": "Hozte-gailua",

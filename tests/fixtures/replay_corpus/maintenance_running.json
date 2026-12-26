@@ -57,6 +57,7 @@
     "airing": {
       "phase": "closed"
     },
+    "boost": null,
     "control_mode": {
       "degraded_since": null,
       "mode": "optimal",

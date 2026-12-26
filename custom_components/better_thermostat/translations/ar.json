@@ -640,6 +640,9 @@
       "tolerance": {
         "name": "هامش التفاوت"
       },
+      "boost_duration": {
+        "name": "مدة التعزيز"
+      },
       "target_offset": {
         "name": "إزاحة درجة الحرارة المستهدفة"
       },
@@ -745,6 +748,7 @@
           "set_temperature": "ضبط الهدف",
           "set_hvac_mode": "ضبط الوضع",
           "preset": "إعداد مسبق",
+          "boost_ended": "انتهى التعزيز",
           "preset_temperature": "حرارة الإعداد المسبق",
           "trv": "صمام منظم الحرارة",
           "cooler": "جهاز التبريد",
@@ -797,6 +801,7 @@
           "set_temperature": "ضبط الهدف",
           "set_hvac_mode": "ضبط الوضع",
           "preset": "إعداد مسبق",
+          "boost_ended": "انتهى التعزيز",
           "preset_temperature": "حرارة الإعداد المسبق",
           "trv": "صمام منظم الحرارة",
           "cooler": "جهاز التبريد",

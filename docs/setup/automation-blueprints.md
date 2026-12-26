@@ -225,6 +225,18 @@ All 8 BT presets are available per slot per day type: `none`, `eco`, `away`,
 > several thermostats targeted, those that do offer it may have switched
 > already.
 
+> **Boost in a slot:** With a **Boost duration** set, a boost ends by itself,
+> even if the slot runs longer. The thermostat then returns to the preset it had
+> before, usually that of the slot before, and keeps it until the next slot
+> starts. The blueprint also applies the current slot again after Home Assistant
+> starts, when the schedule pause ends and when someone comes home. In a Boost
+> slot, each of these starts a new boost with its full time, even if the
+> earlier one was already over. A thermostat you set
+> up now ends a boost after two hours, or earlier once the room is warm. To
+> heat for the whole slot, set the number **Boost duration** to `0`, or use
+> `comfort` with a higher temperature. See
+> [How long a boost lasts](/setup/presets/#how-long-a-boost-lasts).
+
 #### Additional features
 
 | Feature | How it works |

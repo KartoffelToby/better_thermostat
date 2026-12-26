@@ -640,6 +640,9 @@
       "tolerance": {
         "name": "Tolerancja"
       },
+      "boost_duration": {
+        "name": "Czas trwania boostu"
+      },
       "target_offset": {
         "name": "Przesunięcie temperatury docelowej"
       },
@@ -745,6 +748,7 @@
           "set_temperature": "Ustawiono temperaturę docelową",
           "set_hvac_mode": "Ustawiono tryb",
           "preset": "Ustawienie predefiniowane",
+          "boost_ended": "Boost zakończony",
           "preset_temperature": "Temperatura ustawienia predefiniowanego",
           "trv": "Zawór termostatyczny",
           "cooler": "Urządzenie chłodzące",
@@ -797,6 +801,7 @@
           "set_temperature": "Ustawiono temperaturę docelową",
           "set_hvac_mode": "Ustawiono tryb",
           "preset": "Ustawienie predefiniowane",
+          "boost_ended": "Boost zakończony",
           "preset_temperature": "Temperatura ustawienia predefiniowanego",
           "trv": "Zawór termostatyczny",
           "cooler": "Urządzenie chłodzące",

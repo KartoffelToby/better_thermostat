@@ -640,6 +640,9 @@
       "tolerance": {
         "name": "Tolleranza"
       },
+      "boost_duration": {
+        "name": "Durata del boost"
+      },
       "target_offset": {
         "name": "Offset della temperatura target"
       },
@@ -745,6 +748,7 @@
           "set_temperature": "Obiettivo impostato",
           "set_hvac_mode": "Modalità impostata",
           "preset": "Preset",
+          "boost_ended": "Boost terminato",
           "preset_temperature": "Temperatura del preset",
           "trv": "Valvola termostatica",
           "cooler": "Dispositivo di raffreddamento",
@@ -797,6 +801,7 @@
           "set_temperature": "Obiettivo impostato",
           "set_hvac_mode": "Modalità impostata",
           "preset": "Preset",
+          "boost_ended": "Boost terminato",
           "preset_temperature": "Temperatura del preset",
           "trv": "Valvola termostatica",
           "cooler": "Dispositivo di raffreddamento",

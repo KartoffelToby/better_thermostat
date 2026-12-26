@@ -299,8 +299,9 @@ STAND_IN_DEFAULTS: dict[str, Callable[[], object]] = {
     # The constructor arms no critical grace window: its end has passed.
     "_critical_grace_until": lambda: datetime.min.replace(tzinfo=UTC),
     # Built from config the constructor takes; these are the values of a
-    # thermostat configured without a temperature step, a window sensor and
-    # an availability guard, before Home Assistant assigned it a unique id.
+    # thermostat configured without a temperature step, a window sensor, an
+    # availability guard and a boost duration, before Home Assistant assigned
+    # it a unique id.
     "flight_recorder": FlightRecorder,
     "control_hold_changed": asyncio.Event,
     # The constructor builds a system clock; the stand-in's stands still.
@@ -312,6 +313,7 @@ STAND_IN_DEFAULTS: dict[str, Callable[[], object]] = {
     "bt_target_temperature_step": lambda: None,
     "availability_guard_entity_id": lambda: None,
     "window_sensor_entity_id": lambda: None,
+    "boost_duration_minutes": lambda: 0.0,
     "_unique_id": lambda: None,
 }
 

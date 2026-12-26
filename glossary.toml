@@ -274,6 +274,26 @@ rejected = ["valve_pos", "valve_pct"]
 note = "`valve_position` is what the device reports and `valve_max_opening` is the per-TRV cap. Neither is a spelling of this one."
 
 [[term]]
+name = "boost_duration_minutes"
+zone = "B"
+definition = "How long a boost lasts before it ends by itself; 0 leaves its end to the user."
+rejected = ["boost_time", "boost_timeout", "boost_minutes"]
+note = "Stored in the entry's options and set with the *Boost duration* number."
+
+[[term]]
+name = "boost_ends_at"
+zone = "C"
+definition = "When the time of the running boost is up; None without a boost or without a duration. A room that is warm earlier ends the boost earlier."
+rejected = ["boost_until", "boost_end_time"]
+note = "Published through `ATTR_STATE_BOOST_ENDS_AT`."
+
+[[term]]
+name = "preset_before"
+zone = "A"
+definition = "The preset in force before a change of the preset; on a running boost the one its end returns to."
+rejected = ["previous_preset"]
+
+[[term]]
 name = "calibration_offset"
 zone = "A"
 definition = "The offset value written to a device that calibrates by offset."
