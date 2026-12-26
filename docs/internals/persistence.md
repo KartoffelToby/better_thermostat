@@ -19,6 +19,7 @@ user inputs Home Assistant restores on its own sit outside that line.
 | Controller state (PID/MPC/TPI), thermal stats, filters | learned, persists | `StateManager` (HA Store) |
 | PID parameters | persists | `StateManager` (HA Store), inside the PID controller state |
 | Climate target and HVAC mode | persists | `RestoreEntity` (HA-owned) |
+| Running boost (start, preset before it, whether the room was below the target) | persists | `RestoreEntity` of the climate entity, as its `boost_started_at`, `boost_preset_before` and `boost_was_below_target` attributes; a start that is no time or lies in the future counts as the startup |
 | Release devices switch | persists | `RestoreEntity` of the climate entity, as its `devices_released` attribute, read before startup writes to any device |
 | Release switch of each TRV | persists | `RestoreEntity` of the climate entity, as its `released_trvs` attribute (a list of entity ids), read before startup writes to any device; a TRV no longer configured drops out |
 | Room switched off by a TRV without an off mode reporting its minimum | persists | `RestoreEntity` of the climate entity, as its `off_from_reported_minimum` attribute (that minimum, in the system unit), read only when the restored mode is off |
@@ -27,10 +28,10 @@ user inputs Home Assistant restores on its own sit outside that line.
 
 The discrete mode flags (window open, startup, maintenance, degraded)
 live in the kernel's regions and are exposed as derived read-only
-properties. They have no second home, and none of the regions is
-persisted: lifecycle re-derives through the startup sequence,
-window/maintenance/mode from the first events, the ladder within one
-debounce window.
+properties. They have no second home. Of the regions only the running
+boost is persisted, as the table says. The others re-derive: lifecycle
+through the startup sequence, window/maintenance/mode from the first
+events, the ladder within one debounce window.
 
 ## One persistence axis
 

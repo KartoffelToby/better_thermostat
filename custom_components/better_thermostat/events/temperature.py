@@ -196,6 +196,7 @@ async def _commit_temperature_update(
         self.plateau_timer_cancel()
         self.plateau_timer_cancel = None
     self.async_write_ha_state()
+    self.end_boost_when_over()
     if _ema is not None:
         _LOGGER.debug(
             "better_thermostat %s: external_temperature filtered (ema_tau_s=%s) raw=%.2f ema=%.2f",

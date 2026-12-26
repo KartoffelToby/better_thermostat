@@ -85,6 +85,14 @@ from .core.clock import Clock
 from .core.containers import BtConfig, BtRuntime
 from .core.decide import KernelState
 from .core.desired import DesiredState, HeatingBlock
+from .core.fsm.boost import (
+    cap_start as boost_cap_start,
+    ends_at as boost_ends_at,
+    follow_preset as boost_follow_preset,
+    is_over as boost_is_over,
+    observe as boost_observe,
+    select_preset as boost_select_preset,
+)
 from .core.fsm.control_mode import LADDER_TICK_S, ControlMode, start_on_rung
 from .core.fsm.lifecycle import (
     startup_finished as lifecycle_startup_finished,
@@ -104,7 +112,7 @@ from .core.fsm.mode import (
 )
 from .core.fsm.window import WindowPhase, WindowState
 from .core.recorder import FlightRecorder
-from .core.snapshot import WorldSnapshot
+from .core.snapshot import WorldSnapshot, parse_preset
 from .core.target_change import ChangeCause
 from .core.watchdog import CONTROL_TICK_S
 from .device_binding import async_bind_trv_device, async_unbind_trv_device
@@ -153,6 +161,10 @@ from .utils.command_context import CommandContexts, call_context
 from .utils.const import (
     ATTR_STATE_ACTIVE_OVERRIDES,
     ATTR_STATE_BATTERIES,
+    ATTR_STATE_BOOST_ENDS_AT,
+    ATTR_STATE_BOOST_PRESET_BEFORE,
+    ATTR_STATE_BOOST_STARTED_AT,
+    ATTR_STATE_BOOST_WAS_BELOW_TARGET,
     ATTR_STATE_CALL_FOR_HEAT,
     ATTR_STATE_DEGRADED_FOR_SECONDS,
     ATTR_STATE_DEVICES_RELEASED,
@@ -179,6 +191,7 @@ from .utils.const import (
     ATTR_STATE_WINDOW_OPEN,
     CONF_AVAILABILITY_GUARD,
     CONF_AVAILABILITY_GUARD_GRACE_SECONDS,
+    CONF_BOOST_DURATION_MINUTES,
     CONF_CHILD_LOCK,
     CONF_COOLER,
     CONF_DISTRIBUTE_VALVE_BY_TRV_TEMPERATURE,
@@ -209,6 +222,7 @@ from .utils.const import (
     DEFAULT_TARGET_TEMP,
     DEPRECATED_STATE_ATTRIBUTES,
     DOMAIN,
+    MAX_BOOST_DURATION_MINUTES,
     SUPPORT_FLAGS,
     VERSION,
     CalibrationMode,
@@ -285,6 +299,7 @@ from .utils.restore import (
     clamp_heating_power,
     mean_trv_target,
     offset_in_trv_setpoints,
+    restore_boost,
     restore_cooling_target,
     restore_reported_minimum,
     restore_target_temperature,
@@ -293,6 +308,7 @@ from .utils.restore import (
 )
 from .utils.retry import CommandCancelledError, command_cancellation_as_disconnect
 from .utils.scheduler import request_control_cycle
+from .utils.snapshot import compared_heat_target
 from .utils.state_manager import FilterState, StateManager, ThermalStats
 from .utils.target_changes import ChangeLog, attribute_changes, change_cause
 from .utils.telemetry import (
@@ -365,6 +381,165 @@ def _supersede_held_reports(
         )
         if live_setpoint is not None:
             trv.remember_setpoint_confirmed(live_setpoint, trv.confirmed_write_id)
+
+
+def _measured_room_temperature(self: BetterThermostat) -> float | None:
+    """Return the room temperature while the room sensor supplies it.
+
+    ``None`` on the lower rungs of the ladder: ``room_temperature`` then
+    holds the sensor's last reading, or since the startup the internal
+    temperature of a TRV, which its radiator heats well above the room.
+
+    The value is on the grid of :func:`compared_heat_target`, so a room at
+    its target compares equal to it.
+    """
+    if self.kernel_state.control_mode.mode != ControlMode.OPTIMAL:
+        return None
+    return convert_to_float(
+        self.native_current_temperature, self.device_name, "boost room temperature"
+    )
+
+
+def _select_preset(
+    self: BetterThermostat,
+    preset_mode: str,
+    *,
+    cause: ChangeCause,
+    origin: Context | None,
+    by_user: bool,
+) -> None:
+    """Switch the room to ``preset_mode`` and to the targets it asks for.
+
+    A selected preset and the end of a boost both take this path, so the
+    targets, the saved targets and the kernel's regions agree after either.
+
+    Parameters
+    ----------
+    self : BetterThermostat
+        The thermostat whose preset changes.
+    preset_mode : str
+        The preset to switch to.
+    cause : ChangeCause
+        What the change is recorded as.
+    origin : Context | None
+        The context of the call behind the change; ``None`` for a change
+        that is the thermostat's own.
+    by_user : bool
+        Whether a call selected the preset. Only then the next writes are
+        paced as the answer to a user's change, and only then the preset can
+        switch on a room that a device without an off mode switched off by
+        reporting its minimum.
+    """
+    self.bt_update_lock = True
+    try:
+        old_preset = self.preset_mgr.mode
+        with change_cause(self, cause, origin=origin):
+            new_temperature = self.preset_mgr.activate(
+                preset_mode,
+                current_target_temperature=self.heat_target_temperature,
+                min_temp=get_heat_temperature_range(self)[0],
+                max_temp=get_heat_temperature_range(self)[1],
+            )
+        self._advance_preset_region()
+
+        if (
+            new_temperature is None
+            and preset_mode not in self.preset_mgr.available_modes
+        ):
+            _LOGGER.warning(
+                "better_thermostat %s: Unsupported preset mode %s",
+                self.device_name,
+                preset_mode,
+            )
+            return
+        if by_user:
+            self.last_user_change_monotonic = self.clock.monotonic()
+
+        # Capture the manual cooling target before a preset overwrites it, so it
+        # can be preserved and restored when returning to PRESET_NONE.
+        with change_cause(self, cause, origin=origin):
+            previous_cooltemp = self.cool_target_temperature
+            if new_temperature is not None:
+                self.heat_target_temperature = self._applied_target(new_temperature)
+                # A room that a device without an off mode switched off by
+                # reporting its minimum heats again for a preset above that
+                # minimum: on such a device the setpoint is the only way the
+                # room can be switched on, and the preset names one.
+                if (
+                    by_user
+                    and self.off_from_reported_minimum is not None
+                    and self.heat_target_temperature > self.off_from_reported_minimum
+                ):
+                    self.bt_hvac_mode = HVACMode.HEAT
+                if (
+                    self.cooler_entity_id is not None
+                    and preset_mode != PRESET_NONE
+                    and preset_mode in self._preset_cool_temperatures
+                ):
+                    self.cool_target_temperature = self._applied_target(
+                        self._preset_cool_temperatures[preset_mode], cooling=True
+                    )
+                    _LOGGER.debug(
+                        "better_thermostat %s: Applied preset %s cooling temperature: %s°C",
+                        self.device_name,
+                        preset_mode,
+                        self.cool_target_temperature,
+                    )
+
+            if (
+                old_preset == PRESET_NONE
+                and preset_mode != PRESET_NONE
+                and self.cooler_entity_id is not None
+                and self._preset_cool_temperature is None
+            ):
+                self._preset_cool_temperature = previous_cooltemp
+            elif (
+                preset_mode == PRESET_NONE
+                and self.cooler_entity_id is not None
+                and self._preset_cool_temperature is not None
+            ):
+                self.cool_target_temperature = self._bound_cool_target_to_range(
+                    self._preset_cool_temperature
+                )
+                self._preset_cool_temperature = None
+
+            # Both targets a preset change writes are re-injected rather than
+            # chosen, so the pair is ordered the moment it is stored: the HVAC
+            # mode can change without it being looked at again, and
+            # async_set_hvac_mode does not re-enforce the ordering.
+            self._enforce_cool_above_heat(regardless_of_hvac_mode=True)
+
+        boost = boost_select_preset(
+            self.kernel_state.boost,
+            before=parse_preset(old_preset),
+            after=parse_preset(preset_mode),
+            now=self.clock.utcnow(),
+        )
+        if boost is not None:
+            boost = boost_observe(
+                boost, _measured_room_temperature(self), compared_heat_target(self)
+            )
+        self.kernel_state = replace(self.kernel_state, boost=boost)
+
+        _LOGGER.debug(
+            "better_thermostat %s: After preset change %s -> %s, heat_target_temperature=%s, bt_hvac_mode=%s",
+            self.device_name,
+            old_preset,
+            preset_mode,
+            self.heat_target_temperature,
+            self.bt_hvac_mode,
+        )
+
+        if new_temperature is not None:
+            _supersede_held_reports(self, snapshot_setpoints=True)
+        self.async_write_ha_state()
+        if self.in_maintenance:
+            self._control_needed_after_maintenance = True
+            self.command_contexts.note_origin(origin)
+            return
+        request_control_cycle(self, origin=origin)
+    finally:
+        self.bt_update_lock = False
 
 
 def _maintenance_restore_confirmed(
@@ -981,6 +1156,30 @@ def _configured_tolerance(
     return tolerance
 
 
+def _configured_boost_duration(value: str | float | None, device_name: str) -> float:
+    """Return the configured boost duration in minutes.
+
+    No value means that a boost has no end of its own, which is 0. A value
+    that does not read as a number of minutes up to a day is logged and means
+    the same.
+    """
+    if value is None:
+        return 0.0
+    try:
+        minutes = float(value)
+    except ValueError:
+        minutes = math.nan
+    if 0 <= minutes <= MAX_BOOST_DURATION_MINUTES:
+        return minutes
+    _LOGGER.warning(
+        "better_thermostat %s: invalid %s '%s', a boost lasts until it is ended",
+        device_name,
+        CONF_BOOST_DURATION_MINUTES,
+        value,
+    )
+    return 0.0
+
+
 def _configured_bt_config(settings: BtSettings, unit: UnitOfTemperature) -> BtConfig:
     """Return the static configuration of a thermostat from its settings.
 
@@ -1015,6 +1214,9 @@ def _configured_bt_config(settings: BtSettings, unit: UnitOfTemperature) -> BtCo
             settings.get(CONF_OFF_TEMPERATURE), name, unit
         ),
         tolerance=_configured_tolerance(settings.get(CONF_TOLERANCE), name, unit),
+        boost_duration_minutes=_configured_boost_duration(
+            settings.get(CONF_BOOST_DURATION_MINUTES), name
+        ),
         availability_guard_entity_id=settings.get(CONF_AVAILABILITY_GUARD) or None,
         availability_guard_grace_seconds=_configured_availability_guard_grace(
             settings.get(CONF_AVAILABILITY_GUARD_GRACE_SECONDS), name
@@ -1272,14 +1474,21 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         """Return the configured tolerance in Kelvin."""
         return self.config.tolerance
 
-    def apply_live_settings(self, settings: BtSettings) -> None:
-        """Take the outdoor threshold and the tolerance from ``settings``.
+    @property
+    def boost_duration_minutes(self) -> float:
+        """Return how long a boost lasts, 0 for one without an end of its own."""
+        return self.config.boost_duration_minutes
 
-        Both are read the way setup reads them, and both take effect without
-        a reload. A changed threshold runs the outdoor check again, which
-        requests a control cycle when its decision flips; a changed tolerance
-        requests a control cycle. While the startup sequence runs, its own
-        checks and its first cycle read the new values.
+    def apply_live_settings(self, settings: BtSettings) -> None:
+        """Take the settings that apply without a reload from ``settings``.
+
+        These are the outdoor threshold, the tolerance and the boost
+        duration, read the way setup reads them. A changed threshold runs the
+        outdoor check again, which requests a control cycle when its decision
+        flips; a changed tolerance requests a control cycle; a changed boost
+        duration moves the end of the running boost, which the next ladder
+        tick checks. While the startup sequence runs, its own checks and its
+        first cycle read the new values.
 
         Parameters
         ----------
@@ -1293,6 +1502,9 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             ),
             tolerance=_configured_tolerance(
                 settings.get(CONF_TOLERANCE), self.device_name, self._unit
+            ),
+            boost_duration_minutes=_configured_boost_duration(
+                settings.get(CONF_BOOST_DURATION_MINUTES), self.device_name
             ),
         )
         if config == self.config:
@@ -2118,7 +2330,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 request_control_cycle(self)
 
     async def _availability_tick(self, event: datetime | None = None) -> None:
-        """Advance the degradation ladder and re-check the critical entities.
+        """End a boost that is over, advance the ladder, re-check the entities.
 
         Runs every ``LADDER_TICK_S`` in every configuration. The ladder
         commits a downgrade after a 120-second debounce and an upgrade after
@@ -2127,10 +2339,13 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         the case it exists for is a sensor that stopped reporting, and such a
         sensor produces no events.
 
-        It queues no control cycle and writes to no device; a committed rung
-        requests its own cycle. The recompute lives in ``_trigger_time`` and
-        stays gated on the calibration mode.
+        The boost is checked here because its time runs out without an event.
+
+        It queues no control cycle and writes to no device; the end of a boost
+        and a committed rung request their own cycle. The recompute lives in
+        ``_trigger_time`` and stays gated on the calibration mode.
         """
+        self.end_boost_when_over()
         await check_and_update_degraded_mode(self)
         await check_critical_entities(self)
 
@@ -3006,6 +3221,15 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 self.preset_mgr.mode = _old_preset
             else:
                 self.preset_mgr.mode = PRESET_NONE
+            if self.preset_mgr.mode == PRESET_BOOST:
+                self.kernel_state = replace(
+                    self.kernel_state,
+                    boost=restore_boost(
+                        old_state.attributes,
+                        self.preset_mgr.available_modes,
+                        self.clock.utcnow(),
+                    ),
+                )
             self._advance_preset_region()
 
             _LOGGER.debug(
@@ -3885,6 +4109,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         # starts from. From here on calls and device reports move them again,
         # and every move is recorded.
         self._start_recording_changes()
+        self.end_boost_when_over()
         await self._startup_control_trvs()
         # The schedule is in place before the first state goes out, so the
         # published date is the one that holds.
@@ -4903,6 +5128,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         dict
                 Attribute dictionary for the extra device specific state attributes.
         """
+        boost = self.kernel_state.boost
+        boost_end = (
+            None if boost is None else boost_ends_at(boost, self.boost_duration_minutes)
+        )
         dev_specific: dict[str, object] = {
             ATTR_STATE_TARGET_OFFSET: round(target_offset_of(self), 2),
             ATTR_STATE_REGULATION_TARGET: round(regulation_target(self), 2),
@@ -4914,6 +5143,18 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             ATTR_STATE_RELEASED_TRVS: sorted(self.released_trvs),
             ATTR_STATE_PRESET_TEMPERATURE: self.preset_mgr.saved_temperature,
             ATTR_STATE_PRESET_COOL_TEMPERATURE: self._preset_cool_temperature,
+            ATTR_STATE_BOOST_ENDS_AT: (
+                None if boost_end is None else boost_end.isoformat()
+            ),
+            ATTR_STATE_BOOST_STARTED_AT: (
+                None if boost is None else boost.started_at.isoformat()
+            ),
+            ATTR_STATE_BOOST_PRESET_BEFORE: (
+                None if boost is None else str(boost.preset_before)
+            ),
+            ATTR_STATE_BOOST_WAS_BELOW_TARGET: (
+                None if boost is None else boost.was_below_target
+            ),
             ATTR_STATE_MAIN_MODE: self.last_main_hvac_mode,
             ATTR_STATE_OFF_TEMPERATURE: self.off_temperature,
             # Published in the system unit and read back in it at startup.
@@ -6353,11 +6594,15 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         The preset manager holds the preset the entity publishes and the
         control cycle reads; the mode region keeps the kernel's copy, which
         the flight recorder stores with every decision. Every write to the
-        preset manager's mode is followed by this call.
+        preset manager's mode is followed by this call. A boost left for
+        another preset, whichever way, is no longer running.
         """
         self.kernel_state = replace(
             self.kernel_state,
             mode=mode_set_preset(self.kernel_state.mode, self.preset_mgr.mode),
+            boost=boost_follow_preset(
+                self.kernel_state.boost, parse_preset(self.preset_mgr.mode)
+            ),
         )
 
     @override
@@ -6370,103 +6615,65 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             would be assumed synchronous and executed via `run_in_executor`,
             raising "set_preset_mode cannot be used with run_in_executor".
         """
-        self.bt_update_lock = True
-        try:
-            old_preset = self.preset_mgr.mode
-            with change_cause(self, ChangeCause.PRESET, origin=call_context(self)):
-                new_temperature = self.preset_mgr.activate(
-                    preset_mode,
-                    current_target_temperature=self.heat_target_temperature,
-                    min_temp=get_heat_temperature_range(self)[0],
-                    max_temp=get_heat_temperature_range(self)[1],
-                )
-            self._advance_preset_region()
+        _select_preset(
+            self,
+            preset_mode,
+            cause=ChangeCause.PRESET,
+            origin=call_context(self),
+            by_user=True,
+        )
 
-            if (
-                new_temperature is None
-                and preset_mode not in self.preset_mgr.available_modes
-            ):
-                _LOGGER.warning(
-                    "better_thermostat %s: Unsupported preset mode %s",
-                    self.device_name,
-                    preset_mode,
-                )
-                return
-            self.last_user_change_monotonic = self.clock.monotonic()
+    @callback
+    def end_boost_when_over(self) -> None:
+        """Return to the preset before the boost once the boost is over.
 
-            # Capture the manual cooling target before a preset overwrites it, so it
-            # can be preserved and restored when returning to PRESET_NONE.
-            with change_cause(self, ChangeCause.PRESET, origin=call_context(self)):
-                previous_cooltemp = self.cool_target_temperature
-                if new_temperature is not None:
-                    self.heat_target_temperature = self._applied_target(new_temperature)
-                    # A room that a device without an off mode switched off by
-                    # reporting its minimum heats again for a preset above that
-                    # minimum: on such a device the setpoint is the only way the
-                    # room can be switched on, and the preset names one.
-                    if (
-                        self.off_from_reported_minimum is not None
-                        and self.heat_target_temperature
-                        > self.off_from_reported_minimum
-                    ):
-                        self.bt_hvac_mode = HVACMode.HEAT
-                    if (
-                        self.cooler_entity_id is not None
-                        and preset_mode != PRESET_NONE
-                        and preset_mode in self._preset_cool_temperatures
-                    ):
-                        self.cool_target_temperature = self._applied_target(
-                            self._preset_cool_temperatures[preset_mode], cooling=True
-                        )
-                        _LOGGER.debug(
-                            "better_thermostat %s: Applied preset %s cooling temperature: %s°C",
-                            self.device_name,
-                            preset_mode,
-                            self.cool_target_temperature,
-                        )
+        The room temperature events and the ladder tick ask this, and so does
+        the startup before its first control cycle: a boost whose end passed
+        while the thermostat was down writes its target to no device. The end
+        is the thermostat's own change: it answers no call, and it leaves a
+        room that is off switched off. A preset that is no longer offered
+        gives way to ``PRESET_NONE``.
 
-                if (
-                    old_preset == PRESET_NONE
-                    and preset_mode != PRESET_NONE
-                    and self.cooler_entity_id is not None
-                    and self._preset_cool_temperature is None
-                ):
-                    self._preset_cool_temperature = previous_cooltemp
-                elif (
-                    preset_mode == PRESET_NONE
-                    and self.cooler_entity_id is not None
-                    and self._preset_cool_temperature is not None
-                ):
-                    self.cool_target_temperature = self._bound_cool_target_to_range(
-                        self._preset_cool_temperature
-                    )
-                    self._preset_cool_temperature = None
-
-                # Both targets a preset change writes are re-injected rather than
-                # chosen, so the pair is ordered the moment it is stored: the HVAC
-                # mode can change without it being looked at again, and
-                # async_set_hvac_mode does not re-enforce the ordering.
-                self._enforce_cool_above_heat(regardless_of_hvac_mode=True)
-
-            _LOGGER.debug(
-                "better_thermostat %s: After preset change %s -> %s, heat_target_temperature=%s, bt_hvac_mode=%s",
-                self.device_name,
-                old_preset,
-                preset_mode,
-                self.heat_target_temperature,
-                self.bt_hvac_mode,
-            )
-
-            if new_temperature is not None:
-                _supersede_held_reports(self, snapshot_setpoints=True)
+        A report a control cycle holds back can be the user's word at a TRV,
+        which outranks the end, so the boost runs on until the cycle has read
+        it. The cycle asks this again right after.
+        """
+        running = self.kernel_state.boost
+        if self.startup_running or running is None:
+            return
+        now = self.clock.utcnow()
+        room_temperature = _measured_room_temperature(self)
+        target_temperature = compared_heat_target(self)
+        boost = boost_observe(
+            boost_cap_start(running, now), room_temperature, target_temperature
+        )
+        if boost != running:
+            self.kernel_state = replace(self.kernel_state, boost=boost)
             self.async_write_ha_state()
-            if self.in_maintenance:
-                self._control_needed_after_maintenance = True
-                self.command_contexts.note_origin(call_context(self))
-                return
-            request_control_cycle(self, origin=call_context(self))
-        finally:
-            self.bt_update_lock = False
+        if not boost_is_over(
+            boost,
+            now=now,
+            duration_minutes=self.boost_duration_minutes,
+            room_temperature=room_temperature,
+            target_temperature=target_temperature,
+        ) or any(trv.report_unread for trv in self.real_trvs.values()):
+            return
+        _LOGGER.debug(
+            "better_thermostat %s: the boost is over, returning to preset %s",
+            self.device_name,
+            boost.preset_before,
+        )
+        _select_preset(
+            self,
+            (
+                str(boost.preset_before)
+                if boost.preset_before in self.preset_mgr.available_modes
+                else PRESET_NONE
+            ),
+            cause=ChangeCause.BOOST_ENDED,
+            origin=None,
+            by_user=False,
+        )
 
     # The synchronous half of the ClimateEntity preset API. Home Assistant core
     # calls `async_set_preset_mode`, so this entry point serves callers outside

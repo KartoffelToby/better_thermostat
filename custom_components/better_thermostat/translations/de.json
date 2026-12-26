@@ -632,6 +632,9 @@
       "tolerance": {
         "name": "Toleranz"
       },
+      "boost_duration": {
+        "name": "Boost-Dauer"
+      },
       "target_offset": {
         "name": "Zieltemperatur-Offset"
       }
@@ -734,6 +737,7 @@
           "set_temperature": "Sollwert gesetzt",
           "set_hvac_mode": "Modus gesetzt",
           "preset": "Voreinstellung",
+          "boost_ended": "Boost beendet",
           "preset_temperature": "Temperatur der Voreinstellung",
           "trv": "Thermostatventil",
           "cooler": "Kühlgerät",
@@ -786,6 +790,7 @@
           "set_temperature": "Sollwert gesetzt",
           "set_hvac_mode": "Modus gesetzt",
           "preset": "Voreinstellung",
+          "boost_ended": "Boost beendet",
           "preset_temperature": "Temperatur der Voreinstellung",
           "trv": "Thermostatventil",
           "cooler": "Kühlgerät",

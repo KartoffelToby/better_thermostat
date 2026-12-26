@@ -632,6 +632,9 @@
       "tolerance": {
         "name": "Tolerance"
       },
+      "boost_duration": {
+        "name": "Boost duration"
+      },
       "target_offset": {
         "name": "Target Offset"
       }
@@ -734,6 +737,7 @@
           "set_temperature": "Target set",
           "set_hvac_mode": "Mode set",
           "preset": "Preset",
+          "boost_ended": "Boost ended",
           "preset_temperature": "Preset temperature",
           "trv": "Thermostat valve",
           "cooler": "Cooler",
@@ -786,6 +790,7 @@
           "set_temperature": "Target set",
           "set_hvac_mode": "Mode set",
           "preset": "Preset",
+          "boost_ended": "Boost ended",
           "preset_temperature": "Preset temperature",
           "trv": "Thermostat valve",
           "cooler": "Cooler",
