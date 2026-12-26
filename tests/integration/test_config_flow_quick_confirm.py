@@ -11,6 +11,7 @@ import re
 from unittest.mock import patch
 
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 import pytest
 
@@ -19,10 +20,14 @@ from custom_components.better_thermostat.utils.const import (
     CONF_DOOR_OFF_DELAY,
     CONF_DOOR_OFF_DELAY_AFTER,
     CONF_OFF_TEMPERATURE,
+    CONF_PREDICTIVE_DISTURBANCE,
     CONF_THERMOSTAT,
     CONF_TOLERANCE,
     CONF_WINDOW_OFF_DELAY,
     CONF_WINDOW_OFF_DELAY_AFTER,
+)
+from custom_components.better_thermostat.utils.helpers import (
+    REMOTE_SENSING_LOCAL_TEMPERATURE_KEY,
 )
 
 from .conftest import (
@@ -34,13 +39,16 @@ from .conftest import (
     set_room_sensor,
 )
 from .device_profiles import (
+    GENERIC_HEAT_TRV,
     MQTT_OFFSET_TRV,
     SHELLY_BLU_THERMOSTAT_TRV,
+    SPARE_HEAT_TRV,
     SPARE_TRV_ID,
     TRV_ID,
     VALVE_TRV,
 )
 from .setup_mode import open_full_user_form, open_setup_mode
+from .test_trv_facts_detection import MATTER_BOUND_TRV
 
 CATALOG = json.loads(
     (
@@ -312,3 +320,101 @@ async def test_the_quick_confirm_shows_the_values_the_entry_stores(hass, fake_tr
         "door_close_delay": _minutes_seconds(options[CONF_DOOR_OFF_DELAY_AFTER]),
         "summer_cutoff": f"{options[CONF_OFF_TEMPERATURE]} °C",
     }
+
+
+async def test_quick_confirm_offers_room_learning_for_mpc_v2_and_defaults_off(
+    hass, fake_trv
+):
+    """MPC v2 rooms show the room-learning toggle on quick_confirm, off by default."""
+    set_room_sensor(hass, 19.0)
+
+    result = await _quick_confirm(hass, _quick_input())
+
+    assert result["step_id"] == "quick_confirm"
+    assert result["data_schema"] is not None
+    assert form_default(result, CONF_PREDICTIVE_DISTURBANCE) is False
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY, result
+    (entry,) = hass.config_entries.async_entries(DOMAIN)
+    assert (
+        entry.options[CONF_THERMOSTAT][0]["advanced"][CONF_PREDICTIVE_DISTURBANCE]
+        is False
+    )
+
+
+async def test_quick_confirm_stores_room_learning_for_every_trv_when_enabled(hass):
+    """Enabling the toggle in quick_confirm stores predictive_disturbance on each TRV."""
+    await build_devices(hass, GENERIC_HEAT_TRV, SPARE_HEAT_TRV)
+    set_room_sensor(hass, 19.0)
+
+    result = await _quick_confirm(hass, _quick_input(TRV_ID, SPARE_TRV_ID))
+    assert result["step_id"] == "quick_confirm"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_PREDICTIVE_DISTURBANCE: True}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY, result
+    (entry,) = hass.config_entries.async_entries(DOMAIN)
+    assert [
+        trv["advanced"][CONF_PREDICTIVE_DISTURBANCE]
+        for trv in entry.options[CONF_THERMOSTAT]
+    ] == [True, True]
+
+
+async def test_quick_confirm_no_off_mode_offers_room_learning_for_mpc_v2(hass):
+    """MPC v2 TRVs without an off mode still show and store the room-learning toggle."""
+    await build_devices(hass, SHELLY_BLU_THERMOSTAT_TRV)
+    set_room_sensor(hass, 19.0)
+
+    result = await _quick_confirm(hass, _quick_input())
+    assert result["step_id"] == "quick_confirm_no_off_mode"
+    assert result["data_schema"] is not None
+    assert form_default(result, CONF_PREDICTIVE_DISTURBANCE) is False
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_PREDICTIVE_DISTURBANCE: True}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY, result
+    (entry,) = hass.config_entries.async_entries(DOMAIN)
+    assert (
+        entry.options[CONF_THERMOSTAT][0]["advanced"][CONF_PREDICTIVE_DISTURBANCE]
+        is True
+    )
+
+
+async def test_quick_confirm_hides_room_learning_for_non_mpc_v2_bathroom(hass):
+    """Rooms whose quick setup selects aggressive mode omit the MPC v2 toggle."""
+    await build_devices(hass, SHELLY_BLU_THERMOSTAT_TRV)
+    set_room_sensor(hass, 19.0)
+
+    result = await _quick_confirm(hass, _quick_input(room_type="bathroom"))
+
+    assert result["step_id"] == "quick_confirm_no_off_mode"
+    assert result["data_schema"] is None
+
+
+async def test_quick_confirm_hides_room_learning_for_bound_sensor_trv(hass):
+    """Rooms whose TRV regulates on a bound sensor omit the MPC v2 toggle."""
+    await build_devices(hass, MATTER_BOUND_TRV)
+    set_room_sensor(hass, 19.0)
+    registry = er.async_get(hass)
+    climate_entry = registry.async_get(TRV_ID)
+    assert climate_entry is not None and climate_entry.device_id is not None
+    registry.async_get_or_create(
+        "binary_sensor",
+        "matter",
+        "fake_trv_remote_sensing_local_temperature",
+        device_id=climate_entry.device_id,
+        translation_key=REMOTE_SENSING_LOCAL_TEMPERATURE_KEY,
+        suggested_object_id="fake_trv_remote_sensing",
+    )
+    hass.states.async_set("binary_sensor.fake_trv_remote_sensing", "on")
+
+    with patch(
+        "custom_components.better_thermostat.config_flow.get_trv_intigration",
+        autospec=True,
+        return_value="matter",
+    ):
+        result = await _quick_confirm(hass, _quick_input())
+
+    assert result["step_id"] == "quick_confirm"
+    assert result["data_schema"] is None

@@ -16,6 +16,7 @@ import argparse
 from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 import logging
 import math
 import os
@@ -24,10 +25,37 @@ import sys
 from typing import Any, Literal, Protocol
 import zlib
 
+from homeassistant.components.climate.const import HVACAction
+
+from custom_components.better_thermostat.core.desired import HeatingBlock
+from custom_components.better_thermostat.core.fsm.anomaly import (
+    AnomalyState,
+    gating_codes as anomaly_gating_codes,
+    next_evaluation_monotonic as anomaly_next_evaluation_monotonic,
+    step as anomaly_step,
+    visible_codes as anomaly_visible_codes,
+)
+from custom_components.better_thermostat.core.fsm.contact_recovery import (
+    ContactReading,
+    ContactRecovery,
+    recovery_after_restart,
+    step as contact_recovery_step,
+)
+from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
+from custom_components.better_thermostat.core.snapshot import (
+    HvacMode,
+    TrvReported,
+    WorldSnapshot,
+)
 from custom_components.better_thermostat.core.watchdog import CONTROL_TICK_S
+from custom_components.better_thermostat.utils.anomaly_evidence import (
+    AnomalyEvidenceTracker,
+)
 from custom_components.better_thermostat.utils.calibration.plant_preset import (
     MpcV2PlantPreset,
 )
+from custom_components.better_thermostat.utils.room_evidence import read_room_evidence
+from custom_components.better_thermostat.utils.thermal_learning import HeatLossTracker
 
 from . import schedules
 from .actuator import Actuator, ActuatorParams, ActuatorProfile, least_opening
@@ -525,6 +553,8 @@ def start_holding(
 #: scenario's.
 HOLDING_DAY_S = 24 * 3600.0
 
+BENCH_TRV = "climate.bench_trv"
+
 
 def _holding_steps(step_s: float) -> int | None:
     """Return how many ``step_s`` steps make the day of holding, or ``None``.
@@ -556,7 +586,9 @@ def _held_inputs(scenario: ScenarioConfig) -> ScenarioConfig:
     The sensor keeps its noise and resolution, without the dropout, drift
     and calibration error the scenario gives it: a scenario's sensor fault
     starts with the scenario, on a room held at the true setpoint. No
-    window opens and the heat source never stops.
+    window opens, the heat source never stops, and an extra disturbance
+    keeps its value at the start: a door that opens during the scenario is
+    shut while the room is held.
     """
 
     def _held(
@@ -572,6 +604,7 @@ def _held_inputs(scenario: ScenarioConfig) -> ScenarioConfig:
         solar_intensity_schedule=_held(scenario.solar_intensity_schedule),
         controller_solar_schedule=_held(scenario.controller_solar_schedule),
         flow_temperature_schedule=_held(scenario.flow_temperature_schedule),
+        extra_disturbance_schedule=_held(scenario.extra_disturbance_schedule),
         window_open_schedule=None,
         heat_delivery_schedule=None,
         sensor_params=replace(
@@ -744,6 +777,15 @@ def _drive_adapter(
     last_radio_command: tuple[float, ...] | None = None
     window_open_list: list[bool] = []
     heat_to_room_list: list[float] = []
+    anomalies_list: list[tuple[str, ...]] = []
+
+    anomaly_tracker = AnomalyEvidenceTracker() if scenario.anomaly_detection else None
+    anomaly_state = AnomalyState()
+    heat_loss_tracker = HeatLossTracker()
+    learning_held = False
+    contact_recovery = ContactRecovery()
+    last_cycle_t: float | None = None
+    followup_due_t: float | None = None
 
     t = 0.0
     last_valve_percent = holding_valve_percent
@@ -776,6 +818,22 @@ def _drive_adapter(
             room_input.reset()
             seen = None
             restart_fired = True
+            if contact_recovery.holds_learning(t):
+                contact_recovery = recovery_after_restart(t)
+            last_cycle_t = None
+            if anomaly_tracker is not None:
+                # The store keeps the learned heating shortfall; the
+                # kernel's anomaly state and the rest of the tracker,
+                # the disturbance baseline with it, live in RAM only.
+                stored_shortfall = anomaly_tracker.heating_shortfall
+                anomaly_tracker = AnomalyEvidenceTracker()
+                anomaly_tracker.restore_heating_shortfall(stored_shortfall)
+                anomaly_state = AnomalyState()
+                # The store keeps the learned heat loss, not the idle
+                # stretch the tracker was following.
+                heat_loss_tracker.abort_cycle()
+                learning_held = False
+                followup_due_t = None
 
         target = scenario.setpoint_schedule(t)
         T_outdoor = scenario.outdoor_schedule(t)
@@ -784,6 +842,18 @@ def _drive_adapter(
             if scenario.window_open_schedule is not None
             else False
         )
+        controller_window_open = (
+            window_open if scenario.controller_sees_window else False
+        )
+        contact_recovery = contact_recovery_step(
+            contact_recovery,
+            ContactReading(
+                reported_open=controller_window_open,
+                confirmed_open=controller_window_open,
+            ),
+            t,
+        )
+        airing_holds_learning = contact_recovery.holds_learning(t)
         solar_intensity = (
             scenario.solar_intensity_schedule(t)
             if scenario.solar_intensity_schedule is not None
@@ -807,12 +877,104 @@ def _drive_adapter(
         T_measured = room_input.room_temperature
         if T_measured is None:
             T_measured = trv_report
-        now_seen = (room_input.commits, trv_report, target, window_open)
+        now_seen = (room_input.commits, trv_report, target, controller_window_open)
         control_event = now_seen != seen
         seen = now_seen
+        if followup_due_t is not None and t >= followup_due_t - 1e-6:
+            control_event = True
+            followup_due_t = None
         control_tick = t >= next_tick_t
         if control_tick:
             next_tick_t += CONTROL_TICK_S
+
+        # The anomaly region decides before the controller runs, as the
+        # kernel does: a finding holds learning on the cycle it begins.
+        if anomaly_tracker is not None and (control_event or control_tick):
+            reported_outdoor = round(T_outdoor, 2)
+            room_evidence = read_room_evidence(
+                anomaly_tracker,
+                instance_name=BENCH_TRV,
+                now_monotonic=t,
+                room_temperature=T_measured,
+                room_temperature_filtered=room_input.room_temperature_filtered,
+                outdoor_temperature=reported_outdoor,
+                temperature_slope=room_input.temperature_slope_K_per_min,
+                heat_loss_rate=heat_loss_tracker.heat_loss_rate,
+                cooling_time_constant_minutes=(
+                    heat_loss_tracker.cooling_time_constant_minutes
+                ),
+                trv_raw_temperatures={BENCH_TRV: trv_report},
+                contact_open=controller_window_open,
+            )
+            snap = WorldSnapshot(
+                now=datetime.fromtimestamp(t, tz=UTC),
+                now_monotonic=t,
+                heat_target_temperature=target,
+                hvac_mode=HvacMode.HEAT,
+                room_temperature=T_measured,
+                room_temperature_filtered=room_input.room_temperature_filtered,
+                temperature_slope=room_input.temperature_slope_K_per_min,
+                outdoor_temperature=reported_outdoor,
+                window_open=controller_window_open,
+                is_day=controller_solar > 0.0,
+                solar_intensity=controller_solar,
+                trvs={
+                    BENCH_TRV: TrvReported(
+                        entity_id=BENCH_TRV,
+                        hvac_mode=HvacMode.HEAT,
+                        current_temperature=trv_report,
+                        setpoint=target,
+                        raw_temperature=trv_report,
+                        raw_temperature_slope_kelvin_per_min=(
+                            room_evidence.trv_slopes[BENCH_TRV]
+                        ),
+                        raw_temperature_drop_kelvin=room_evidence.trv_drops[BENCH_TRV],
+                        valve_percent=last_valve_percent,
+                    )
+                },
+                thermal_evidence=room_evidence.thermal,
+            )
+            heating_blocked_by = HeatingBlock.WINDOW if controller_window_open else None
+            anomaly_state = anomaly_step(
+                anomaly_state,
+                snap,
+                control_mode=ControlMode.OPTIMAL,
+                heating_blocked_by=heating_blocked_by,
+                contact_open=controller_window_open,
+                addressed_trvs=(BENCH_TRV,),
+            )
+            gating = anomaly_gating_codes(anomaly_state, t)
+            learning_held = bool(gating)
+            anomaly_tracker.commit_cycle(
+                snap,
+                anomaly_state,
+                anomaly_detection=True,
+                control_mode=ControlMode.OPTIMAL,
+                learning_held=learning_held or airing_holds_learning,
+                heating_blocked_by=heating_blocked_by,
+                contact_open=controller_window_open,
+                addressed_trvs=(BENCH_TRV,),
+            )
+            if room_input.room_temperature is not None:
+                heat_loss_tracker.update(
+                    room_input.room_temperature,
+                    HVACAction.HEATING if last_valve_percent > 0.0 else HVACAction.IDLE,
+                    snap.now,
+                    learning_paused=learning_held or airing_holds_learning,
+                    outdoor_temperature=reported_outdoor,
+                )
+            followup_due_t = anomaly_next_evaluation_monotonic(
+                anomaly_state,
+                room_time_constant_minutes=anomaly_tracker.room_time_constant_minutes(
+                    t
+                ),
+            )
+
+        suspected_window_active = (
+            scenario.anomaly_suppression
+            and anomaly_state.rapid_loss.is_gating(t, 3600.0)
+        )
+        effective_window_open = controller_window_open or suspected_window_active
 
         ctx = BenchmarkContext(
             t=t + clock_offset_s,
@@ -822,7 +984,7 @@ def _drive_adapter(
             raw_room_temperature=facade.T_room,
             trv_temperature=trv_report,
             outdoor_temperature=T_outdoor,
-            window_open=window_open,
+            window_open=effective_window_open,
             solar_intensity=controller_solar,
             last_valve_percent=last_valve_percent,
             sensor_calibration_error_K=sensor.observed_calibration_error_K,
@@ -843,25 +1005,69 @@ def _drive_adapter(
             ),
             nominal_flow_temperature=nominal_flow_temperature,
             heat_delivered=heat_delivered,
+            learning_paused=learning_held,
+            learning_interval_held=(
+                learning_held
+                or airing_holds_learning
+                or (
+                    last_cycle_t is not None
+                    and contact_recovery.holds_learning(last_cycle_t)
+                )
+            ),
             room_from_trv=room_input.room_temperature is None,
         )
 
         out = adapter.step(ctx)
+        if control_event or control_tick:
+            last_cycle_t = t
         # Better Thermostat turns every TRV off while a window is open,
         # whatever the calibration mode: the kernel's window region decides
         # that above the controller. The controller still runs and sees the
         # open window, but the plant gets a closed valve.
-        valve_percent = (
-            0.0 if window_open or out.valve_percent is None else out.valve_percent
+        raw_valve_percent = (
+            0.0
+            if controller_window_open or out.valve_percent is None
+            else out.valve_percent
         )
         if isinstance(adapter, ControlCycleGate):
             # BT writes a direct-valve command as a whole percent.
-            valve_percent = float(round(valve_percent))
+            raw_valve_percent = float(round(raw_valve_percent))
+
+        if anomaly_tracker is not None and (control_event or control_tick):
+            # The observer's step is recorded after the plan, for the
+            # next cycle's evidence.
+            if "normalised_innovation" in out.diagnostics:
+                tau_room_min = max(float(out.diagnostics["tau_room_min"]), 1.0)
+                anomaly_tracker.record_mpc_v2_diagnostics(
+                    now_monotonic=t,
+                    room_temperature_hat=float(out.diagnostics["T_room_hat"]),
+                    radiator_temperature_hat=float(out.diagnostics["T_rad_hat"]),
+                    disturbance_kelvin_per_min=float(
+                        out.diagnostics["D_hat_K_per_min"]
+                    ),
+                    disturbance_at_bound=bool(out.diagnostics["disturbance_at_bound"]),
+                    normalised_innovation=float(
+                        out.diagnostics["normalised_innovation"]
+                    ),
+                    room_time_constant_minutes=float(out.diagnostics["tau_room_min"]),
+                    k_rad_room_per_min=float(out.diagnostics["coupling_rad_room"])
+                    / tau_room_min,
+                    k_loss_per_min=1.0 / tau_room_min,
+                    learning_held=learning_held,
+                    airing_holds_learning=airing_holds_learning,
+                    commanded_valve_percent=raw_valve_percent,
+                    room_temperature=T_measured,
+                    contact_open=controller_window_open,
+                )
+        valve_percent = 0.0 if suspected_window_active else raw_valve_percent
         per_trv = out.valve_percent_per_trv
         if per_trv is not None:
             # A reference that commands each TRV of a group on its own is
             # recorded with the mean of its commands.
-            per_trv = [0.0 if window_open else v for v in per_trv]
+            per_trv = [
+                0.0 if controller_window_open or suspected_window_active else v
+                for v in per_trv
+            ]
             valve_percent = sum(per_trv) / len(per_trv)
         last_valve_percent = valve_percent
         if radio_channel == "valve":
@@ -880,14 +1086,31 @@ def _drive_adapter(
         per_trv_list.append(None if per_trv is None else tuple(per_trv))
         window_open_list.append(window_open)
         heat_to_room_list.append(facade.heat_to_room_K_per_min)
+        if anomaly_tracker is not None:
+            room_codes, trv_codes = anomaly_visible_codes(anomaly_state)
+            combined_codes = {code.value for code in room_codes}
+            for codes in trv_codes.values():
+                combined_codes.update(code.value for code in codes)
+            anomalies_list.append(tuple(sorted(combined_codes)))
 
+        floor_percent = (
+            scenario.valve_floor_percent(t)
+            if callable(scenario.valve_floor_percent)
+            else float(scenario.valve_floor_percent)
+        )
+        plant_valve_percent = max(valve_percent, floor_percent)
         Q_solar = solar_intensity * scenario.solar_max_K_per_min
         Q_window = -scenario.window_loss_K_per_min if window_open else 0.0
+        Q_extra = (
+            scenario.extra_disturbance_schedule(t)
+            if scenario.extra_disturbance_schedule is not None
+            else 0.0
+        )
         facade.apply(
             step_s,
-            valve_percent,
+            plant_valve_percent,
             T_outdoor,
-            Q_K_per_min=Q_solar + Q_window,
+            Q_K_per_min=Q_solar + Q_window + Q_extra,
             flow_temperature=flow_temperature,
             heat_delivered=heat_delivered,
             valve_percent_per_trv=per_trv,
@@ -906,6 +1129,7 @@ def _drive_adapter(
         heat_to_room_K_per_min=heat_to_room_list,
         window_open=window_open_list,
         valve_percent_per_trv=_rows_per_trv(valve_percent_list, per_trv_list),
+        anomalies=anomalies_list if anomaly_tracker is not None else (),
         # A plant without valves records no position; its commands stand
         # for one.
         held_valve_percent_per_trv=held_list if len(held_list) == len(t_s_list) else [],
@@ -958,6 +1182,8 @@ def run_scenario(
 ) -> ScenarioResult:
     """Drive a controller through one scenario and return measured metrics.
 
+    :func:`run_scenario_with_series` also returns the recorded time series.
+
     The plant starts from :func:`holding_start` and the actuator at the
     command that holds it there; the run lasts the scenario's duration in
     every plant. Where the scenario :func:`starts_holding`, the controller
@@ -988,10 +1214,32 @@ def run_scenario(
     ValueError
         If ``step_s`` is not positive.
     """
-    actual_plant = plant_params if plant_params is not None else scenario.plant
-    return run_from_holding(
+    return run_scenario_with_series(
         adapter,
         scenario,
+        step_s=step_s,
+        plant_params=plant_params,
+        learned_sensor=learned_sensor,
+    )[0]
+
+
+def run_scenario_with_series(
+    adapter: ControllerAdapter,
+    scenario: ScenarioConfig,
+    step_s: float = 30.0,
+    plant_params: PlantParams | None = None,
+    learned_sensor: bool = False,
+) -> tuple[ScenarioResult, TimeSeries]:
+    """:func:`run_scenario` together with the time series the run recorded."""
+    actual_plant = plant_params if plant_params is not None else scenario.plant
+    # The scenario with the simulated plant, so whatever reads the plant from
+    # the scenario reads the room that runs.
+    effective_scenario = (
+        scenario if plant_params is None else _replace_plant(scenario, actual_plant)
+    )
+    return run_from_holding_with_series(
+        adapter,
+        effective_scenario,
         lambda s: start_holding(s, actual_plant),
         nominal_flow_temperature=actual_plant.T_water,
         losses=actual_plant,
@@ -1023,6 +1271,28 @@ def run_from_holding(
         If ``step_s`` is not finite and positive, or the scenario starts
         with a day of holding that ``step_s`` does not divide.
     """
+    return run_from_holding_with_series(
+        adapter,
+        scenario,
+        start,
+        nominal_flow_temperature=nominal_flow_temperature,
+        losses=losses,
+        step_s=step_s,
+        learned_sensor=learned_sensor,
+    )[0]
+
+
+def run_from_holding_with_series(
+    adapter: ControllerAdapter,
+    scenario: ScenarioConfig,
+    start: StartHolding,
+    *,
+    nominal_flow_temperature: float,
+    losses: RoomLosses,
+    step_s: float = 30.0,
+    learned_sensor: bool = False,
+) -> tuple[ScenarioResult, TimeSeries]:
+    """:func:`run_from_holding` together with the time series the run recorded."""
     if not math.isfinite(step_s) or step_s <= 0.0:
         raise ValueError(f"step_s must be finite and > 0, got {step_s}")
     clock_offset_s = 0.0
@@ -1051,7 +1321,7 @@ def run_from_holding(
         start_adapter=not holds,
         clock_offset_s=clock_offset_s,
     )
-    return ScenarioResult(
+    result = ScenarioResult(
         controller=adapter.name,
         scenario=scenario.name,
         metrics=replace(
@@ -1064,6 +1334,7 @@ def run_from_holding(
             held_offset_K=held_offset_K,
         ),
     )
+    return result, series
 
 
 def _replace_plant(scenario: ScenarioConfig, plant: PlantParams) -> ScenarioConfig:

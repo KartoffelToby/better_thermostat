@@ -38,4 +38,105 @@ heating_blocked:
             - hvac_off
             - window
             - door
+            - suspected_window
             - no_call_for_heat
+
+.anomaly_trigger_fields:
+  behavior: &anomaly_behavior
+    required: true
+    default: each
+    selector:
+      automation_behavior:
+        mode: trigger
+  for: &anomaly_for
+    required: true
+    default: "00:00:00"
+    selector:
+      duration: {}
+
+heat_loss_detected:
+  target:
+    entity:
+      - integration: better_thermostat
+        domain: sensor
+        device_class: enum
+        capabilities:
+          options:
+            - additional_loss
+  fields:
+    behavior: *anomaly_behavior
+    for: *anomaly_for
+
+suspected_open_window_detected:
+  target:
+    entity:
+      - integration: better_thermostat
+        domain: climate
+  fields:
+    behavior: *anomaly_behavior
+    for: *anomaly_for
+
+window_opened:
+  target:
+    entity:
+      - integration: better_thermostat
+        domain: binary_sensor
+        device_class: opening
+  fields:
+    behavior: *anomaly_behavior
+    for: *anomaly_for
+
+window_closed:
+  target:
+    entity:
+      - integration: better_thermostat
+        domain: binary_sensor
+        device_class: opening
+  fields:
+    behavior: *anomaly_behavior
+    for: *anomaly_for
+
+additional_heat_source_detected:
+  target:
+    entity:
+      - integration: better_thermostat
+        domain: sensor
+        device_class: enum
+        capabilities:
+          options:
+            - weak
+  fields:
+    behavior: *anomaly_behavior
+    for: *anomaly_for
+    strength:
+      required: true
+      default: any
+      selector:
+        select:
+          translation_key: heat_source_strength
+          options:
+            - any
+            - weak
+            - strong
+
+no_heat_delivery_detected:
+  target:
+    entity:
+      - integration: better_thermostat
+        domain: climate
+  fields:
+    behavior: *anomaly_behavior
+    for: *anomaly_for
+
+sustained_heat_loss_detected:
+  target:
+    entity:
+      - integration: better_thermostat
+        domain: sensor
+        device_class: enum
+        capabilities:
+          options:
+            - detected
+  fields:
+    behavior: *anomaly_behavior
+    for: *anomaly_for

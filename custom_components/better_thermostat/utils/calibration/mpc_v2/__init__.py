@@ -16,7 +16,13 @@ from ..mpc_v2_internals.plant import PlantParams
 from .compute import compute_mpc_v2
 from .controller import SNAPSHOT_VERSION, ControllerSnapshot, MpcV2Controller
 from .io import MpcV2Diagnostics, MpcV2Input, MpcV2Output
-from .params import PLANT_PRESETS, MpcV2Params, MpcV2PlantPreset, make_plant_prior
+from .params import (
+    PLANT_PRESETS,
+    MpcV2Params,
+    MpcV2PlantPreset,
+    make_plant_prior,
+    predictive_qp_params,
+)
 from .state import MpcV2State, export_mpc_v2_state, import_mpc_v2_state
 
 __all__ = [
@@ -35,4 +41,5 @@ __all__ = [
     "export_mpc_v2_state",
     "import_mpc_v2_state",
     "make_plant_prior",
+    "predictive_qp_params",
 ]

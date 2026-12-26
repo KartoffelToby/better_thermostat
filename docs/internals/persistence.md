@@ -17,6 +17,8 @@ user inputs Home Assistant restores on its own sit outside that line.
 | Configuration (sensors, delays, tolerances) | set once at setup | config entry → `BtConfig` |
 | Live operating values (temperatures, computed setpoints, flags) | rebuilt per observation | `BtRuntime` + the regions |
 | Controller state (PID/MPC/TPI), thermal stats, filters | learned, persists | `StateManager` (HA Store) |
+| Night setback (the setback window, its last confirmation, the supply episodes of the last two days) | learned, persists | `StateManager` (HA Store), section `night_setback` |
+| Heating shortfall of the anomaly evidence tracker and the heating time it learned from | learned, persists | `StateManager` (HA Store), section `heating_shortfall` |
 | PID parameters | persists | `StateManager` (HA Store), inside the PID controller state |
 | Climate target and HVAC mode | persists | `RestoreEntity` (HA-owned) |
 | Running boost (start, preset before it, whether the room was below the target) | persists | `RestoreEntity` of the climate entity, as its `boost_started_at`, `boost_preset_before` and `boost_was_below_target` attributes; a start that is no time or lies in the future counts as the startup |
@@ -28,10 +30,12 @@ user inputs Home Assistant restores on its own sit outside that line.
 
 The discrete mode flags (window open, startup, maintenance, degraded)
 live in the kernel's regions and are exposed as derived read-only
-properties. They have no second home. Of the regions only the running
-boost is persisted, as the table says. The others re-derive: lifecycle
-through the startup sequence, window/maintenance/mode from the first
-events, the ladder within one debounce window.
+properties. They have no second home. Two regions are persisted, as the
+table says: the night setback, because it learns over days, and the
+running boost, because no observation tells when it started. The others
+re-derive: lifecycle through the startup sequence,
+window/maintenance/mode from the first events, the ladder within one
+debounce window.
 
 ## One persistence axis
 
@@ -49,6 +53,31 @@ so a long stop hands the filter to that reading. The slope comes back
 only when the stop was shorter than the EMA's time constant. A filter
 stored without that time has an unknown age and is not restored; the
 first live reading seeds it.
+
+The night setback goes the other way round. A control cycle that changes
+the setback window or the supply episodes hands the region to the
+`StateManager` and schedules a save; the load puts it back into the
+kernel state. The episode in progress is not stored, so a restart during
+an episode starts a new one. A store without the section, or with a
+section that does not parse, loads as nothing learned; an unreadable
+section is named in the log. A window longer than 12 hours, one whose
+start equals its end and one confirmed in the future load as nothing
+learned too.
+
+The heating shortfall of the anomaly evidence tracker rides on the
+debounced save: the entity records it in the same seam as the thermal
+stats, and the load hands it back to the tracker next to the night
+setback. The store keeps the shortfall in K/min per full valve opening and
+the heating time in seconds, not the weight of the openings it learned
+from: a restored shortfall weighs as one learned at 50 % for its heating
+time. A learned shortfall moves by at most 0.01 K/min per hour of heating
+from the first heating step after the restore, and not at all in the first
+hour, while the sustained loss watch reads `paused`. A store without the
+section loads as a shortfall still learning. A
+section of the wrong shape, a shortfall past the observer's 0.05 K/min
+bound, or a heating time that is not a finite, non-negative number loads
+the same way and is named. The tracker's baseline is not stored and
+starts again at 0 after a restart.
 
 The PID parameter numbers read their value from the PID controller state
 in the store and write changes back through it; they do not restore Home

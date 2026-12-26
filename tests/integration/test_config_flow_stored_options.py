@@ -111,6 +111,7 @@ CREATED_OPTIONS = {
                 "child_lock": True,
                 "homematicip": False,
                 "keep_sensor_selection": True,
+                "predictive_disturbance": False,
             },
         },
         {
@@ -129,6 +130,7 @@ CREATED_OPTIONS = {
                 "child_lock": False,
                 "homematicip": False,
                 "keep_sensor_selection": False,
+                "predictive_disturbance": False,
             },
         },
     ],
@@ -170,6 +172,7 @@ async def test_the_create_flow_writes_the_frozen_options(hass):
                 "child_lock": True,
                 "calibration_mode": "pid_calibration",
                 "keep_sensor_selection": True,
+                "predictive_disturbance": False,
             },
             {
                 "protect_overheating": False,
@@ -244,6 +247,7 @@ UPDATED_OPTIONS = {
                 "child_lock": True,
                 "homematicip": False,
                 "keep_sensor_selection": False,
+                "predictive_disturbance": False,
             },
             "adapter": None,
         },
@@ -263,6 +267,7 @@ UPDATED_OPTIONS = {
                 "child_lock": False,
                 "homematicip": True,
                 "keep_sensor_selection": False,
+                "predictive_disturbance": False,
             },
         },
     ],
@@ -346,6 +351,7 @@ async def test_a_refused_first_submission_leaves_nothing_behind(hass):
                 "child_lock": True,
                 "calibration_mode": "pid_calibration",
                 "keep_sensor_selection": True,
+                "predictive_disturbance": False,
             },
             {
                 "protect_overheating": False,

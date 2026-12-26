@@ -357,33 +357,33 @@ def _binding_bt(trv_confs):
 async def test_via_device_binding_runs_for_single_trv():
     """A single-TRV setup binds the BT device via that one valve."""
     bt = _binding_bt([{"trv": "climate.trv"}])
-    with (
-        patch(f"{_CLIMATE}.async_bind_trv_device", AsyncMock()) as bind,
-        patch(f"{_CLIMATE}.async_unbind_trv_device", AsyncMock()) as unbind,
-    ):
+    with patch(f"{_CLIMATE}.async_bind_trv_device", AsyncMock()) as bind:
         await _run_finalize_startup(bt)
 
     bind.assert_awaited_once_with(bt.hass, "bt_uid", "climate.trv", "entry_1")
-    unbind.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_via_device_binding_skipped_and_cleared_for_multi_trv():
-    """A multi-TRV setup skips via device binding and clears a stale link.
+async def test_via_device_binding_leaves_the_registry_alone_for_multi_trv():
+    """A multi-TRV setup neither binds nor writes the device registry at startup.
 
     The via device link is single-valued, so binding each TRV would just rewrite the
-    same BT device row and leave it attached to the last valve only. A link
-    that an earlier single-valve binding pass left behind is removed.
+    same BT device row and leave it attached to the last valve only. A stale link
+    is cleared by ``device_info``, which every entity registers the device with.
     """
     bt = _binding_bt([{"trv": "climate.trv"}, {"trv": "climate.second_trv"}])
+    registry = MagicMock()
     with (
         patch(f"{_CLIMATE}.async_bind_trv_device", AsyncMock()) as bind,
-        patch(f"{_CLIMATE}.async_unbind_trv_device", AsyncMock()) as unbind,
+        patch(
+            "custom_components.better_thermostat.device_binding.dr.async_get",
+            return_value=registry,
+        ),
     ):
         await _run_finalize_startup(bt)
 
     bind.assert_not_awaited()
-    unbind.assert_awaited_once_with(bt.hass, "bt_uid", "entry_1")
+    registry.async_update_device.assert_not_called()
 
 
 @pytest.mark.asyncio

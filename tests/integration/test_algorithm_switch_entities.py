@@ -95,7 +95,9 @@ async def test_the_sensors_follow_the_chosen_algorithm(hass, first, then):
     await _choose_algorithm(hass, entry, then)
 
     assert _sensor_suffixes(hass, entry) == _ALGORITHM_SENSOR_SUFFIXES[then]
-    assert _unavailable(hass, entry, "sensor") == []
+    # GENERIC_HEAT_TRV has no battery entity, so its TRV battery sensor is
+    # expected to stay unavailable while every algorithm sensor is available.
+    assert _unavailable(hass, entry, "sensor") == ["sensor.bt_test_trv_battery"]
 
 
 async def test_a_sensor_the_user_enabled_stays_enabled_across_an_algorithm_change(hass):

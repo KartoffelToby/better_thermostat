@@ -103,7 +103,11 @@ StoredTpiState = TypedDict(  # noqa: UP013
 
 StoredThermalStats = TypedDict(  # noqa: UP013
     "StoredThermalStats",
-    {"heating_power": float | None, "heat_loss_rate": float | None},
+    {
+        "heating_power": float | None,
+        "heat_loss_rate": float | None,
+        "cooling_time_constant_minutes": float | None,
+    },
 )
 
 StoredFilterState = TypedDict(  # noqa: UP013
@@ -113,6 +117,34 @@ StoredFilterState = TypedDict(  # noqa: UP013
         "temp_slope": float | None,
         "room_temperature_ema_recorded_at": float | None,
     },
+)
+
+StoredDisturbanceProfile = TypedDict(  # noqa: UP013
+    "StoredDisturbanceProfile",
+    {
+        "routine_gain_kelvin_per_min": list[float],
+        "solar_gain_kelvin_per_min": list[float],
+        "routine_samples": list[float],
+        "solar_samples": list[float],
+        "last_learned_ts": float | None,
+    },
+)
+
+StoredSetbackWindow = TypedDict(  # noqa: UP013
+    "StoredSetbackWindow", {"start": str, "end": str, "last_confirmed": str}
+)
+
+StoredSupplyEpisode = TypedDict(  # noqa: UP013
+    "StoredSupplyEpisode", {"start": str, "end": str}
+)
+
+StoredNightSetback = TypedDict(  # noqa: UP013
+    "StoredNightSetback",
+    {"window": StoredSetbackWindow | None, "episodes": list[StoredSupplyEpisode]},
+)
+
+StoredHeatingShortfall = TypedDict(  # noqa: UP013
+    "StoredHeatingShortfall", {"kelvin_per_min": float, "heating_seconds": float}
 )
 
 StoredFlowReference = TypedDict(  # noqa: UP013
@@ -126,10 +158,13 @@ StoredRuntimeState = TypedDict(  # noqa: UP013
         "version": int,
         "mpc": dict[str, StoredMpcState],
         "mpc_v2": dict[str, StoredMpcV2State],
+        "disturbance_profile": dict[str, StoredDisturbanceProfile],
         "pid": dict[str, StoredPidState],
         "tpi": dict[str, StoredTpiState],
         "thermal": StoredThermalStats,
         "filters": StoredFilterState,
+        "night_setback": StoredNightSetback,
+        "heating_shortfall": StoredHeatingShortfall,
         "flow_reference": StoredFlowReference,
     },
 )

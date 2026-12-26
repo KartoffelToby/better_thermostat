@@ -49,6 +49,7 @@ from .utils.const import (
 )
 from .utils.entry_schema import BtSettings, InvalidSettingsError, parse_settings
 from .utils.helpers import (
+    entry_issue_id,
     entry_name,
     entry_settings,
     get_device_model,
@@ -72,7 +73,13 @@ if TYPE_CHECKING:
     from .climate import BetterThermostat
 
 _LOGGER = logging.getLogger(__name__)
-PLATFORMS = [Platform.CLIMATE, Platform.SENSOR, Platform.NUMBER, Platform.SWITCH]
+PLATFORMS = [
+    Platform.CLIMATE,
+    Platform.SENSOR,
+    Platform.BINARY_SENSOR,
+    Platform.NUMBER,
+    Platform.SWITCH,
+]
 CONFIG_SCHEMA = vol.Schema({DOMAIN: vol.Schema({})}, extra=vol.ALLOW_EXTRA)
 
 RELOAD_LOCKS = f"{DOMAIN}_reload_locks"
@@ -337,6 +344,17 @@ def _keep_settings_in_options(
         )
 
 
+def _delete_leftover_night_setback_issue(hass: HomeAssistant, entry_id: str) -> None:
+    """Delete the ``night_setback_detected`` issue an earlier version raised.
+
+    Home Assistant keeps an issue in its registry across restarts, an
+    ignored one included, and nothing raises or withdraws this one any more.
+    """
+    ir.async_delete_issue(
+        hass, DOMAIN, entry_issue_id(entry_id, "night_setback_detected")
+    )
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: BetterThermostatConfigEntry
 ) -> bool:
@@ -350,6 +368,7 @@ async def async_setup_entry(
         stored settings, still opens for it.
     """
     _keep_settings_in_options(hass, entry)
+    _delete_leftover_night_setback_issue(hass, entry.entry_id)
     try:
         settings = parse_settings(entry_settings(entry))
     except InvalidSettingsError as err:
@@ -366,7 +385,8 @@ async def async_setup_entry(
         await hass.config_entries.async_forward_entry_setups(entry, [Platform.CLIMATE])
         # Setup other platforms that depend on climate entity
         await hass.config_entries.async_forward_entry_setups(
-            entry, [Platform.SENSOR, Platform.NUMBER, Platform.SWITCH]
+            entry,
+            [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.NUMBER, Platform.SWITCH],
         )
     except Exception:
         _LOGGER.exception(

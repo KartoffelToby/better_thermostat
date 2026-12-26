@@ -154,6 +154,7 @@ async def async_get_config_entry_diagnostics(
         diagnostics_data["climate"] = _state(hass, bt.entity_id)
         # Flight recorder: the last decision tuples for offline replay.
         diagnostics_data["flight_recorder"] = bt.flight_recorder.export()
+        diagnostics_data["anomaly"] = bt.anomaly_evidence.export()
         # Whether each TRV takes what the thermostat writes, and why not.
         room_status, trv_statuses = room_trv_statuses(bt)
         diagnostics_data["trv_status"] = {

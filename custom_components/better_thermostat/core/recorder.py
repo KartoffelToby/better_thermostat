@@ -11,12 +11,12 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, time, timedelta
 import math
 from typing import Final, NamedTuple, TypedDict
 
 from .decide import KernelState, decide
-from .desired import DesiredState, HeatingBlock, Suppression, TrvDesired
+from .desired import AnomalyCode, DesiredState, HeatingBlock, Suppression, TrvDesired
 from .fsm.airing import (
     AiringClosed,
     AiringFinished,
@@ -26,6 +26,7 @@ from .fsm.airing import (
     AiringState,
     HumiditySample,
 )
+from .fsm.anomaly import AnomalyState, FaultPhase, FaultSlot, TrvFaultState
 from .fsm.boost import RunningBoost
 from .fsm.control_mode import ControlMode, ControlModeState, PendingWindow
 from .fsm.lifecycle import LifecyclePhase, LifecycleState
@@ -37,9 +38,25 @@ from .fsm.maintenance import (
     MaintenanceState,
 )
 from .fsm.mode import ModeState
+from .fsm.night_setback import (
+    DEFAULT_NIGHT_SETBACK_PARAMS,
+    NightSetbackState,
+    SetbackChange,
+    SetbackWindow,
+    SupplyEpisode,
+)
 from .fsm.reachability import ReachabilityState
 from .fsm.window import WindowPhase, WindowState
-from .snapshot import Preset, TrvReported, WorldSnapshot, parse_hvac_mode, parse_preset
+from .snapshot import (
+    HeatingReference,
+    ObserverReading,
+    Preset,
+    ThermalEvidence,
+    TrvReported,
+    WorldSnapshot,
+    parse_hvac_mode,
+    parse_preset,
+)
 
 DEFAULT_CAPACITY = 50
 
@@ -56,6 +73,7 @@ type _Recordable = (
     | bool
     | None
     | datetime
+    | time
     | Mapping[str, "_Recordable"]
     | Sequence["_Recordable"]
 )
@@ -78,14 +96,14 @@ class ExportedDecision(TypedDict):
 
 
 def _json_safe(value: _Recordable) -> Json:
-    """Convert datetimes to ISO strings and drop non-finite numbers.
+    """Convert datetimes and times to ISO strings and drop non-finite numbers.
 
     Recurses through containers. NaN and infinities become ``None``:
     strict JSON has no representation for them, and a diagnostics
     download must stay parseable no matter what an upstream sensor fed
     into a recorded snapshot.
     """
-    if isinstance(value, datetime):
+    if isinstance(value, (datetime, time)):
         return value.isoformat()
     if isinstance(value, str):
         return value
@@ -98,7 +116,7 @@ def _json_safe(value: _Recordable) -> Json:
     return value
 
 
-def _dict_of(value: Json) -> dict[str, Json]:
+def _dict_of(value: object) -> dict[str, Json]:
     if not isinstance(value, dict):
         raise ValueError(f"expected a mapping, got {type(value).__name__}")
     return value
@@ -110,7 +128,7 @@ def _list_of(value: Json) -> list[Json]:
     return value
 
 
-def _str_of(value: Json) -> str:
+def _str_of(value: object) -> str:
     if not isinstance(value, str):
         raise ValueError(f"expected a string, got {type(value).__name__}")
     return value
@@ -122,7 +140,7 @@ def _str_or_none(value: Json) -> str | None:
     return _str_of(value)
 
 
-def _bool_of(value: Json) -> bool:
+def _bool_of(value: object) -> bool:
     if not isinstance(value, bool):
         raise ValueError(f"expected a bool, got {type(value).__name__}")
     return value
@@ -181,8 +199,9 @@ _MAINTENANCE_PHASE_TAGS: Final[Mapping[type[MaintenanceState], str]] = {
 def _maintenance_asdict(state: MaintenanceState) -> dict[str, _Recordable]:
     """Return the exported form of the maintenance region.
 
-    The phase class is written as a ``phase`` tag, and ``running_since``
-    is present for every phase, ``None`` outside RUNNING.
+    The phase class is written as a ``phase`` tag. ``running_since`` and
+    ``anomaly_run_pending`` are present for every phase: ``None`` outside
+    RUNNING the one, ``False`` in it the other.
 
     Parameters
     ----------
@@ -192,7 +211,8 @@ def _maintenance_asdict(state: MaintenanceState) -> dict[str, _Recordable]:
     Returns
     -------
     dict
-        Mapping with the keys ``phase``, ``next_due`` and ``running_since``.
+        Mapping with the keys ``phase``, ``next_due``, ``running_since``,
+        ``last_anomaly_run_monotonic`` and ``anomaly_run_pending``.
     """
     running_since = (
         state.running_since if isinstance(state, MaintenanceRunning) else None
@@ -201,6 +221,22 @@ def _maintenance_asdict(state: MaintenanceState) -> dict[str, _Recordable]:
         "phase": _MAINTENANCE_PHASE_TAGS[type(state)],
         "next_due": state.next_due,
         "running_since": running_since,
+        "last_anomaly_run_monotonic": state.last_anomaly_run_monotonic,
+        "anomaly_run_pending": (
+            not isinstance(state, MaintenanceRunning) and state.anomaly_run_pending
+        ),
+    }
+
+
+def _anomaly_asdict(state: AnomalyState) -> dict[str, _Recordable]:
+    """Return ``asdict``-equivalent output for an ``AnomalyState``."""
+    return {
+        "rapid_loss": asdict(state.rapid_loss),
+        "parasitic_loss": asdict(state.parasitic_loss),
+        "no_heat_delivery": asdict(state.no_heat_delivery),
+        "missing_heat": asdict(state.missing_heat),
+        "trvs": {entity_id: asdict(entry) for entity_id, entry in state.trvs.items()},
+        "last_rapid_loss_monotonic": state.last_rapid_loss_monotonic,
     }
 
 
@@ -240,7 +276,11 @@ def _state_asdict(state: KernelState) -> dict[str, _Recordable]:
             entity_id: asdict(entry) for entity_id, entry in state.reachability.items()
         },
         "airing": _airing_asdict(state.airing),
+        "anomaly": _anomaly_asdict(state.anomaly),
+        "night_setback": asdict(state.night_setback),
         "window_detection": state.window_detection,
+        "anomaly_detection": state.anomaly_detection,
+        "anomaly_suppression": state.anomaly_suppression,
         "last_control_monotonic": state.last_control_monotonic,
     }
 
@@ -303,6 +343,74 @@ def _renamed_key(raw: dict[str, Json], key: str, earlier: str) -> Json:
     return raw[key] if key in raw else raw[earlier]
 
 
+def _observer_reading_of(raw: Json) -> ObserverReading | None:
+    """Reconstruct an :class:`ObserverReading` from its exported form."""
+    if raw is None:
+        return None
+    obs = _dict_of(raw)
+    return ObserverReading(
+        age_seconds=_float_or_default(obs["age_seconds"], 0.0),
+        normalised_innovation=_float_or_default(obs["normalised_innovation"], 0.0),
+        disturbance_kelvin_per_min=_float_or_default(
+            obs["disturbance_kelvin_per_min"], 0.0
+        ),
+        disturbance_at_bound=_bool_of(obs["disturbance_at_bound"]),
+        room_time_constant_minutes=_float_or_default(
+            obs["room_time_constant_minutes"], 0.0
+        ),
+        disturbance_baseline_kelvin_per_min=_float_or_default(
+            obs["disturbance_baseline_kelvin_per_min"], 0.0
+        ),
+        heating_reference=_heating_reference_of(obs.get("heating_reference")),
+    )
+
+
+def _heating_reference_of(raw: Json) -> HeatingReference | None:
+    """Reconstruct a :class:`HeatingReference`; ``None`` in an earlier export."""
+    if raw is None:
+        return None
+    reference = _dict_of(raw)
+    return HeatingReference(
+        disturbance_kelvin_per_min=_float_or_default(
+            reference["disturbance_kelvin_per_min"], 0.0
+        ),
+        heating_shortfall_kelvin_per_min=_float_or_default(
+            reference["heating_shortfall_kelvin_per_min"], 0.0
+        ),
+        commanded_valve_percent=_float_or_none(reference["commanded_valve_percent"]),
+        learned=_bool_of(reference["learned"]),
+    )
+
+
+def _thermal_evidence_of(raw: Json) -> ThermalEvidence | None:
+    """Reconstruct a :class:`ThermalEvidence` from its exported form."""
+    if raw is None:
+        return None
+    evidence = _dict_of(raw)
+    return ThermalEvidence(
+        slope_residual_kelvin_per_min=_float_or_none(
+            evidence.get("slope_residual_kelvin_per_min")
+        ),
+        slope_residual_sigma_kelvin_per_min=_float_or_none(
+            evidence.get("slope_residual_sigma_kelvin_per_min")
+        ),
+        expected_passive_slope_kelvin_per_min=_float_or_none(
+            evidence.get("expected_passive_slope_kelvin_per_min")
+        ),
+        observer=_observer_reading_of(evidence.get("observer")),
+        # Absent from a recording made before the flag existed, which only
+        # ever held residuals read as measured.
+        slope_measured=evidence.get("slope_measured") is not False,
+        room_rise_kelvin=_float_or_none(evidence.get("room_rise_kelvin")),
+        cooling_residual_kelvin_per_min=_float_or_none(
+            evidence.get("cooling_residual_kelvin_per_min")
+        ),
+        cooling_window_slope_kelvin_per_min=_float_or_none(
+            evidence.get("cooling_window_slope_kelvin_per_min")
+        ),
+    )
+
+
 def snapshot_from_dict(data: dict[str, Json]) -> WorldSnapshot:
     """Reconstruct a WorldSnapshot from its exported form."""
     trvs = {}
@@ -325,6 +433,14 @@ def snapshot_from_dict(data: dict[str, Json]) -> WorldSnapshot:
             ),
             max_local_calibration=_float_or_none(
                 _renamed_key(raw, "max_local_calibration", "local_calibration_max")
+            ),
+            raw_temperature=_float_or_none(raw.get("raw_temperature")),
+            valve_percent=_float_or_none(raw.get("valve_percent")),
+            raw_temperature_slope_kelvin_per_min=_float_or_none(
+                raw.get("raw_temperature_slope_kelvin_per_min")
+            ),
+            raw_temperature_drop_kelvin=_float_or_none(
+                raw.get("raw_temperature_drop_kelvin")
             ),
         )
     now = _datetime_or_none(data["now"])
@@ -366,6 +482,7 @@ def snapshot_from_dict(data: dict[str, Json]) -> WorldSnapshot:
         min_temp=_float_or_none(data["min_temp"]),
         max_temp=_float_or_none(data["max_temp"]),
         trvs=trvs,
+        thermal_evidence=_thermal_evidence_of(data.get("thermal_evidence")),
     )
 
 
@@ -421,15 +538,32 @@ def _maintenance_of(raw: dict[str, Json]) -> MaintenanceState:
     if next_due is None:
         next_due = DUE_AT_FIRST_TICK
     running_since = _float_or_none(raw["running_since"])
+    last_anomaly_run_monotonic = _float_or_none(raw.get("last_anomaly_run_monotonic"))
+    # An export taken before a deferred anomaly run was marked carries no flag.
+    anomaly_run_pending = _bool_of(raw.get("anomaly_run_pending", False))
     match phase:
         case "idle":
-            return MaintenanceIdle(next_due=next_due)
+            return MaintenanceIdle(
+                next_due=next_due,
+                last_anomaly_run_monotonic=last_anomaly_run_monotonic,
+                anomaly_run_pending=anomaly_run_pending,
+            )
         case "due":
-            return MaintenanceDue(next_due=next_due)
+            return MaintenanceDue(
+                next_due=next_due,
+                last_anomaly_run_monotonic=last_anomaly_run_monotonic,
+                anomaly_run_pending=anomaly_run_pending,
+            )
         case "running" if running_since is not None:
-            return MaintenanceRunning(running_since=running_since, next_due=next_due)
+            return MaintenanceRunning(
+                running_since=running_since,
+                next_due=next_due,
+                last_anomaly_run_monotonic=last_anomaly_run_monotonic,
+            )
         case "running":
-            return MaintenanceIdle(next_due=next_due)
+            return MaintenanceIdle(
+                next_due=next_due, last_anomaly_run_monotonic=last_anomaly_run_monotonic
+            )
     raise ValueError(f"unknown maintenance phase {phase!r}")
 
 
@@ -475,6 +609,136 @@ def _airing_of(value: Json) -> AiringState:
         humidity_samples=tuple(
             _humidity_sample_of(sample) for sample in _list_of(raw["humidity_samples"])
         ),
+    )
+
+
+def _slot_of(raw: Json) -> FaultSlot:
+    """Reconstruct one :class:`FaultSlot` from its exported form."""
+    slot = _dict_of(raw)
+    return FaultSlot(
+        phase=FaultPhase(_str_of(slot["phase"])),
+        since=_float_or_none(slot["since"]),
+        active_since=_float_or_none(slot["active_since"]),
+    )
+
+
+def _anomaly_of(raw: Json) -> AnomalyState:
+    """Reconstruct an :class:`AnomalyState` from its exported form."""
+    if raw is None:
+        return AnomalyState()
+    anomaly = _dict_of(raw)
+    trvs = {}
+    for entity_id, raw_entry in _dict_of(anomaly["trvs"]).items():
+        entry = _dict_of(raw_entry)
+        trvs[entity_id] = TrvFaultState(
+            no_heat_delivery=_slot_of(entry["no_heat_delivery"]),
+            valve_stuck_open=_slot_of(entry["valve_stuck_open"]),
+        )
+    return AnomalyState(
+        rapid_loss=_slot_of(anomaly["rapid_loss"]),
+        parasitic_loss=_slot_of(anomaly["parasitic_loss"]),
+        no_heat_delivery=_slot_of(anomaly["no_heat_delivery"]),
+        missing_heat=(
+            _slot_of(anomaly["missing_heat"])
+            if "missing_heat" in anomaly
+            else FaultSlot()
+        ),
+        trvs=trvs,
+        last_rapid_loss_monotonic=_float_or_none(anomaly["last_rapid_loss_monotonic"]),
+    )
+
+
+def _anomaly_codes_of(raw: Json) -> tuple[AnomalyCode, ...]:
+    """Reconstruct a tuple of :class:`AnomalyCode` values from an exported list."""
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise ValueError("anomalies must be a list")
+    return tuple(AnomalyCode(_str_of(item)) for item in raw)
+
+
+def _trv_anomalies_of(raw: Json) -> dict[str, tuple[AnomalyCode, ...]]:
+    """Reconstruct per-TRV anomaly codes from their exported mapping."""
+    if raw is None:
+        return {}
+    return {
+        entity_id: _anomaly_codes_of(codes)
+        for entity_id, codes in _dict_of(raw).items()
+    }
+
+
+def _zoned_datetime_of(value: Json) -> datetime:
+    """Read a datetime that carries its offset, so its local day is kept."""
+    moment = datetime.fromisoformat(_str_of(value))
+    if moment.tzinfo is None:
+        raise ValueError(f"expected a datetime with an offset, got {moment!r}")
+    return moment
+
+
+def _setback_window_of(raw: Json) -> SetbackWindow | None:
+    """Reconstruct a :class:`SetbackWindow`; one the region cannot learn raises."""
+    if raw is None:
+        return None
+    window = _dict_of(raw)
+    parsed = SetbackWindow(
+        start=time.fromisoformat(_str_of(window.get("start"))),
+        end=time.fromisoformat(_str_of(window.get("end"))),
+        last_confirmed=_zoned_datetime_of(window.get("last_confirmed")),
+    )
+    longest = timedelta(minutes=DEFAULT_NIGHT_SETBACK_PARAMS.max_window_minutes)
+    if not timedelta(0) < parsed.length <= longest:
+        raise ValueError(f"expected a window of up to {longest}, got {parsed.length}")
+    return parsed
+
+
+def _supply_episodes_of(raw: Json) -> tuple[SupplyEpisode, ...]:
+    """Reconstruct the closed supply episodes from their exported list."""
+    if not isinstance(raw, list):
+        raise ValueError(f"expected a list of episodes, got {type(raw).__name__}")
+    return tuple(
+        SupplyEpisode(
+            start=_zoned_datetime_of(episode.get("start")),
+            end=_zoned_datetime_of(episode.get("end")),
+        )
+        for episode in map(_dict_of, raw)
+    )
+
+
+def night_setback_from_mapping(value: object) -> NightSetbackState:
+    """Read the night setback region from the form the recorder and the store write.
+
+    Times are ISO strings; a datetime has to carry its offset, so the local
+    day and time of day it stood for are kept. The store leaves out
+    ``active_episode_start``, ``explained`` and ``change``: a missing key reads
+    as its default, and a missing region as nothing learned.
+
+    Parameters
+    ----------
+    value : object
+        The exported region, or ``None``.
+
+    Returns
+    -------
+    NightSetbackState
+        The region the mapping describes.
+
+    Raises
+    ------
+    ValueError
+        If a present value has the wrong shape, or the window is longer than
+        the region learns or has no length.
+    """
+    if value is None:
+        return NightSetbackState()
+    region = _dict_of(value)
+    active = region.get("active_episode_start")
+    change = region.get("change")
+    return NightSetbackState(
+        window=_setback_window_of(region.get("window")),
+        episodes=_supply_episodes_of(region.get("episodes", [])),
+        active_episode_start=None if active is None else _zoned_datetime_of(active),
+        explained=_bool_of(region.get("explained", False)),
+        change=None if change is None else SetbackChange(_str_of(change)),
     )
 
 
@@ -550,8 +814,12 @@ def state_from_dict(data: dict[str, Json]) -> KernelState:
         ),
         reachability=reachability,
         airing=_airing_of(data.get("airing")),
+        anomaly=_anomaly_of(data.get("anomaly")),
+        night_setback=night_setback_from_mapping(data.get("night_setback")),
         # An export without the flag was recorded with window detection on.
         window_detection=_bool_of(data.get("window_detection", True)),
+        anomaly_detection=_bool_of(data.get("anomaly_detection", False)),
+        anomaly_suppression=_bool_of(data.get("anomaly_suppression", False)),
         last_control_monotonic=_float_or_none(data["last_control_monotonic"]),
     )
 
@@ -582,6 +850,8 @@ def desired_from_dict(data: dict[str, Json]) -> DesiredState:
             if data.get("heating_blocked_by") is not None
             else None
         ),
+        anomalies=_anomaly_codes_of(data.get("anomalies")),
+        trv_anomalies=_trv_anomalies_of(data.get("trv_anomalies")),
     )
 
 

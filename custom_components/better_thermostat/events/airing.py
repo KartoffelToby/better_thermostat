@@ -6,7 +6,8 @@ the airing then ends with the window region, whose close delay covers a short
 dropout. Every other observation only tells how the airing goes on.
 
 The humidity is taken when an airing starts and on the thermostat's tick. The
-opening gives the baseline, and a tick finds both sensors' reports arrived.
+opening gives the baseline. A tick can fall between the reports of the two
+sensors, so a report that came alone counts from the next tick on.
 The room's temperature is the room sensor's own: a TRV sits below the window
 and says little about the room while the window is open.
 """
@@ -14,8 +15,8 @@ and says little about the room while the window is open.
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import datetime
-from typing import TYPE_CHECKING
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING, Final
 
 from custom_components.better_thermostat.calibration import (
     _get_current_outdoor_temperature,
@@ -35,6 +36,8 @@ if TYPE_CHECKING:
 
     from custom_components.better_thermostat.climate import BetterThermostat
 
+REPORTS_OF_ONE_MEASUREMENT_WITHIN: Final = timedelta(seconds=15)
+
 
 def _relative_humidity(self: BetterThermostat) -> float | None:
     """Return the room's humidity in percent, None for one no room can have."""
@@ -50,6 +53,25 @@ def _humidity_reported_at(self: BetterThermostat) -> datetime | None:
         return None
     state = self.hass.states.get(self.humidity_sensor_entity_id)
     return None if state is None else state.last_reported
+
+
+def _humidity_pair_is_complete(
+    self: BetterThermostat, room_state: State | None
+) -> bool:
+    """Return whether no report of the room's two sensors seems to be on its way.
+
+    A sensor that measures both values reports them one right after the other.
+    So a report that came alone gets that long for the other one to follow. If
+    none does, the other value has not changed.
+    """
+    humidity_reported_at = _humidity_reported_at(self)
+    if room_state is None or humidity_reported_at is None:
+        return True
+    earlier, later = sorted((room_state.last_reported, humidity_reported_at))
+    return (
+        later - earlier <= REPORTS_OF_ONE_MEASUREMENT_WITHIN
+        or self.clock.utcnow() - later > REPORTS_OF_ONE_MEASUREMENT_WITHIN
+    )
 
 
 def is_from_this_airing(self: BetterThermostat, report: State) -> bool:
@@ -118,6 +140,8 @@ def step_airing(
             outdoor_temperature=_get_current_outdoor_temperature(self),
             readings_belong_together=readings_belong_together
             and (window_open is None or isinstance(before, AiringClosed)),
+            humidity_pair_is_complete=isinstance(before, AiringClosed)
+            or _humidity_pair_is_complete(self, room_state),
         ),
         AiringParams(temperature_drop_kelvin=self.airing_temperature_drop_kelvin),
     )

@@ -54,11 +54,23 @@
       },
       "quick_confirm": {
         "title": "Confirm the easy setup",
-        "description": "You are about to add `{name}` to Home Assistant.\n\nBetter Thermostat chose these settings.\n\nThermostats (calibration type · calibration mode · MPC v2 room size):\n{trvs}\n\nRoom:\n- Tolerance: {tolerance}\n- Window: the thermostat turns off after {window_open_delay} and on again after {window_close_delay} (minutes:seconds)\n- Door: the thermostat turns off after {door_open_delay} and on again after {door_close_delay} (minutes:seconds)\n- Summer cutoff: {summer_cutoff}\n\nYou can change every value later under \"Configure\"."
+        "description": "You are about to add `{name}` to Home Assistant.\n\nBetter Thermostat chose these settings.\n\nThermostats (calibration type · calibration mode · MPC v2 room size):\n{trvs}\n\nRoom:\n- Tolerance: {tolerance}\n- Window: the thermostat turns off after {window_open_delay} and on again after {window_close_delay} (minutes:seconds)\n- Door: the thermostat turns off after {door_open_delay} and on again after {door_close_delay} (minutes:seconds)\n- Summer cutoff: {summer_cutoff}\n\nYou can change every value later under \"Configure\".",
+        "data": {
+          "predictive_disturbance": "Learn room behavior"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat learns when the room regularly warms up on its own—for example from sunlight, cooking, or people in the room—and reduces heating ahead of time so the room does not overheat. This takes effect after a few days of normal operation; with a weather entity, sunshine is taken into account as well."
+        }
       },
       "quick_confirm_no_off_mode": {
         "title": "Confirm the easy setup",
-        "description": "You are about to add `{name}` to Home Assistant.\n\nBetter Thermostat chose these settings.\n\nThermostats (calibration type · calibration mode · MPC v2 room size):\n{trvs}\n\nRoom:\n- Tolerance: {tolerance}\n- Window: the thermostat turns off after {window_open_delay} and on again after {window_close_delay} (minutes:seconds)\n- Door: the thermostat turns off after {door_open_delay} and on again after {door_close_delay} (minutes:seconds)\n- Summer cutoff: {summer_cutoff}\n\nThese thermostats have no off mode: {trv_without_off_mode}. Better Thermostat uses the minimum temperature instead of off for them.\n\nYou can change every value later under \"Configure\"."
+        "description": "You are about to add `{name}` to Home Assistant.\n\nBetter Thermostat chose these settings.\n\nThermostats (calibration type · calibration mode · MPC v2 room size):\n{trvs}\n\nRoom:\n- Tolerance: {tolerance}\n- Window: the thermostat turns off after {window_open_delay} and on again after {window_close_delay} (minutes:seconds)\n- Door: the thermostat turns off after {door_open_delay} and on again after {door_close_delay} (minutes:seconds)\n- Summer cutoff: {summer_cutoff}\n\nThese thermostats have no off mode: {trv_without_off_mode}. Better Thermostat uses the minimum temperature instead of off for them.\n\nYou can change every value later under \"Configure\".",
+        "data": {
+          "predictive_disturbance": "Learn room behavior"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat learns when the room regularly warms up on its own—for example from sunlight, cooking, or people in the room—and reduces heating ahead of time so the room does not overheat. This takes effect after a few days of normal operation; with a weather entity, sunshine is taken into account as well."
+        }
       },
       "user": {
         "description": "Setup your Better Thermostat to integrate with Home Assistant\n\n**Detailed information:** {docs_url}",
@@ -125,7 +137,8 @@
           "calibration_mode": "Calibration mode",
           "no_off_system_mode": "Use the minimum temperature instead of 'off'",
           "mpc_v2_plant_preset": "MPC v2 room size",
-          "keep_sensor_selection": "Keep the TRV's sensor selection"
+          "keep_sensor_selection": "Keep the TRV's sensor selection",
+          "predictive_disturbance": "Predictive disturbance learning"
         },
         "data_description": {
           "protect_overheating": "Some TRVs don't close the valve completely when the temperature is reached. Or the radiator has a lot of rest heat. This can cause overheating. This option can prevent this.",
@@ -137,7 +150,8 @@
           "calibration_mode": "How the calibration is calculated\n***(AI) Time Based (Default)***: Learns the heating power of your room over time and derives the calibration from it.\n***External Sensor Offset Only***: Corrects the TRV's internal sensor with your external temperature sensor. No controller runs on top.\n***MPC Predictive (Beta)***: Predicts the room temperature and calculates a valve opening from it. Learns your room's thermal behaviour.\n***(AI) MPC v2 (QP + Kalman, experimental)***: Estimates the room state with a Kalman filter and calculates a valve opening with a model predictive controller. The MPC v2 room size setting picks the room model: that of a medium room (Auto) or that of a chosen room size (Small, Medium, Large).\n***Aggressive***: Adds a boost to the calibration while the room is heating and skips the tolerance delay, so the TRV starts heating sooner. Useful if your room heats slowly.\n***TPI Controller***: Calculates heating duty cycles from the temperature difference.\n***PID Controller***: Calculates a valve opening from the temperature error with a proportional, integral and derivative term.\n***No Calibration***: Sends the target temperature to the TRV unchanged and applies no correction.",
           "no_off_system_mode": "With this option, Better Thermostat sends the TRV its minimum temperature in place of 'off'. A TRV turned to its minimum temperature counts as switched off: once every TRV of the room is off, the room switches off, and turning a knob up switches it back on. A turn while a window or door is open counts too; the heating then waits until every window and door is closed. A TRV that offers no 'off' mode receives its minimum temperature without this option. Enable it for a TRV whose 'off' mode does not work, or for a TRV without an 'off' mode whose knob should switch Better Thermostat on and off.",
           "mpc_v2_plant_preset": "Only used by the MPC v2 calibration mode.\n***Auto***: Uses the room model of a medium room and adapts to heat gains and losses the model does not cover, such as sun or an open door. It does not learn the room model from the room's data.\n***Small, Medium or Large room***: Uses a fixed room model for that room size and does not learn it from the room's data.",
-          "keep_sensor_selection": "For TRVs that can regulate on an external temperature (Sonoff TRVZB and TRV-ZBT, Aqara SRTS-A01). Off: Better Thermostat switches the TRV to the external temperature it writes, also after a reset or re-pairing. On: the sensor you selected on the TRV stays selected, and the room temperature is still written to the external input. A TRV that falls back to its own sensor is then not switched back."
+          "keep_sensor_selection": "For TRVs that can regulate on an external temperature (Sonoff TRVZB and TRV-ZBT, Aqara SRTS-A01). Off: Better Thermostat switches the TRV to the external temperature it writes, also after a reset or re-pairing. On: the sensor you selected on the TRV stays selected, and the room temperature is still written to the external input. A TRV that falls back to its own sensor is then not switched back.",
+          "predictive_disturbance": "Off: the MPC v2 horizon plans with the current disturbance estimate only. On: Better Thermostat learns recurring gains (occupancy, cooking, solar) in half-hour buckets and feeds the expected gain over the next two hours into the plan. Needs the weather entity's hourly forecast for the solar part and at least a few days of clean MPC v2 cycles to become useful. Off by default while the forecast is unproven; switch it on once your room shows a repeatable daytime gain."
         }
       },
       "confirm": {
@@ -235,7 +249,8 @@
           "calibration_mode": "Calibration mode",
           "no_off_system_mode": "Use the minimum temperature instead of 'off'",
           "mpc_v2_plant_preset": "MPC v2 room size",
-          "keep_sensor_selection": "Keep the TRV's sensor selection"
+          "keep_sensor_selection": "Keep the TRV's sensor selection",
+          "predictive_disturbance": "Predictive disturbance learning"
         },
         "data_description": {
           "protect_overheating": "Some TRVs don't close the valve completely when the temperature is reached. Or the radiator has a lot of rest heat. This can cause overheating. This option can prevent this.",
@@ -247,7 +262,8 @@
           "calibration_mode": "How the calibration is calculated\n***(AI) Time Based (Default)***: Learns the heating power of your room over time and derives the calibration from it.\n***External Sensor Offset Only***: Corrects the TRV's internal sensor with your external temperature sensor. No controller runs on top.\n***MPC Predictive (Beta)***: Predicts the room temperature and calculates a valve opening from it. Learns your room's thermal behaviour.\n***(AI) MPC v2 (QP + Kalman, experimental)***: Estimates the room state with a Kalman filter and calculates a valve opening with a model predictive controller. The MPC v2 room size setting picks the room model: that of a medium room (Auto) or that of a chosen room size (Small, Medium, Large).\n***Aggressive***: Adds a boost to the calibration while the room is heating and skips the tolerance delay, so the TRV starts heating sooner. Useful if your room heats slowly.\n***TPI Controller***: Calculates heating duty cycles from the temperature difference.\n***PID Controller***: Calculates a valve opening from the temperature error with a proportional, integral and derivative term.\n***No Calibration***: Sends the target temperature to the TRV unchanged and applies no correction.",
           "no_off_system_mode": "With this option, Better Thermostat sends the TRV its minimum temperature in place of 'off'. A TRV turned to its minimum temperature counts as switched off: once every TRV of the room is off, the room switches off, and turning a knob up switches it back on. A turn while a window or door is open counts too; the heating then waits until every window and door is closed. A TRV that offers no 'off' mode receives its minimum temperature without this option. Enable it for a TRV whose 'off' mode does not work, or for a TRV without an 'off' mode whose knob should switch Better Thermostat on and off.",
           "mpc_v2_plant_preset": "Only used by the MPC v2 calibration mode.\n***Auto***: Uses the room model of a medium room and adapts to heat gains and losses the model does not cover, such as sun or an open door. It does not learn the room model from the room's data.\n***Small, Medium or Large room***: Uses a fixed room model for that room size and does not learn it from the room's data.",
-          "keep_sensor_selection": "For TRVs that can regulate on an external temperature (Sonoff TRVZB and TRV-ZBT, Aqara SRTS-A01). Off: Better Thermostat switches the TRV to the external temperature it writes, also after a reset or re-pairing. On: the sensor you selected on the TRV stays selected, and the room temperature is still written to the external input. A TRV that falls back to its own sensor is then not switched back."
+          "keep_sensor_selection": "For TRVs that can regulate on an external temperature (Sonoff TRVZB and TRV-ZBT, Aqara SRTS-A01). Off: Better Thermostat switches the TRV to the external temperature it writes, also after a reset or re-pairing. On: the sensor you selected on the TRV stays selected, and the room temperature is still written to the external input. A TRV that falls back to its own sensor is then not switched back.",
+          "predictive_disturbance": "Off: the MPC v2 horizon plans with the current disturbance estimate only. On: Better Thermostat learns recurring gains (occupancy, cooking, solar) in half-hour buckets and feeds the expected gain over the next two hours into the plan. Needs the weather entity's hourly forecast for the solar part and at least a few days of clean MPC v2 cycles to become useful. Off by default while the forecast is unproven; switch it on once your room shows a repeatable daytime gain."
         }
       }
     },
@@ -303,6 +319,18 @@
       "title": "BT: {name} - {entity} does not take the target temperature",
       "description": "Better Thermostat keeps writing the target temperature {wanted} to {entity}, but the thermostat still reports {held}. The room is not heated the way Better Thermostat intends.\n\nCommon causes:\n- The thermostat has a setpoint limit of its own below the maximum it publishes, for example `max_heat_setpoint_limit` in Zigbee2MQTT.\n- The thermostat is in a mode or preset in which it ignores target temperatures, such as a schedule mode.\n- The thermostat lost its radio connection or its battery is low.\n\nBetter Thermostat keeps writing the target temperature, at most once an hour. This issue clears itself once the thermostat reports the target temperature."
     },
+    "heating_supply_failure": {
+      "title": "BT: {name} - heating supply failure detected",
+      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again.\n\nTo stop these reports, turn off the \"Anomaly Detection\" switch on the device page of {name}."
+    },
+    "trv_no_heat_response": {
+      "title": "BT: {name} - {entity} is not producing heat",
+      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns.\n\nTo stop these reports, turn off the \"Anomaly Detection\" switch on the device page of {name}."
+    },
+    "valve_leak_detected": {
+      "title": "BT: {name} - leaking or stuck-open valve on {entity}",
+      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops.\n\nTo stop these reports, turn off the \"Anomaly Detection\" switch on the device page of {name}."
+    },
     "calibration_offset_at_limit": {
       "title": "BT: {name} - the calibration offset of {entity} stays at its limit",
       "description": "The calibration offset Better Thermostat writes to {entity} has stayed at the limit of the range the thermostat accepts for {minutes} minutes. Offset Based calibration adds the gap between the room temperature and the thermostat's own reading to the offset, so an offset that stays at the limit has no correction left.\n\nCommon causes:\n- The thermostat accepts the offset but does not apply it, so its reading never moves. Some Matter thermostats behave like this.\n- The thermostat applies offsets only within a narrower range than the one it publishes.\n- The thermostat's own reading is further from the room temperature than its offset range reaches, for example because it sits right above the radiator.\n\nSwitch this thermostat to the calibration type **Target Temperature Based** (Settings → Devices & services → Better Thermostat → Configure); it does not depend on the offset. This issue clears itself once the offset leaves the limit, or once the thermostat no longer uses Offset Based calibration."
@@ -348,6 +376,7 @@
         "hvac_off": "Thermostat off",
         "window": "Window open",
         "door": "Door open",
+        "suspected_window": "Suspected open window",
         "no_call_for_heat": "No call for heat"
       }
     },
@@ -508,6 +537,13 @@
         "large": "Large (over 25 m²)",
         "auto": "Not sure"
       }
+    },
+    "heat_source_strength": {
+      "options": {
+        "any": "Any",
+        "weak": "Weak",
+        "strong": "Strong"
+      }
     }
   },
   "entity": {
@@ -523,6 +559,7 @@
               "hvac_off": "Thermostat off",
               "window": "Window open",
               "door": "Door open",
+              "suspected_window": "Suspected open window",
               "no_call_for_heat": "No call for heat"
             }
           },
@@ -532,6 +569,7 @@
               "devices_released": "Devices released",
               "trvs_released": "TRVs released",
               "learning_paused": "Learning paused",
+              "learning_held_by_airing": "Learning on hold (airing)",
               "window_detection_off": "Window detection off"
             }
           },
@@ -544,6 +582,20 @@
             }
           }
         }
+      }
+    },
+    "binary_sensor": {
+      "suspected_open_window": {
+        "name": "Suspected open window"
+      },
+      "window_door": {
+        "name": "Window/door"
+      },
+      "no_heat_delivery": {
+        "name": "No heat delivery"
+      },
+      "valve_stuck_open": {
+        "name": "Valve stuck open"
       }
     },
     "number": {
@@ -671,6 +723,12 @@
       },
       "window_detection": {
         "name": "Window Detection"
+      },
+      "anomaly_detection": {
+        "name": "Anomaly Detection"
+      },
+      "anomaly_suppression": {
+        "name": "Suspected Window Suppression"
       }
     },
     "sensor": {
@@ -685,6 +743,16 @@
           "degraded_mode_resolved": "exited degraded mode because all sensors are available",
           "door_open": "turned off because a door was opened",
           "door_close": "resumed heating because a door was closed",
+          "anomaly_heating_supply_failure": "detected a heating supply failure",
+          "anomaly_heating_supply_failure_resolved": "heating supply failure resolved",
+          "anomaly_trv_no_heat_response": "detected no heating response from a radiator thermostat",
+          "anomaly_trv_no_heat_response_resolved": "radiator thermostat heating response restored",
+          "anomaly_valve_leak_detected": "detected a leaking or stuck-open radiator valve",
+          "anomaly_valve_leak_detected_resolved": "radiator valve leak resolved",
+          "anomaly_rapid_heat_loss": "detected rapid heat loss (suspected open window)",
+          "anomaly_rapid_heat_loss_resolved": "rapid heat loss ended",
+          "anomaly_sustained_parasitic_loss": "detected sustained elevated heat loss",
+          "anomaly_sustained_parasitic_loss_resolved": "sustained elevated heat loss ended",
           "target_changed": "changed the target temperature",
           "cooling_target_changed": "changed the cooling target",
           "mode_changed": "switched the mode",
@@ -701,10 +769,10 @@
         "name": "Temperature Slope"
       },
       "heating_power": {
-        "name": "Heating Power"
+        "name": "Learned heating rate"
       },
       "heat_loss": {
-        "name": "Heat Loss"
+        "name": "Learned cooling rate"
       },
       "virtual_temp": {
         "name": "Virtual Temperature"
@@ -727,6 +795,9 @@
       "mpc_v2_disturbance": {
         "name": "MPC v2 Disturbance"
       },
+      "mpc_v2_predicted_disturbance": {
+        "name": "MPC v2 Predicted Disturbance"
+      },
       "mpc_v2_room_time_constant": {
         "name": "MPC v2 Room Time Constant"
       },
@@ -735,6 +806,35 @@
       },
       "pid_error": {
         "name": "PID Error"
+      },
+      "sustained_heat_loss_detection": {
+        "name": "Sustained heat loss",
+        "state": {
+          "monitoring": "Monitoring",
+          "paused": "Paused",
+          "loss_above_target": "Loss seen, room above target",
+          "loss_after_warm_up": "Loss seen, room warmed up recently",
+          "checking": "Checking",
+          "detected": "Detected"
+        }
+      },
+      "insulation": {
+        "name": "Insulation",
+        "state": {
+          "additional_loss": "Additional loss",
+          "not_learned": "Not learned",
+          "poor": "Poor",
+          "average": "Average",
+          "good": "Good"
+        }
+      },
+      "additional_heat_source": {
+        "name": "Additional heat source",
+        "state": {
+          "none": "None",
+          "weak": "Weak",
+          "strong": "Strong"
+        }
       },
       "pid_i_term": {
         "name": "PID I-Term"
@@ -886,6 +986,46 @@
             "name": "Finished at"
           }
         }
+      },
+      "heat_supply": {
+        "name": "Heat supply",
+        "state": {
+          "normal": "Normal",
+          "night_setback": "Night setback",
+          "failure": "Failure"
+        }
+      },
+      "trv_operating_status": {
+        "name": "{trv_name} Action",
+        "state": {
+          "cooling": "Cooling",
+          "defrosting": "Defrosting",
+          "drying": "Drying",
+          "fan": "Fan",
+          "heating": "Heating",
+          "idle": "Idle",
+          "off": "Off",
+          "preheating": "Preheating"
+        }
+      },
+      "trv_operating_status_no_trv": {
+        "name": "TRV Action",
+        "state": {
+          "cooling": "Cooling",
+          "defrosting": "Defrosting",
+          "drying": "Drying",
+          "fan": "Fan",
+          "heating": "Heating",
+          "idle": "Idle",
+          "off": "Off",
+          "preheating": "Preheating"
+        }
+      },
+      "trv_battery": {
+        "name": "{trv_name} Battery"
+      },
+      "trv_battery_no_trv": {
+        "name": "TRV Battery"
       }
     }
   },
@@ -913,12 +1053,24 @@
     }
   },
   "exceptions": {
-    "ramses_invalid_zone": {"message": "{entity} is not a RAMSES RF heating zone."},
-    "ramses_missing_zone_config": {"message": "RAMSES RF zone {entity} has no zone configuration."},
-    "ramses_invalid_zone_bounds": {"message": "RAMSES RF zone {entity} has invalid temperature bounds."},
-    "ramses_service_unavailable": {"message": "The RAMSES RF set_zone_mode action is unavailable."},
-    "ramses_unsupported_hvac_mode": {"message": "RAMSES RF zone {entity} does not support HVAC mode {mode}."},
-    "ramses_invalid_setpoint": {"message": "RAMSES RF zone {entity} has invalid setpoint {temperature}."},
+    "ramses_invalid_zone": {
+      "message": "{entity} is not a RAMSES RF heating zone."
+    },
+    "ramses_missing_zone_config": {
+      "message": "RAMSES RF zone {entity} has no zone configuration."
+    },
+    "ramses_invalid_zone_bounds": {
+      "message": "RAMSES RF zone {entity} has invalid temperature bounds."
+    },
+    "ramses_service_unavailable": {
+      "message": "The RAMSES RF set_zone_mode action is unavailable."
+    },
+    "ramses_unsupported_hvac_mode": {
+      "message": "RAMSES RF zone {entity} does not support HVAC mode {mode}."
+    },
+    "ramses_invalid_setpoint": {
+      "message": "RAMSES RF zone {entity} has invalid setpoint {temperature}."
+    },
     "unsupported_hvac_mode": {
       "message": "{device_name} does not support the HVAC mode {mode}. Supported modes: {modes}."
     },
@@ -954,6 +1106,94 @@
     "airing_finished": {
       "name": "Airing finished",
       "description": "Triggers when an open window has aired the room of one or more thermostats long enough and only costs heat from then on.",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
+    "heat_loss_detected": {
+      "name": "Heat loss detected",
+      "description": "Triggers when Better Thermostat detects unexpected heat loss in the room.",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
+    "suspected_open_window_detected": {
+      "name": "Suspected open window detected",
+      "description": "Triggers when Better Thermostat suspects an open window from rapid heat loss.",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
+    "window_opened": {
+      "name": "Window or door opened",
+      "description": "Triggers when a Better Thermostat window or door sensor confirms opening.",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
+    "window_closed": {
+      "name": "Window or door closed",
+      "description": "Triggers when a Better Thermostat window or door sensor confirms closing.",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
+    "additional_heat_source_detected": {
+      "name": "Additional heat source detected",
+      "description": "Triggers when Better Thermostat detects heat from an additional source.",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        },
+        "strength": {
+          "name": "Strength",
+          "description": "Minimum or exact strength of the additional heat source."
+        }
+      }
+    },
+    "no_heat_delivery_detected": {
+      "name": "No heat delivery detected",
+      "description": "Triggers when Better Thermostat detects that requested heating does not arrive.",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
+    "sustained_heat_loss_detected": {
+      "name": "Sustained heat loss detected",
+      "description": "Triggers when Better Thermostat detects persistent extra heat loss.",
       "fields": {
         "behavior": {
           "name": "Trigger when"

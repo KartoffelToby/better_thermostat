@@ -18,6 +18,12 @@ from pathlib import Path
 from homeassistant.helpers.json import prepare_save_json
 import pytest
 
+from custom_components.better_thermostat.utils.anomaly_evidence import HeatingShortfall
+from custom_components.better_thermostat.utils.calibration.disturbance_profile import (
+    ROUTINE_BUCKETS,
+    SOLAR_BUCKETS,
+    DisturbanceProfile,
+)
 from custom_components.better_thermostat.utils.calibration.flow_reference import (
     FlowReference,
 )
@@ -43,6 +49,7 @@ from custom_components.better_thermostat.utils.state_manager import (
     _serialize,
     write_filters,
     write_flow_reference,
+    write_heating_shortfall,
     write_mpc_state,
     write_mpc_v2_state,
     write_pid_state,
@@ -52,6 +59,7 @@ from custom_components.better_thermostat.utils.state_manager import (
 from custom_components.better_thermostat.utils.stored_state import (
     StoredFilterState,
     StoredFlowReference,
+    StoredHeatingShortfall,
     StoredMpcState,
     StoredMpcV2State,
     StoredPidState,
@@ -150,6 +158,16 @@ def _populated_state() -> RuntimeState:
             ),
             "bt:defaults": MpcV2StateData(),
         },
+        disturbance_profile={
+            "bt:full": DisturbanceProfile(
+                routine_gain_kelvin_per_min=(0.004,) * ROUTINE_BUCKETS,
+                solar_gain_kelvin_per_min=(0.02,) * SOLAR_BUCKETS,
+                routine_samples=(3.0,) * ROUTINE_BUCKETS,
+                solar_samples=(5.0,) * SOLAR_BUCKETS,
+                last_learned_ts=1700000017.0,
+            ),
+            "bt:defaults": DisturbanceProfile(),
+        },
         pid={
             "bt:full": PIDState(
                 pid_integral=4.5,
@@ -174,11 +192,18 @@ def _populated_state() -> RuntimeState:
             "bt:full": TpiState(last_percent=60.0, last_update_ts=1700000015.0),
             "bt:defaults": TpiState(),
         },
-        thermal=ThermalStats(heating_power=0.0123, heat_loss_rate=0.0045),
+        thermal=ThermalStats(
+            heating_power=0.0123,
+            heat_loss_rate=0.0045,
+            cooling_time_constant_minutes=912.5,
+        ),
         filters=FilterState(
             room_temperature_ema=20.7,
             temperature_slope=0.0021,
             room_temperature_ema_recorded_at=1700000016.0,
+        ),
+        heating_shortfall=HeatingShortfall(
+            kelvin_per_min=-0.03, heating_seconds=25200.0
         ),
         flow_reference=FlowReference(
             mean=48.5, observed_seconds=259200.0, source="sensor.flow"
@@ -262,6 +287,7 @@ _SECTIONS: list[tuple[type, type, Mapping[str, str]]] = [
     (TpiState, StoredTpiState, {}),
     (ThermalStats, StoredThermalStats, {}),
     (FilterState, StoredFilterState, _FILTER_KEYS),
+    (HeatingShortfall, StoredHeatingShortfall, {}),
     (RuntimeState, StoredRuntimeState, {}),
 ]
 
@@ -298,6 +324,7 @@ _WRITERS: list[tuple[Callable[[], Mapping[str, object]], type]] = [
     (lambda: write_tpi_state(TpiState()), StoredTpiState),
     (lambda: write_thermal(ThermalStats()), StoredThermalStats),
     (lambda: write_filters(FilterState()), StoredFilterState),
+    (lambda: write_heating_shortfall(HeatingShortfall()), StoredHeatingShortfall),
     (lambda: write_flow_reference(FlowReference()), StoredFlowReference),
     (lambda: _serialize(RuntimeState()), StoredRuntimeState),
 ]

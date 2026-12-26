@@ -116,6 +116,19 @@ rejected = ["current_temp"]
 note = "The owner prefix carries the distinction from `ClimateEntity.current_temperature`, which BT implements on the entity."
 
 [[term]]
+name = "trv.raw_temperature"
+zone = "A"
+definition = "Unshifted sensor temperature of one TRV in °C, with BT's local calibration offset removed."
+rejected = ["raw_temp"]
+
+[[term]]
+name = "raw_temperature_drop_kelvin"
+zone = "A"
+definition = "How far a TRV's raw temperature stands below its highest committed reading of the last hour, in kelvin."
+rejected = []
+note = "0 for a TRV at its highest reading, `None` without a reading now or in the last hour. The sustained heat loss reads a radiator as cooled down when the drop is at least 1 K and the TRV either stands less than 6 K above the room or has lost at least 40 % of what it stood above the room. A TRV that dropped by 1 K but stands at least 6 K above the room and lost less than that is a hot radiator between two burner starts. For the learned heating shortfall and for the shift a found loss holds on, every drop of 1 K counts."
+
+[[term]]
 name = "outdoor_temperature"
 zone = "A"
 definition = "Outdoor temperature from the weather entity or outdoor sensor."
@@ -325,7 +338,28 @@ name = "learning_held"
 zone = "A"
 definition = "Whether the learners hold what they learned: from the start of a pause to the end of the first control cycle after it."
 rejected = []
-note = "Each learner receives it in its own inputs under the name `learning_paused`."
+note = "Each learner receives it in its own inputs under the name `learning_paused`; the learners of lasting values receive `lasting_learning_held`."
+
+[[term]]
+name = "contact_recovery"
+zone = "A"
+definition = "The time after an opening in which the warm walls heat the room back up: as long as the contacts were open, within 15 and 120 minutes, openings within it added up."
+rejected = []
+note = "Owned by `core/fsm/contact_recovery.py`. An opening of unknown length gets 120 minutes. The hour the cooling window and the five minutes the innovation wait after a contact serve the detection and are apart from it."
+
+[[term]]
+name = "airing_holds_learning"
+zone = "A"
+definition = "Whether a contact is open or the room still recovers from it."
+rejected = []
+note = "Published as `learning_held_by_airing` in `active_overrides`. It holds with window detection off as well."
+
+[[term]]
+name = "lasting_learning_held"
+zone = "A"
+definition = "Whether the learners of lasting values hold what they learned: `learning_held` or `airing_holds_learning`."
+rejected = []
+note = "MPC v2's disturbance estimate and the error integrals read `learning_held` alone, because holding them changes the valve."
 
 [[term]]
 name = "heating_blocked_by"
@@ -351,7 +385,7 @@ note = "Published and restored as `ATTR_STATE_RELEASED_TRVS`; reaches the kernel
 [[term]]
 name = "active_overrides"
 zone = "C"
-definition = "The switches the user holds away from their default: devices released, TRVs released on their own, learning paused, window detection off."
+definition = "What keeps the thermostat from its normal work: the switches the user holds away from their default (devices released, TRVs released on their own, learning paused, window detection off) and the hold an airing puts on learning."
 rejected = []
 note = "Published as `ATTR_STATE_ACTIVE_OVERRIDES`, a list of `Override` values, whatever the kernel decides."
 
@@ -382,6 +416,107 @@ zone = "B"
 definition = "How far the room may cool from its temperature at the opening of the window before the airing is finished."
 rejected = []
 note = "Stored in the system unit as `CONF_AIRING_TEMPERATURE_DROP`; `airing_temperature_drop_kelvin` everywhere else."
+
+[[term]]
+name = "normalised_innovation"
+zone = "A"
+definition = "Kalman observation residual divided by the square root of its innovation variance, dimensionless."
+rejected = ["normalized_innovation"]
+
+[[term]]
+name = "slope_residual_kelvin_per_min"
+zone = "A"
+definition = "Observed room temperature slope minus the expected slope, in kelvin per minute."
+rejected = []
+note = "Read over the last 150 to 240 seconds. A 0.1 K room sensor makes it 0 on each plateau and steep at each step; the sustained loss reads `cooling_residual_kelvin_per_min` instead."
+
+[[term]]
+name = "cooling_residual_kelvin_per_min"
+zone = "A"
+definition = "The room's change over the last 60 to 90 minutes less the change expected over them, per minute: the passive rate while its radiators were cold, holding while one gave off heat."
+rejected = []
+note = "Formed by the anomaly evidence tracker from committed readings, so it spans the steps of a coarse room sensor. `None` until the room was read for 60 minutes without a break. The sustained heat loss needs it below half the loss threshold to start and to hold. An additional heat source starts only at 0.0055 K/min or more in a room that rises by 0.0015 K/min or more, and it ends below 0.003 K/min or below 0.7 times the fall expected."
+
+[[term]]
+name = "heat_loss_rate_kelvin_per_min"
+zone = "A"
+definition = "How fast the idle room fell, as `HeatLossTracker` learned it: a positive fall in kelvin per minute, at whatever outdoor temperature the room was idle."
+rejected = ["heat_loss_rate_kelvin_per_hour_per_kelvin"]
+note = "The rejected spelling named a loss coefficient the value never was: read that way, the expected fall came out at about a quarter of the real one. What describes the room at every outdoor temperature is `cooling_time_constant_minutes`."
+
+[[term]]
+name = "heating_shortfall"
+zone = "B"
+definition = "How far the observer disturbance falls below its baseline per full valve opening while the room heats, in kelvin per minute: the error of the radiator model."
+rejected = []
+note = "Learned by the anomaly evidence tracker as a least-squares slope over the heating steps, each step's disturbance paired with the valve opening in effect over it, kept inside the observer's narrowest disturbance bound, and stored with its heating time under `heating_shortfall`. Learned after 6 hours of heating steps; until then it learns from every heating step, after that only while the sustained loss watch reads `monitoring`, the radiators under an open valve hold their heat and learning is not held, by at most 0.01 K/min per hour of heating. No contact may be open, the room may not recover from one, and no other anomaly slot out of `clear` in either phase."
+
+[[term]]
+name = "heating_reference"
+zone = "C"
+definition = "The disturbance the observer usually reads at the valve opening in effect: the baseline plus the heating shortfall times the opening, and the baseline alone at rest and while the shortfall learns."
+rejected = []
+note = "The sustained heat loss reads the disturbance shift against it, and finds a loss the heating makes up for only once it is learned. The sensor \"Sustained heat loss\" publishes its state as the attribute `heating_reference`: `learning` or `learned`."
+
+[[term]]
+name = "predicted_disturbance_kelvin_per_min"
+zone = "C"
+definition = "Forecast exogenous room heat-gain rate across the lookahead horizon, in kelvin per minute."
+rejected = []
+
+[[term]]
+name = "routine_gain_kelvin_per_min"
+zone = "A"
+definition = "Learned recurring internal heat-gain rate for a day category and slot, in kelvin per minute."
+rejected = []
+
+[[term]]
+name = "solar_gain_kelvin_per_min"
+zone = "A"
+definition = "Learned clear-sky solar heat-gain rate for a season bin and slot, in kelvin per minute."
+rejected = []
+
+[[term]]
+name = "anomaly"
+zone = "C"
+definition = "A detected thermal or actuator fault reported by the anomaly region."
+rejected = []
+note = "Published on the climate entity as `anomalies`, a list of `AnomalyCode` values."
+
+[[term]]
+name = "radiator_at_rest"
+zone = "A"
+definition = "Whether the commanded group valve opening has stayed at 0 % for 90 minutes without a break, so the radiator's own heat no longer moves the room."
+rejected = []
+note = "The source flags of the anomaly evidence tracker change only at rest. A step without a known valve opening is not at rest. The sensors publish it as the attribute `reading`: `live` at rest, `held` otherwise. The heat source sensor also reads `held` until the room has been read for an hour at rest, and while its cooling is unknown."
+
+[[term]]
+name = "missing_heat"
+zone = "A"
+definition = "The slot of the anomaly region that remembers an open valve without heat, from the first cycle that keeps the sustained loss detector from judging the room until the valve shuts or heat has been back for 10 minutes. A room that has warmed counts as heat, whatever its TRVs read."
+rejected = []
+note = "No fault and no code: the sustained loss watch reads `paused` while it is out of `clear`. The flight recorder exports it with the region."
+
+[[term]]
+name = "supply_episode"
+zone = "A"
+definition = "One stretch in which the room-level no-heat anomaly is active, with its start and end as local wall-clock times."
+rejected = []
+note = "The night setback region records it when the anomaly clears. The store keeps the episodes of the last two local days."
+
+[[term]]
+name = "setback_window"
+zone = "A"
+definition = "The span of the day, as local times of day, in which the heat supply is learned to be missing: from the earlier start to the later end of the supply episodes that confirm it, at most 12 hours."
+rejected = []
+note = "A window that crosses midnight has an end before its start. It carries its last confirmation; 7 days without one forget it. An active supply episode is explained from 60 minutes before the window's start to 60 minutes after its end, if it began in that span."
+
+[[term]]
+name = "night_setback"
+zone = "B"
+definition = "The kernel region that learns a setback window from two supply episodes whose starts lie 12 to 36 hours apart and that share at least 30 minutes of the day."
+rejected = []
+note = "The only region the stored runtime state keeps, under the key `night_setback`. It steps only while anomaly detection is on, like the anomaly region."
 
 # ---------------------------------------------------------------------------
 # General

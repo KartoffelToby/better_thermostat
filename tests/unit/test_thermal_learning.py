@@ -495,7 +495,7 @@ class TestHeatLossTrackerWindowOpen:
         t.start = Reading(21.0, _NOW)
         t.end = Reading(20.0, _ts(5))
 
-        result = t.update(19.0, HVACAction.IDLE, _ts(10), window_open=True)
+        result = t.update(19.0, HVACAction.IDLE, _ts(10), learning_paused=True)
         assert t.start is None
         assert t.end is None
         assert result.cycle_result is None
@@ -505,7 +505,7 @@ class TestHeatLossTrackerWindowOpen:
         t = HeatLossTracker()
         t.update(21.0, HVACAction.IDLE, _NOW)
         t.update(20.5, HVACAction.IDLE, _ts(5))
-        t.update(20.0, HVACAction.IDLE, _ts(10), window_open=True)
+        t.update(20.0, HVACAction.IDLE, _ts(10), learning_paused=True)
         assert t.start is None
 
 

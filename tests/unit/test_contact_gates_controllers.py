@@ -29,8 +29,12 @@ from custom_components.better_thermostat.calibration import (
     _compute_tpi_balance,
 )
 from custom_components.better_thermostat.core.clock import FakeClock
+from custom_components.better_thermostat.core.fsm.anomaly import AnomalyState
 from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
 from custom_components.better_thermostat.trv import Trv
+from custom_components.better_thermostat.utils.anomaly_evidence import (
+    AnomalyEvidenceTracker,
+)
 from custom_components.better_thermostat.utils.calibration.mpc import MpcState
 from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
     MpcV2Params,
@@ -47,7 +51,7 @@ from custom_components.better_thermostat.utils.const import (
     MpcV2PlantPreset,
 )
 from custom_components.better_thermostat.utils.weather import DampedSource
-from tests.factories import trv_record
+from tests.factories import NeverAiredRoom, trv_record
 
 
 class _InMemoryStateManager:
@@ -122,7 +126,7 @@ def _bt(
     call_for_heat: bool = True,
 ) -> Any:
     """Build a BT-shaped stand-in with a cold room asking for heat."""
-    return SimpleNamespace(
+    return NeverAiredRoom(
         real_trvs=real_trvs,
         call_for_heat=call_for_heat,
         heat_target_temperature=21.0,
@@ -150,9 +154,13 @@ def _bt(
         device_id="bt_contact_gate_device",
         entry_id="bt_contact_gate_entry",
         state_mgr=_InMemoryStateManager(),
+        anomaly_evidence=AnomalyEvidenceTracker(),
         schedule_save_state=lambda: None,
         kernel_state=SimpleNamespace(
-            control_mode=SimpleNamespace(mode=ControlMode.OPTIMAL)
+            control_mode=SimpleNamespace(mode=ControlMode.OPTIMAL),
+            anomaly_detection=False,
+            anomaly_suppression=False,
+            anomaly=AnomalyState(),
         ),
         clock=FakeClock(monotonic_value=1_000_000.0),
     )

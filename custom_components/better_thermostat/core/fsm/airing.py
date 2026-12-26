@@ -14,7 +14,8 @@ minutes of airing for winter and 20 to 30 for summer.
 The humidity is judged as water vapour in g/m³. The relative humidity barely
 moves while a room cools and dries at once. The vapour is computed from two
 sensors, so it is only right once both have reported: while one report is
-still on its way, it would show a peak or a dip the room never had.
+still on its way, it would show a peak or a dip the room never had. The vapour
+of the last complete pair holds until then.
 """
 
 from __future__ import annotations
@@ -122,6 +123,8 @@ class AiringObservation:
     ``readings_belong_together`` is False for an observation that a report of
     the room temperature caused: its humidity may still be on its way, so only
     the temperature is judged.
+    ``humidity_pair_is_complete`` is False while one of the two sensors has just
+    reported and the report of the other may still be on its way.
     """
 
     now: datetime
@@ -134,6 +137,7 @@ class AiringObservation:
     humidity_reported_at: datetime | None = None
     outdoor_temperature: float | None = None
     readings_belong_together: bool = True
+    humidity_pair_is_complete: bool = True
 
 
 @dataclass(frozen=True)
@@ -179,7 +183,11 @@ def step(
             start_temperature=observation.room_temperature,
             start_temperature_reported_at=observation.room_temperature_reported_at,
         )
-    absolute_humidity = _absolute_humidity(observation)
+    absolute_humidity = (
+        _absolute_humidity(observation)
+        if observation.humidity_pair_is_complete
+        else _last_absolute_humidity(state)
+    )
     if observation.readings_belong_together:
         state = _with_humidity(state, absolute_humidity, observation.now_monotonic)
     if not observation.would_heat:
@@ -206,6 +214,12 @@ def _absolute_humidity(observation: AiringObservation) -> float | None:
     )
     vapour_hectopascal = observation.relative_humidity / 100.0 * saturation_hectopascal
     return 216.7 * vapour_hectopascal / (273.15 + temperature)
+
+
+def _last_absolute_humidity(airing: AiringRunning) -> float | None:
+    """Return the water vapour last computed in this airing, None before any."""
+    samples = airing.humidity_samples
+    return samples[-1].absolute_humidity if samples else None
 
 
 def _with_humidity(

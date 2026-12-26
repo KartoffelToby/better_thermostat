@@ -121,6 +121,7 @@ async def test_every_entity_keeps_running_under_a_new_id(
     _trv, entry, _bt = await _started_pid_room(hass)
     entity_ids = _own_entity_ids(hass, entry)
     assert {entity_id.split(".")[0] for entity_id in entity_ids} == {
+        "binary_sensor",
         "climate",
         "number",
         "sensor",
