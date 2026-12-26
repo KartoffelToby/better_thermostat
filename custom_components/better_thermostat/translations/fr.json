@@ -572,6 +572,14 @@
               "learning_held_by_airing": "Apprentissage en attente (aération)",
               "window_detection_off": "Détection de fenêtre désactivée"
             }
+          },
+          "airing": {
+            "name": "Aération",
+            "state": {
+              "closed": "Fenêtre fermée",
+              "airing": "Aération en cours",
+              "finished": "Terminée"
+            }
           }
         }
       }
@@ -689,6 +697,9 @@
       },
       "target_offset": {
         "name": "Décalage de la température cible"
+      },
+      "airing_temperature_drop": {
+        "name": "Baisse de température à l'aération"
       }
     },
     "switch": {
@@ -952,6 +963,30 @@
           }
         }
       },
+      "airing": {
+        "name": "Aération",
+        "state": {
+          "closed": "Fenêtre fermée",
+          "airing": "Aération en cours",
+          "finished": "Terminée"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Raison",
+            "state": {
+              "temperature_drop": "La pièce s'est refroidie",
+              "humidity": "L'humidité est évacuée",
+              "time": "La durée d'aération est écoulée"
+            }
+          },
+          "started_at": {
+            "name": "Commencée le"
+          },
+          "finished_at": {
+            "name": "Terminée le"
+          }
+        }
+      },
       "heat_supply": {
         "name": "Alimentation en chaleur",
         "state": {
@@ -1068,6 +1103,18 @@
     }
   },
   "triggers": {
+    "airing_finished": {
+      "name": "Aération terminée",
+      "description": "Se déclenche quand une fenêtre ouverte a assez aéré la pièce d'un ou plusieurs thermostats et ne fait plus que perdre de la chaleur.",
+      "fields": {
+        "behavior": {
+          "name": "Déclencher lorsque"
+        },
+        "for": {
+          "name": "Pendant au moins"
+        }
+      }
+    },
     "heat_loss_detected": {
       "name": "Perte de chaleur détectée",
       "description": "Se déclenche lorsque Better Thermostat détecte une perte de chaleur inattendue dans la pièce.",
@@ -1213,6 +1260,18 @@
     "has_device_error": {
       "name": "Le thermostat a une erreur de périphérique",
       "description": "Vérifie si un ou plusieurs thermostats signalent une TRV indisponible ou qui n'accepte pas sa consigne.",
+      "fields": {
+        "behavior": {
+          "name": "Condition remplie pour"
+        },
+        "for": {
+          "name": "Pendant au moins"
+        }
+      }
+    },
+    "is_airing_finished": {
+      "name": "L'aération est terminée",
+      "description": "Vérifie si une fenêtre de la pièce d'un ou plusieurs thermostats est ouverte plus longtemps que l'aération ne le demande.",
       "fields": {
         "behavior": {
           "name": "Condition remplie pour"

@@ -572,6 +572,14 @@
               "learning_held_by_airing": "Indlæring venter (udluftning)",
               "window_detection_off": "Vinduesregistrering slået fra"
             }
+          },
+          "airing": {
+            "name": "Udluftning",
+            "state": {
+              "closed": "Vindue lukket",
+              "airing": "Lufter ud",
+              "finished": "Færdig"
+            }
           }
         }
       }
@@ -689,6 +697,9 @@
       },
       "target_offset": {
         "name": "Måltemperaturforskydning"
+      },
+      "airing_temperature_drop": {
+        "name": "Temperaturfald ved udluftning"
       }
     },
     "switch": {
@@ -952,6 +963,30 @@
           }
         }
       },
+      "airing": {
+        "name": "Udluftning",
+        "state": {
+          "closed": "Vindue lukket",
+          "airing": "Lufter ud",
+          "finished": "Færdig"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Årsag",
+            "state": {
+              "temperature_drop": "Rummet er kølet ned",
+              "humidity": "Fugten er ude",
+              "time": "Udluftningstiden er gået"
+            }
+          },
+          "started_at": {
+            "name": "Startet"
+          },
+          "finished_at": {
+            "name": "Færdig den"
+          }
+        }
+      },
       "heat_supply": {
         "name": "Varmeforsyning",
         "state": {
@@ -1068,6 +1103,18 @@
     }
   },
   "triggers": {
+    "airing_finished": {
+      "name": "Udluftning færdig",
+      "description": "Udløses, når et åbent vindue har luftet rummet for en eller flere termostater længe nok ud og derefter kun koster varme.",
+      "fields": {
+        "behavior": {
+          "name": "Udløs når"
+        },
+        "for": {
+          "name": "I mindst"
+        }
+      }
+    },
     "heat_loss_detected": {
       "name": "Varmetab registreret",
       "description": "Udløses når Better Thermostat registrerer et uventet varmetab i rummet.",
@@ -1213,6 +1260,18 @@
     "has_device_error": {
       "name": "Termostaten har en enhedsfejl",
       "description": "Tester, om en eller flere termostater melder om en TRV, der er utilgængelig eller ikke accepterer sit setpunkt.",
+      "fields": {
+        "behavior": {
+          "name": "Betingelsen er opfyldt, hvis"
+        },
+        "for": {
+          "name": "I mindst"
+        }
+      }
+    },
+    "is_airing_finished": {
+      "name": "Udluftningen er færdig",
+      "description": "Tester, om et vindue i rummet for en eller flere termostater har stået åbent længere, end udluftningen kræver.",
       "fields": {
         "behavior": {
           "name": "Betingelsen er opfyldt, hvis"

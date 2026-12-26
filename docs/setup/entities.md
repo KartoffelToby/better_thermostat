@@ -140,6 +140,10 @@ The number keeps the new value for later boosts.
 
 Set them from an automation to change several devices at once, for example to follow an `input_number` helper. See [Configuration](/configuration/#first-step) for what the two values do and [Summer mode](/deep-explanations/summer-mode/#changing-the-threshold) for an example.
 
+### Airing Temperature Drop
+
+**Airing Temperature Drop** exists while a window sensor is configured. It holds how far the room may cool while a window is open before the airing counts as finished, from 1 to 10 K in steps of 0.5 K, or the same difference in °F. The default is 4 K. A new value applies at once, also to a window that is open at the moment. It changes nothing about the heating; see [When an airing is finished](/faq/window-sensor/#when-an-airing-is-finished).
+
 ## Switches
 
 **Release devices** exists for every device. Turned on, it hands the room's TRVs and cooler to you: Better Thermostat writes nothing to them, takes over nothing they report and learns nothing until it is turned off, which brings them back onto the thermostat's own settings with one control cycle. It keeps its state over a restart. See [Releasing the devices](/setup/releasing-devices/).
@@ -176,6 +180,26 @@ These diagnostic sensors exist for each TRV, as *Living room left Action* and *L
 | --- | --- | --- | --- |
 | Action | none | for each TRV | What this TRV reports it is doing right now, such as heating, idle or off, read from its HVAC action or valve position. Unavailable while the TRV itself is unavailable. |
 | Battery | % | for each TRV | The battery level Better Thermostat last read from the battery entity on the TRV's device. It is unavailable while Better Thermostat knows no battery entity for the TRV: for a TRV without one, and for about 15 seconds after a startup. It is unknown until the first reading, and for a battery entity that reports no number. |
+
+### Whether the room is still airing
+
+**Airing** exists while a window sensor is configured. It follows the window contact at once, whatever open and close delays you set; only a contact that drops out is [covered by the close delay](/faq/window-sensor/#when-an-airing-is-finished). It shows one of these values:
+
+| Value | Meaning |
+| --- | --- |
+| `closed` | The window is closed. |
+| `airing` | The window is open and airing the room. |
+| `finished` | The window is still open, has done its work and only costs heat. The value stays until the window closes. |
+
+Its attributes are empty while they do not apply:
+
+| Attribute | What it holds |
+| --- | --- |
+| `started_at` | When the window opened. A window that is already open when Better Thermostat starts counts from the start. |
+| `finished_at` | When the airing was finished. |
+| `reason` | What finished it: `temperature_drop`, `humidity` or `time`. |
+
+[When an airing is finished](/faq/window-sensor/#when-an-airing-is-finished) explains the three reasons. The thermostat publishes the same value in its `airing` attribute and the time the window opened in `airing_started_at`. The `airing` attribute is what the trigger `better_thermostat.airing_finished` and the condition `better_thermostat.is_airing_finished` read; see [Triggers](/setup/actions-and-conditions/#triggers). The sensor covers only the time a window is open. Better Thermostat gives no advice on when to open one.
 
 ### Why the target changed
 

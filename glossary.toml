@@ -390,6 +390,34 @@ rejected = []
 note = "Published as `ATTR_STATE_ACTIVE_OVERRIDES`, a list of `Override` values, whatever the kernel decides."
 
 [[term]]
+name = "airing"
+zone = "C"
+definition = "The time a window is open, from the reading of the contact that opens it to the one that closes it, with its phase: closed, airing or finished."
+rejected = ["ventilation", "venting"]
+note = "An `AiringState` in the kernel state, published as `ATTR_STATE_AIRING`. It follows the contact ahead of the window delays, and a door starts none."
+
+[[term]]
+name = "airing_started_at"
+zone = "C"
+definition = "When the window opened that is being aired through; None while it is closed."
+rejected = []
+note = "Published as `ATTR_STATE_AIRING_STARTED_AT`, so an automation reads it from the state that triggered it."
+
+[[term]]
+name = "airing_finished"
+zone = "C"
+definition = "The moment from which an open window only costs heat."
+rejected = []
+note = "`AiringReason` names what brought it about."
+
+[[term]]
+name = "airing_temperature_drop"
+zone = "B"
+definition = "How far the room may cool from its temperature at the opening of the window before the airing is finished."
+rejected = []
+note = "Stored in the system unit as `CONF_AIRING_TEMPERATURE_DROP`; `airing_temperature_drop_kelvin` everywhere else."
+
+[[term]]
 name = "normalised_innovation"
 zone = "A"
 definition = "Kalman observation residual divided by the square root of its innovation variance, dimensionless."

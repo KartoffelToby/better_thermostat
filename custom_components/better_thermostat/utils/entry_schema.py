@@ -44,6 +44,7 @@ from homeassistant.const import CONF_NAME
 
 from .advanced_flags import as_bool
 from .const import (
+    CONF_AIRING_TEMPERATURE_DROP,
     CONF_AVAILABILITY_GUARD,
     CONF_AVAILABILITY_GUARD_GRACE_SECONDS,
     CONF_BOOST_DURATION_MINUTES,
@@ -153,6 +154,7 @@ BtSettings = TypedDict(  # noqa: UP013
         "door_off_delay_after": NotRequired[str | float | None],
         "off_temperature": NotRequired[str | float | None],
         "tolerance": NotRequired[str | float | None],
+        "airing_temperature_drop": NotRequired[str | float | None],
         "boost_duration_minutes": NotRequired[str | float | None],
         "target_temp_min": NotRequired[str | float | None],
         "target_temp_max": NotRequired[str | float | None],
@@ -181,6 +183,7 @@ type _NumberOrTextKey = Literal[
     "door_off_delay_after",
     "off_temperature",
     "tolerance",
+    "airing_temperature_drop",
     "boost_duration_minutes",
     "target_temp_min",
     "target_temp_max",
@@ -219,6 +222,7 @@ _NUMBER_OR_TEXT_KEYS: Final[tuple[_NumberOrTextKey, ...]] = (
     CONF_DOOR_OFF_DELAY_AFTER,
     CONF_OFF_TEMPERATURE,
     CONF_TOLERANCE,
+    CONF_AIRING_TEMPERATURE_DROP,
     CONF_BOOST_DURATION_MINUTES,
     CONF_TARGET_TEMP_MIN,
     CONF_TARGET_TEMP_MAX,

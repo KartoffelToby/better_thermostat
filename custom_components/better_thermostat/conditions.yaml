@@ -17,6 +17,7 @@
         duration:
 
 has_device_error: *condition_common
+is_airing_finished: *condition_common
 is_degraded: *condition_common
 is_target_temperature_reached: *condition_common
 

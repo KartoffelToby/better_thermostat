@@ -67,6 +67,7 @@ ANOMALY_CLIMATE_TRIGGERS = {
     f"{DOMAIN}.no_heat_delivery_detected",
 }
 THERMOSTAT_TRIGGERS = {
+    f"{DOMAIN}.airing_finished",
     f"{DOMAIN}.degraded_mode_entered",
     f"{DOMAIN}.device_error_detected",
     f"{DOMAIN}.heating_blocked",

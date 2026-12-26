@@ -74,6 +74,9 @@
     "window_open": null
   },
   "state": {
+    "airing": {
+      "phase": "closed"
+    },
     "anomaly": {
       "last_rapid_loss_monotonic": null,
       "missing_heat": {

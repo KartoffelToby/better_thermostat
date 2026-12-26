@@ -1,11 +1,11 @@
 ---
 title: The regions
-description: Ten orthogonal state machines around the control law; controllers compute, regions gate.
+description: Eleven orthogonal state machines around the control law; controllers compute, regions gate, and one region only informs.
 sidebar:
   order: 2
 ---
 
-Ten small, orthogonal state machines built from `core/fsm/` hold the
+Eleven small, orthogonal state machines built from `core/fsm/` hold the
 discrete concerns: is a window open, is maintenance running, which
 fail-soft rung applies, has a thermal or valve anomaly occurred, in
 which hours does the heat supply stop each night.
@@ -15,7 +15,8 @@ everywhere:
 
 1. **Regions gate, controllers compute.** A region decides *whether*
    heating may happen; the continuous controllers (PID/MPC/TPI) decide
-   *how much*. The two never mix.
+   *how much*. The two never mix. The airing region is the exception that
+   gates nothing: it only informs the user.
 2. **Regions never read each other's internals.** They compose through
    their inputs and through the decision cascade's precedence: data
    influence is allowed, state peeking is not.
@@ -25,7 +26,7 @@ functions. Two are persisted across restarts: the night setback, because
 it learns over days, and the boost, because no observation tells when it
 started. The others re-derive from live observations: lifecycle through
 the startup sequence,
-window/door/maintenance/mode from the first events, the ladder within
+window/door/airing/maintenance/mode from the first events, the ladder within
 one debounce window, and reachability from the first snapshot (it
 debounces nothing).
 
@@ -69,6 +70,39 @@ transition at once, a close delay included. Turning it on restarts each
 region from CLOSED with the configured delays and the sensor's current
 reading, so an open window waits out the open delay first. The flag is
 restored from the switch's saved state before the thermostat's startup.
+
+## Airing: when an open window has done its work
+
+```mermaid
+stateDiagram-v2
+    CLOSED --> AIRING: contact open
+    AIRING --> FINISHED: temperature drop, humidity or time
+    AIRING --> CLOSED: contact closed
+    FINISHED --> CLOSED: contact closed
+```
+
+The region follows the raw window contact, ahead of the debounce of the
+window region, and knows nothing of the door or of the window detection
+switch. A contact that stops answering reports no closing: the airing
+then ends when the window region commits to CLOSED, so the close delay
+covers a short dropout. `decide()` does not read it. It takes the room temperature, the
+relative humidity, the outdoor temperature and whether the room would be
+heated with the window closed. FINISHED needs that last one to be true
+and carries its reason; it is left only by the contact.
+
+The humidity is judged in g/m³. AIRING therefore keeps the highest value
+of this airing and the values of the last eight minutes. The airing goes
+on only while the fall grows by a quarter every eight minutes, which the
+vapour that air can hold ends within three hours for a room up to 40 °C.
+The shell steps the region on contact and room temperature events and on
+the one-minute ladder tick, so it needs no timer of its own. A
+temperature event judges the temperature drop alone. The vapour comes
+from two sensors whose reports arrive one after the other, and a pair of
+one new and one old value would show a peak or a dip the room never had,
+so the humidity is judged on the tick. It counts only once its sensor
+has reported since the window opened.
+[When an airing is finished](/faq/window-sensor/#when-an-airing-is-finished)
+has the rule as the user sees it.
 
 ## Contact recovery: what an airing leaves behind
 

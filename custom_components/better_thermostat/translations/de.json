@@ -572,6 +572,14 @@
               "learning_held_by_airing": "Lernen angehalten (Lüften)",
               "window_detection_off": "Fenstererkennung aus"
             }
+          },
+          "airing": {
+            "name": "Lüften",
+            "state": {
+              "closed": "Fenster geschlossen",
+              "airing": "Wird gelüftet",
+              "finished": "Fertig gelüftet"
+            }
           }
         }
       }
@@ -689,6 +697,9 @@
       },
       "target_offset": {
         "name": "Zieltemperatur-Offset"
+      },
+      "airing_temperature_drop": {
+        "name": "Abkühlung beim Lüften"
       }
     },
     "switch": {
@@ -952,6 +963,30 @@
           }
         }
       },
+      "airing": {
+        "name": "Lüften",
+        "state": {
+          "closed": "Fenster geschlossen",
+          "airing": "Wird gelüftet",
+          "finished": "Fertig gelüftet"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Grund",
+            "state": {
+              "temperature_drop": "Raum ist ausgekühlt",
+              "humidity": "Feuchtigkeit ist raus",
+              "time": "Lüftungszeit ist um"
+            }
+          },
+          "started_at": {
+            "name": "Begonnen am"
+          },
+          "finished_at": {
+            "name": "Fertig am"
+          }
+        }
+      },
       "heat_supply": {
         "name": "Wärmeversorgung",
         "state": {
@@ -1068,6 +1103,18 @@
     }
   },
   "triggers": {
+    "airing_finished": {
+      "name": "Lüften beendet",
+      "description": "Wird ausgelöst, sobald ein offenes Fenster den Raum eines oder mehrerer Thermostate lange genug gelüftet hat und ab dann nur noch Wärme kostet.",
+      "fields": {
+        "behavior": {
+          "name": "Auslösen, sobald"
+        },
+        "for": {
+          "name": "Für mindestens"
+        }
+      }
+    },
     "heat_loss_detected": {
       "name": "Wärmeverlust erkannt",
       "description": "Löst aus, wenn Better Thermostat einen unerwarteten Wärmeverlust im Raum erkennt.",
@@ -1213,6 +1260,18 @@
     "has_device_error": {
       "name": "Thermostat hat einen Gerätefehler",
       "description": "Prüft, ob ein oder mehrere Thermostate ein TRV melden, das nicht verfügbar ist oder seinen Sollwert nicht annimmt.",
+      "fields": {
+        "behavior": {
+          "name": "Bedingung erfüllt, wenn"
+        },
+        "for": {
+          "name": "Für mindestens"
+        }
+      }
+    },
+    "is_airing_finished": {
+      "name": "Raum ist fertig gelüftet",
+      "description": "Prüft, ob im Raum eines oder mehrerer Thermostate ein Fenster länger offen ist, als das Lüften braucht.",
       "fields": {
         "behavior": {
           "name": "Bedingung erfüllt, wenn"

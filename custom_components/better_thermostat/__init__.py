@@ -27,6 +27,7 @@ import probatio as vol
 from .tracked_entities import TrackedEntities
 from .utils.const import (
     BETTERTHERMOSTAT_RESET_PID_SCHEMA,
+    CONF_AIRING_TEMPERATURE_DROP,
     CONF_BOOST_DURATION_MINUTES,
     CONF_CALIBRATION_MODE,
     CONF_NO_OFF_SYSTEM_MODE,
@@ -84,9 +85,16 @@ CONFIG_SCHEMA = vol.Schema({DOMAIN: vol.Schema({})}, extra=vol.ALLOW_EXTRA)
 RELOAD_LOCKS = f"{DOMAIN}_reload_locks"
 
 # The settings a running thermostat takes without a reload.
-type LiveSetting = Literal["off_temperature", "tolerance", "boost_duration_minutes"]
+type LiveSetting = Literal[
+    "off_temperature", "tolerance", "airing_temperature_drop", "boost_duration_minutes"
+]
 LIVE_SETTINGS: Final[frozenset[LiveSetting]] = frozenset(
-    {CONF_OFF_TEMPERATURE, CONF_TOLERANCE, CONF_BOOST_DURATION_MINUTES}
+    {
+        CONF_OFF_TEMPERATURE,
+        CONF_TOLERANCE,
+        CONF_AIRING_TEMPERATURE_DROP,
+        CONF_BOOST_DURATION_MINUTES,
+    }
 )
 
 
@@ -442,10 +450,10 @@ def _without_live_settings(settings: BtSettings) -> dict[str, object]:
 def _apply_live_settings(entry: BetterThermostatConfigEntry) -> bool:
     """Hand a change of the live settings alone to the running thermostat.
 
-    The entry's stored settings are the one source of the outdoor threshold,
-    the tolerance and the boost duration. When they differ from the settings
-    the thermostat was set up with in nothing but those, the thermostat takes
-    them as they are and keeps running.
+    The entry's stored settings are the one source of the live settings.
+    When they differ from the settings the thermostat was set up with in
+    nothing but those, the thermostat takes them as they are and keeps
+    running.
 
     Parameters
     ----------

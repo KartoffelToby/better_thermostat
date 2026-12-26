@@ -572,6 +572,14 @@
               "learning_held_by_airing": "Öğrenme beklemede (havalandırma)",
               "window_detection_off": "Pencere algılama kapalı"
             }
+          },
+          "airing": {
+            "name": "Havalandırma",
+            "state": {
+              "closed": "Pencere kapalı",
+              "airing": "Havalandırılıyor",
+              "finished": "Tamamlandı"
+            }
           }
         }
       }
@@ -689,6 +697,9 @@
       },
       "target_offset": {
         "name": "Hedef sıcaklık ofseti"
+      },
+      "airing_temperature_drop": {
+        "name": "Havalandırmada sıcaklık düşüşü"
       }
     },
     "switch": {
@@ -952,6 +963,30 @@
           }
         }
       },
+      "airing": {
+        "name": "Havalandırma",
+        "state": {
+          "closed": "Pencere kapalı",
+          "airing": "Havalandırılıyor",
+          "finished": "Tamamlandı"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Neden",
+            "state": {
+              "temperature_drop": "Oda soğudu",
+              "humidity": "Nem dışarı çıktı",
+              "time": "Havalandırma süresi doldu"
+            }
+          },
+          "started_at": {
+            "name": "Başlangıç"
+          },
+          "finished_at": {
+            "name": "Bitiş"
+          }
+        }
+      },
       "heat_supply": {
         "name": "Isı beslemesi",
         "state": {
@@ -1068,6 +1103,18 @@
     }
   },
   "triggers": {
+    "airing_finished": {
+      "name": "Havalandırma tamamlandı",
+      "description": "Açık bir pencere bir veya daha fazla termostatın odasını yeterince havalandırdığında ve bundan sonra yalnızca ısı kaybettirdiğinde tetiklenir.",
+      "fields": {
+        "behavior": {
+          "name": "Tetikleme zamanı"
+        },
+        "for": {
+          "name": "En az şu süreyle"
+        }
+      }
+    },
     "heat_loss_detected": {
       "name": "Isı kaybı algılandı",
       "description": "Better Thermostat odada beklenmeyen bir ısı kaybı algıladığında tetiklenir.",
@@ -1213,6 +1260,18 @@
     "has_device_error": {
       "name": "Termostatta cihaz hatası var",
       "description": "Bir veya daha fazla termostatın, kullanılamayan ya da hedef sıcaklığını kabul etmeyen bir TRV bildirip bildirmediğini test eder.",
+      "fields": {
+        "behavior": {
+          "name": "Koşulun sağlanması için"
+        },
+        "for": {
+          "name": "En az şu süreyle"
+        }
+      }
+    },
+    "is_airing_finished": {
+      "name": "Oda havalandırıldı",
+      "description": "Bir veya daha fazla termostatın odasındaki bir pencerenin havalandırma için gerekenden uzun süredir açık olup olmadığını test eder.",
       "fields": {
         "behavior": {
           "name": "Koşulun sağlanması için"

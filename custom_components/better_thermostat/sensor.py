@@ -39,6 +39,7 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util.unit_conversion import TemperatureConverter
 
 from . import BetterThermostatConfigEntry
+from .core.fsm.airing import AiringFinished, AiringPhase, AiringRunning
 from .core.fsm.anomaly import ParasiticLossWatch
 from .core.fsm.night_setback import HeatSupply, heat_supply
 from .core.target_change import ChangeCause, ModeChange, TargetChange
@@ -146,6 +147,8 @@ async def async_setup_entry(
         BetterThermostatTrvStatusSensor(bt_climate),
         BetterThermostatHeatSupplySensor(bt_climate),
     ]
+    if bt_climate.window_sensor_entity_id is not None:
+        sensors.append(BetterThermostatAiringSensor(bt_climate))
     sensors.extend(trv_diagnostic_sensors(bt_climate))
 
     algorithm_sensors = await _setup_algorithm_sensors(hass, entry, bt_climate)
@@ -1636,6 +1639,41 @@ class BetterThermostatTrvStatusSensor(_FollowsCycleEnd):
         room, details = room_trv_statuses(self._bt_climate)
         self._attr_native_value = room.value
         self._attr_extra_state_attributes = {"trvs": details}
+
+
+class BetterThermostatAiringSensor(_BtSensorBase):
+    """Whether the room is being aired and whether the airing is finished.
+
+    The attributes say when the airing began, when it was finished and what
+    finished it. The sensor is made for the user and not for diagnosis, so it
+    has no entity category.
+    """
+
+    _attr_translation_key = "airing"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_entity_category = None
+    _attr_state_class = None
+    _attr_options = [phase.value for phase in AiringPhase]
+    _unique_id_suffix = "airing"
+
+    @override
+    def _update_state(self) -> None:
+        """Read the airing from the thermostat."""
+        airing = self._bt_climate.kernel_state.airing
+        open_since = (
+            airing.started_at.isoformat()
+            if isinstance(airing, AiringRunning | AiringFinished)
+            else None
+        )
+        finished = airing if isinstance(airing, AiringFinished) else None
+        self._attr_native_value = airing.phase.value
+        self._attr_extra_state_attributes = {
+            "reason": None if finished is None else finished.reason.value,
+            "started_at": open_since,
+            "finished_at": None
+            if finished is None
+            else finished.finished_at.isoformat(),
+        }
 
 
 def _trv_hvac_action(

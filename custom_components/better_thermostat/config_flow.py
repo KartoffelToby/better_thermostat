@@ -66,6 +66,7 @@ from .model_fixes.ZWA021 import (
 )
 from .utils.advanced_flags import as_bool as _as_bool
 from .utils.const import (
+    CONF_AIRING_TEMPERATURE_DROP,
     CONF_AVAILABILITY_GUARD,
     CONF_AVAILABILITY_GUARD_GRACE_SECONDS,
     CONF_BOOST_DURATION_MINUTES,
@@ -2398,7 +2399,10 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
 
-SETTINGS_WITHOUT_A_FORM_FIELD: Final[tuple[str, ...]] = (CONF_BOOST_DURATION_MINUTES,)
+SETTINGS_WITHOUT_A_FORM_FIELD: Final[tuple[str, ...]] = (
+    CONF_AIRING_TEMPERATURE_DROP,
+    CONF_BOOST_DURATION_MINUTES,
+)
 
 
 def _with_current_fieldless_settings(
