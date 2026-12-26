@@ -41,6 +41,7 @@ from homeassistant.util.unit_conversion import TemperatureConverter
 from . import BetterThermostatConfigEntry
 from .core.fsm.anomaly import ParasiticLossWatch
 from .core.fsm.night_setback import HeatSupply, heat_supply
+from .core.fsm.presence import PresencePhase
 from .core.target_change import ChangeCause, ModeChange, TargetChange
 from .core.trv_status import TrvStatus
 from .entity import (
@@ -60,12 +61,14 @@ from .tracked_entities import (
     SwitchRef,
     TrackedEntities,
 )
+from .utils.absence import expected_return_of, has_presence_source
 from .utils.anomaly_evidence import HeatSourceStrength
 from .utils.calibration.pid import PID_GAIN_LIMITS
 from .utils.const import (
     CONF_CALIBRATION_MODE,
     DOMAIN,
     SIGNAL_CONFIG_CHANGED,
+    SIGNAL_PRESENCE_CHANGED,
     SIGNAL_TARGET_CHANGED,
     CalibrationMode,
 )
@@ -147,6 +150,10 @@ async def async_setup_entry(
         BetterThermostatHeatSupplySensor(bt_climate),
     ]
     sensors.extend(trv_diagnostic_sensors(bt_climate))
+
+    if has_presence_source(bt_climate):
+        sensors.append(BetterThermostatPresenceSensor(bt_climate))
+        sensors.append(BetterThermostatExpectedReturnSensor(bt_climate))
 
     algorithm_sensors = await _setup_algorithm_sensors(hass, entry, bt_climate)
     sensors.extend(algorithm_sensors)
@@ -1606,6 +1613,60 @@ class BetterThermostatModeChangeSensor(_BtSensorBase, RestoreSensor):
         self._published = change
         self._attr_native_value = change.cause.value
         self._attr_extra_state_attributes = mode_change_attributes(change)
+
+
+class _FollowsPresence(_BtSensorBase):
+    """A sensor about the presence in the room.
+
+    A change of the presence need not change the thermostat's state, so the
+    sensor follows the presence as well.
+    """
+
+    _attr_state_class = None
+
+    @override
+    async def _async_prepare(self) -> None:
+        """Follow the presence in the room."""
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass,
+                SIGNAL_PRESENCE_CHANGED.format(self._bt_climate.unique_id),
+                self._on_presence_changed,
+            )
+        )
+
+    @callback
+    def _on_presence_changed(self) -> None:
+        """Publish what the thermostat now counts the room as."""
+        self._update_state()
+        self.async_write_ha_state()
+
+
+class BetterThermostatPresenceSensor(_FollowsPresence):
+    """Whether the thermostat counts the room as present, away or warming up."""
+
+    _attr_translation_key = "presence"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = [phase.value for phase in PresencePhase]
+    _unique_id_suffix = "presence"
+
+    @override
+    def _update_state(self) -> None:
+        """Read the phase of the presence region."""
+        self._attr_native_value = self._bt_climate.absence.region.phase.value
+
+
+class BetterThermostatExpectedReturnSensor(_FollowsPresence):
+    """When somebody is expected back, unknown without an expectation."""
+
+    _attr_translation_key = "expected_return"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _unique_id_suffix = "expected_return"
+
+    @override
+    def _update_state(self) -> None:
+        """Read the expected return of the running absence."""
+        self._attr_native_value = expected_return_of(self._bt_climate)
 
 
 _TRV_STATUSES: tuple[str, ...] = tuple(status.value for status in TrvStatus)

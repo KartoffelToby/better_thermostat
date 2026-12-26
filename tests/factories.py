@@ -50,6 +50,7 @@ from custom_components.better_thermostat.core.snapshot import (
 )
 from custom_components.better_thermostat.model_fixes import default as default_quirk
 from custom_components.better_thermostat.trv import Trv
+from custom_components.better_thermostat.utils.absence import RoomAbsence
 from custom_components.better_thermostat.utils.anomaly_evidence import (
     AnomalyEvidenceTracker,
 )
@@ -433,7 +434,8 @@ STAND_IN_DEFAULTS: dict[str, Callable[[], object]] = {
     "_critical_grace_until": lambda: datetime.min.replace(tzinfo=UTC),
     # Built from config the constructor takes; these are the values of a
     # thermostat configured without a temperature step, without an
-    # availability guard and without a boost duration, before Home Assistant assigned it a unique id.
+    # availability guard, without a presence source and without a boost
+    # duration, before Home Assistant assigned it a unique id.
     "flight_recorder": FlightRecorder,
     "contact_recovery": ContactRecovery,
     "anomaly_evidence": AnomalyEvidenceTracker,
@@ -446,6 +448,9 @@ STAND_IN_DEFAULTS: dict[str, Callable[[], object]] = {
     "task_manager": TaskManager,
     "bt_target_temperature_step": lambda: None,
     "availability_guard_entity_id": lambda: None,
+    "absence": RoomAbsence,
+    "person_entity_ids": tuple,
+    "presence_sensor_entity_ids": tuple,
     # A thermostat configured without a window and without a door sensor.
     "has_contact_sensor": lambda: False,
     "boost_duration_minutes": lambda: 0.0,

@@ -92,6 +92,16 @@
           "initializing": "mdi:progress-clock"
         }
       },
+      "presence": {
+        "default": "mdi:home-account",
+        "state": {
+          "away": "mdi:home-export-outline",
+          "preheating": "mdi:home-thermometer"
+        }
+      },
+      "expected_return": {
+        "default": "mdi:home-clock"
+      },
       "heat_supply": {
         "default": "mdi:radiator",
         "state": {
@@ -196,6 +206,12 @@
       },
       "window_detection": {
         "default": "mdi:window-open-variant"
+      },
+      "learn_return_times": {
+        "default": "mdi:home-search",
+        "state": {
+          "off": "mdi:home-search-outline"
+        }
       },
       "anomaly_detection": {
         "default": "mdi:shield-search",

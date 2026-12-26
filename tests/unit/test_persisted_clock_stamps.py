@@ -60,6 +60,7 @@ from custom_components.better_thermostat.utils.calibration.tpi import (
     TpiState,
     compute_tpi,
 )
+from custom_components.better_thermostat.utils.presence_memory import PresenceMemory
 from custom_components.better_thermostat.utils.state_manager import (
     FilterState,
     MpcV2StateData,
@@ -134,6 +135,7 @@ def test_every_persisted_state_class_is_known():
         NightSetbackState,
         HeatingShortfall,
         FlowReference,
+        PresenceMemory,
     }
 
 

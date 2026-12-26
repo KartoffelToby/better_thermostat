@@ -39,7 +39,9 @@
               "door_sensors": "Sensore porta",
               "outdoor_sensor": "Sensore di temperatura esterna",
               "flow_temperature_sensor": "Sensore di temperatura di mandata",
-              "weather": "La tua entità meteo per ottenere la temperatura esterna"
+              "weather": "La tua entità meteo per ottenere la temperatura esterna",
+              "persons": "Persone",
+              "presence_sensors": "Sensori di presenza"
             },
             "data_description": {
               "humidity_sensor": "Facoltativo. Il valore è mostrato sul termostato e usato dai trigger di umidità.",
@@ -47,7 +49,9 @@
               "door_sensors": "Facoltativo. Funziona come il sensore finestra, con ritardi propri.",
               "outdoor_sensor": "Facoltativo. Fornisce la temperatura esterna per la soglia esterna e ha la precedenza sull'entità meteo.",
               "flow_temperature_sensor": "Facoltativo. Usato solo dalla modalità di calibrazione MPC v2. La temperatura dell'acqua di riscaldamento diretta ai radiatori, per impianti in cui questa temperatura cambia. Con una temperatura di mandata costante non ha effetto.",
-              "weather": "Facoltativo. Fornisce la temperatura esterna quando non è scelto un sensore esterno."
+              "weather": "Facoltativo. Fornisce la temperatura esterna quando non è scelto un sensore esterno.",
+              "persons": "Facoltativo. Persone, tracker di dispositivi o un booleano come interruttore per gli ospiti. Finché tutti sono fuori, il termostato mantiene il preset Fuori casa e il ritorno ripristina l'impostazione precedente. Salvare una fonte abilita il preset Fuori casa.",
+              "presence_sensors": "Facoltativo. Sensori di movimento o di presenza di questa stanza. Finché non rilevano nessuno, il termostato mantiene il preset Fuori casa, anche se qualcuno è in casa. Salvare una fonte abilita il preset Fuori casa."
             }
           }
         }
@@ -93,6 +97,10 @@
           "weather": "La tua entità meteo per ottenere la temperatura esterna",
           "availability_guard": "Guardia di disponibilità",
           "availability_guard_grace_seconds": "Periodo di tolleranza dopo l'accensione della guardia di disponibilità",
+          "persons": "Persone",
+          "person_delay_seconds": "Ritardo prima che la stanza sia considerata assente dopo che tutti sono usciti",
+          "presence_sensors": "Sensori di presenza",
+          "room_delay_seconds": "Ritardo prima che una stanza vuota sia considerata assente",
           "target_temp_min": "Temperatura target minima",
           "target_temp_max": "Temperatura target massima",
           "target_temp_step": "Passo della temperatura target",
@@ -118,6 +126,10 @@
           "weather": "Facoltativo. Fornisce la temperatura esterna quando non è scelto un sensore esterno.",
           "availability_guard": "Facoltativo. Un sensore binario, un interruttore o un input boolean che è acceso finché i termostati sono alimentati. Finché è spento, un termostato non disponibile non genera né avvisi né riparazioni.",
           "availability_guard_grace_seconds": "Per quanto tempo un termostato può restare non disponibile dopo l'accensione della guardia di disponibilità prima di essere segnalato.",
+          "persons": "Facoltativo. Persone, tracker di dispositivi o un booleano come interruttore per gli ospiti. Finché tutti sono fuori, il termostato mantiene il preset Fuori casa e il ritorno ripristina l'impostazione precedente. Salvare una fonte abilita il preset Fuori casa.",
+          "person_delay_seconds": "Per quanto tempo tutte le persone devono essere fuori prima che il termostato passi a Fuori casa.",
+          "presence_sensors": "Facoltativo. Sensori di movimento o di presenza di questa stanza. Finché non rilevano nessuno, il termostato mantiene il preset Fuori casa, anche se qualcuno è in casa. Salvare una fonte abilita il preset Fuori casa.",
+          "room_delay_seconds": "Per quanto tempo la stanza deve essere vuota prima che il termostato passi a Fuori casa. Il tempo riparte quando una persona torna a casa.",
           "target_temp_min": "L'obiettivo più basso impostabile. Auto usa l'intervallo indicato dai tuoi dispositivi.",
           "target_temp_max": "L'obiettivo più alto impostabile. Auto usa l'intervallo indicato dai tuoi dispositivi.",
           "target_temp_step": "Di quanto cambia l'obiettivo a ogni passo. Auto usa il passo più grossolano dei tuoi termostati.",
@@ -204,6 +216,10 @@
           "weather": "La tua entità meteo per ottenere la temperatura esterna",
           "availability_guard": "Guardia di disponibilità",
           "availability_guard_grace_seconds": "Periodo di tolleranza dopo l'accensione della guardia di disponibilità",
+          "persons": "Persone",
+          "person_delay_seconds": "Ritardo prima che la stanza sia considerata assente dopo che tutti sono usciti",
+          "presence_sensors": "Sensori di presenza",
+          "room_delay_seconds": "Ritardo prima che una stanza vuota sia considerata assente",
           "target_temp_min": "Temperatura target minima",
           "target_temp_max": "Temperatura target massima",
           "target_temp_step": "Passo della temperatura target",
@@ -229,6 +245,10 @@
           "weather": "Facoltativo. Fornisce la temperatura esterna quando non è scelto un sensore esterno.",
           "availability_guard": "Facoltativo. Un sensore binario, un interruttore o un input boolean che è acceso finché i termostati sono alimentati. Finché è spento, un termostato non disponibile non genera né avvisi né riparazioni.",
           "availability_guard_grace_seconds": "Per quanto tempo un termostato può restare non disponibile dopo l'accensione della guardia di disponibilità prima di essere segnalato.",
+          "persons": "Facoltativo. Persone, tracker di dispositivi o un booleano come interruttore per gli ospiti. Finché tutti sono fuori, il termostato mantiene il preset Fuori casa e il ritorno ripristina l'impostazione precedente. Salvare una fonte abilita il preset Fuori casa.",
+          "person_delay_seconds": "Per quanto tempo tutte le persone devono essere fuori prima che il termostato passi a Fuori casa.",
+          "presence_sensors": "Facoltativo. Sensori di movimento o di presenza di questa stanza. Finché non rilevano nessuno, il termostato mantiene il preset Fuori casa, anche se qualcuno è in casa. Salvare una fonte abilita il preset Fuori casa.",
+          "room_delay_seconds": "Per quanto tempo la stanza deve essere vuota prima che il termostato passi a Fuori casa. Il tempo riparte quando una persona torna a casa.",
           "target_temp_min": "L'obiettivo più basso impostabile. Auto usa l'intervallo indicato dai tuoi dispositivi.",
           "target_temp_max": "L'obiettivo più alto impostabile. Auto usa l'intervallo indicato dai tuoi dispositivi.",
           "target_temp_step": "Di quanto cambia l'obiettivo a ogni passo. Auto usa il passo più grossolano dei tuoi termostati.",
@@ -713,6 +733,9 @@
       "window_detection": {
         "name": "Rilevamento finestra"
       },
+      "learn_return_times": {
+        "name": "Apprendi gli orari di ritorno"
+      },
       "anomaly_detection": {
         "name": "Rilevamento anomalie"
       },
@@ -837,6 +860,9 @@
           "set_temperature": "Obiettivo impostato",
           "set_hvac_mode": "Modalità impostata",
           "preset": "Preset",
+          "absence": "Nessuno presente",
+          "return": "Ritorno",
+          "preheating": "Riscaldamento prima del ritorno",
           "boost_ended": "Boost terminato",
           "preset_temperature": "Temperatura del preset",
           "trv": "Valvola termostatica",
@@ -890,6 +916,9 @@
           "set_temperature": "Obiettivo impostato",
           "set_hvac_mode": "Modalità impostata",
           "preset": "Preset",
+          "absence": "Nessuno presente",
+          "return": "Ritorno",
+          "preheating": "Riscaldamento prima del ritorno",
           "boost_ended": "Boost terminato",
           "preset_temperature": "Temperatura del preset",
           "trv": "Valvola termostatica",
@@ -933,6 +962,17 @@
             "name": "ID contesto"
           }
         }
+      },
+      "presence": {
+        "name": "Presenza",
+        "state": {
+          "present": "Presente",
+          "away": "Assente",
+          "preheating": "Preriscaldamento"
+        }
+      },
+      "expected_return": {
+        "name": "Ritorno previsto"
       },
       "trv_status": {
         "name": "Stato dei TRV",

@@ -39,6 +39,7 @@ from .entity import (
     remove_unclaimed_registry_entries,
 )
 from .tracked_entities import PidNumberRef, PresetNumberRef
+from .utils.absence import follow_preset_temperature
 from .utils.calibration.pid import (
     DEFAULT_PID_KD,
     DEFAULT_PID_KI,
@@ -444,7 +445,10 @@ class BetterThermostatPresetNumber(FollowsThermostat, NumberEntity, RestoreEntit
         # bounded, and past the manual-change check, which reads a target that
         # differs from the preset's own temperature as the user overriding the
         # preset and switches the preset off.
-        if self._bt_climate.preset_mode == self._preset_mode:
+        if (
+            not follow_preset_temperature(self._bt_climate, self._preset_mode, None)
+            and self._bt_climate.preset_mode == self._preset_mode
+        ):
             bounded = self._bt_climate._bound_target_to_range(val_celsius)
             if self._bt_climate.heat_target_temperature != bounded:
                 self._bt_climate.heat_target_temperature = bounded
@@ -477,7 +481,12 @@ class BetterThermostatPresetNumber(FollowsThermostat, NumberEntity, RestoreEntit
         self._bt_climate.preset_mgr.update_temperature(self._preset_mode, value)
 
         # If this preset is currently active, update the target temperature immediately
-        if self._bt_climate.preset_mode == self._preset_mode:
+        if (
+            not follow_preset_temperature(
+                self._bt_climate, self._preset_mode, call_context(self)
+            )
+            and self._bt_climate.preset_mode == self._preset_mode
+        ):
             pass_call_context(self, self._bt_climate)
             with change_cause(
                 self._bt_climate,
@@ -610,7 +619,12 @@ class BetterThermostatPresetCoolNumber(BetterThermostatPresetNumber):
         cool_value = min(cool_upper, max(cool_lower, cool_value))
         self._bt_climate._preset_cool_temperatures[self._preset_mode] = cool_value
 
-        if self._bt_climate.preset_mode == self._preset_mode:
+        if (
+            not follow_preset_temperature(
+                self._bt_climate, self._preset_mode, call_context(self)
+            )
+            and self._bt_climate.preset_mode == self._preset_mode
+        ):
             with change_cause(
                 self._bt_climate,
                 ChangeCause.PRESET_TEMPERATURE,

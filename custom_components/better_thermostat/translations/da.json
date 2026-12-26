@@ -39,7 +39,9 @@
               "door_sensors": "Dørsensor",
               "outdoor_sensor": "Udetemperaturføler",
               "flow_temperature_sensor": "Fremløbstemperaturføler",
-              "weather": "Din vejrentitet for at få udendørstemperaturen"
+              "weather": "Din vejrentitet for at få udendørstemperaturen",
+              "persons": "Personer",
+              "presence_sensors": "Tilstedeværelsessensorer"
             },
             "data_description": {
               "humidity_sensor": "Valgfri. Værdien vises på termostaten og bruges af fugtighedsudløserne.",
@@ -47,7 +49,9 @@
               "door_sensors": "Valgfri. Virker som vinduessensoren, med sine egne forsinkelser.",
               "outdoor_sensor": "Valgfri. Leverer udetemperaturen til udetærsklen og har forrang for vejrenheden.",
               "flow_temperature_sensor": "Valgfri. Bruges kun af kalibreringstilstanden MPC v2. Temperaturen på varmevandet på vej til radiatorerne, til varmeanlæg med skiftende fremløbstemperatur. Ved konstant fremløbstemperatur har den ingen virkning.",
-              "weather": "Valgfri. Leverer udetemperaturen, når der ikke er valgt en udendørssensor."
+              "weather": "Valgfri. Leverer udetemperaturen, når der ikke er valgt en udendørssensor.",
+              "persons": "Valgfri. Personer, enhedssporere eller en boolesk hjælper som gæstekontakt. Så længe alle er ude, holder termostaten forudindstillingen Ude, og hjemkomsten bringer den tidligere indstilling tilbage. Når en kilde gemmes, aktiveres forudindstillingen Ude.",
+              "presence_sensors": "Valgfri. Bevægelses- eller tilstedeværelsessensorer i dette rum. Så længe de ikke registrerer nogen, holder termostaten forudindstillingen Ude, også når nogen er hjemme. Når en kilde gemmes, aktiveres forudindstillingen Ude."
             }
           }
         }
@@ -93,6 +97,10 @@
           "weather": "Din vejrentitet for at få udendørstemperaturen",
           "availability_guard": "Tilgængelighedsvagt",
           "availability_guard_grace_seconds": "Henstandsperiode efter tilgængelighedsvagten tænder",
+          "persons": "Personer",
+          "person_delay_seconds": "Forsinkelse, før rummet regnes som forladt, når alle er gået",
+          "presence_sensors": "Tilstedeværelsessensorer",
+          "room_delay_seconds": "Forsinkelse, før et tomt rum regnes som forladt",
           "target_temp_min": "Mål minimum temperatur",
           "target_temp_max": "Mål maksimum temperatur",
           "target_temp_step": "Trin for måltemperatur",
@@ -118,6 +126,10 @@
           "weather": "Valgfri. Leverer udetemperaturen, når der ikke er valgt en udendørssensor.",
           "availability_guard": "Valgfri. En binær sensor, kontakt eller input boolean, der er tændt, mens termostaterne har strøm. Mens den er slukket, giver en utilgængelig termostat hverken advarsel eller reparation.",
           "availability_guard_grace_seconds": "Hvor længe en termostat må være utilgængelig, efter tilgængelighedsvagten er tændt, før den bliver rapporteret.",
+          "persons": "Valgfri. Personer, enhedssporere eller en boolesk hjælper som gæstekontakt. Så længe alle er ude, holder termostaten forudindstillingen Ude, og hjemkomsten bringer den tidligere indstilling tilbage. Når en kilde gemmes, aktiveres forudindstillingen Ude.",
+          "person_delay_seconds": "Hvor længe alle personer skal være væk, før termostaten skifter til Ude.",
+          "presence_sensors": "Valgfri. Bevægelses- eller tilstedeværelsessensorer i dette rum. Så længe de ikke registrerer nogen, holder termostaten forudindstillingen Ude, også når nogen er hjemme. Når en kilde gemmes, aktiveres forudindstillingen Ude.",
+          "room_delay_seconds": "Hvor længe rummet skal være tomt, før termostaten skifter til Ude. Tiden begynder forfra, når en person kommer hjem.",
           "target_temp_min": "Det laveste mål, du kan indstille. Auto bruger det område, dine enheder melder.",
           "target_temp_max": "Det højeste mål, du kan indstille. Auto bruger det område, dine enheder melder.",
           "target_temp_step": "Hvor meget målet ændres pr. trin. Auto bruger det groveste trin, dine termostater melder.",
@@ -204,6 +216,10 @@
           "weather": "Din vejrentitet for at få udendørstemperaturen",
           "availability_guard": "Tilgængelighedsvagt",
           "availability_guard_grace_seconds": "Henstandsperiode efter tilgængelighedsvagten tænder",
+          "persons": "Personer",
+          "person_delay_seconds": "Forsinkelse, før rummet regnes som forladt, når alle er gået",
+          "presence_sensors": "Tilstedeværelsessensorer",
+          "room_delay_seconds": "Forsinkelse, før et tomt rum regnes som forladt",
           "target_temp_min": "Mål minimum temperatur",
           "target_temp_max": "Mål maksimum temperatur",
           "target_temp_step": "Trin for måltemperatur",
@@ -229,6 +245,10 @@
           "weather": "Valgfri. Leverer udetemperaturen, når der ikke er valgt en udendørssensor.",
           "availability_guard": "Valgfri. En binær sensor, kontakt eller input boolean, der er tændt, mens termostaterne har strøm. Mens den er slukket, giver en utilgængelig termostat hverken advarsel eller reparation.",
           "availability_guard_grace_seconds": "Hvor længe en termostat må være utilgængelig, efter tilgængelighedsvagten er tændt, før den bliver rapporteret.",
+          "persons": "Valgfri. Personer, enhedssporere eller en boolesk hjælper som gæstekontakt. Så længe alle er ude, holder termostaten forudindstillingen Ude, og hjemkomsten bringer den tidligere indstilling tilbage. Når en kilde gemmes, aktiveres forudindstillingen Ude.",
+          "person_delay_seconds": "Hvor længe alle personer skal være væk, før termostaten skifter til Ude.",
+          "presence_sensors": "Valgfri. Bevægelses- eller tilstedeværelsessensorer i dette rum. Så længe de ikke registrerer nogen, holder termostaten forudindstillingen Ude, også når nogen er hjemme. Når en kilde gemmes, aktiveres forudindstillingen Ude.",
+          "room_delay_seconds": "Hvor længe rummet skal være tomt, før termostaten skifter til Ude. Tiden begynder forfra, når en person kommer hjem.",
           "target_temp_min": "Det laveste mål, du kan indstille. Auto bruger det område, dine enheder melder.",
           "target_temp_max": "Det højeste mål, du kan indstille. Auto bruger det område, dine enheder melder.",
           "target_temp_step": "Hvor meget målet ændres pr. trin. Auto bruger det groveste trin, dine termostater melder.",
@@ -713,6 +733,9 @@
       "window_detection": {
         "name": "Vinduesregistrering"
       },
+      "learn_return_times": {
+        "name": "Lær hjemkomsttider"
+      },
       "anomaly_detection": {
         "name": "Anomalidetektion"
       },
@@ -837,6 +860,9 @@
           "set_temperature": "Mål indstillet",
           "set_hvac_mode": "Tilstand indstillet",
           "preset": "Forudindstilling",
+          "absence": "Ingen til stede",
+          "return": "Hjemkomst",
+          "preheating": "Opvarmning før hjemkomsten",
           "boost_ended": "Boost afsluttet",
           "preset_temperature": "Forudindstillet temperatur",
           "trv": "Termostatventil",
@@ -890,6 +916,9 @@
           "set_temperature": "Mål indstillet",
           "set_hvac_mode": "Tilstand indstillet",
           "preset": "Forudindstilling",
+          "absence": "Ingen til stede",
+          "return": "Hjemkomst",
+          "preheating": "Opvarmning før hjemkomsten",
           "boost_ended": "Boost afsluttet",
           "preset_temperature": "Forudindstillet temperatur",
           "trv": "Termostatventil",
@@ -933,6 +962,17 @@
             "name": "Kontekst-id"
           }
         }
+      },
+      "presence": {
+        "name": "Tilstedeværelse",
+        "state": {
+          "present": "Til stede",
+          "away": "Ude",
+          "preheating": "Varmer op"
+        }
+      },
+      "expected_return": {
+        "name": "Forventet hjemkomst"
       },
       "trv_status": {
         "name": "TRV-status",

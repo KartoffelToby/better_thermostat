@@ -119,6 +119,14 @@ For the full explanation of 24-hour exponential smoothing and hysteresis, read *
 #### `Availability guard` & `Grace period after the availability guard turns on` *(Default grace: `10 min`)*
 - **What they do:** The guard is an optional `binary_sensor`, `switch`, or `input_boolean` that is `on` when your thermostats have mains power and `off` when powered down (for example, wired floor/wall thermostats powered directly by a heat pump or boiler circuit). While the guard is `off`—and for `10 minutes` after power returns—offline TRVs suppress log warnings and [Missing entity](/faq/missing-entity/) repair alerts while booting up. The form shows the grace period once a guard is selected.
 
+#### `Persons` & `Delay before the room counts as away once everybody has left` *(Default delay: `10 min`)*
+- **What they do:** `person`, `device_tracker` or `input_boolean` entities. When all of them have been gone for the delay, the thermostat holds the `Away` preset until somebody is back, and then returns to the setting it had. An `input_boolean` serves as a guest switch ([Presence](/setup/presence/)).
+- **What saving one changes:** The `Away` preset is enabled, and the device gets the sensors **Presence** and **Expected return** and the switch **Learn return times**. The form shows the delay once a person is selected.
+
+#### `Presence sensors` & `Delay before an empty room counts as away` *(Default delay: `30 min`)*
+- **What they do:** Motion or presence sensors (`binary_sensor`) of this room. When they have detected nobody for the delay, the thermostat holds the `Away` preset, also while somebody is at home. A detection ends it at once.
+- **Together with `Persons`:** A person who comes home warms the room for at least this delay, and a guest in the room keeps it warm while all persons are gone.
+
 #### `Split the valve opening by each TRV's own temperature` *(Default: `Off`)*
 - **What it does:** Only applies in rooms with **two or more TRVs** running **`MPC Predictive`** or **`(AI) MPC v2`**. Both modes run one room-wide controller on your room temperature sensor and, by default, send the same computed valve opening to every TRV in the room (each capped by its own **`Valve Max Opening`**). With this option turned on, any participating TRV whose own radiator thermometer reads colder than the warmest TRV in the room receives an extra **`+8 %` per `°C` (`4.4 %` per `°F`)** of valve opening. The warmest TRV receives the room's base opening unchanged, no TRV receives less than the room opening, each TRV's **`Valve Max Opening`** still caps the result afterwards, and a closed (`0 %`) command stays closed for every TRV.
 - **When it helps & which TRVs take part:**

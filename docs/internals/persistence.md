@@ -25,17 +25,19 @@ user inputs Home Assistant restores on its own sit outside that line.
 | Release devices switch | persists | `RestoreEntity` of the climate entity, as its `devices_released` attribute, read before startup writes to any device |
 | Release switch of each TRV | persists | `RestoreEntity` of the climate entity, as its `released_trvs` attribute (a list of entity ids), read before startup writes to any device; a TRV no longer configured drops out |
 | Room switched off by a TRV without an off mode reporting its minimum | persists | `RestoreEntity` of the climate entity, as its `off_from_reported_minimum` attribute (that minimum, in the system unit), read only when the restored mode is off |
+| Phase of a running absence, the user's hold and whether it is a boost that ends in the lowered room, the setting to return to, the *Learn return times* switch | persists | `RestoreEntity` of the climate entity, as extra data next to the state and not as an attribute; it belongs to the preset and target saved at the same moment |
+| Times of the running absence, last answer of each presence source, past absences | persists | `StateManager` (HA Store), section `presence`; the past absences are private and are nowhere else |
 | User inputs on the other helper entities (preset temperatures, valve max opening, child-lock switch) | persists | `RestoreEntity` (HA-owned) |
 | Write log of each TRV | evidence for bug reports, persists | `RoomWriteLogs` (a HA Store of its own) |
 
 The discrete mode flags (window open, startup, maintenance, degraded)
 live in the kernel's regions and are exposed as derived read-only
-properties. They have no second home. Two regions are persisted, as the
-table says: the night setback, because it learns over days, and the
-running boost, because no observation tells when it started. The others
-re-derive: lifecycle through the startup sequence,
-window/maintenance/mode from the first events, the ladder within one
-debounce window.
+properties. They have no second home. Of the regions only three are
+persisted, as the table says: the night setback, because it learns over
+days, and the running boost and the presence, because no observation
+tells when they started. The others re-derive: lifecycle through the
+startup sequence, window/maintenance/mode from the first events, the
+ladder within one debounce window.
 
 ## One persistence axis
 

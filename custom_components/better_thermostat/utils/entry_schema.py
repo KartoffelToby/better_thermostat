@@ -66,9 +66,13 @@ from .const import (
     CONF_NO_OFF_SYSTEM_MODE,
     CONF_OFF_TEMPERATURE,
     CONF_OUTDOOR_SENSOR,
+    CONF_PERSON_DELAY_SECONDS,
+    CONF_PERSONS,
     CONF_PREDICTIVE_DISTURBANCE,
+    CONF_PRESENCE_SENSORS,
     CONF_PRESETS,
     CONF_PROTECT_OVERHEATING,
+    CONF_ROOM_DELAY_SECONDS,
     CONF_TARGET_TEMP_MAX,
     CONF_TARGET_TEMP_MIN,
     CONF_TARGET_TEMP_STEP,
@@ -147,6 +151,10 @@ BtSettings = TypedDict(  # noqa: UP013
         "weather": NotRequired[str | None],
         "availability_guard": NotRequired[str | None],
         "availability_guard_grace_seconds": NotRequired[str | float | None],
+        "persons": NotRequired[list[str] | None],
+        "presence_sensors": NotRequired[list[str] | None],
+        "person_delay_seconds": NotRequired[str | float | None],
+        "room_delay_seconds": NotRequired[str | float | None],
         "window_off_delay": NotRequired[str | float | None],
         "window_off_delay_after": NotRequired[str | float | None],
         "door_off_delay": NotRequired[str | float | None],
@@ -173,8 +181,11 @@ type _TextKey = Literal[
     "weather",
     "availability_guard",
 ]
+type _TextListKey = Literal["persons", "presence_sensors", "presets"]
 type _NumberOrTextKey = Literal[
     "availability_guard_grace_seconds",
+    "person_delay_seconds",
+    "room_delay_seconds",
     "window_off_delay",
     "window_off_delay_after",
     "door_off_delay",
@@ -211,8 +222,15 @@ _TEXT_KEYS: Final[tuple[_TextKey, ...]] = (
     CONF_WEATHER,
     CONF_AVAILABILITY_GUARD,
 )
+_TEXT_LIST_KEYS: Final[tuple[_TextListKey, ...]] = (
+    CONF_PERSONS,
+    CONF_PRESENCE_SENSORS,
+    CONF_PRESETS,
+)
 _NUMBER_OR_TEXT_KEYS: Final[tuple[_NumberOrTextKey, ...]] = (
     CONF_AVAILABILITY_GUARD_GRACE_SECONDS,
+    CONF_PERSON_DELAY_SECONDS,
+    CONF_ROOM_DELAY_SECONDS,
     CONF_WINDOW_OFF_DELAY,
     CONF_WINDOW_OFF_DELAY_AFTER,
     CONF_DOOR_OFF_DELAY,
@@ -361,12 +379,12 @@ def _parse_room_sensor(raw: Mapping[str, object]) -> str:
     return sensor
 
 
-def _parse_presets(value: object) -> list[str] | None:
-    """Return the enabled presets as a new list of names, or ``None``."""
+def _texts_or_none(value: object, key: str) -> list[str] | None:
+    """Return a stored list of strings as a new list, or ``None``."""
     if value is None:
         return None
-    items = _items(value, CONF_PRESETS)
-    return [_text(item, f"{CONF_PRESETS}[{index}]") for index, item in enumerate(items)]
+    items = _items(value, key)
+    return [_text(item, f"{key}[{index}]") for index, item in enumerate(items)]
 
 
 def parse_settings(raw: Mapping[str, object]) -> BtSettings:
@@ -405,8 +423,9 @@ def parse_settings(raw: Mapping[str, object]) -> BtSettings:
             settings[number_or_text_key] = _number_or_text(
                 raw[number_or_text_key], number_or_text_key
             )
-    if CONF_PRESETS in raw:
-        settings["presets"] = _parse_presets(raw[CONF_PRESETS])
+    for text_list_key in _TEXT_LIST_KEYS:
+        if text_list_key in raw:
+            settings[text_list_key] = _texts_or_none(raw[text_list_key], text_list_key)
     distribute = raw.get(CONF_DISTRIBUTE_VALVE_BY_TRV_TEMPERATURE)
     if distribute is not None:
         settings["distribute_valve_by_trv_temperature"] = as_bool(distribute)

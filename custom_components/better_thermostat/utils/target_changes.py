@@ -123,6 +123,11 @@ class ChangeLog:
         )
         return _Attribution(declared.cause, actor, origin, declared.entity_id)
 
+    @property
+    def actor(self) -> ChangeActor:
+        """Return who stands behind the moves being made right now."""
+        return self._attribution().actor
+
     def record(self, heat: float, cool: float | None) -> TargetChange | None:
         """Record a move of the targets away from the reference, if any.
 

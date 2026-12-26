@@ -25,7 +25,7 @@ When the target or the mode moves and you do not know why, the **Last target cha
 
 ## Heat less while nobody is in the room
 
-When the house or a single room is empty, set the Away preset and go back to your normal preset when someone is there again. The *Away preset when nobody is home* [blueprint](/setup/automation-blueprints/) does this. It takes `person` and `device_tracker` entities for the whole house, or a room's occupancy `binary_sensor` for one room, and waits a delay you choose before it lowers the temperature. Set the Away temperature on the device; see [Presets](/setup/presets/). Window and door sensors keep working alongside it.
+Tell the thermostat who is there: choose **Persons** for the whole house, **Presence sensors** for a single room, or both, in the thermostat's options. While nobody is there it holds the Away preset, whatever a schedule selects, and the return brings your setting back. With **Learn return times** turned on, the room is warm when you usually come home. [Presence](/setup/presence/) explains the delays and what wins over what. No automation is needed. If you prefer one, for example to be notified when the house empties, the *Away preset when nobody is home* [blueprint](/setup/automation-blueprints/) does a part of it. Set the Away temperature on the device; see [Presets](/setup/presets/). Window and door sensors keep working alongside either.
 
 ## Decide yourself what an open window does
 

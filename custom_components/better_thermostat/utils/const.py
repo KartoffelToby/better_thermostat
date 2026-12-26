@@ -53,6 +53,10 @@ SIGNAL_CONFIG_CHANGED: Final = SignalTypeFormat[()]("bt_config_changed_{}")
 # not change with it.
 SIGNAL_TARGET_CHANGED: Final = SignalTypeFormat[()]("bt_target_changed_{}")
 
+# Dispatcher signal, formatted with a thermostat's unique id, sent whenever
+# the presence in its room or the expected return changes.
+SIGNAL_PRESENCE_CHANGED: Final = SignalTypeFormat[()]("bt_presence_changed_{}")
+
 
 class _Manifest(TypedDict):
     version: str
@@ -86,6 +90,12 @@ CONF_OUTDOOR_SENSOR: Final = "outdoor_sensor"
 CONF_FLOW_TEMPERATURE_SENSOR: Final = "flow_temperature_sensor"
 CONF_AVAILABILITY_GUARD: Final = "availability_guard"
 CONF_AVAILABILITY_GUARD_GRACE_SECONDS: Final = "availability_guard_grace_seconds"
+CONF_PERSONS: Final = "persons"
+CONF_PRESENCE_SENSORS: Final = "presence_sensors"
+CONF_PERSON_DELAY_SECONDS: Final = "person_delay_seconds"
+CONF_ROOM_DELAY_SECONDS: Final = "room_delay_seconds"
+DEFAULT_PERSON_DELAY_SECONDS: Final = 600
+DEFAULT_ROOM_DELAY_SECONDS: Final = 1800
 CONF_VALVE_MAINTENANCE: Final = "valve_maintenance"
 CONF_MIN_TEMP: Final = "min_temp"
 CONF_MAX_TEMP: Final = "max_temp"

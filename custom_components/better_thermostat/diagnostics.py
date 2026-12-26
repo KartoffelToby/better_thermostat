@@ -16,6 +16,7 @@ from .utils.const import (
     CONF_FLOW_TEMPERATURE_SENSOR,
     CONF_HUMIDITY_SENSOR,
     CONF_OUTDOOR_SENSOR,
+    CONF_PERSONS,
     CONF_TEMPERATURE_SENSOR,
     CONF_THERMOSTAT,
     CONF_WEATHER,
@@ -31,8 +32,9 @@ if TYPE_CHECKING:
     from . import BetterThermostatConfigEntry
 
 # Attributes an integration may publish on its climate or sensor entities
-# that identify hardware or a place. The download is attached to public
-# issues, so they are redacted wherever they appear in it.
+# that identify hardware or a place, and the setting that names the persons
+# of a home. The download is attached to public issues, so they are redacted
+# wherever they appear in it.
 TO_REDACT = {
     "ieee",
     "ieee_address",
@@ -44,6 +46,7 @@ TO_REDACT = {
     "serial_number",
     "latitude",
     "longitude",
+    CONF_PERSONS,
 }
 
 # Configured entities besides the room sensor and the window sensor, which
@@ -172,6 +175,8 @@ async def async_get_config_entry_diagnostics(
         diagnostics_data["mode_changes"] = [
             mode_change_diagnostics(change) for change in bt.target_changes.mode_history
         ]
+        # The samples themselves are private and stay in the store.
+        diagnostics_data["learned_absences"] = len(bt.absence.samples)
         # Why the room heats or rests: the damped outdoor temperature and
         # the threshold it was held against.
         if settings.get(CONF_OUTDOOR_SENSOR) or settings.get(CONF_WEATHER):

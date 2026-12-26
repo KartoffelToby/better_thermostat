@@ -10,8 +10,9 @@ discrete concerns: is a window open, is maintenance running, which
 fail-soft rung applies, has a thermal or valve anomaly occurred, in
 which hours does the heat supply stop each night.
 Together they form the **regions** of the `KernelState`, and the door
-region is a second instance of the window machine. Two rules hold
-everywhere:
+region is a second instance of the window machine. The
+[presence region](#presence-a-region-of-its-own) stands outside of it.
+Two rules hold everywhere:
 
 1. **Regions gate, controllers compute.** A region decides *whether*
    heating may happen; the continuous controllers (PID/MPC/TPI) decide
@@ -21,10 +22,11 @@ everywhere:
    influence is allowed, state peeking is not.
 
 All regions are plain frozen dataclasses with pure transition
-functions. Two are persisted across restarts: the night setback, because
-it learns over days, and the boost, because no observation tells when it
-started. The others re-derive from live observations: lifecycle through
-the startup sequence,
+functions. Three are persisted across restarts: the night setback,
+because it learns over days, and the boost and the presence, because no
+observation tells when they started. The presence is no part of the
+`KernelState`. The others re-derive from live observations: lifecycle
+through the startup sequence,
 window/door/maintenance/mode from the first events, the ladder within
 one debounce window, and reachability from the first snapshot (it
 debounces nothing).
@@ -128,6 +130,35 @@ heat-cool / auto), with the preset axis orthogonal to it. The mode tier
 of the cascade reads it; setting the mode on the entity advances the
 region.
 
+## Presence: a region of its own
+
+`core/fsm/presence.py` decides whether a room is `present`, `away` or
+`preheating`. It gates nothing, and `decide()` does not read it: its
+phases become preset selections, which reach the cascade as any other
+preset does. It gets the answers of the sources, the delays, the time and
+the expected return as arguments.
+
+The region is **not** a field of the `KernelState`. The flight recorder
+exports that state with every decision into a file users attach to public
+issues, and the region names the persons of a home. The entity keeps it in
+`absence.region` instead, so an export cannot contain it. The preset an
+absence selects is in the recording, next to its time, like any other.
+[Persistence](/internals/persistence/) says where the region is kept over a
+restart.
+
+Before an absence only live answers count, so a source that fails starts
+none. A running absence keeps the last answer of a silent source.
+
+`observe()` takes the answers and never changes the phase, `advance()`
+starts and ends an absence, `warm_up()` starts and ends the warm-up. The
+shell (`utils/absence.py`) observes on every source event and on the
+one-minute tick. It advances only while no TRV holds an unread report,
+since such a report can be a turn by the user, which outranks a preset the
+thermostat selects on its own.
+
+`core/expected_return.py` estimates the return from past absences. It is
+pure as well and compares in local wall time.
+
 ## Boost: a preset that ends
 
 The region holds a running boost: when it started, the preset it
@@ -146,6 +177,10 @@ and it is no user change, so the next writes keep their normal pace. A
 report that a control cycle holds back can be a turn at a TRV, which
 outranks the end. The boost runs on until the cycle has read the report,
 and the end of the cycle asks again.
+
+A boost selected while nobody is there interrupts the absence. The preset
+before it is then the one the absence returns to, because the boost can
+outlast the absence. If it ends earlier, the shell lowers the room again.
 
 Duration and target are settings that can change during the boost, so
 the region receives them with each question and stores neither. A start

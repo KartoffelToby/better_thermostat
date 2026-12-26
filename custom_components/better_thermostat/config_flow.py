@@ -87,9 +87,13 @@ from .utils.const import (
     CONF_NO_OFF_SYSTEM_MODE,
     CONF_OFF_TEMPERATURE,
     CONF_OUTDOOR_SENSOR,
+    CONF_PERSON_DELAY_SECONDS,
+    CONF_PERSONS,
     CONF_PREDICTIVE_DISTURBANCE,
+    CONF_PRESENCE_SENSORS,
     CONF_PRESETS,
     CONF_PROTECT_OVERHEATING,
+    CONF_ROOM_DELAY_SECONDS,
     CONF_TARGET_TEMP_MAX,
     CONF_TARGET_TEMP_MIN,
     CONF_TARGET_TEMP_STEP,
@@ -103,6 +107,8 @@ from .utils.const import (
     CONF_WINDOW_SENSORS,
     DEFAULT_AVAILABILITY_GUARD_GRACE_SECONDS,
     DEFAULT_CALIBRATION_MODE,
+    DEFAULT_PERSON_DELAY_SECONDS,
+    DEFAULT_ROOM_DELAY_SECONDS,
     NEW_ENTRY_BOOST_DURATION_MINUTES,
     SIGNAL_CONFIG_CHANGED,
     TARGET_TEMP_BOUND_AUTO,
@@ -349,6 +355,10 @@ _UserDraft = TypedDict(  # noqa: UP013
         "weather": str | None,
         "availability_guard": str | None,
         "availability_guard_grace_seconds": NotRequired[int],
+        "persons": list[str],
+        "presence_sensors": list[str],
+        "person_delay_seconds": NotRequired[int],
+        "room_delay_seconds": NotRequired[int],
         "window_off_delay": NotRequired[int],
         "window_off_delay_after": NotRequired[int],
         "door_off_delay": NotRequired[int],
@@ -515,6 +525,28 @@ def _entity_or_none(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def _merge_presence_source(
+    merged: dict[str, object],
+    *,
+    source: tuple[str, list[str]],
+    delay: tuple[str, int | None],
+) -> None:
+    """Write one field of the presence sources and its delay into ``merged``.
+
+    Without an entity the field leaves no key behind. A delay counts only next
+    to its field, so without an entity a stored delay stays as it is and none
+    is added.
+    """
+    source_key, entity_ids = source
+    delay_key, delay_seconds = delay
+    if not entity_ids:
+        merged.pop(source_key, None)
+        return
+    merged[source_key] = entity_ids
+    if delay_seconds is not None:
+        merged[delay_key] = delay_seconds
+
+
 def _merged_settings(
     base: Mapping[str, object], draft: _UserDraft
 ) -> dict[str, object]:
@@ -540,6 +572,16 @@ def _merged_settings(
         merged[CONF_AVAILABILITY_GUARD_GRACE_SECONDS] = draft[
             CONF_AVAILABILITY_GUARD_GRACE_SECONDS
         ]
+    _merge_presence_source(
+        merged,
+        source=(CONF_PERSONS, draft[CONF_PERSONS]),
+        delay=(CONF_PERSON_DELAY_SECONDS, draft.get(CONF_PERSON_DELAY_SECONDS)),
+    )
+    _merge_presence_source(
+        merged,
+        source=(CONF_PRESENCE_SENSORS, draft[CONF_PRESENCE_SENSORS]),
+        delay=(CONF_ROOM_DELAY_SECONDS, draft.get(CONF_ROOM_DELAY_SECONDS)),
+    )
     if CONF_WINDOW_OFF_DELAY in draft:
         merged[CONF_WINDOW_OFF_DELAY] = draft[CONF_WINDOW_OFF_DELAY]
     if CONF_WINDOW_OFF_DELAY_AFTER in draft:
@@ -1033,6 +1075,7 @@ def _seconds_to_duration_dict(value: object) -> dict[str, int]:
 
 _ROOM_SENSOR_DOMAINS: Final = ["sensor", "number", "input_number"]
 _OUTDOOR_SENSOR_DOMAINS: Final = ["sensor", "input_number", "number"]
+_PERSON_DOMAINS: Final = ["person", "device_tracker", "input_boolean"]
 _CONTACT_SENSOR_DOMAINS: Final = ["group", "sensor", "input_boolean", "binary_sensor"]
 _NEW_ENTRY_PRESETS: Final = (PRESET_ECO,)
 _NO_VALUE: Final = "–"
@@ -1043,6 +1086,8 @@ type _DurationKey = Literal[
     "door_off_delay",
     "door_off_delay_after",
     "availability_guard_grace_seconds",
+    "person_delay_seconds",
+    "room_delay_seconds",
 ]
 # What the setup runs on, in seconds, when the stored duration is unusable.
 _DURATION_FALLBACKS: Final[tuple[tuple[_DurationKey, int], ...]] = (
@@ -1051,6 +1096,8 @@ _DURATION_FALLBACKS: Final[tuple[tuple[_DurationKey, int], ...]] = (
     (CONF_DOOR_OFF_DELAY, 0),
     (CONF_DOOR_OFF_DELAY_AFTER, 0),
     (CONF_AVAILABILITY_GUARD_GRACE_SECONDS, DEFAULT_AVAILABILITY_GUARD_GRACE_SECONDS),
+    (CONF_PERSON_DELAY_SECONDS, DEFAULT_PERSON_DELAY_SECONDS),
+    (CONF_ROOM_DELAY_SECONDS, DEFAULT_ROOM_DELAY_SECONDS),
 )
 
 
@@ -1251,6 +1298,31 @@ def _build_user_fields(
         shown_with=CONF_AVAILABILITY_GUARD,
     )
 
+    for source_key, domain, delay_key, delay_default in (
+        (
+            CONF_PERSONS,
+            _PERSON_DOMAINS,
+            CONF_PERSON_DELAY_SECONDS,
+            DEFAULT_PERSON_DELAY_SECONDS,
+        ),
+        (
+            CONF_PRESENCE_SENSORS,
+            "binary_sensor",
+            CONF_ROOM_DELAY_SECONDS,
+            DEFAULT_ROOM_DELAY_SECONDS,
+        ),
+    ):
+        add_entity_selector(source_key, domain=domain, multiple=True)
+        delay = resolve(delay_key, delay_default)
+        add_field(
+            delay_key,
+            selector.DurationSelector(),
+            default=(
+                delay if isinstance(delay, dict) else _seconds_to_duration_dict(delay)
+            ),
+            shown_with=source_key,
+        )
+
     suggested_off_temperature = _off_temperature_default(system_unit)
     off_temperature_default = _int_or(
         resolve(CONF_OFF_TEMPERATURE, suggested_off_temperature),
@@ -1343,6 +1415,12 @@ def _quick_schema(excluded_climates: list[str]) -> vol.Schema:
                             domain=_OUTDOOR_SENSOR_DOMAINS, device_class="temperature"
                         ),
                         vol.Optional(CONF_WEATHER): _entity_selector(domain="weather"),
+                        vol.Optional(CONF_PERSONS): _entity_selector(
+                            domain=_PERSON_DOMAINS, multiple=True
+                        ),
+                        vol.Optional(CONF_PRESENCE_SENSORS): _entity_selector(
+                            domain="binary_sensor", multiple=True
+                        ),
                     }
                 ),
                 {"collapsed": True},
@@ -1516,11 +1594,21 @@ def _submitted_thermostats(value: object) -> list[str]:
     return [item for item in items if isinstance(item, str)]
 
 
-def _submitted_presets(value: object) -> list[str] | None:
-    """Return a submitted preset list, with ``None`` for no list."""
+def _texts_or_none(value: object) -> list[str] | None:
+    """Return a submitted or stored list of names, with ``None`` for no list."""
     if isinstance(value, list):
-        return [preset for preset in value if isinstance(preset, str)]
+        return [name for name in value if isinstance(name, str)]
     return None
+
+
+def _with_away(presets: list[str] | None) -> list[str] | None:
+    """Return ``presets`` with Away among them; no list enables every preset.
+
+    A room with a presence source switches to Away, so it has to offer it.
+    """
+    if presets is None or PRESET_AWAY in presets:
+        return presets
+    return [*presets, PRESET_AWAY]
 
 
 def _submitted_selector_value(
@@ -1581,6 +1669,9 @@ def _normalize_user_submission(
         CONF_AVAILABILITY_GUARD: _entity_or_none(
             user_input.get(CONF_AVAILABILITY_GUARD)
         ),
+        CONF_PERSONS: _texts_or_none(user_input.get(CONF_PERSONS)) or [],
+        CONF_PRESENCE_SENSORS: _texts_or_none(user_input.get(CONF_PRESENCE_SENSORS))
+        or [],
         CONF_OFF_TEMPERATURE: _int_or(off_temperature, suggested_off_temperature),
         CONF_TOLERANCE: _float_or(
             submitted(CONF_TOLERANCE, tolerance_fallback), tolerance_fallback
@@ -1642,6 +1733,15 @@ def _normalize_user_submission(
             DEFAULT_AVAILABILITY_GUARD_GRACE_SECONDS
         )
 
+    if CONF_PERSON_DELAY_SECONDS in user_input:
+        normalized[CONF_PERSON_DELAY_SECONDS] = _duration_dict_to_seconds(
+            user_input[CONF_PERSON_DELAY_SECONDS]
+        )
+    if CONF_ROOM_DELAY_SECONDS in user_input:
+        normalized[CONF_ROOM_DELAY_SECONDS] = _duration_dict_to_seconds(
+            user_input[CONF_ROOM_DELAY_SECONDS]
+        )
+
     # A hidden duration is not submitted and keeps its stored value. The user
     # cannot correct it in the form, so one the setup cannot use is replaced.
     for key, fallback in _DURATION_FALLBACKS:
@@ -1652,9 +1752,14 @@ def _normalize_user_submission(
             normalized[key] = replacement
 
     if CONF_PRESETS in user_input:
-        normalized[CONF_PRESETS] = _submitted_presets(user_input[CONF_PRESETS])
+        normalized[CONF_PRESETS] = _texts_or_none(user_input[CONF_PRESETS])
     elif is_create and CONF_PRESETS not in base:
         normalized[CONF_PRESETS] = []
+    if normalized[CONF_PERSONS] or normalized[CONF_PRESENCE_SENSORS]:
+        if CONF_PRESETS in normalized:
+            normalized[CONF_PRESETS] = _with_away(normalized[CONF_PRESETS])
+        elif CONF_PRESETS in base:
+            normalized[CONF_PRESETS] = _with_away(_texts_or_none(base[CONF_PRESETS]))
 
     if errors is not None:
         try:

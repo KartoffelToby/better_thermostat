@@ -15,7 +15,7 @@ dataclasses; the readers there accept any ``Mapping[str, object]``.
 
 from __future__ import annotations
 
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 StoredMpcState = TypedDict(  # noqa: UP013
     "StoredMpcState",
@@ -152,6 +152,23 @@ StoredFlowReference = TypedDict(  # noqa: UP013
     {"mean": float | None, "observed_seconds": float | None, "source": str | None},
 )
 
+StoredAbsenceSample = TypedDict(  # noqa: UP013
+    "StoredAbsenceSample", {"began_at": str, "minutes": float}
+)
+
+StoredPresence = TypedDict(  # noqa: UP013
+    "StoredPresence",
+    {
+        "absence_ran": bool,
+        "started_at": str | None,
+        "persons_gone_since": str | None,
+        "room_empty_since": str | None,
+        "person_returned_at": str | None,
+        "answers": dict[str, bool],
+        "samples": list[StoredAbsenceSample],
+    },
+)
+
 StoredRuntimeState = TypedDict(  # noqa: UP013
     "StoredRuntimeState",
     {
@@ -166,5 +183,6 @@ StoredRuntimeState = TypedDict(  # noqa: UP013
         "night_setback": StoredNightSetback,
         "heating_shortfall": StoredHeatingShortfall,
         "flow_reference": StoredFlowReference,
+        "presence": NotRequired[StoredPresence],
     },
 )

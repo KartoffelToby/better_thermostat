@@ -39,7 +39,9 @@
               "door_sensors": "Kapı sensörü",
               "outdoor_sensor": "Dış sıcaklık sensörü",
               "flow_temperature_sensor": "Gidiş suyu sıcaklık sensörü",
-              "weather": "Dış ortam sıcaklığını almak için hava durumu varlığı"
+              "weather": "Dış ortam sıcaklığını almak için hava durumu varlığı",
+              "persons": "Kişiler",
+              "presence_sensors": "Varlık sensörleri"
             },
             "data_description": {
               "humidity_sensor": "İsteğe bağlı. Değeri termostatta gösterilir ve nem tetikleyicileri tarafından kullanılır.",
@@ -47,7 +49,9 @@
               "door_sensors": "İsteğe bağlı. Pencere sensörü gibi çalışır, kendi gecikmeleriyle.",
               "outdoor_sensor": "İsteğe bağlı. Dış eşik için dış sıcaklığı sağlar ve hava durumu varlığına göre önceliklidir.",
               "flow_temperature_sensor": "İsteğe bağlı. Yalnızca MPC v2 kalibrasyon modu kullanır. Radyatörlere giden ısıtma suyunun sıcaklığı; bu sıcaklığın değiştiği ısıtma sistemleri içindir. Gidiş suyu sıcaklığı sabitse etkisi yoktur.",
-              "weather": "İsteğe bağlı. Dış sensör seçilmediğinde dış sıcaklığı sağlar."
+              "weather": "İsteğe bağlı. Dış sensör seçilmediğinde dış sıcaklığı sağlar.",
+              "persons": "İsteğe bağlı. Kişiler, cihaz izleyiciler veya misafir anahtarı olarak bir mantıksal değer. Herkes dışarıdayken termostat Dışarıda ön ayarını korur, dönüş ise önceki ayarı geri getirir. Bir kaynağı kaydetmek Dışarıda ön ayarını etkinleştirir.",
+              "presence_sensors": "İsteğe bağlı. Bu odanın hareket veya varlık sensörleri. Kimseyi algılamadıkları sürece, evde biri olsa bile termostat Dışarıda ön ayarını korur. Bir kaynağı kaydetmek Dışarıda ön ayarını etkinleştirir."
             }
           }
         }
@@ -93,6 +97,10 @@
           "weather": "Dış ortam sıcaklığını almak için hava durumu varlığı",
           "availability_guard": "Kullanılabilirlik koruyucusu",
           "availability_guard_grace_seconds": "Kullanılabilirlik koruyucusu açıldıktan sonraki bekleme süresi",
+          "persons": "Kişiler",
+          "person_delay_seconds": "Herkes çıktıktan sonra odanın boş sayılmasından önceki gecikme",
+          "presence_sensors": "Varlık sensörleri",
+          "room_delay_seconds": "Boş bir odanın terk edilmiş sayılmasından önceki gecikme",
           "target_temp_min": "Minimum hedef sıcaklık",
           "target_temp_max": "Maksimum hedef sıcaklık",
           "target_temp_step": "Hedef sıcaklık adımı",
@@ -118,6 +126,10 @@
           "weather": "İsteğe bağlı. Dış sensör seçilmediğinde dış sıcaklığı sağlar.",
           "availability_guard": "İsteğe bağlı. Termostatlarda güç olduğu sürece açık olan bir ikili sensör, anahtar veya input boolean. Kapalıyken kullanılamayan bir termostat ne uyarı ne de onarım oluşturur.",
           "availability_guard_grace_seconds": "Kullanılabilirlik koruyucusu açıldıktan sonra bir termostatın bildirilmeden önce ne kadar süre kullanılamaz kalabileceği.",
+          "persons": "İsteğe bağlı. Kişiler, cihaz izleyiciler veya misafir anahtarı olarak bir mantıksal değer. Herkes dışarıdayken termostat Dışarıda ön ayarını korur, dönüş ise önceki ayarı geri getirir. Bir kaynağı kaydetmek Dışarıda ön ayarını etkinleştirir.",
+          "person_delay_seconds": "Termostat Dışarıda ön ayarına geçmeden önce tüm kişilerin ne kadar süre dışarıda olması gerektiği.",
+          "presence_sensors": "İsteğe bağlı. Bu odanın hareket veya varlık sensörleri. Kimseyi algılamadıkları sürece, evde biri olsa bile termostat Dışarıda ön ayarını korur. Bir kaynağı kaydetmek Dışarıda ön ayarını etkinleştirir.",
+          "room_delay_seconds": "Termostat Dışarıda ön ayarına geçmeden önce odanın ne kadar süre boş kalması gerektiği. Bir kişi eve geldiğinde süre baştan başlar.",
           "target_temp_min": "Ayarlayabileceğiniz en düşük hedef. Auto, cihazlarınızın bildirdiği aralığı kullanır.",
           "target_temp_max": "Ayarlayabileceğiniz en yüksek hedef. Auto, cihazlarınızın bildirdiği aralığı kullanır.",
           "target_temp_step": "Hedefin her adımda ne kadar değiştiği. Auto, termostatlarınızın bildirdiği en kaba adımı kullanır.",
@@ -204,6 +216,10 @@
           "weather": "Dış ortam sıcaklığını almak için hava durumu varlığı",
           "availability_guard": "Kullanılabilirlik koruyucusu",
           "availability_guard_grace_seconds": "Kullanılabilirlik koruyucusu açıldıktan sonraki bekleme süresi",
+          "persons": "Kişiler",
+          "person_delay_seconds": "Herkes çıktıktan sonra odanın boş sayılmasından önceki gecikme",
+          "presence_sensors": "Varlık sensörleri",
+          "room_delay_seconds": "Boş bir odanın terk edilmiş sayılmasından önceki gecikme",
           "target_temp_min": "Minimum hedef sıcaklık",
           "target_temp_max": "Maksimum hedef sıcaklık",
           "target_temp_step": "Hedef sıcaklık adımı",
@@ -229,6 +245,10 @@
           "weather": "İsteğe bağlı. Dış sensör seçilmediğinde dış sıcaklığı sağlar.",
           "availability_guard": "İsteğe bağlı. Termostatlarda güç olduğu sürece açık olan bir ikili sensör, anahtar veya input boolean. Kapalıyken kullanılamayan bir termostat ne uyarı ne de onarım oluşturur.",
           "availability_guard_grace_seconds": "Kullanılabilirlik koruyucusu açıldıktan sonra bir termostatın bildirilmeden önce ne kadar süre kullanılamaz kalabileceği.",
+          "persons": "İsteğe bağlı. Kişiler, cihaz izleyiciler veya misafir anahtarı olarak bir mantıksal değer. Herkes dışarıdayken termostat Dışarıda ön ayarını korur, dönüş ise önceki ayarı geri getirir. Bir kaynağı kaydetmek Dışarıda ön ayarını etkinleştirir.",
+          "person_delay_seconds": "Termostat Dışarıda ön ayarına geçmeden önce tüm kişilerin ne kadar süre dışarıda olması gerektiği.",
+          "presence_sensors": "İsteğe bağlı. Bu odanın hareket veya varlık sensörleri. Kimseyi algılamadıkları sürece, evde biri olsa bile termostat Dışarıda ön ayarını korur. Bir kaynağı kaydetmek Dışarıda ön ayarını etkinleştirir.",
+          "room_delay_seconds": "Termostat Dışarıda ön ayarına geçmeden önce odanın ne kadar süre boş kalması gerektiği. Bir kişi eve geldiğinde süre baştan başlar.",
           "target_temp_min": "Ayarlayabileceğiniz en düşük hedef. Auto, cihazlarınızın bildirdiği aralığı kullanır.",
           "target_temp_max": "Ayarlayabileceğiniz en yüksek hedef. Auto, cihazlarınızın bildirdiği aralığı kullanır.",
           "target_temp_step": "Hedefin her adımda ne kadar değiştiği. Auto, termostatlarınızın bildirdiği en kaba adımı kullanır.",
@@ -713,6 +733,9 @@
       "window_detection": {
         "name": "Pencere algılama"
       },
+      "learn_return_times": {
+        "name": "Dönüş saatlerini öğren"
+      },
       "anomaly_detection": {
         "name": "Anomali algılama"
       },
@@ -837,6 +860,9 @@
           "set_temperature": "Hedef ayarlandı",
           "set_hvac_mode": "Mod ayarlandı",
           "preset": "Ön ayar",
+          "absence": "Kimse yok",
+          "return": "Dönüş",
+          "preheating": "Dönüşten önce ısıtma",
           "boost_ended": "Boost sona erdi",
           "preset_temperature": "Ön ayar sıcaklığı",
           "trv": "Termostatik vana",
@@ -890,6 +916,9 @@
           "set_temperature": "Hedef ayarlandı",
           "set_hvac_mode": "Mod ayarlandı",
           "preset": "Ön ayar",
+          "absence": "Kimse yok",
+          "return": "Dönüş",
+          "preheating": "Dönüşten önce ısıtma",
           "boost_ended": "Boost sona erdi",
           "preset_temperature": "Ön ayar sıcaklığı",
           "trv": "Termostatik vana",
@@ -933,6 +962,17 @@
             "name": "Bağlam kimliği"
           }
         }
+      },
+      "presence": {
+        "name": "Varlık",
+        "state": {
+          "present": "Mevcut",
+          "away": "Dışarıda",
+          "preheating": "Ön ısıtma"
+        }
+      },
+      "expected_return": {
+        "name": "Beklenen dönüş"
       },
       "trv_status": {
         "name": "TRV durumu",

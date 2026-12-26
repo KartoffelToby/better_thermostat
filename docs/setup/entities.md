@@ -150,6 +150,8 @@ Set them from an automation to change several devices at once, for example to fo
 
 **Child Lock** exists for every TRV. It turns the *Ignore all inputs on the TRV like a child lock* option on and off and, where the TRV has a child lock entity of its own, that one too. While the devices or the TRV are released it cannot be changed. Better Thermostat looks for a switch or lock on the TRV's device named for the child lock first; only when there is none does it use one whose name merely contains "lock". The switch and the startup sync of the option pick the same entity.
 
+**Learn return times** exists for every device with a [presence source](/setup/presence/). It is off by default. Turned on, the thermostat records when absences begin and end, shows the expected return, and warms the room up in time for it; see [Warming up before you are back](/setup/presence/#warming-up-before-you-are-back).
+
 **Window Detection** exists for every device with a window or door sensor. It is on by default, and then an open window or door turns the heating off as described in [Window sensor](/faq/window-sensor/). Turned off, the window and door sensors no longer affect the heating, and a close delay that is still running is dropped, so heating resumes at once. The thermostat shows the setting in its `window_detection` attribute, and the switch keeps its state across restarts. See [Turning window detection off](/faq/window-sensor/#turning-window-detection-off).
 
 ## Sensors
@@ -168,6 +170,8 @@ These sensors exist for every device.
 | Last target change | none | What last moved the thermostat's target temperature. See [Why the target changed](#why-the-target-changed). |
 | Last mode change | none | What last switched the thermostat's HVAC mode or preset. See [Why the mode changed](#why-the-mode-changed). |
 | TRV status | none | Whether the TRVs take what Better Thermostat writes to them. See [Whether the TRVs follow](#whether-the-trvs-follow). |
+| Presence | none | What the thermostat counts the room as: `present`, `away`, or `preheating` while it warms up before a return. Exists for every device with a [presence source](/setup/presence/). |
+| Expected return | none | When somebody is expected back from the running absence, `unknown` without an expectation. Exists for every device with a presence source, also while **Learn return times** is off. |
 | Heat supply | none | Whether the radiators get heat, miss it in the learned night setback, or miss it outside of one. See [Heat supply](#heat-supply). |
 
 These diagnostic sensors exist for each TRV, as *Living room left Action* and *Living room left Battery*. With a single TRV, the names are *TRV Action* and *TRV Battery*.
@@ -186,6 +190,9 @@ These diagnostic sensors exist for each TRV, as *Living room left Action* and *L
 | `set_temperature` | Someone set the thermostat's target, from a dashboard, an automation, a script or another integration. |
 | `set_hvac_mode` | Someone switched the thermostat's mode. This value shows up on **Last mode change**. |
 | `preset` | A preset was selected or left. |
+| `absence` | Nobody is there, and the room went to Away. See [Presence](/setup/presence/). |
+| `return` | Somebody came back, and the setting from before with them. |
+| `preheating` | Somebody is expected back, and the room warms up. |
 | `boost_ended` | A boost ended by itself, and the preset or target from before it came back. |
 | `preset_temperature` | The number of the active preset was changed. |
 | `trv` | A TRV reported a new setpoint and the room took it over. That is a turn at the TRV, the TRV's own schedule, or a call made on the TRV entity rather than on the thermostat. |

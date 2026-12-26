@@ -36,6 +36,7 @@ from custom_components.better_thermostat.utils.calibration.mpc_v2.controller imp
 )
 from custom_components.better_thermostat.utils.calibration.pid import PIDState
 from custom_components.better_thermostat.utils.calibration.tpi import TpiState
+from custom_components.better_thermostat.utils.presence_memory import PresenceMemory
 from custom_components.better_thermostat.utils.state_manager import (
     _STORED_MPC_KEYS,
     _STORED_PID_KEYS,
@@ -63,6 +64,7 @@ from custom_components.better_thermostat.utils.stored_state import (
     StoredMpcState,
     StoredMpcV2State,
     StoredPidState,
+    StoredPresence,
     StoredRuntimeState,
     StoredThermalStats,
     StoredTpiState,
@@ -287,9 +289,15 @@ _SECTIONS: list[tuple[type, type, Mapping[str, str]]] = [
     (TpiState, StoredTpiState, {}),
     (ThermalStats, StoredThermalStats, {}),
     (FilterState, StoredFilterState, _FILTER_KEYS),
+    (PresenceMemory, StoredPresence, {}),
     (HeatingShortfall, StoredHeatingShortfall, {}),
     (RuntimeState, StoredRuntimeState, {}),
 ]
+
+# Sections a store leaves out while they hold nothing.
+_LEFT_OUT_WHEN_EMPTY: Mapping[type, frozenset[str]] = {
+    RuntimeState: frozenset({"presence"})
+}
 
 # Stored keys no field holds: they keep a format an older release reads.
 _WRITE_ONLY_KEYS: Mapping[type, frozenset[str]] = {
@@ -308,13 +316,15 @@ def test_every_dataclass_field_has_exactly_one_stored_key(
     """A field added to a persisted dataclass cannot go unwritten.
 
     The stored keys are the field names, with the legacy store names
-    substituted, and every key is required.
+    substituted, and every key is required but the sections a store leaves
+    out while they are empty.
     """
     expected = {renamed.get(f.name, f.name) for f in fields(persisted)}
     expected |= _WRITE_ONLY_KEYS.get(persisted, frozenset())
     assert set(renamed) <= {f.name for f in fields(persisted)}
-    assert stored.__required_keys__ == expected
-    assert stored.__optional_keys__ == frozenset()
+    optional = _LEFT_OUT_WHEN_EMPTY.get(persisted, frozenset())
+    assert stored.__required_keys__ == expected - optional
+    assert stored.__optional_keys__ == optional
 
 
 _WRITERS: list[tuple[Callable[[], Mapping[str, object]], type]] = [

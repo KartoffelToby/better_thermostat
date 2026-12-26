@@ -20,6 +20,7 @@ from homeassistant.components.climate.const import (
     ATTR_HVAC_MODE,
     ATTR_MAX_TEMP,
     ATTR_MIN_TEMP,
+    ATTR_PRESET_MODE,
     ATTR_TARGET_TEMP_HIGH,
     ATTR_TARGET_TEMP_LOW,
     PRESET_ACTIVITY,
@@ -167,6 +168,23 @@ from .switch import (
     restored_window_detection,
 )
 from .trv import Trv
+from .utils.absence import (
+    RoomAbsence,
+    absence_to_save,
+    actor_behind,
+    has_presence_source,
+    hold_setting,
+    keep_preset_for_return,
+    keep_targets_for_return,
+    limit_to_return_setting,
+    lower_after_boost,
+    on_presence_source,
+    presence_memory,
+    preset_before_boost,
+    restore_absence,
+    saved_absence,
+    step_presence,
+)
 from .utils.advanced_flags import advanced_flag
 from .utils.anomaly_evidence import AnomalyEvidenceTracker
 from .utils.anomaly_repairs import sync_anomaly_repairs_and_actions
@@ -224,7 +242,11 @@ from .utils.const import (
     CONF_NO_OFF_SYSTEM_MODE,
     CONF_OFF_TEMPERATURE,
     CONF_OUTDOOR_SENSOR,
+    CONF_PERSON_DELAY_SECONDS,
+    CONF_PERSONS,
+    CONF_PRESENCE_SENSORS,
     CONF_PRESETS,
+    CONF_ROOM_DELAY_SECONDS,
     CONF_TARGET_TEMP_MAX,
     CONF_TARGET_TEMP_MIN,
     CONF_TARGET_TEMP_STEP,
@@ -238,6 +260,8 @@ from .utils.const import (
     DEFAULT_AVAILABILITY_GUARD_GRACE_SECONDS,
     DEFAULT_MAX_TEMP,
     DEFAULT_MIN_TEMP,
+    DEFAULT_PERSON_DELAY_SECONDS,
+    DEFAULT_ROOM_DELAY_SECONDS,
     DEFAULT_TARGET_TEMP,
     DEPRECATED_STATE_ATTRIBUTES,
     DOMAIN,
@@ -430,8 +454,9 @@ def _select_preset(
 ) -> None:
     """Switch the room to ``preset_mode`` and to the targets it asks for.
 
-    A selected preset and the end of a boost both take this path, so the
-    targets, the saved targets and the kernel's regions agree after either.
+    A selected preset, the end of a boost and a preset the presence asks for
+    all take this path, so the targets, the saved targets and the kernel's
+    regions agree after each.
 
     Parameters
     ----------
@@ -440,7 +465,9 @@ def _select_preset(
     preset_mode : str
         The preset to switch to.
     cause : ChangeCause
-        What the change is recorded as.
+        What the change is recorded as. A changed preset temperature applies
+        the preset again without selecting it, so a running boost keeps its
+        start.
     origin : Context | None
         The context of the call behind the change; ``None`` for a change
         that is the thermostat's own.
@@ -523,23 +550,26 @@ def _select_preset(
                 )
                 self._preset_cool_temperature = None
 
+            limit_to_return_setting(self)
+
             # Both targets a preset change writes are re-injected rather than
             # chosen, so the pair is ordered the moment it is stored: the HVAC
             # mode can change without it being looked at again, and
             # async_set_hvac_mode does not re-enforce the ordering.
             self._enforce_cool_above_heat(regardless_of_hvac_mode=True)
 
-        boost = boost_select_preset(
-            self.kernel_state.boost,
-            before=parse_preset(old_preset),
-            after=parse_preset(preset_mode),
-            now=self.clock.utcnow(),
-        )
-        if boost is not None:
-            boost = boost_observe(
-                boost, _measured_room_temperature(self), compared_heat_target(self)
+        if cause is not ChangeCause.PRESET_TEMPERATURE:
+            boost = boost_select_preset(
+                self.kernel_state.boost,
+                before=parse_preset(preset_before_boost(self, old_preset)),
+                after=parse_preset(preset_mode),
+                now=self.clock.utcnow(),
             )
-        self.kernel_state = replace(self.kernel_state, boost=boost)
+            if boost is not None:
+                boost = boost_observe(
+                    boost, _measured_room_temperature(self), compared_heat_target(self)
+                )
+            self.kernel_state = replace(self.kernel_state, boost=boost)
 
         _LOGGER.debug(
             "better_thermostat %s: After preset change %s -> %s, heat_target_temperature=%s, bt_hvac_mode=%s",
@@ -1077,6 +1107,32 @@ def _configured_availability_guard_grace(
     return float(DEFAULT_AVAILABILITY_GUARD_GRACE_SECONDS)
 
 
+def _configured_absence_delay(
+    value: str | float | None, device_name: str, field: str, default: int
+) -> float:
+    """Return how long nobody has to be there before the room is away.
+
+    An entry that carries no delay takes ``default``. One that does not read
+    as a finite number, or a negative one, is logged and takes it too.
+    """
+    if value is None or value == "":
+        return float(default)
+    try:
+        delay = float(value)
+    except ValueError:
+        delay = math.nan
+    if math.isfinite(delay) and delay >= 0:
+        return delay
+    _LOGGER.warning(
+        "better_thermostat %s: invalid %s '%s', using %d seconds",
+        device_name,
+        field,
+        value,
+        default,
+    )
+    return float(default)
+
+
 def _configured_temperature_bound(
     value: str | float | None, device_name: str, field: str
 ) -> float | None:
@@ -1261,6 +1317,20 @@ def _configured_bt_config(settings: BtSettings, unit: UnitOfTemperature) -> BtCo
         ),
         distribute_valve_by_trv_temperature=settings.get(
             CONF_DISTRIBUTE_VALVE_BY_TRV_TEMPERATURE, False
+        ),
+        person_entity_ids=tuple(settings.get(CONF_PERSONS) or ()),
+        presence_sensor_entity_ids=tuple(settings.get(CONF_PRESENCE_SENSORS) or ()),
+        person_delay_seconds=_configured_absence_delay(
+            settings.get(CONF_PERSON_DELAY_SECONDS),
+            name,
+            CONF_PERSON_DELAY_SECONDS,
+            DEFAULT_PERSON_DELAY_SECONDS,
+        ),
+        room_delay_seconds=_configured_absence_delay(
+            settings.get(CONF_ROOM_DELAY_SECONDS),
+            name,
+            CONF_ROOM_DELAY_SECONDS,
+            DEFAULT_ROOM_DELAY_SECONDS,
         ),
     )
 
@@ -1579,6 +1649,26 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
     def distribute_valve_by_trv_temperature(self) -> bool:
         """Return whether a group's valve command is split by the TRVs' readings."""
         return self.config.distribute_valve_by_trv_temperature
+
+    @property
+    def person_entity_ids(self) -> tuple[str, ...]:
+        """Return the persons, trackers and guest switches of the room."""
+        return self.config.person_entity_ids
+
+    @property
+    def presence_sensor_entity_ids(self) -> tuple[str, ...]:
+        """Return the presence sensors of the room."""
+        return self.config.presence_sensor_entity_ids
+
+    @property
+    def person_delay_seconds(self) -> float:
+        """Return how long all persons have to be gone before the room is away."""
+        return self.config.person_delay_seconds
+
+    @property
+    def room_delay_seconds(self) -> float:
+        """Return how long the room has to be empty before it is away."""
+        return self.config.room_delay_seconds
 
     @property
     def room_temperature(self) -> float:
@@ -1961,6 +2051,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         # group the command of that step.
         self.dispatched_control_cycle: tuple[WorldSnapshot, DesiredState] | None = None
         self.bt_update_lock = False
+        self.absence = RoomAbsence()
         if enabled_presets is not None:
             self.preset_mgr = PresetManager(enabled_presets=enabled_presets)
         else:
@@ -2370,6 +2461,14 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 state_mgr.forget_thermostats_except([*self.entity_ids, *moved_to])
                 self.state_loaded = True
         self._hydrate_thermal_from_state()
+        restore_absence(
+            self,
+            self.saved_extra("absence"),
+            None
+            if self._saved_state is None
+            else self._saved_state.attributes.get(ATTR_PRESET_MODE),
+            state_mgr.presence,
+        )
         self._restore_night_setback()
         self._restore_heating_shortfall()
         await self.write_logs.load(self.hass, self._config_entry_id)
@@ -2406,7 +2505,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 request_control_cycle(self)
 
     async def _availability_tick(self, event: datetime | None = None) -> None:
-        """End a boost that is over, advance the ladder, re-check the entities.
+        """Step the presence, end a boost that is over, advance the ladder.
 
         Runs every ``LADDER_TICK_S`` in every configuration. The ladder
         commits a downgrade after a 120-second debounce and an upgrade after
@@ -2415,12 +2514,16 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         the case it exists for is a sensor that stopped reporting, and such a
         sensor produces no events.
 
-        The boost is checked here because its time runs out without an event.
+        The presence and the boost are checked here because their times run
+        out without an event. The presence goes first: an absence that starts
+        or ends decides what the end of a boost returns to.
 
-        It queues no control cycle and writes to no device; the end of a boost
-        and a committed rung request their own cycle. The recompute lives in
-        ``_trigger_time`` and stays gated on the calibration mode.
+        It queues no control cycle and writes to no device; a change of the
+        presence, the end of a boost and a committed rung request their own
+        cycle. The recompute lives in ``_trigger_time`` and stays gated on the
+        calibration mode.
         """
+        step_presence(self)
         self.end_boost_when_over()
         await check_and_update_degraded_mode(self)
         await check_critical_entities(self)
@@ -4185,7 +4288,17 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         # The targets, mode and preset startup filled in are where the room
         # starts from. From here on calls and device reports move them again,
         # and every move is recorded.
+        limit_to_return_setting(self)
         self._start_recording_changes()
+        if has_presence_source(self):
+            self.async_on_remove(
+                async_track_state_change_event(
+                    self.hass,
+                    [*self.person_entity_ids, *self.presence_sensor_entity_ids],
+                    partial(on_presence_source, self),
+                )
+            )
+        step_presence(self)
         self.end_boost_when_over()
         await self._startup_control_trvs()
         # The schedule is in place before the first state goes out, so the
@@ -5004,6 +5117,14 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         ):
             self.temperature_slope = filters.temperature_slope
 
+    @override
+    def _extra_restore_data(self) -> dict[str, object]:
+        """Save the running absence next to the state it goes with."""
+        extra = super()._extra_restore_data()
+        if has_presence_source(self):
+            extra["absence"] = absence_to_save(self)
+        return extra
+
     def _restore_night_setback(self) -> None:
         """Put the stored night setback into the kernel state once it is loaded."""
         if not self.state_loaded:
@@ -5021,7 +5142,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         )
 
     def _record_runtime_to_state(self) -> None:
-        """Push the entity-held thermal stats, filters and shortfall into the StateManager."""
+        """Push what the entity holds and a restart needs into the StateManager."""
+        self.state_mgr.record_presence(presence_memory(self))
         self.state_mgr.record_thermal(
             ThermalStats(
                 heating_power=self.heating_power,
@@ -5307,10 +5429,12 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
 
         A path that moved one of them without declaring a cause is recorded
         here, as the thermostat's own move, before the moved setting is
-        published.
+        published. The absence an available state shows is remembered with it.
         """
         attribute_changes(self)
         super()._async_write_ha_state()
+        if self.available and has_presence_source(self):
+            self.absence.last_shown = saved_absence(self)
 
     @property
     @override
@@ -6217,15 +6341,14 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         on_grid = self._onto_target_grid(in_range)
         return min(highest, max(lowest, in_range if on_grid is None else on_grid))
 
-    def _preset_cool_target(self, stored: float) -> float:
+    def _preset_cool_target(self, stored: float, heating: float) -> float:
         """Return the cooling target a preset's stored value applies as.
 
         Selecting the preset applies the stored value and then orders it above
-        the heating target, so a stored value at or below the heating target
+        the ``heating`` target, so a stored value at or below that target
         applies one step above it.
         """
         applied = self._applied_target(stored, cooling=True)
-        heating = self.heat_target_temperature
         if applied > heating:
             return applied
         return _cool_target_above(
@@ -6285,7 +6408,13 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 preset_stored = self._preset_cool_temperatures.get(self.preset_mgr.mode)
                 if (
                     preset_stored is None
-                    or abs(applied - self._preset_cool_target(preset_stored)) > 1e-3
+                    or abs(
+                        applied
+                        - self._preset_cool_target(
+                            preset_stored, self.heat_target_temperature
+                        )
+                    )
+                    > 1e-3
                 ):
                     deviating_target = applied
             if deviating_target is not None:
@@ -6300,6 +6429,11 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                     deviating_target,
                 )
 
+        hold_setting(
+            self,
+            self.target_changes.actor,
+            is_boost=self.preset_mgr.mode == PRESET_BOOST,
+        )
         if heating:
             applied = self.heat_target_temperature
             old_value = self.preset_mgr.record_manual_change(applied)
@@ -6376,6 +6510,33 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             ATTR_TARGET_TEMP_HIGH, "controlling.settarget_temperature_high()"
         )
 
+        # Home Assistant hands the target over converted from the unit the
+        # user set it in, so a whole or tenth degree Fahrenheit arrives off the
+        # Celsius grid; it is put onto the thermostat's step inside its own
+        # channel's range here, once: the heating target the heaters', the
+        # cooling target the cooler's.
+        if _new_setpoint is not None:
+            _new_setpoint = self._applied_target(_new_setpoint)
+        if _new_setpointlow is not None:
+            _new_setpointlow = self._applied_target(_new_setpointlow)
+        if _new_setpointhigh is not None:
+            _new_setpointhigh = self._applied_target(_new_setpointhigh, cooling=True)
+
+        _heating_setpoint = _new_setpointlow if _new_setpoint is None else _new_setpoint
+        if (
+            _heating_setpoint is not None or _new_setpointhigh is not None
+        ) and keep_targets_for_return(
+            self,
+            heat=_heating_setpoint,
+            cool=_new_setpointhigh if self.cooler_entity_id is not None else None,
+            cause=ChangeCause.SET_TEMPERATURE,
+            actor=actor_behind(call_context(self)),
+            origin=call_context(self),
+        ):
+            if _new_hvac_mode is not None:
+                await self.async_set_hvac_mode(_new_hvac_mode)
+            return
+
         self.last_user_change_monotonic = self.clock.monotonic()
         _mode_changed = (
             _new_hvac_mode is not None and _new_hvac_mode != self.bt_hvac_mode
@@ -6407,18 +6568,6 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 self.device_name,
             )
             return
-
-        # Home Assistant hands the target over converted from the unit the
-        # user set it in, so a whole or tenth degree Fahrenheit arrives off the
-        # Celsius grid; it is put onto the thermostat's step inside its own
-        # channel's range here, once: the heating target the heaters', the
-        # cooling target the cooler's.
-        if _new_setpoint is not None:
-            _new_setpoint = self._applied_target(_new_setpoint)
-        if _new_setpointlow is not None:
-            _new_setpointlow = self._applied_target(_new_setpointlow)
-        if _new_setpointhigh is not None:
-            _new_setpointhigh = self._applied_target(_new_setpointhigh, cooling=True)
 
         with change_cause(self, ChangeCause.SET_TEMPERATURE, origin=call_context(self)):
             _heating_target_before = self.heat_target_temperature
@@ -6821,7 +6970,12 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             A coroutine named `set_preset_mode` (without the `async_` prefix)
             would be assumed synchronous and executed via `run_in_executor`,
             raising "set_preset_mode cannot be used with run_in_executor".
+
+        A preset an automation selects while nobody is there is what the room
+        returns to, and changes nothing before.
         """
+        if keep_preset_for_return(self, preset_mode, call_context(self)):
+            return
         _select_preset(
             self,
             preset_mode,
@@ -6839,7 +6993,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         while the thermostat was down writes its target to no device. The end
         is the thermostat's own change: it answers no call, and it leaves a
         room that is off switched off. A preset that is no longer offered
-        gives way to ``PRESET_NONE``.
+        gives way to ``PRESET_NONE``. While nobody is there, a boost that
+        interrupted the absence gives way to the lowered room.
 
         A report a control cycle holds back can be the user's word at a TRV,
         which outranks the end, so the boost runs on until the cycle has read
@@ -6870,6 +7025,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             self.device_name,
             boost.preset_before,
         )
+        if lower_after_boost(self):
+            return
         _select_preset(
             self,
             (
@@ -6881,6 +7038,60 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             origin=None,
             by_user=False,
         )
+
+    @callback
+    def select_own_preset(self, preset_mode: str, cause: ChangeCause) -> None:
+        """Select a preset on the thermostat's own account, for ``cause``."""
+        _select_preset(self, preset_mode, cause=cause, origin=None, by_user=False)
+
+    @callback
+    def reapply_preset(self, cause: ChangeCause, origin: Context | None) -> None:
+        """Apply the selected preset again after what it stands for changed."""
+        _select_preset(
+            self, self.preset_mgr.mode, cause=cause, origin=origin, by_user=False
+        )
+
+    def save_own_targets(self, heat: float | None, cool: float | None) -> None:
+        """Save the targets a switch to ``PRESET_NONE`` brings back."""
+        self.preset_mgr.saved_temperature = heat
+        self._preset_cool_temperature = cool
+
+    def ordered_targets(
+        self, heat: float | None, cool: float | None, *, cool_leads: bool
+    ) -> tuple[float | None, float | None]:
+        """Return a pair of targets with the cooling one above the heating one.
+
+        Of a pair that is not in order the heating target yields when
+        ``cool_leads``, and the cooling target otherwise. The one that yields
+        stays in its range, also where that leaves the two on one value.
+        """
+        if heat is None or cool is None or cool > heat:
+            return heat, cool
+        if cool_leads:
+            below = cool - normalize_step(self.bt_target_temperature_step)
+            return max(below, get_heat_temperature_range(self)[0]), cool
+        return heat, _cool_target_above(
+            heat, self.bt_target_temperature_step, get_cool_temperature_bounds(self)[1]
+        )
+
+    def targets_of_preset(self, preset_mode: str) -> tuple[float | None, float | None]:
+        """Return the heating and the cooling target a preset would apply.
+
+        ``PRESET_NONE`` stands for the user's own targets, which are saved
+        while a preset replaces them. A target that is not known, and the
+        cooling target of a room without a cooler, is ``None``.
+        """
+        if preset_mode == PRESET_NONE:
+            heat = self.preset_mgr.saved_temperature
+            cool = self._preset_cool_temperature
+        else:
+            heat = self.preset_mgr.get_temperature(preset_mode)
+            cool = self._preset_cool_temperatures.get(preset_mode)
+        applied = None if heat is None else self._applied_target(heat)
+        if cool is None or self.cooler_entity_id is None:
+            return applied, None
+        heating = self.heat_target_temperature if applied is None else applied
+        return applied, self._preset_cool_target(cool, heating)
 
     # The synchronous half of the ClimateEntity preset API. Home Assistant core
     # calls `async_set_preset_mode`, so this entry point serves callers outside

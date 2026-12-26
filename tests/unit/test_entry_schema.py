@@ -70,6 +70,10 @@ def _full() -> dict[str, object]:
         "weather": None,
         "availability_guard": "binary_sensor.heat_pump_powered",
         "availability_guard_grace_seconds": 900,
+        "persons": ["person.anna", "device_tracker.ben_phone"],
+        "presence_sensors": ["binary_sensor.motion"],
+        "person_delay_seconds": 600,
+        "room_delay_seconds": 1800,
         "window_off_delay": 30,
         "window_off_delay_after": 0,
         "door_off_delay": 15.5,
@@ -98,6 +102,8 @@ def test_every_described_key_survives_parsing():
 
 _NUMBER_KEYS = (
     "availability_guard_grace_seconds",
+    "person_delay_seconds",
+    "room_delay_seconds",
     "window_off_delay",
     "window_off_delay_after",
     "door_off_delay",
@@ -129,7 +135,10 @@ def test_a_whole_number_where_a_float_is_read_becomes_that_float():
         # Readers parse the outdoor threshold and the tolerance from text too.
         {"off_temperature": "20", "tolerance": "0.3"},
         # None is what a reader's own default for these keys is.
-        dict.fromkeys(_NUMBER_KEYS + ("model", "presets", "humidity_sensor")),
+        dict.fromkeys(
+            _NUMBER_KEYS
+            + ("model", "presets", "humidity_sensor", "persons", "presence_sensors")
+        ),
     ],
     ids=["numbers", "text", "none"],
 )
@@ -288,6 +297,10 @@ def test_the_described_keys_are_the_ones_the_constants_hold():
         const.CONF_WEATHER,
         const.CONF_AVAILABILITY_GUARD,
         const.CONF_AVAILABILITY_GUARD_GRACE_SECONDS,
+        const.CONF_PERSONS,
+        const.CONF_PRESENCE_SENSORS,
+        const.CONF_PERSON_DELAY_SECONDS,
+        const.CONF_ROOM_DELAY_SECONDS,
         const.CONF_WINDOW_OFF_DELAY,
         const.CONF_WINDOW_OFF_DELAY_AFTER,
         const.CONF_DOOR_OFF_DELAY,
