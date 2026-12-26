@@ -61,7 +61,7 @@ Two presets behave differently on the return:
 - **Away you selected yourself at home** stays. It was your choice, not the thermostat's.
 - **Boost** does not come back. The room returns to the setting before the boost.
 
-A Boost you select while the room is away still [ends by itself](/setup/presets/#how-long-a-boost-lasts). If nobody has come back by then, the room is lowered again. If somebody has, it gets the setting from before the absence.
+A Boost you select while the room is away still [ends by itself](/setup/presets/#how-long-a-boost-lasts). If nobody has come back by then, the room is lowered again. If somebody has, it gets the setting it returns to: the one from before the absence, or what a schedule has selected since.
 
 An absence survives a restart of Home Assistant, together with the setting the room returns to. If somebody came back while Home Assistant was down, the room gets its setting back during the startup.
 

@@ -31,6 +31,9 @@
       "mpc_v2_disturbance": {
         "default": "mdi:thermometer-minus"
       },
+      "mpc_v2_predicted_disturbance": {
+        "default": "mdi:chart-line"
+      },
       "mpc_v2_room_time_constant": {
         "default": "mdi:home-clock-outline"
       },
@@ -39,6 +42,30 @@
       },
       "pid_error": {
         "default": "mdi:thermometer-alert"
+      },
+      "sustained_heat_loss_detection": {
+        "default": "mdi:shield-search",
+        "state": {
+          "monitoring": "mdi:shield-search",
+          "paused": "mdi:pause-circle-outline",
+          "loss_above_target": "mdi:thermometer-chevron-up",
+          "loss_after_warm_up": "mdi:home-thermometer",
+          "checking": "mdi:timer-sand",
+          "detected": "mdi:alert-circle-outline"
+        }
+      },
+      "insulation": {
+        "default": "mdi:home-thermometer-outline",
+        "state": {
+          "additional_loss": "mdi:weather-windy"
+        }
+      },
+      "additional_heat_source": {
+        "default": "mdi:heat-wave",
+        "state": {
+          "weak": "mdi:fire",
+          "strong": "mdi:fire-alert"
+        }
       },
       "pid_i_term": {
         "default": "mdi:math-integral"
@@ -53,9 +80,9 @@
         "default": "mdi:thermostat-cog"
       },
       "trv_status": {
-        "default": "mdi:radiator",
+        "default": "mdi:heating-coil",
         "state": {
-          "ok": "mdi:radiator",
+          "ok": "mdi:heating-coil",
           "released": "mdi:hand-back-right",
           "offline": "mdi:radiator-off",
           "write_failing": "mdi:alert-circle",
@@ -74,6 +101,70 @@
       },
       "expected_return": {
         "default": "mdi:home-clock"
+      },
+      "heat_supply": {
+        "default": "mdi:radiator",
+        "state": {
+          "normal": "mdi:radiator",
+          "night_setback": "mdi:weather-night",
+          "failure": "mdi:radiator-off"
+        }
+      },
+      "trv_operating_status": {
+        "default": "mdi:heating-coil",
+        "state": {
+          "heating": "mdi:fire",
+          "idle": "mdi:heating-coil",
+          "off": "mdi:power",
+          "cooling": "mdi:snowflake",
+          "preheating": "mdi:heat-wave",
+          "drying": "mdi:water-percent",
+          "fan": "mdi:fan",
+          "defrosting": "mdi:snowflake-melt"
+        }
+      },
+      "trv_operating_status_no_trv": {
+        "default": "mdi:heating-coil",
+        "state": {
+          "heating": "mdi:fire",
+          "idle": "mdi:heating-coil",
+          "off": "mdi:power",
+          "cooling": "mdi:snowflake",
+          "preheating": "mdi:heat-wave",
+          "drying": "mdi:water-percent",
+          "fan": "mdi:fan",
+          "defrosting": "mdi:snowflake-melt"
+        }
+      }
+    },
+    "binary_sensor": {
+      "suspected_open_window": {
+        "default": "mdi:window-open-variant",
+        "state": {
+          "on": "mdi:window-open-variant",
+          "off": "mdi:window-closed-variant"
+        }
+      },
+      "window_door": {
+        "default": "mdi:window-closed",
+        "state": {
+          "on": "mdi:window-open-variant",
+          "off": "mdi:window-closed"
+        }
+      },
+      "no_heat_delivery": {
+        "default": "mdi:radiator",
+        "state": {
+          "on": "mdi:radiator-disabled",
+          "off": "mdi:radiator"
+        }
+      },
+      "valve_stuck_open": {
+        "default": "mdi:pipe-leak",
+        "state": {
+          "on": "mdi:pipe-leak",
+          "off": "mdi:pipe-valve"
+        }
       }
     },
     "switch": {
@@ -121,6 +212,16 @@
         "state": {
           "off": "mdi:home-search-outline"
         }
+      },
+      "anomaly_detection": {
+        "default": "mdi:shield-search",
+        "state": {
+          "on": "mdi:shield-check",
+          "off": "mdi:shield-off-outline"
+        }
+      },
+      "anomaly_suppression": {
+        "default": "mdi:window-shutter-alert"
       }
     }
   },
@@ -136,6 +237,27 @@
     }
   },
   "triggers": {
+    "heat_loss_detected": {
+      "trigger": "mdi:weather-windy"
+    },
+    "suspected_open_window_detected": {
+      "trigger": "mdi:window-open-variant"
+    },
+    "window_opened": {
+      "trigger": "mdi:window-open-variant"
+    },
+    "window_closed": {
+      "trigger": "mdi:window-closed"
+    },
+    "additional_heat_source_detected": {
+      "trigger": "mdi:fire"
+    },
+    "no_heat_delivery_detected": {
+      "trigger": "mdi:radiator-disabled"
+    },
+    "sustained_heat_loss_detected": {
+      "trigger": "mdi:alert-circle-outline"
+    },
     "degraded_mode_entered": {
       "trigger": "mdi:thermometer-alert"
     },

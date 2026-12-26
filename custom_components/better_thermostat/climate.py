@@ -86,6 +86,7 @@ from .core.clock import Clock
 from .core.containers import BtConfig, BtRuntime
 from .core.decide import KernelState
 from .core.desired import DesiredState, HeatingBlock
+from .core.fsm.anomaly import AnomalyState, visible_codes as anomaly_visible_codes
 from .core.fsm.boost import (
     cap_start as boost_cap_start,
     ends_at as boost_ends_at,
@@ -94,6 +95,7 @@ from .core.fsm.boost import (
     observe as boost_observe,
     select_preset as boost_select_preset,
 )
+from .core.fsm.contact_recovery import ContactRecovery, recovery_after_restart
 from .core.fsm.control_mode import LADDER_TICK_S, ControlMode, start_on_rung
 from .core.fsm.lifecycle import (
     startup_finished as lifecycle_startup_finished,
@@ -111,19 +113,25 @@ from .core.fsm.mode import (
     set_hvac_mode as mode_set_hvac_mode,
     set_preset as mode_set_preset,
 )
+from .core.fsm.night_setback import NightSetbackState
 from .core.fsm.window import WindowPhase, WindowState
 from .core.recorder import FlightRecorder
 from .core.snapshot import WorldSnapshot, parse_preset
 from .core.target_change import ChangeCause
 from .core.watchdog import CONTROL_TICK_S
-from .device_binding import async_bind_trv_device, async_unbind_trv_device
+from .device_binding import async_bind_trv_device
 from .entity import (
     RestoresLastAvailableState,
     announce_learned_state,
     announce_thermostat_renamed,
     publish_when_availability_changed,
 )
-from .events.contact import CLOSED_WORDS, INACTIVE_WORDS, OPEN_WORDS
+from .events.contact import (
+    CLOSED_WORDS,
+    INACTIVE_WORDS,
+    OPEN_WORDS,
+    advance_contact_recovery,
+)
 from .events.cooler import COOLING_MODES, trigger_cooler_change
 from .events.door import door_queue, trigger_door_change
 from .events.temperature import (
@@ -153,7 +161,12 @@ from .model_fixes.model_quirks import (
     trv_report_is_unreadable,
 )
 from .model_fixes.types import ExternalTemperatureQuirk, OffsetResetNotSentError
-from .switch import restored_child_lock, restored_window_detection
+from .switch import (
+    anomaly_detection_at_startup,
+    restored_anomaly_suppression,
+    restored_child_lock,
+    restored_window_detection,
+)
 from .trv import Trv
 from .utils.absence import (
     RoomAbsence,
@@ -173,11 +186,15 @@ from .utils.absence import (
     step_presence,
 )
 from .utils.advanced_flags import advanced_flag
+from .utils.anomaly_evidence import AnomalyEvidenceTracker
+from .utils.anomaly_repairs import sync_anomaly_repairs_and_actions
+from .utils.calibration.disturbance_forecast import HourlyForecastPoint
 from .utils.calibration.pid import PIDParams, build_pid_loop_key
 from .utils.clock import SystemClock, wait_for_change, wait_for_ha_timer
 from .utils.command_context import CommandContexts, call_context
 from .utils.const import (
     ATTR_STATE_ACTIVE_OVERRIDES,
+    ATTR_STATE_ANOMALIES,
     ATTR_STATE_BATTERIES,
     ATTR_STATE_BOOST_ENDS_AT,
     ATTR_STATE_BOOST_PRESET_BEFORE,
@@ -204,6 +221,8 @@ from .utils.const import (
     ATTR_STATE_RELEASED_TRVS,
     ATTR_STATE_ROOM_TEMPERATURE_FILTERED,
     ATTR_STATE_TARGET_OFFSET,
+    ATTR_STATE_TRV_ANOMALIES,
+    ATTR_STATE_TRV_ENTITIES,
     ATTR_STATE_TRV_ENTITY_IDS,
     ATTR_STATE_WINDOW_DETECTION,
     ATTR_STATE_WINDOW_OPEN,
@@ -263,6 +282,7 @@ from .utils.controlling import (
     cooler_send_cache,
     publish_kernel_verdict,
     reconcile_tick,
+    store_night_setback,
 )
 from .utils.entry_schema import (
     BtSettings,
@@ -704,6 +724,19 @@ async def async_setup_entry(
     )
 
 
+def _stopped_in_an_airing(saved_state: State) -> bool:
+    """Return whether a contact was open or the room recovering at the last stop."""
+    overrides = saved_state.attributes.get(ATTR_STATE_ACTIVE_OVERRIDES)
+    return (
+        saved_state.attributes.get(ATTR_STATE_WINDOW_OPEN) is True
+        or saved_state.attributes.get(ATTR_STATE_DOOR_OPEN) is True
+        or (
+            isinstance(overrides, list)
+            and Override.LEARNING_HELD_BY_AIRING.value in overrides
+        )
+    )
+
+
 def _seed_contact_region_at_startup(
     self: BetterThermostat, entity_id: str | None, kind: str
 ) -> WindowState:
@@ -785,6 +818,11 @@ def _room_sensor_missing(sensor_state: State | None) -> bool:
         STATE_UNKNOWN,
         None,
     )
+
+
+def _manages_several_trvs(all_trvs: Iterable[TrvSettings]) -> bool:
+    """Return whether more than one TRV is configured, so no single via device fits."""
+    return sum(1 for trv in all_trvs if trv.get("trv")) > 1
 
 
 def _restored_attribute(old_state: State, name: str) -> object:
@@ -1438,7 +1476,11 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
     # the recorder under its deprecated name too.
     _unrecorded_attributes = (
         TELEMETRY_ATTRIBUTES
-        | {ATTR_STATE_DEGRADED_FOR_SECONDS, ATTR_STATE_ROOM_TEMPERATURE_FILTERED}
+        | {
+            ATTR_STATE_DEGRADED_FOR_SECONDS,
+            ATTR_STATE_ROOM_TEMPERATURE_FILTERED,
+            ATTR_STATE_TRV_ENTITIES,
+        }
         | {
             DEPRECATED_STATE_ATTRIBUTES[name]
             for name in (TELEMETRY_ATTRIBUTES | {ATTR_STATE_ROOM_TEMPERATURE_FILTERED})
@@ -1807,6 +1849,19 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         self._loss_tracker.heat_loss_rate = value
 
     @property
+    def cooling_time_constant_minutes(self) -> float | None:
+        """Return how long the room takes to follow the outdoors, in minutes.
+
+        ``None`` until an idle cooling cycle with a known outdoor
+        temperature has taught it.
+        """
+        return self._loss_tracker.cooling_time_constant_minutes
+
+    @cooling_time_constant_minutes.setter
+    def cooling_time_constant_minutes(self, value: float | None) -> None:
+        self._loss_tracker.cooling_time_constant_minutes = value
+
+    @property
     def last_heat_loss_stats(self) -> deque[LossStats]:
         """Return recent heat loss statistics."""
         return self._loss_tracker.stats
@@ -1827,8 +1882,9 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             model=self.model,
             sw_version=VERSION,
         )
-        via_device_id = self._main_trv_device_id()
-        if via_device_id is not None:
+        if _manages_several_trvs(self.all_trvs):
+            info.via_device_id = None
+        elif (via_device_id := self._main_trv_device_id()) is not None:
             info.via_device_id = via_device_id
         return info
 
@@ -1926,7 +1982,11 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         # The contact state the window and door settle workers last
         # announced, keyed by contact kind.
         self.announced_contact_open: dict[str, bool] = {}
+        self.contact_recovery = ContactRecovery()
         self.flight_recorder = FlightRecorder()
+        self.anomaly_evidence = AnomalyEvidenceTracker()
+        self._anomaly_followup_due: float | None = None
+        self._anomaly_followup_task: asyncio.Task[None] | None = None
         self._current_humidity: float | None = None
         # A configured bound overrides what the controlled entities report, so
         # it is kept apart from the resolved ``bt_min_temp`` / ``bt_max_temp``.
@@ -2019,6 +2079,9 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         self.weather_source = DampedSource()
         self.damped_weather_temperature: float | None = None
         self.forecast_temperature: float | None = None
+        # Hourly cloud/condition forecast, cached hourly by weather.py for
+        # the predictive disturbance horizon. ``None`` while unavailable.
+        self.hourly_forecast: tuple[HourlyForecastPoint, ...] | None = None
         self._available = False
         self.context: Context | None = None
         self.command_contexts = CommandContexts()
@@ -2222,12 +2285,23 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 or self.devices_released
                 or bool(self.released_trvs)
             )
+            if self.has_contact_sensor and _stopped_in_an_airing(self._saved_state):
+                self.contact_recovery = recovery_after_restart(self.clock.monotonic())
         # The window detection switch is set up after the thermostat, and
         # control must not run on the default before it restores.
         if self.has_contact_sensor and (
             restored_window_detection(self.hass, self.unique_id) is False
         ):
             self.kernel_state = replace(self.kernel_state, window_detection=False)
+        self.kernel_state = replace(
+            self.kernel_state,
+            anomaly_detection=anomaly_detection_at_startup(self.hass, self.unique_id),
+        )
+        restored_suppression = restored_anomaly_suppression(self.hass, self.unique_id)
+        if restored_suppression is not None:
+            self.kernel_state = replace(
+                self.kernel_state, anomaly_suppression=restored_suppression
+            )
 
         self._control_task = self.hass.async_create_background_task(
             control_queue(self), name=f"bt_control_queue_{self.device_name}"
@@ -2395,6 +2469,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             else self._saved_state.attributes.get(ATTR_PRESET_MODE),
             state_mgr.presence,
         )
+        self._restore_night_setback()
+        self._restore_heating_shortfall()
         await self.write_logs.load(self.hass, self._config_entry_id)
 
         @callback
@@ -3240,6 +3316,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 self, self.door_sensor_entity_id, "door"
             ),
         )
+        advance_contact_recovery(self, change_seen=False)
 
     async def _restore_state(self, states: list[State]) -> None:
         """Restore the state saved before the last stop or fall back to defaults."""
@@ -4244,17 +4321,6 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 await async_bind_trv_device(
                     self.hass, self._unique_id, trv_ids[0], self._config_entry_id
                 )
-            elif len(trv_ids) > 1:
-                _LOGGER.debug(
-                    "better_thermostat %s: skipping via device binding for multi-TRV setup",
-                    self.device_name,
-                )
-                # A via device link written while the setup had (or was
-                # treated as having) a single valve would keep the BT device
-                # attached to one arbitrary TRV; clear it.
-                await async_unbind_trv_device(
-                    self.hass, self._unique_id, self._config_entry_id
-                )
 
         _LOGGER.debug("better_thermostat %s: waiting 15s...", self.device_name)
         await wait_for_ha_timer(self.hass, 15)
@@ -4766,7 +4832,13 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             return
         if not isinstance(region, MaintenanceDue):
             # Direct invocation (service call / tests): arm before starting.
-            region = MaintenanceDue(next_due=region.next_due)
+            region = MaintenanceDue(
+                next_due=region.next_due,
+                last_anomaly_run_monotonic=region.last_anomaly_run_monotonic,
+                anomaly_run_pending=(
+                    isinstance(region, MaintenanceIdle) and region.anomaly_run_pending
+                ),
+            )
         self.kernel_state = replace(
             self.kernel_state,
             maintenance=maintenance_start_run(region, self.clock.monotonic()),
@@ -4823,12 +4895,17 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             # devices or one TRV are released goes on without writing to
             # them: from then on they are the user's, the restore at the end
             # included.
+            # Every write takes the control lock. A control cycle that was
+            # writing to a TRV when maintenance started holds it for all of
+            # that TRV's writes and reads back the setpoint it sent, so an
+            # exercise command goes out only after them. A TRV still waiting
+            # for the lock then stands down, see control_trv().
             async def _set_valve(entity_id: str, percent: int) -> bool:
-                if device_released(self, entity_id):
-                    return False
                 try:
-                    ok = await adapter_set_valve(self, entity_id, percent)
-                    return ok
+                    async with self._temperature_lock:
+                        if device_released(self, entity_id):
+                            return False
+                        return await adapter_set_valve(self, entity_id, percent)
                 except Exception:
                     _LOGGER.debug(
                         "better_thermostat %s: maintenance valve set failed for %s",
@@ -4839,10 +4916,6 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                     return False
 
             async def _set_temperature(entity_id: str, temperature: float) -> None:
-                # A control cycle already running when maintenance starts
-                # still writes setpoints, and it reads the value the delegate
-                # sent back from the TRV once its call returns. Taking the
-                # control lock keeps a maintenance setpoint out of that window.
                 async with self._temperature_lock:
                     if device_released(self, entity_id):
                         return
@@ -4864,10 +4937,11 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                         last_completed_setpoint[entity_id] = trv.commanded_setpoint
 
             async def _set_mode(entity_id: str, mode: str) -> None:
-                if device_released(self, entity_id):
-                    return
-                mode_serviced.add(entity_id)
-                await write_hvac_mode(self, entity_id, mode)
+                async with self._temperature_lock:
+                    if device_released(self, entity_id):
+                        return
+                    mode_serviced.add(entity_id)
+                    await write_hvac_mode(self, entity_id, mode)
 
             # Run 2× open/close + restore
             await run_valve_maintenance(
@@ -5018,6 +5092,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             self.heating_power = stored_thermal.heating_power
         if stored_thermal.heat_loss_rate is not None:
             self.heat_loss_rate = stored_thermal.heat_loss_rate
+        if stored_thermal.cooling_time_constant_minutes is not None:
+            self.cooling_time_constant_minutes = (
+                stored_thermal.cooling_time_constant_minutes
+            )
         # The filter state is as old as the downtime that followed it. The
         # EMA comes back stamped with the time it was last updated at, so
         # the first live reading is blended in over the real interval and a
@@ -5047,12 +5125,30 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             extra["absence"] = absence_to_save(self)
         return extra
 
+    def _restore_night_setback(self) -> None:
+        """Put the stored night setback into the kernel state once it is loaded."""
+        if not self.state_loaded:
+            return
+        self.kernel_state = replace(
+            self.kernel_state, night_setback=self.state_mgr.night_setback
+        )
+
+    def _restore_heating_shortfall(self) -> None:
+        """Hand the stored heating shortfall to the tracker once it is loaded."""
+        if not self.state_loaded:
+            return
+        self.anomaly_evidence.restore_heating_shortfall(
+            self.state_mgr.heating_shortfall
+        )
+
     def _record_runtime_to_state(self) -> None:
         """Push what the entity holds and a restart needs into the StateManager."""
         self.state_mgr.record_presence(presence_memory(self))
         self.state_mgr.record_thermal(
             ThermalStats(
-                heating_power=self.heating_power, heat_loss_rate=self.heat_loss_rate
+                heating_power=self.heating_power,
+                heat_loss_rate=self.heat_loss_rate,
+                cooling_time_constant_minutes=self.cooling_time_constant_minutes,
             )
         )
         ema_monotonic = self._room_temperature_ema_monotonic
@@ -5066,6 +5162,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 - (self.clock.monotonic() - ema_monotonic),
             )
         )
+        self.state_mgr.record_heating_shortfall(self.anomaly_evidence.heating_shortfall)
 
     @callback
     def schedule_save_state(self, delay_seconds: float = 15.0) -> None:
@@ -5096,13 +5193,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             self.clock.utcnow(),
             heat_target_temperature=regulation_target(self),
             outdoor_temperature=outdoor_temperature,
-            learning_paused=self.learning_held,
+            learning_paused=self.lasting_learning_held,
         )
-        if self.contact_sensed_open:
-            # A cycle that heats against an open window teaches nothing about
-            # the radiator. With window detection off the heating runs on
-            # while the window is open.
-            self._heating_tracker.abort_cycle()
 
         if result.action_changed:
             self.old_attr_hvac_action = result.current_action
@@ -5124,8 +5216,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             self.room_temperature,
             current_action,
             self.clock.utcnow(),
-            window_open=self.contact_sensed_open,
-            learning_paused=self.learning_held,
+            learning_paused=self.lasting_learning_held,
+            outdoor_temperature=self._get_outdoor_temperature(),
         )
 
         if result.cycle_result is not None:
@@ -5181,6 +5273,72 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         )
         self.async_write_ha_state()
 
+    @callback
+    def set_anomaly_detection(self, enabled: bool) -> None:
+        """Enable or disable sensorless anomaly detection, and publish the new state.
+
+        Parameters
+        ----------
+        enabled : bool
+            Whether sensorless anomaly detection is enabled.
+        """
+        if self.kernel_state.anomaly_detection == enabled:
+            return
+        pre_state = self.kernel_state
+        if enabled:
+            post_state = replace(pre_state, anomaly_detection=True)
+        else:
+            post_state = replace(
+                pre_state,
+                anomaly_detection=False,
+                anomaly=AnomalyState(),
+                night_setback=NightSetbackState(),
+            )
+            self.anomaly_evidence.reset()
+            store_night_setback(self, pre_state.night_setback, post_state.night_setback)
+        self.kernel_state = post_state
+        if not enabled and self._anomaly_followup_task is not None:
+            if not self._anomaly_followup_task.done():
+                self._anomaly_followup_task.cancel()
+            self._anomaly_followup_task = None
+            self._anomaly_followup_due = None
+        if not enabled:
+            sync_anomaly_repairs_and_actions(self, None, pre_state, post_state)
+        if not self.startup_running:
+            request_control_cycle(self)
+        _LOGGER.info(
+            "better_thermostat %s: anomaly detection %s",
+            self.device_name,
+            "enabled" if enabled else "disabled",
+        )
+        if self.hass is not None:
+            self.async_write_ha_state()
+            # Whether detection is on is no attribute of the thermostat, so
+            # the entities that show the detection are told of the switch.
+            announce_learned_state(self.hass, self._unique_id)
+
+    @callback
+    def set_anomaly_suppression(self, enabled: bool) -> None:
+        """Enable or disable suspected-window heating suppression.
+
+        Parameters
+        ----------
+        enabled : bool
+            Whether suspected-window suppression is enabled.
+        """
+        if self.kernel_state.anomaly_suppression == enabled:
+            return
+        self.kernel_state = replace(self.kernel_state, anomaly_suppression=enabled)
+        if not self.startup_running:
+            request_control_cycle(self)
+        _LOGGER.info(
+            "better_thermostat %s: suspected-window suppression %s",
+            self.device_name,
+            "enabled" if enabled else "disabled",
+        )
+        if self.hass is not None:
+            self.async_write_ha_state()
+
     @property
     def contact_open(self) -> bool:
         """Return True when an open window or door suppresses heating.
@@ -5196,10 +5354,46 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         """Return True when a window or door contact is confirmed open.
 
         Unlike :attr:`contact_open` it holds with window detection off as
-        well: an open window still drives the room's temperature, so
-        learning reads this one.
+        well: an open window still drives the room's temperature.
         """
         return self.window_open or self.door_open
+
+    @property
+    def airing_holds_learning(self) -> bool:
+        """Return True while a contact is open or the room recovers from it.
+
+        Like :attr:`contact_sensed_open` it holds with window detection off
+        as well. An opening that its open delay has not confirmed yet counts
+        too.
+        """
+        return self.contact_recovery.holds_learning(self.clock.monotonic())
+
+    @property
+    def lasting_learning_held(self) -> bool:
+        """Return whether the learners of lasting values hold what they learned.
+
+        They hold with :attr:`learning_held` and while
+        :attr:`airing_holds_learning`. The values PID and MPC v2 regulate
+        with (MPC v2's disturbance estimate and the error integrals) read
+        ``learning_held`` alone: they are how the heating answers the room,
+        so holding them after an airing would change the valve. MPC
+        Predictive has no such split. It plans with the gain it learned, so
+        holding that gain can change its valve until the room has recovered.
+        """
+        return self.learning_held or self.airing_holds_learning
+
+    @property
+    def learning_interval_held(self) -> bool:
+        """Return whether the time since the last control cycle teaches nothing.
+
+        For a learner that measures from one cycle to the next. The first
+        cycle after an airing still restarts its interval, because the
+        reading the interval would start from was taken in the recovery.
+        """
+        last_cycle = self.kernel_state.last_control_monotonic
+        return self.lasting_learning_held or (
+            last_cycle is not None and self.contact_recovery.holds_learning(last_cycle)
+        )
 
     @property
     def has_contact_sensor(self) -> bool:
@@ -5252,6 +5446,11 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         dict
                 Attribute dictionary for the extra device specific state attributes.
         """
+        room_anomalies, trv_anomalies = (
+            anomaly_visible_codes(self.kernel_state.anomaly)
+            if self.kernel_state.anomaly_detection
+            else ((), {})
+        )
         boost = self.kernel_state.boost
         boost_end = (
             None if boost is None else boost_ends_at(boost, self.boost_duration_minutes)
@@ -5265,6 +5464,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             ATTR_STATE_DEVICES_RELEASED: self.devices_released,
             ATTR_STATE_TRV_ENTITY_IDS: sorted(self.real_trvs),
             ATTR_STATE_RELEASED_TRVS: sorted(self.released_trvs),
+            ATTR_STATE_TRV_ENTITIES: sorted(self.real_trvs),
             ATTR_STATE_PRESET_TEMPERATURE: self.preset_mgr.saved_temperature,
             ATTR_STATE_PRESET_COOL_TEMPERATURE: self._preset_cool_temperature,
             ATTR_STATE_BOOST_ENDS_AT: (
@@ -5301,12 +5501,14 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 if self.heating_blocked_by is None
                 else str(self.heating_blocked_by)
             ),
+            ATTR_STATE_ANOMALIES: [code.value for code in room_anomalies],
             ATTR_STATE_ACTIVE_OVERRIDES: [
                 str(override)
                 for override, active in (
                     (Override.DEVICES_RELEASED, self.devices_released),
                     (Override.TRVS_RELEASED, bool(self.released_trvs)),
                     (Override.LEARNING_PAUSED, self.learning_paused),
+                    (Override.LEARNING_HELD_BY_AIRING, self.airing_holds_learning),
                     (
                         Override.WINDOW_DETECTION_OFF,
                         not self.kernel_state.window_detection,
@@ -5356,6 +5558,11 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             dev_specific[ATTR_STATE_WINDOW_DETECTION] = (
                 self.kernel_state.window_detection
             )
+        if trv_anomalies:
+            dev_specific[ATTR_STATE_TRV_ANOMALIES] = {
+                entity_id: [code.value for code in codes]
+                for entity_id, codes in trv_anomalies.items()
+            }
 
         # Optional: summarize last valve method per TRV (adapter vs override)
         methods = {

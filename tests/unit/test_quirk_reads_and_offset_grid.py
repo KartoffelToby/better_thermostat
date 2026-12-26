@@ -535,7 +535,7 @@ class TestTheForcedZeroCalibrationWaitsForItsAnswer:
         host = _host()
         host.hass = hass
 
-        with patch.object(base.asyncio, "sleep", new=AsyncMock()):
+        with patch("asyncio.sleep", new=AsyncMock()):
             await base.wait_for_calibration_entity_or_timeout(
                 host, ENTITY_ID, "number.trv_local_temperature_calibration"
             )

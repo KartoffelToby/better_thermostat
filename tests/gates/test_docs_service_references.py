@@ -26,6 +26,7 @@ import yaml
 REPO = Path(__file__).resolve().parents[2]
 COMPONENT = REPO / "custom_components" / "better_thermostat"
 SERVICES_YAML = COMPONENT / "services.yaml"
+TRIGGERS_YAML = COMPONENT / "triggers.yaml"
 MIGRATION_DOC = REPO / "docs" / "deep-explanations" / "schedule-and-night-mode.md"
 SCHEDULE_DOC = REPO / "docs" / "schedule.md"
 ASTRO_CONFIG = REPO / "website" / "astro.config.mjs"

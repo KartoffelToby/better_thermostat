@@ -328,6 +328,8 @@ def _change_phase(
         self.absence.replaced_preset = None
     self.absence.lowers_after_boost = False
     self.absence.region = after
+    if after.phase is PresencePhase.PRESENT:
+        _end_shown_hold(self)
     if after.phase is PresencePhase.AWAY:
         self.select_own_preset(PRESET_AWAY, ChangeCause.ABSENCE)
     elif after.phase is PresencePhase.PREHEATING:
@@ -335,6 +337,25 @@ def _change_phase(
             _select_return_preset(self, ChangeCause.PREHEATING)
     elif before.phase is PresencePhase.AWAY and not before.held:
         _select_return_preset(self, ChangeCause.RETURN)
+
+
+def _end_shown_hold(self: BetterThermostat) -> None:
+    """Take the hold out of what is saved, now that its absence is over.
+
+    A thermostat without an available TRV goes on saving the state it showed
+    before. The setting a user held then stays in it, but as an ordinary one:
+    a restart must not carry the hold into the next absence.
+    """
+    shown = self.absence.last_shown
+    if shown is None or shown.get("held") is not True:
+        return
+    self.absence.last_shown = {
+        **shown,
+        "phase": PresencePhase.PRESENT.value,
+        "held": False,
+        "return_preset": None,
+        "lowers_after_boost": False,
+    }
 
 
 def set_learning(self: BetterThermostat, learning: bool) -> None:
@@ -516,10 +537,13 @@ def hold_setting(
 
     A Boost ends by itself, and then the setting before it counts again. If
     that is the lowered room or its warm-up, no setting of the user is left.
+    What the warm-up had come to is then what the lowered room returns to.
     """
     region = self.absence.region
     if region.phase is PresencePhase.PRESENT or not _is_the_users(actor):
         return
+    if is_boost and region.phase is PresencePhase.PREHEATING:
+        self.absence.return_preset = _setting_to_return_to(self)
     self.absence.lowers_after_boost = is_boost and (
         self.absence.lowers_after_boost or not region.held
     )

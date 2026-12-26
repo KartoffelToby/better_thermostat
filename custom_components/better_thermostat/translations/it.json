@@ -58,11 +58,23 @@
       },
       "quick_confirm": {
         "title": "Conferma la configurazione semplice",
-        "description": "Stai per aggiungere `{name}` a Home Assistant.\n\nBetter Thermostat ha scelto queste impostazioni.\n\nTermostati (tipo di calibrazione · modalità di calibrazione · MPC v2 dimensione della stanza):\n{trvs}\n\nStanza:\n- Tolleranza: {tolerance}\n- Finestra: il termostato si spegne dopo {window_open_delay} e si riaccende dopo {window_close_delay} (minuti:secondi)\n- Porta: il termostato si spegne dopo {door_open_delay} e si riaccende dopo {door_close_delay} (minuti:secondi)\n- Spegnimento estivo: {summer_cutoff}\n\nPuoi modificare ogni valore in seguito da \"Configura\"."
+        "description": "Stai per aggiungere `{name}` a Home Assistant.\n\nBetter Thermostat ha scelto queste impostazioni.\n\nTermostati (tipo di calibrazione · modalità di calibrazione · MPC v2 dimensione della stanza):\n{trvs}\n\nStanza:\n- Tolleranza: {tolerance}\n- Finestra: il termostato si spegne dopo {window_open_delay} e si riaccende dopo {window_close_delay} (minuti:secondi)\n- Porta: il termostato si spegne dopo {door_open_delay} e si riaccende dopo {door_close_delay} (minuti:secondi)\n- Spegnimento estivo: {summer_cutoff}\n\nPuoi modificare ogni valore in seguito da \"Configura\".",
+        "data": {
+          "predictive_disturbance": "Impara il comportamento della stanza"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat impara quando la stanza si scalda regolarmente da sola — ad esempio per il sole, la cucina o le persone presenti — e riduce il riscaldamento in anticipo per evitare che si scaldi troppo. Ha effetto dopo alcuni giorni di funzionamento normale; con un'entità meteo viene considerato anche il soleggiamento."
+        }
       },
       "quick_confirm_no_off_mode": {
         "title": "Conferma la configurazione semplice",
-        "description": "Stai per aggiungere `{name}` a Home Assistant.\n\nBetter Thermostat ha scelto queste impostazioni.\n\nTermostati (tipo di calibrazione · modalità di calibrazione · MPC v2 dimensione della stanza):\n{trvs}\n\nStanza:\n- Tolleranza: {tolerance}\n- Finestra: il termostato si spegne dopo {window_open_delay} e si riaccende dopo {window_close_delay} (minuti:secondi)\n- Porta: il termostato si spegne dopo {door_open_delay} e si riaccende dopo {door_close_delay} (minuti:secondi)\n- Spegnimento estivo: {summer_cutoff}\n\nQuesti termostati non hanno una modalità 'off': {trv_without_off_mode}. Better Thermostat usa per loro la temperatura minima invece dello spegnimento.\n\nPuoi modificare ogni valore in seguito da \"Configura\"."
+        "description": "Stai per aggiungere `{name}` a Home Assistant.\n\nBetter Thermostat ha scelto queste impostazioni.\n\nTermostati (tipo di calibrazione · modalità di calibrazione · MPC v2 dimensione della stanza):\n{trvs}\n\nStanza:\n- Tolleranza: {tolerance}\n- Finestra: il termostato si spegne dopo {window_open_delay} e si riaccende dopo {window_close_delay} (minuti:secondi)\n- Porta: il termostato si spegne dopo {door_open_delay} e si riaccende dopo {door_close_delay} (minuti:secondi)\n- Spegnimento estivo: {summer_cutoff}\n\nQuesti termostati non hanno una modalità 'off': {trv_without_off_mode}. Better Thermostat usa per loro la temperatura minima invece dello spegnimento.\n\nPuoi modificare ogni valore in seguito da \"Configura\".",
+        "data": {
+          "predictive_disturbance": "Impara il comportamento della stanza"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat impara quando la stanza si scalda regolarmente da sola — ad esempio per il sole, la cucina o le persone presenti — e riduce il riscaldamento in anticipo per evitare che si scaldi troppo. Ha effetto dopo alcuni giorni di funzionamento normale; con un'entità meteo viene considerato anche il soleggiamento."
+        }
       },
       "user": {
         "description": "Configura il tuo Better Thermostat per integrarlo con Home Assistant\n\n**Informazioni dettagliate:** {docs_url}",
@@ -137,7 +149,8 @@
           "calibration_mode": "Modalità di calibrazione",
           "no_off_system_mode": "Usa la temperatura minima invece di 'off'",
           "mpc_v2_plant_preset": "MPC v2 dimensione della stanza",
-          "keep_sensor_selection": "Mantieni la selezione del sensore del TRV"
+          "keep_sensor_selection": "Mantieni la selezione del sensore del TRV",
+          "predictive_disturbance": "Apprendimento predittivo dei disturbi"
         },
         "data_description": {
           "protect_overheating": "Alcuni TRV non chiudono completamente la valvola quando si raggiunge la temperatura. Oppure il radiatore mantiene molto calore residuo. Questa opzione può evitare il surriscaldamento.",
@@ -149,7 +162,8 @@
           "calibration_mode": "Come viene calcolata la calibrazione\n***IA basata sul tempo (predefinito)***: Impara nel tempo la potenza di riscaldamento della stanza e ne ricava la calibrazione.\n***Solo offset sensore esterno***: Corregge il sensore interno del TRV con il tuo sensore di temperatura esterno. Nessun regolatore lavora in aggiunta.\n***MPC predittivo (beta)***: Prevede la temperatura della stanza e ne calcola un'apertura della valvola. Impara il comportamento termico della stanza.\n***(IA) MPC v2 (QP + Kalman, sperimentale)***: Stima lo stato della stanza con un filtro di Kalman e calcola un'apertura della valvola con un regolatore predittivo basato su modello. L'impostazione MPC v2 dimensione della stanza sceglie il modello della stanza: quello di una stanza media (Automatico) o quello di una dimensione scelta (piccola, media, grande).\n***Aggressivo***: Aggiunge una spinta alla calibrazione mentre la stanza si riscalda e salta il ritardo di tolleranza, così il TRV inizia a scaldare prima. Utile se la stanza si scalda lentamente.\n***Controller TPI***: Calcola la durata di accensione dei cicli di riscaldamento dalla differenza di temperatura.\n***Controller PID***: Calcola un'apertura della valvola dall'errore di temperatura con un termine proporzionale, integrale e derivativo.\n***Nessuna calibrazione***: Invia la temperatura obiettivo al TRV senza modificarla e non applica alcuna correzione.",
           "no_off_system_mode": "Con questa opzione, Better Thermostat invia al TRV la sua temperatura minima invece di 'off'. Un TRV che riporta la sua temperatura minima conta come spento: quando tutti i TRV della stanza sono spenti, la stanza si spegne, e ruotando una manopola verso l'alto si riaccende. Conta anche una rotazione mentre una finestra o una porta è aperta; il riscaldamento attende allora che tutte le finestre e le porte siano chiuse. Un TRV senza modalità 'off' riceve la sua temperatura minima anche senza questa opzione. Attivala per un TRV la cui modalità 'off' non funziona, o per un TRV senza modalità 'off' la cui manopola deve accendere e spegnere Better Thermostat.",
           "mpc_v2_plant_preset": "Usato solo dalla modalità di calibrazione MPC v2.\n***Automatico***: Usa il modello di una stanza media e si adatta agli apporti e alle perdite di calore che il modello non copre, come il sole o una porta aperta. Non apprende il modello della stanza dai suoi dati.\n***Stanza piccola, media o grande***: Parte da un modello fisso per quella dimensione della stanza.",
-          "keep_sensor_selection": "Per i TRV che possono regolare su una temperatura esterna (Sonoff TRVZB e TRV-ZBT, Aqara SRTS-A01). Disattivato: Better Thermostat imposta il TRV sulla temperatura esterna che scrive, anche dopo un ripristino o un nuovo abbinamento. Attivato: il sensore selezionato sul TRV resta selezionato e la temperatura della stanza continua a essere scritta nell'ingresso esterno. Un TRV che torna al proprio sensore non viene quindi reimpostato."
+          "keep_sensor_selection": "Per i TRV che possono regolare su una temperatura esterna (Sonoff TRVZB e TRV-ZBT, Aqara SRTS-A01). Disattivato: Better Thermostat imposta il TRV sulla temperatura esterna che scrive, anche dopo un ripristino o un nuovo abbinamento. Attivato: il sensore selezionato sul TRV resta selezionato e la temperatura della stanza continua a essere scritta nell'ingresso esterno. Un TRV che torna al proprio sensore non viene quindi reimpostato.",
+          "predictive_disturbance": "Disattivato: l'orizzonte MPC v2 pianifica solo con la stima attuale del disturbo. Attivato: Better Thermostat apprende i guadagni ricorrenti (presenza, cottura, sole) in fasce di mezz'ora e inserisce nel piano il guadagno atteso per le due ore successive. Richiede le previsioni orarie dell'entità meteo per la parte solare e alcuni giorni di cicli MPC v2 puliti per diventare utile. Disattivato per impostazione predefinita finché la previsione non è collaudata; attivalo quando la stanza mostra un guadagno diurno ricorrente."
         }
       },
       "confirm": {
@@ -255,7 +269,8 @@
           "calibration_mode": "Modalità di calibrazione",
           "no_off_system_mode": "Usa la temperatura minima invece di 'off'",
           "mpc_v2_plant_preset": "MPC v2 dimensione della stanza",
-          "keep_sensor_selection": "Mantieni la selezione del sensore del TRV"
+          "keep_sensor_selection": "Mantieni la selezione del sensore del TRV",
+          "predictive_disturbance": "Apprendimento predittivo dei disturbi"
         },
         "data_description": {
           "protect_overheating": "Alcuni TRV non chiudono completamente la valvola quando si raggiunge la temperatura. Oppure il radiatore mantiene molto calore residuo. Questa opzione può evitare il surriscaldamento.",
@@ -267,7 +282,8 @@
           "calibration_mode": "Come viene calcolata la calibrazione\n***IA basata sul tempo (predefinito)***: Impara nel tempo la potenza di riscaldamento della stanza e ne ricava la calibrazione.\n***Solo offset sensore esterno***: Corregge il sensore interno del TRV con il tuo sensore di temperatura esterno. Nessun regolatore lavora in aggiunta.\n***MPC predittivo (beta)***: Prevede la temperatura della stanza e ne calcola un'apertura della valvola. Impara il comportamento termico della stanza.\n***(IA) MPC v2 (QP + Kalman, sperimentale)***: Stima lo stato della stanza con un filtro di Kalman e calcola un'apertura della valvola con un regolatore predittivo basato su modello. L'impostazione MPC v2 dimensione della stanza sceglie il modello della stanza: quello di una stanza media (Automatico) o quello di una dimensione scelta (piccola, media, grande).\n***Aggressivo***: Aggiunge una spinta alla calibrazione mentre la stanza si riscalda e salta il ritardo di tolleranza, così il TRV inizia a scaldare prima. Utile se la stanza si scalda lentamente.\n***Controller TPI***: Calcola la durata di accensione dei cicli di riscaldamento dalla differenza di temperatura.\n***Controller PID***: Calcola un'apertura della valvola dall'errore di temperatura con un termine proporzionale, integrale e derivativo.\n***Nessuna calibrazione***: Invia la temperatura obiettivo al TRV senza modificarla e non applica alcuna correzione.",
           "no_off_system_mode": "Con questa opzione, Better Thermostat invia al TRV la sua temperatura minima invece di 'off'. Un TRV che riporta la sua temperatura minima conta come spento: quando tutti i TRV della stanza sono spenti, la stanza si spegne, e ruotando una manopola verso l'alto si riaccende. Conta anche una rotazione mentre una finestra o una porta è aperta; il riscaldamento attende allora che tutte le finestre e le porte siano chiuse. Un TRV senza modalità 'off' riceve la sua temperatura minima anche senza questa opzione. Attivala per un TRV la cui modalità 'off' non funziona, o per un TRV senza modalità 'off' la cui manopola deve accendere e spegnere Better Thermostat.",
           "mpc_v2_plant_preset": "Usato solo dalla modalità di calibrazione MPC v2.\n***Automatico***: Usa il modello di una stanza media e si adatta agli apporti e alle perdite di calore che il modello non copre, come il sole o una porta aperta. Non apprende il modello della stanza dai suoi dati.\n***Stanza piccola, media o grande***: Parte da un modello fisso per quella dimensione della stanza.",
-          "keep_sensor_selection": "Per i TRV che possono regolare su una temperatura esterna (Sonoff TRVZB e TRV-ZBT, Aqara SRTS-A01). Disattivato: Better Thermostat imposta il TRV sulla temperatura esterna che scrive, anche dopo un ripristino o un nuovo abbinamento. Attivato: il sensore selezionato sul TRV resta selezionato e la temperatura della stanza continua a essere scritta nell'ingresso esterno. Un TRV che torna al proprio sensore non viene quindi reimpostato."
+          "keep_sensor_selection": "Per i TRV che possono regolare su una temperatura esterna (Sonoff TRVZB e TRV-ZBT, Aqara SRTS-A01). Disattivato: Better Thermostat imposta il TRV sulla temperatura esterna che scrive, anche dopo un ripristino o un nuovo abbinamento. Attivato: il sensore selezionato sul TRV resta selezionato e la temperatura della stanza continua a essere scritta nell'ingresso esterno. Un TRV che torna al proprio sensore non viene quindi reimpostato.",
+          "predictive_disturbance": "Disattivato: l'orizzonte MPC v2 pianifica solo con la stima attuale del disturbo. Attivato: Better Thermostat apprende i guadagni ricorrenti (presenza, cottura, sole) in fasce di mezz'ora e inserisce nel piano il guadagno atteso per le due ore successive. Richiede le previsioni orarie dell'entità meteo per la parte solare e alcuni giorni di cicli MPC v2 puliti per diventare utile. Disattivato per impostazione predefinita finché la previsione non è collaudata; attivalo quando la stanza mostra un guadagno diurno ricorrente."
         }
       }
     },
@@ -323,6 +339,18 @@
       "title": "BT: {name} - {entity} non accetta la temperatura obiettivo",
       "description": "Better Thermostat scrive ripetutamente la temperatura obiettivo {wanted} su {entity}, ma il termostato continua a riportare {held}. La stanza non viene riscaldata come previsto da Better Thermostat.\n\nCause comuni:\n- Il termostato ha un proprio limite del setpoint inferiore al massimo che pubblica, ad esempio `max_heat_setpoint_limit` in Zigbee2MQTT.\n- Il termostato è in una modalità o in un preset in cui ignora le temperature obiettivo, come una modalità programmata.\n- Il termostato ha perso la connessione radio o la batteria è scarica.\n\nBetter Thermostat continua a scrivere la temperatura obiettivo, al massimo una volta all'ora. Questo problema si risolve da solo non appena il termostato riporta la temperatura obiettivo."
     },
+    "heating_supply_failure": {
+      "title": "BT: {name} - heating supply failure detected",
+      "description": "All radiator thermostats of {name} have been commanding significant heat for an extended period while the room remains below target temperature and fails to warm.\n\nCheck whether your boiler, heat pump, or circulation pump is switched on and supplying hot water, and verify that system water pressure is sufficient. This issue clears itself once the room responds to heating again.\n\nTo stop these reports, turn off the \"Rilevamento anomalie\" switch on the device page of {name}."
+    },
+    "trv_no_heat_response": {
+      "title": "BT: {name} - {entity} is not producing heat",
+      "description": "The radiator thermostat {entity} in {name} has been commanding heat for an extended period without warming the room.\n\nCheck whether the radiator needs bleeding, whether the mechanical valve pin beneath {entity} is stuck closed, and whether the thermostat head is firmly mounted. This issue clears itself once heating response returns.\n\nTo stop these reports, turn off the \"Rilevamento anomalie\" switch on the device page of {name}."
+    },
+    "valve_leak_detected": {
+      "title": "BT: {name} - leaking or stuck-open valve on {entity}",
+      "description": "The room {name} continues to warm above target temperature even though {entity} has been commanded closed and residual radiator heat has already dissipated.\n\nInspect the thermostat head mounting, adapter ring, and valve pin on {entity} to ensure the valve can close completely. This issue clears itself once the unexpected warming stops.\n\nTo stop these reports, turn off the \"Rilevamento anomalie\" switch on the device page of {name}."
+    },
     "calibration_offset_at_limit": {
       "title": "BT: {name} - l'offset di calibrazione di {entity} resta al suo limite",
       "description": "L'offset di calibrazione che Better Thermostat scrive su {entity} è rimasto al limite dell'intervallo accettato dal termostato per {minutes} minuti. La calibrazione basata sull'offset aggiunge all'offset la differenza tra la temperatura della stanza e la lettura del termostato stesso, quindi un offset che resta al limite non ha più margine di correzione.\n\nCause comuni:\n- Il termostato accetta l'offset ma non lo applica, quindi la sua lettura non cambia mai. Alcuni termostati Matter si comportano così.\n- Il termostato applica gli offset solo entro un intervallo più ristretto di quello che pubblica.\n- La lettura del termostato è più lontana dalla temperatura della stanza di quanto il suo intervallo di offset possa coprire, per esempio perché si trova proprio sopra il radiatore.\n\nPassa questo termostato al tipo di calibrazione **Basato sulla temperatura obiettivo** (Impostazioni → Dispositivi e servizi → Better Thermostat → Configura); non dipende dall'offset. Questo problema si risolve da solo non appena l'offset lascia il limite, o quando il termostato non usa più la calibrazione basata sull'offset."
@@ -368,6 +396,7 @@
         "hvac_off": "Termostato spento",
         "window": "Finestra aperta",
         "door": "Porta aperta",
+        "suspected_window": "Sospetta finestra aperta",
         "no_call_for_heat": "Nessuna richiesta di calore"
       }
     },
@@ -528,6 +557,13 @@
         "large": "Grande (oltre 25 m²)",
         "auto": "Non so"
       }
+    },
+    "heat_source_strength": {
+      "options": {
+        "any": "Qualsiasi",
+        "weak": "Debole",
+        "strong": "Forte"
+      }
     }
   },
   "entity": {
@@ -543,6 +579,7 @@
               "hvac_off": "Termostato spento",
               "window": "Finestra aperta",
               "door": "Porta aperta",
+              "suspected_window": "Sospetta finestra aperta",
               "no_call_for_heat": "Nessuna richiesta di calore"
             }
           },
@@ -552,10 +589,25 @@
               "devices_released": "Dispositivi rilasciati",
               "trvs_released": "TRV rilasciati",
               "learning_paused": "Apprendimento sospeso",
+              "learning_held_by_airing": "Apprendimento in attesa (aerazione)",
               "window_detection_off": "Rilevamento finestra disattivato"
             }
           }
         }
+      }
+    },
+    "binary_sensor": {
+      "suspected_open_window": {
+        "name": "Sospetta finestra aperta"
+      },
+      "window_door": {
+        "name": "Finestra/porta"
+      },
+      "no_heat_delivery": {
+        "name": "Nessun apporto di calore"
+      },
+      "valve_stuck_open": {
+        "name": "Valvola bloccata aperta"
       }
     },
     "number": {
@@ -683,6 +735,12 @@
       },
       "learn_return_times": {
         "name": "Apprendi gli orari di ritorno"
+      },
+      "anomaly_detection": {
+        "name": "Rilevamento anomalie"
+      },
+      "anomaly_suppression": {
+        "name": "Sospensione per sospetta finestra aperta"
       }
     },
     "sensor": {
@@ -697,6 +755,16 @@
           "degraded_mode_resolved": "è uscito dalla modalità degradata perché tutti i sensori sono disponibili",
           "door_open": "spento perché una porta è stata aperta",
           "door_close": "riscaldamento ripreso perché una porta è stata chiusa",
+          "anomaly_heating_supply_failure": "detected a heating supply failure",
+          "anomaly_heating_supply_failure_resolved": "heating supply failure resolved",
+          "anomaly_trv_no_heat_response": "detected no heating response from a radiator thermostat",
+          "anomaly_trv_no_heat_response_resolved": "radiator thermostat heating response restored",
+          "anomaly_valve_leak_detected": "detected a leaking or stuck-open radiator valve",
+          "anomaly_valve_leak_detected_resolved": "radiator valve leak resolved",
+          "anomaly_rapid_heat_loss": "detected rapid heat loss (suspected open window)",
+          "anomaly_rapid_heat_loss_resolved": "rapid heat loss ended",
+          "anomaly_sustained_parasitic_loss": "detected sustained elevated heat loss",
+          "anomaly_sustained_parasitic_loss_resolved": "sustained elevated heat loss ended",
           "target_changed": "ha modificato la temperatura obiettivo",
           "cooling_target_changed": "ha modificato l'obiettivo di raffreddamento",
           "mode_changed": "ha cambiato la modalità",
@@ -713,10 +781,10 @@
         "name": "Variazione della temperatura"
       },
       "heating_power": {
-        "name": "Potenza di riscaldamento"
+        "name": "Velocità di riscaldamento appresa"
       },
       "heat_loss": {
-        "name": "Perdita di calore"
+        "name": "Velocità di raffreddamento appresa"
       },
       "virtual_temp": {
         "name": "Temperatura virtuale"
@@ -739,6 +807,9 @@
       "mpc_v2_disturbance": {
         "name": "Disturbo MPC v2"
       },
+      "mpc_v2_predicted_disturbance": {
+        "name": "MPC v2 Disturbo previsto"
+      },
       "mpc_v2_room_time_constant": {
         "name": "Costante di tempo del locale MPC v2"
       },
@@ -747,6 +818,35 @@
       },
       "pid_error": {
         "name": "Errore PID"
+      },
+      "sustained_heat_loss_detection": {
+        "name": "Perdita di calore persistente",
+        "state": {
+          "monitoring": "Monitoraggio",
+          "paused": "In pausa",
+          "loss_above_target": "Perdita rilevata, stanza sopra il setpoint",
+          "loss_after_warm_up": "Perdita rilevata, stanza riscaldata di recente",
+          "checking": "Verifica in corso",
+          "detected": "Rilevata"
+        }
+      },
+      "insulation": {
+        "name": "Isolamento",
+        "state": {
+          "additional_loss": "Perdita aggiuntiva",
+          "not_learned": "Non appreso",
+          "poor": "Scarso",
+          "average": "Medio",
+          "good": "Buono"
+        }
+      },
+      "additional_heat_source": {
+        "name": "Fonte di calore aggiuntiva",
+        "state": {
+          "none": "Nessuna",
+          "weak": "Debole",
+          "strong": "Forte"
+        }
       },
       "pid_i_term": {
         "name": "Termine integrale PID"
@@ -891,6 +991,46 @@
             "name": "TRVs"
           }
         }
+      },
+      "heat_supply": {
+        "name": "Fornitura di calore",
+        "state": {
+          "normal": "Normale",
+          "night_setback": "Riduzione notturna",
+          "failure": "Guasto"
+        }
+      },
+      "trv_operating_status": {
+        "name": "{trv_name} Azione",
+        "state": {
+          "cooling": "Raffreddamento",
+          "defrosting": "Sbrinamento",
+          "drying": "Deumidificazione",
+          "fan": "Ventola",
+          "heating": "Riscaldamento",
+          "idle": "Inattivo",
+          "off": "Spento",
+          "preheating": "Preriscaldamento"
+        }
+      },
+      "trv_operating_status_no_trv": {
+        "name": "Azione TRV",
+        "state": {
+          "cooling": "Raffreddamento",
+          "defrosting": "Sbrinamento",
+          "drying": "Deumidificazione",
+          "fan": "Ventola",
+          "heating": "Riscaldamento",
+          "idle": "Inattivo",
+          "off": "Spento",
+          "preheating": "Preriscaldamento"
+        }
+      },
+      "trv_battery": {
+        "name": "{trv_name} Batteria"
+      },
+      "trv_battery_no_trv": {
+        "name": "Batteria TRV"
       }
     }
   },
@@ -968,6 +1108,94 @@
     }
   },
   "triggers": {
+    "heat_loss_detected": {
+      "name": "Perdita di calore rilevata",
+      "description": "Si attiva quando Better Thermostat rileva una perdita di calore imprevista nella stanza.",
+      "fields": {
+        "behavior": {
+          "name": "Attiva quando"
+        },
+        "for": {
+          "name": "Per almeno"
+        }
+      }
+    },
+    "suspected_open_window_detected": {
+      "name": "Sospetta finestra aperta rilevata",
+      "description": "Si attiva quando Better Thermostat sospetta una finestra aperta per via di una rapida perdita di calore.",
+      "fields": {
+        "behavior": {
+          "name": "Attiva quando"
+        },
+        "for": {
+          "name": "Per almeno"
+        }
+      }
+    },
+    "window_opened": {
+      "name": "Finestra o porta aperta",
+      "description": "Si attiva quando un sensore di finestra o porta di Better Thermostat conferma l'apertura.",
+      "fields": {
+        "behavior": {
+          "name": "Attiva quando"
+        },
+        "for": {
+          "name": "Per almeno"
+        }
+      }
+    },
+    "window_closed": {
+      "name": "Finestra o porta chiusa",
+      "description": "Si attiva quando un sensore di finestra o porta di Better Thermostat conferma la chiusura.",
+      "fields": {
+        "behavior": {
+          "name": "Attiva quando"
+        },
+        "for": {
+          "name": "Per almeno"
+        }
+      }
+    },
+    "additional_heat_source_detected": {
+      "name": "Fonte di calore aggiuntiva rilevata",
+      "description": "Si attiva quando Better Thermostat rileva calore proveniente da una fonte aggiuntiva.",
+      "fields": {
+        "behavior": {
+          "name": "Attiva quando"
+        },
+        "for": {
+          "name": "Per almeno"
+        },
+        "strength": {
+          "name": "Intensità",
+          "description": "Intensità minima o esatta della fonte di calore aggiuntiva."
+        }
+      }
+    },
+    "no_heat_delivery_detected": {
+      "name": "Nessun apporto di calore rilevato",
+      "description": "Si attiva quando Better Thermostat rileva che il riscaldamento richiesto non arriva.",
+      "fields": {
+        "behavior": {
+          "name": "Attiva quando"
+        },
+        "for": {
+          "name": "Per almeno"
+        }
+      }
+    },
+    "sustained_heat_loss_detected": {
+      "name": "Perdita di calore persistente rilevata",
+      "description": "Si attiva quando Better Thermostat rileva una perdita di calore aggiuntiva persistente.",
+      "fields": {
+        "behavior": {
+          "name": "Attiva quando"
+        },
+        "for": {
+          "name": "Per almeno"
+        }
+      }
+    },
     "degraded_mode_entered": {
       "name": "Modalità degradata iniziata",
       "description": "Si attiva quando uno o più termostati perdono un sensore e continuano in modalità degradata.",

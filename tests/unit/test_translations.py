@@ -37,6 +37,12 @@ LANGUAGES = [language for language in ALL_LANGUAGES if language != "en"]
 
 ENTITY_TRANSLATION_KEYS = {
     "climate": {"better_thermostat"},
+    "binary_sensor": {
+        "suspected_open_window",
+        "window_door",
+        "no_heat_delivery",
+        "valve_stuck_open",
+    },
     "sensor": {
         "external_temp_ema",
         "external_temp_ema_1h",
@@ -50,7 +56,11 @@ ENTITY_TRANSLATION_KEYS = {
         "mpc_v2_virtual_temp",
         "mpc_v2_coupling",
         "mpc_v2_disturbance",
+        "mpc_v2_predicted_disturbance",
         "mpc_v2_room_time_constant",
+        "sustained_heat_loss_detection",
+        "insulation",
+        "additional_heat_source",
         "pid_output",
         "pid_error",
         "pid_i_term",
@@ -60,6 +70,11 @@ ENTITY_TRANSLATION_KEYS = {
         "trv_status",
         "presence",
         "expected_return",
+        "heat_supply",
+        "trv_operating_status",
+        "trv_operating_status_no_trv",
+        "trv_battery",
+        "trv_battery_no_trv",
     },
     "number": {
         *(
@@ -94,6 +109,8 @@ ENTITY_TRANSLATION_KEYS = {
         "pause_learning",
         "window_detection",
         "learn_return_times",
+        "anomaly_detection",
+        "anomaly_suppression",
     },
 }
 
@@ -251,7 +268,9 @@ def _is_attr_name_target(target: ast.expr) -> bool:
     )
 
 
-@pytest.mark.parametrize("platform", ["sensor.py", "number.py", "switch.py"])
+@pytest.mark.parametrize(
+    "platform", ["sensor.py", "binary_sensor.py", "number.py", "switch.py"]
+)
 def test_entity_platforms_do_not_hardcode_natural_language_names(platform: str):
     """Entity names must use translation keys instead of English Python text."""
     source_path = COMPONENT / platform
@@ -369,14 +388,19 @@ def test_the_device_error_texts_speak_like_their_catalog(lang: str, phrase: str)
 
 
 # Sensors whose icon comes from their device class.
-DEVICE_CLASS_ICON_KEYS = {"external_temp_ema", "external_temp_ema_1h"}
+DEVICE_CLASS_ICON_KEYS = {
+    "external_temp_ema",
+    "external_temp_ema_1h",
+    "trv_battery",
+    "trv_battery_no_trv",
+}
 
 
 def test_icons_json_names_an_icon_for_every_sensor_and_switch():
     """Each sensor and switch key has an icon, and the catalog has no stray key."""
     icons = _section(_load_json(COMPONENT / "icons.json"), "entity")
 
-    assert set(icons) == {"sensor", "switch"}
+    assert set(icons) == {"sensor", "binary_sensor", "switch"}
     for platform in icons:
         keys = _section(icons, platform)
         assert set(keys) == ENTITY_TRANSLATION_KEYS[platform] - DEVICE_CLASS_ICON_KEYS
@@ -477,6 +501,7 @@ def _published_form_fields() -> dict[tuple[str, str], set[str]]:
     from custom_components.better_thermostat.config_flow import (
         _build_advanced_fields,
         _build_user_fields,
+        _quick_confirm_schema,
         _quick_schema,
     )
     from custom_components.better_thermostat.utils.const import CalibrationOutput
@@ -509,6 +534,8 @@ def _published_form_fields() -> dict[tuple[str, str], set[str]]:
         ),
         ("config", "advanced"): advanced,
         ("config", "quick"): keys(_quick_schema([]).schema),
+        ("config", "quick_confirm"): keys(_quick_confirm_schema().schema),
+        ("config", "quick_confirm_no_off_mode"): keys(_quick_confirm_schema().schema),
         ("options", "user"): keys(
             _build_user_fields(
                 mode="update", current={}, system_unit=UnitOfTemperature.CELSIUS

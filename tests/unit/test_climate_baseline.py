@@ -37,7 +37,7 @@ from custom_components.better_thermostat.utils.thermal_learning import (
     HeatLossTracker,
     Reading,
 )
-from tests.factories import ThermostatStandIn, make_state, trv_record
+from tests.factories import ThermostatStandIn, aired_since, make_state, trv_record
 
 _CLIMATE = "custom_components.better_thermostat.climate"
 
@@ -68,7 +68,6 @@ def mock_bt():
     bt.hvac_modes = [HVACMode.HEAT, HVACMode.OFF]
     bt.window_open = False
     bt.contact_open = False
-    bt.contact_sensed_open = False
     bt.ignore_states = False
     # Real kernel state: production updates it via dataclasses.replace,
     # which rejects a MagicMock stand-in.
@@ -302,7 +301,7 @@ class TestCalculateHeatingPower:
         mock_bt.bt_hvac_mode = HVACMode.HEAT
         mock_bt.window_open = True
         mock_bt.contact_open = False
-        mock_bt.contact_sensed_open = True
+        mock_bt.contact_recovery = aired_since(0.0)
 
         mock_bt.clock = FakeClock(now_value=datetime(2025, 1, 1, 12, 0, tzinfo=UTC))
         await self._call(mock_bt)
@@ -579,7 +578,7 @@ class TestCalculateHeatLoss:
         """Window open → all tracking values reset."""
         mock_bt.window_open = True
         mock_bt.contact_open = True
-        mock_bt.contact_sensed_open = True
+        mock_bt.contact_recovery = aired_since(0.0)
         mock_bt._loss_tracker.start = Reading(21.0, datetime(2025, 1, 1, tzinfo=UTC))
         mock_bt._loss_tracker.end = Reading(20.5, datetime(2025, 1, 1, tzinfo=UTC))
 
@@ -603,7 +602,7 @@ class TestCalculateHeatLoss:
         mock_bt._loss_tracker.start = None
         mock_bt.window_open = True
         mock_bt.contact_open = False
-        mock_bt.contact_sensed_open = True
+        mock_bt.contact_recovery = aired_since(0.0)
 
         mock_bt.clock = FakeClock(now_value=datetime(2025, 1, 1, 12, 0, tzinfo=UTC))
         await self._call(mock_bt)

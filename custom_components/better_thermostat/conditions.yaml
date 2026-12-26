@@ -37,4 +37,5 @@ is_heating_blocked:
             - hvac_off
             - window
             - door
+            - suspected_window
             - no_call_for_heat

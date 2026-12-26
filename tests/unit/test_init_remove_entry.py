@@ -39,8 +39,10 @@ TRV_ENTITY_ID = "climate.fritz_kinderzimmer"
 ENTRY_WIDE_TRANSLATION_KEYS = (
     "invalid_external_temperature",
     "degraded_mode",
+    "heating_supply_failure",
     *(role.issue_translation_key for role in CONTACT_ROLES),
 )
+TRV_TRANSLATION_KEYS = ("missing_entity", "trv_no_heat_response", "valve_leak_detected")
 
 
 LINKED_OR_NOT = pytest.mark.parametrize(
@@ -70,7 +72,7 @@ def _raise_every_issue(hass, entry_id: str, *, linked: bool = True) -> set[str]:
     """
     issue_ids = {
         entry_issue_id(entry_id, key) for key in ENTRY_WIDE_TRANSLATION_KEYS
-    } | {entry_issue_id(entry_id, "missing_entity", TRV_ENTITY_ID)}
+    } | {entry_issue_id(entry_id, key, TRV_ENTITY_ID) for key in TRV_TRANSLATION_KEYS}
     for issue_id in issue_ids:
         ir.async_create_issue(
             hass,

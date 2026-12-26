@@ -132,12 +132,12 @@ Still unsure? Run the **[Interactive Configurator](/setup/configurator/)** for a
 - **In plain English:** Measures how fast *your specific room* actually warms up and cools down, then scales how wide it opens the radiator based on your room's thermal speed. *(Despite `(AI)` in the name, everything runs locally using transparent math—no cloud and no LLM.)*
 - **How it works (concrete numbers):**
   Over normal heating and cooling phases, Better Thermostat tracks two diagnostic sensors on your device:
-  - **`Heating Power`** (`0.005` to `0.2` °C/min, starting at `0.01`): how quickly the room warms when the radiator is hot.
-  - **`Heat Loss`**: how quickly the room cools when heating is idle.
+  - **`Learned heating rate`** (`0.005` to `0.2` °C/min, starting at `0.01`): how quickly the room warms when the radiator is hot.
+  - **`Learned cooling rate`**: how quickly the room cools when heating is idle.
 
   Look at how differently `(AI) Time Based` opens the valve when your room is **`0.3 °C` below target**:
 
-  | Room behavior | Learned `Heating Power` | Resulting valve demand at `0.3 °C` below target | Why? |
+  | Room behavior | `Learned heating rate` | Resulting valve demand at `0.3 °C` below target | Why? |
   |---|---|---|---|
   | Fast room / big radiator | `0.02 °C/min` | **~25 %** | Prevents overshooting a quick-heating room |
   | Average room (initial default) | `0.01 °C/min` | **~47 %** | Balanced mid-opening |
@@ -186,7 +186,7 @@ MPC v2 is an experimental predictive controller. It estimates the room's state w
   - **`Small` / `Medium` / `Large`: a fixed room model for that room size.** The room time constant stays at the preset value (`Small`: about `3 h`; `Medium`: about `8 h`, the model `Auto` runs; `Large`: about `12 h`). The disturbance estimate and the controller's error integral adapt under every room size, so the room still settles on its target.
 - **How often it writes:** MPC v2 plans every few minutes but sends a new opening only when it differs from the one last sent by at least `3 %`, as `PID Controller` does. A smaller change goes out once the plan has asked for it in the same direction for an hour. A fully closed valve, the maximum opening and a new target are always sent, however small the change.
 - **How it uses the outdoor temperature:** MPC v2 plans with the outdoor temperature smoothed over 24 hours, the value [Summer Mode](/deep-explanations/summer-mode/) also uses. A cold night or a sunny afternoon reaches the room slowly through the walls, so the valve does not follow each reading of the sensor.
-- **Diagnostic entities:** Enable the 4 opt-in sensors (`MPC v2 Virtual Temperature`, `MPC v2 Coupling`, `MPC v2 Disturbance`, `MPC v2 Room Time Constant`) on the device page if you want to inspect the live model ([Entities & attributes](/setup/entities/)).
+- **Diagnostic entities:** Enable the 5 opt-in sensors (`MPC v2 Virtual Temperature`, `MPC v2 Coupling`, `MPC v2 Disturbance`, `MPC v2 Predicted Disturbance`, `MPC v2 Room Time Constant`) on the device page if you want to inspect the live model ([Entities & attributes](/setup/entities/)).
 - **Best for:** Rooms with **`Direct Valve Based`** TRVs (Sonoff TRVZB, Shelly BLU TRV, Eurotronic Spirit) where you want tight comfort with minimal overshoot. *(On `Offset Based` or `Target Temperature Based` TRVs, its fine 1–2 % valve adjustments get rounded by the TRV's `0.5 °C` setpoint grid—use `TPI Controller` or `(AI) Time Based` there instead.)*
 
 #### How MPC v2 uses the flow temperature

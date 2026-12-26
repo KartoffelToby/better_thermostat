@@ -21,7 +21,12 @@ import re
 from typing import get_args, get_type_hints
 from unittest.mock import patch
 
+from custom_components.better_thermostat.core.fsm.night_setback import NightSetbackState
+from custom_components.better_thermostat.utils.anomaly_evidence import HeatingShortfall
 from custom_components.better_thermostat.utils.calibration import mpc as mpc_module
+from custom_components.better_thermostat.utils.calibration.disturbance_profile import (
+    DisturbanceProfile,
+)
 from custom_components.better_thermostat.utils.calibration.flow_reference import (
     FlowReference,
 )
@@ -87,6 +92,7 @@ CLOCK_OF_PERSISTED_STAMP = {
     (ControllerSnapshot, "last_t_s"): WALL,
     (ControllerSnapshot, "next_mpc_t_s"): WALL,
     (ControllerSnapshot, "last_mpc_t_s"): WALL,
+    (DisturbanceProfile, "last_learned_ts"): WALL,
 }
 """The clock every persisted timestamp is read from, per state class and field.
 
@@ -123,8 +129,11 @@ def test_every_persisted_state_class_is_known():
         MpcState,
         MpcV2StateData,
         ControllerSnapshot,
+        DisturbanceProfile,
         ThermalStats,
         FilterState,
+        NightSetbackState,
+        HeatingShortfall,
         FlowReference,
         PresenceMemory,
     }
