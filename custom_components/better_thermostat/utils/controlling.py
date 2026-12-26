@@ -112,6 +112,7 @@ from custom_components.better_thermostat.model_fixes.types import (
     ValveReading,
 )
 from custom_components.better_thermostat.trv import BudgetRetry, WithdrawnHvacMode
+from custom_components.better_thermostat.utils.absence import step_presence
 from custom_components.better_thermostat.utils.advanced_flags import advanced_flag
 from custom_components.better_thermostat.utils.anomaly_repairs import (
     sync_anomaly_repairs_and_actions,
@@ -1900,7 +1901,9 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
     head switched on inside the cycle asks for one as well, as its mode
     change does outside a cycle: the cache already holds the commanded mode,
     so the report moves nothing, yet the setpoint it was not adopted for
-    has to be driven back to the room target. A device answering inside
+    has to be driven back to the room target. So does a setpoint an automation
+    gave the device during an absence, which the room keeps for the return
+    and does not take now. A device answering inside
     every cycle with a report that carries nothing new would otherwise keep
     one cycle following the next.
 
@@ -1942,6 +1945,7 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
             context=Context(),
         )
         acted_on_before = _held_report_control_inputs(self, trv)
+        trv.setpoint_kept_for_return = False
         turn_hidden = held_turn is not None and _turn_hidden_by_later_report(
             self, trv, previous, state
         )
@@ -2017,6 +2021,7 @@ async def read_reports_held_during_cycle(self: BetterThermostat) -> None:
             or switched_on
             or inputs_moved
             or locked_device_moved
+            or trv.setpoint_kept_for_return
             or _holds_superseded_setpoint(self, trv, state)
         ):
             # The cycle answers what moved its inputs: the held turn where
@@ -2435,6 +2440,7 @@ async def control_queue(self: BetterThermostat) -> None:
                             refresh_cached_trv_modes(self)
                         self.ignore_states = False
                         await read_reports_held_during_cycle(self)
+                        step_presence(self)
                         self.end_boost_when_over()
 
                 except Exception:

@@ -13,6 +13,10 @@ from homeassistant.components.climate.const import HVACMode
 from homeassistant.core import State
 
 from custom_components.better_thermostat.core.target_change import ChangeCause
+from custom_components.better_thermostat.utils.absence import (
+    actor_behind,
+    keep_targets_for_return,
+)
 from custom_components.better_thermostat.utils.helpers import (
     COOLER_SETPOINT_KEYS,
     SentCommand,
@@ -297,12 +301,22 @@ async def trigger_cooler_change(
         # parked at a setpoint it wrote: a turn away from that write is a
         # press, while a TRV switched off for the contact adopts nothing
         # either.
-        if (
+        _pressed = (
             not _new_cooling_setpoint.is_echo
             and not _answers_last_write
             and _reported_moved
             and self.contact_open is False
+        )
+        if _pressed and keep_targets_for_return(
+            self,
+            heat=None,
+            cool=_new_cooling_setpoint.value,
+            cause=ChangeCause.COOLER,
+            actor=actor_behind(event.context, device_report=True),
+            origin=event.context,
         ):
+            _main_change = True
+        elif _pressed:
             if _new_cooling_setpoint.clamped:
                 _LOGGER.warning(
                     "better_thermostat %s: New Cooler %s setpoint outside of range, "

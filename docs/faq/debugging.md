@@ -6,7 +6,9 @@ description: Download diagnostics, enable debug logs, and verify Better Thermost
 ## Download diagnostics
 
 For bug reports, the diagnostics download is the most useful artifact;
-attach it before reaching for debug logs.
+attach it before reaching for debug logs. Look through it first: it shows when
+the thermostat changed its preset and target, and with [presence
+sources](/setup/presence/#what-is-stored) that tells when nobody was home.
 
 Go to **Settings → Devices & services → Better Thermostat**, open the
 three-dot menu of the entry, and choose **Download diagnostics**. The

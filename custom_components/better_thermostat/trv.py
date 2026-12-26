@@ -426,6 +426,10 @@ class Trv:
     # hides the turn from the state the end of the cycle reads, so the turn
     # is read first.
     held_turn: tuple[State, State] | None = None
+    # Set when a setpoint an automation gave the device was kept for the
+    # return from an absence. The room's own target does not move with it, so
+    # this is what asks for the cycle that writes that target back.
+    setpoint_kept_for_return: bool = False
     # Whether the current control cycle sent a mode write that switches this
     # TRV on from ``off``. While set, multi-step wake-up setpoint reports
     # during the cycle are judged against off rather than taken as a press.

@@ -40,6 +40,8 @@ SECTION_FIELDS = {
     CONF_OUTDOOR_SENSOR,
     CONF_FLOW_TEMPERATURE_SENSOR,
     CONF_WEATHER,
+    "persons",
+    "presence_sensors",
 }
 PICKED_SENSORS = {
     CONF_HUMIDITY_SENSOR: "sensor.bathroom_humidity",

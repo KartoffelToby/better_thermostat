@@ -30,6 +30,7 @@ export const sidebar = [
       },
       { label: "All settings reference", link: "/configuration/" },
       { label: "Presets", link: "/setup/presets/" },
+      { label: "Presence", link: "/setup/presence/" },
       { label: "Entities & attributes", link: "/setup/entities/" },
     ],
   },

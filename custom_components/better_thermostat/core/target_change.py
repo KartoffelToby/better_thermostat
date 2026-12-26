@@ -28,6 +28,12 @@ class ChangeCause(StrEnum):
     SET_HVAC_MODE = "set_hvac_mode"
     # A preset was selected, or left.
     PRESET = "preset"
+    # Nobody is in the room, and it switched to Away.
+    ABSENCE = "absence"
+    # Somebody came back, and the room's setting with them.
+    RETURN = "return"
+    # Somebody is expected back, and the room warms up for it.
+    PREHEATING = "preheating"
     # A boost ended by itself, and the preset before it came back.
     BOOST_ENDED = "boost_ended"
     # The temperature of the active preset was changed through its number.

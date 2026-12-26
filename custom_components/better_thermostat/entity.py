@@ -342,6 +342,7 @@ class RestoresLastAvailableState(RestoreEntity):
     """
 
     _last_available_state: State | None = None
+    _saved_extra: Mapping[str, object] | None = None
 
     @override
     @callback
@@ -364,6 +365,13 @@ class RestoresLastAvailableState(RestoreEntity):
         """Save the last available state next to the published one."""
         return RestoredExtraData(self._extra_restore_data())
 
+    def saved_extra(self, key: str) -> object:
+        """Return what was saved under ``key`` next to the restored state.
+
+        ``None`` without such a value, and before the state is restored.
+        """
+        return (self._saved_extra or {}).get(key)
+
     async def async_get_last_available_state(self) -> State | None:
         """Return the state to restore: the last one published while available.
 
@@ -371,8 +379,9 @@ class RestoresLastAvailableState(RestoreEntity):
         until the next stop.
         """
         extra = await self.async_get_last_extra_data()
+        self._saved_extra = extra.as_dict() if extra else None
         restored = last_available_state(
-            await self.async_get_last_state(), extra.as_dict() if extra else None
+            await self.async_get_last_state(), self._saved_extra
         )
         if restored is not None and restored.state != STATE_UNAVAILABLE:
             self._last_available_state = restored
