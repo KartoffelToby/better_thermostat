@@ -652,6 +652,9 @@
       "tolerance": {
         "name": "Tolérance"
       },
+      "boost_duration": {
+        "name": "Durée du boost"
+      },
       "target_offset": {
         "name": "Décalage de la température cible"
       }
@@ -760,6 +763,7 @@
           "absence": "Personne sur place",
           "return": "Retour",
           "preheating": "Préchauffage avant le retour",
+          "boost_ended": "Boost terminé",
           "preset_temperature": "Température du préréglage",
           "trv": "Vanne thermostatique",
           "cooler": "Dispositif de refroidissement",
@@ -815,6 +819,7 @@
           "absence": "Personne sur place",
           "return": "Retour",
           "preheating": "Préchauffage avant le retour",
+          "boost_ended": "Boost terminé",
           "preset_temperature": "Température du préréglage",
           "trv": "Vanne thermostatique",
           "cooler": "Dispositif de refroidissement",

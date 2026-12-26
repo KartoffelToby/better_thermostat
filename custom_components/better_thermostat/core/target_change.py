@@ -34,6 +34,8 @@ class ChangeCause(StrEnum):
     RETURN = "return"
     # Somebody is expected back, and the room warms up for it.
     PREHEATING = "preheating"
+    # A boost ended by itself, and the preset before it came back.
+    BOOST_ENDED = "boost_ended"
     # The temperature of the active preset was changed through its number.
     PRESET_TEMPERATURE = "preset_temperature"
     # A heating device reported a new setpoint or mode and the room took it

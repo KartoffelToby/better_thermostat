@@ -19,7 +19,7 @@ from homeassistant.components.climate.const import (
     HVACMode,
 )
 from homeassistant.components.number import NumberDeviceClass, NumberEntity, NumberMode
-from homeassistant.const import EntityCategory, Platform, UnitOfTemperature
+from homeassistant.const import EntityCategory, Platform, UnitOfTemperature, UnitOfTime
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
@@ -55,8 +55,10 @@ from .utils.calibration.pid import (
 )
 from .utils.command_context import call_context, pass_call_context
 from .utils.const import (
+    CONF_BOOST_DURATION_MINUTES,
     CONF_OFF_TEMPERATURE,
     CONF_TOLERANCE,
+    MAX_BOOST_DURATION_MINUTES,
     CalibrationMode,
     CalibrationOutput,
 )
@@ -137,6 +139,8 @@ _OFF_TEMPERATURE_STEP: Final = 1.0
 # wider one too but warns that it makes the control sluggish.
 _TOLERANCE_MAX_KELVIN: Final = 10.0
 _TOLERANCE_STEP: Final = 0.1
+
+_BOOST_DURATION_STEP_MINUTES: Final = 5
 
 
 def _is_usable_setting(
@@ -236,6 +240,8 @@ async def async_setup_entry(
     if bt_climate.outdoor_sensor_entity_id or bt_climate.weather_entity_id:
         numbers.append(BetterThermostatOffTemperatureNumber(bt_climate, entry, unit))
     numbers.append(BetterThermostatToleranceNumber(bt_climate, entry, unit))
+    if PRESET_BOOST in bt_climate.preset_modes:
+        numbers.append(BetterThermostatBoostDurationNumber(bt_climate, entry))
     if has_heater:
         numbers.append(BetterThermostatTargetOffsetNumber(bt_climate, unit))
 
@@ -984,4 +990,66 @@ class BetterThermostatToleranceNumber(FollowsThermostat, NumberEntity):
         if not _is_usable_setting(self._bt_climate, value, "tolerance"):
             return
         store_live_setting(self.hass, self._entry, CONF_TOLERANCE, round(value, 2))
+        self.async_write_ha_state()
+
+
+class BetterThermostatBoostDurationNumber(FollowsThermostat, NumberEntity):
+    """How long a boost lasts before it ends by itself.
+
+    A duration of 0 leaves the end of a boost to the user. Like the
+    tolerance, it lives in the entry's settings and applies without a reload,
+    also to a boost that is running.
+    """
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "boost_duration"
+    _attr_mode = NumberMode.BOX
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_native_min_value = 0.0
+    _attr_native_max_value = float(MAX_BOOST_DURATION_MINUTES)
+    _attr_native_step = _BOOST_DURATION_STEP_MINUTES
+    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+
+    def __init__(
+        self, bt_climate: BetterThermostat, entry: BetterThermostatConfigEntry
+    ) -> None:
+        """Initialize the number.
+
+        Parameters
+        ----------
+        bt_climate : BetterThermostat
+            The thermostat the duration belongs to.
+        entry : BetterThermostatConfigEntry
+            The config entry the duration is stored in.
+        """
+        self._bt_climate = bt_climate
+        self._entry = entry
+        self._attr_unique_id = f"{bt_climate.unique_id}_boost_duration"
+
+    @property
+    @override
+    def device_class(self) -> NumberDeviceClass:
+        """Return the duration device class."""
+        return NumberDeviceClass.DURATION
+
+    @property
+    @override
+    def device_info(self) -> DeviceInfo:
+        """Return the device info."""
+        return self._bt_climate.device_info
+
+    @property
+    @override
+    def native_value(self) -> float:
+        """Return the duration the thermostat runs on, in minutes."""
+        return self._bt_climate.boost_duration_minutes
+
+    @override
+    async def async_set_native_value(self, value: float) -> None:
+        """Store a new duration, in whole minutes."""
+        if not _is_usable_setting(self._bt_climate, value, "boost duration"):
+            return
+        store_live_setting(
+            self.hass, self._entry, CONF_BOOST_DURATION_MINUTES, round(value)
+        )
         self.async_write_ha_state()

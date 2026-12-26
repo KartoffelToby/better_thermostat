@@ -652,6 +652,9 @@
       "tolerance": {
         "name": "Tolerancija"
       },
+      "boost_duration": {
+        "name": "Trajanje pojačanog režima"
+      },
       "target_offset": {
         "name": "Ciljni ofset"
       }
@@ -760,6 +763,7 @@
           "absence": "Nema nikoga",
           "return": "Povratak",
           "preheating": "Zagrevanje pre povratka",
+          "boost_ended": "Pojačani režim završen",
           "preset_temperature": "Temperatura podešavanja",
           "trv": "Termostatska glava",
           "cooler": "Uređaj za hlađenje",
@@ -815,6 +819,7 @@
           "absence": "Nema nikoga",
           "return": "Povratak",
           "preheating": "Zagrevanje pre povratka",
+          "boost_ended": "Pojačani režim završen",
           "preset_temperature": "Temperatura podešavanja",
           "trv": "Termostatska glava",
           "cooler": "Uređaj za hlađenje",

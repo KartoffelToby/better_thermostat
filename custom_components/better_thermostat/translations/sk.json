@@ -652,6 +652,9 @@
       "tolerance": {
         "name": "Tolerancia"
       },
+      "boost_duration": {
+        "name": "Trvanie boostu"
+      },
       "target_offset": {
         "name": "Posun cieľovej teploty"
       }
@@ -760,6 +763,7 @@
           "absence": "Nikto nie je prítomný",
           "return": "Návrat",
           "preheating": "Predhrievanie pred návratom",
+          "boost_ended": "Boost skončil",
           "preset_temperature": "Teplota predvoľby",
           "trv": "Termostatický ventil",
           "cooler": "Chladiace zariadenie",
@@ -815,6 +819,7 @@
           "absence": "Nikto nie je prítomný",
           "return": "Návrat",
           "preheating": "Predhrievanie pred návratom",
+          "boost_ended": "Boost skončil",
           "preset_temperature": "Teplota predvoľby",
           "trv": "Termostatický ventil",
           "cooler": "Chladiace zariadenie",

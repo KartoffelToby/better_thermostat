@@ -652,6 +652,9 @@
       "tolerance": {
         "name": "容差"
       },
+      "boost_duration": {
+        "name": "强劲模式时长"
+      },
       "target_offset": {
         "name": "目标温度偏移"
       }
@@ -760,6 +763,7 @@
           "absence": "无人在场",
           "return": "返回",
           "preheating": "返回前预热",
+          "boost_ended": "强劲模式结束",
           "preset_temperature": "预设温度",
           "trv": "温控阀",
           "cooler": "制冷设备",
@@ -815,6 +819,7 @@
           "absence": "无人在场",
           "return": "返回",
           "preheating": "返回前预热",
+          "boost_ended": "强劲模式结束",
           "preset_temperature": "预设温度",
           "trv": "温控阀",
           "cooler": "制冷设备",

@@ -1,11 +1,11 @@
 ---
 title: The regions
-description: Seven orthogonal state machines gate the control law; controllers compute, regions gate.
+description: Eight orthogonal state machines around the control law; controllers compute, regions gate.
 sidebar:
   order: 2
 ---
 
-Seven small, orthogonal state machines built from `core/fsm/` hold the
+Eight small, orthogonal state machines built from `core/fsm/` hold the
 discrete concerns: is a window open, is maintenance running, which
 fail-soft rung applies. Together they form the **regions** of the
 `KernelState`, and the door region is a second instance of the window
@@ -19,9 +19,11 @@ outside of it. Two rules hold everywhere:
    their inputs and through the decision cascade's precedence: data
    influence is allowed, state peeking is not.
 
-These regions are plain frozen dataclasses with pure transition
-functions; none of them is persisted across restarts. They re-derive
-from live observations: lifecycle through the startup sequence,
+All regions are plain frozen dataclasses with pure transition
+functions. Two are persisted across restarts, because no observation
+tells when they started: the boost, and the presence, which is no part
+of the `KernelState`. The others re-derive from live
+observations: lifecycle through the startup sequence,
 window/door/maintenance/mode from the first events, the ladder within
 one debounce window, and reachability from the first snapshot (it
 debounces nothing).
@@ -112,10 +114,9 @@ The region is **not** a field of the `KernelState`. The flight recorder
 exports that state with every decision into a file users attach to public
 issues, and the region names the persons of a home. The entity keeps it in
 `absence.region` instead, so an export cannot contain it. The preset an
-absence selects is in the recording, next to its time, like any other. The
-region is also the
-one region that is persisted, because no observation tells when an absence
-began. [Persistence](/internals/persistence/) says where.
+absence selects is in the recording, next to its time, like any other.
+[Persistence](/internals/persistence/) says where the region is kept over a
+restart.
 
 Before an absence only live answers count, so a source that fails starts
 none. A running absence keeps the last answer of a silent source.
@@ -129,6 +130,35 @@ thermostat selects on its own.
 
 `core/expected_return.py` estimates the return from past absences. It is
 pure as well and compares in local wall time.
+
+## Boost: a preset that ends
+
+The region holds a running boost: when it started, the preset it
+replaced, and whether the room was below the boost target since. It
+gates nothing, and `decide()` does not read it. The shell asks it on
+every accepted room temperature and on the one-minute tick whether the
+boost is over. It is once the duration has passed since the start, or
+once a room that was below the target has reached it. The target is the
+one the heating compares with, target offset included. The room
+temperature counts only on the OPTIMAL rung of the ladder below: on the
+others it may be the internal temperature of a TRV on a hot radiator.
+
+The shell then takes the path a preset selection takes, back to the
+preset before, with two differences: the end never switches a room on,
+and it is no user change, so the next writes keep their normal pace. A
+report that a control cycle holds back can be a turn at a TRV, which
+outranks the end. The boost runs on until the cycle has read the report,
+and the end of the cycle asks again.
+
+A boost selected while nobody is there interrupts the absence. The preset
+before it is then the one the absence returns to, because the boost can
+outlast the absence. If it ends earlier, the shell lowers the room again.
+
+Duration and target are settings that can change during the boost, so
+the region receives them with each question and stores neither. A start
+ahead of the clock, after the clock was set back, becomes the present.
+No boost is `None`, so a running one always has a start. Any other way
+out of the Boost preset clears the region.
 
 ## Control mode: the fail-soft ladder
 

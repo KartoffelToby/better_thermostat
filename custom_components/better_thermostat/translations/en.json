@@ -652,6 +652,9 @@
       "tolerance": {
         "name": "Tolerance"
       },
+      "boost_duration": {
+        "name": "Boost duration"
+      },
       "target_offset": {
         "name": "Target Offset"
       }
@@ -760,6 +763,7 @@
           "absence": "Nobody there",
           "return": "Return",
           "preheating": "Warm-up before the return",
+          "boost_ended": "Boost ended",
           "preset_temperature": "Preset temperature",
           "trv": "Thermostat valve",
           "cooler": "Cooler",
@@ -815,6 +819,7 @@
           "absence": "Nobody there",
           "return": "Return",
           "preheating": "Warm-up before the return",
+          "boost_ended": "Boost ended",
           "preset_temperature": "Preset temperature",
           "trv": "Thermostat valve",
           "cooler": "Cooler",

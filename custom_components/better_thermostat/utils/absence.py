@@ -56,6 +56,7 @@ from ..core.fsm.presence import (
     advance,
     hold,
     observe,
+    release,
     warm_up,
 )
 from ..core.target_change import ChangeActor, ChangeCause, actor_of
@@ -92,6 +93,9 @@ class RoomAbsence:
         The preset to return to in place of the selected one, while that is a
         Boost, or an Away an automation selected when nobody was there.
         ``None`` while the selected preset counts itself.
+    lowers_after_boost : bool
+        Whether the setting a user holds is a Boost that interrupted the
+        lowered room or its warm-up, so that its end lowers the room again.
     learning : bool
         Whether the user lets the thermostat learn when somebody returns.
     samples : tuple[AbsenceSample, ...]
@@ -106,6 +110,7 @@ class RoomAbsence:
     region: PresenceState = field(default_factory=PresenceState)
     return_preset: str = PRESET_NONE
     replaced_preset: str | None = None
+    lowers_after_boost: bool = False
     learning: bool = False
     samples: tuple[AbsenceSample, ...] = ()
     announced_return: datetime | None = None
@@ -117,15 +122,21 @@ def saved_absence(self: BetterThermostat) -> dict[str, object]:
 
     It belongs to the preset and the targets saved there: all of them are
     written at the same moment. The setting to return to is saved only while
-    an absence holds the room in Away, so it marks an Away as not the user's.
+    an absence holds the room in Away, so it marks an Away as not the user's,
+    and during a Boost whose end puts the room back into that Away.
     The times and the persons go into the runtime store instead.
     """
     region = self.absence.region
     return {
         "phase": region.phase.value,
         "held": region.held,
-        "return_preset": self.absence.return_preset if is_lowered(self) else None,
+        "return_preset": (
+            self.absence.return_preset
+            if is_lowered(self) or self.absence.lowers_after_boost
+            else None
+        ),
         "replaced_preset": self.absence.replaced_preset,
+        "lowers_after_boost": self.absence.lowers_after_boost,
         "gave_up": region.gave_up,
         "learning": self.absence.learning,
     }
@@ -179,6 +190,9 @@ def restore_absence(
     is_absent = phase is not PresencePhase.PRESENT
     self.absence.return_preset = return_preset or PRESET_NONE
     self.absence.replaced_preset = _offered_preset(self, record.get("replaced_preset"))
+    self.absence.lowers_after_boost = (
+        record.get("lowers_after_boost") is True and held and is_absent
+    )
     self.absence.region = PresenceState(
         phase=phase,
         persons={
@@ -312,6 +326,7 @@ def _change_phase(
     if after.phase is not PresencePhase.PRESENT:
         self.absence.return_preset = _setting_to_return_to(self)
         self.absence.replaced_preset = None
+    self.absence.lowers_after_boost = False
     self.absence.region = after
     if after.phase is PresencePhase.AWAY:
         self.select_own_preset(PRESET_AWAY, ChangeCause.ABSENCE)
@@ -494,13 +509,51 @@ def _is_the_users(actor: ChangeActor) -> bool:
     return actor in (ChangeActor.USER, ChangeActor.DEVICE)
 
 
-def hold_setting(self: BetterThermostat, actor: ChangeActor) -> None:
-    """Keep what a user sets during an absence until the presence changes."""
+def hold_setting(
+    self: BetterThermostat, actor: ChangeActor, *, is_boost: bool = False
+) -> None:
+    """Keep what a user sets during an absence until the presence changes.
+
+    A Boost ends by itself, and then the setting before it counts again. If
+    that is the lowered room or its warm-up, no setting of the user is left.
+    """
     region = self.absence.region
     if region.phase is PresencePhase.PRESENT or not _is_the_users(actor):
         return
+    self.absence.lowers_after_boost = is_boost and (
+        self.absence.lowers_after_boost or not region.held
+    )
     self.absence.region = hold(region)
     _announce(self)
+
+
+def preset_before_boost(self: BetterThermostat, selected: str) -> str:
+    """Return the preset the end of a Boost brings back.
+
+    That is ``selected``, the one in force when the Boost starts, unless it is
+    an Away that only answers an absence. The Boost can outlast the absence.
+    """
+    if selected == PRESET_AWAY and self.absence.replaced_preset is not None:
+        return self.absence.replaced_preset
+    return selected
+
+
+def lower_after_boost(self: BetterThermostat) -> bool:
+    """Lower the room again if the Boost that is over interrupted an absence.
+
+    Returns
+    -------
+    bool
+        Whether the end of the Boost is dealt with; ``False`` for one that
+        returns to the preset before it.
+    """
+    if not self.absence.lowers_after_boost:
+        return False
+    self.absence.lowers_after_boost = False
+    self.absence.region = release(self.absence.region)
+    self.select_own_preset(PRESET_AWAY, ChangeCause.BOOST_ENDED)
+    _announce(self)
+    return True
 
 
 def keep_preset_for_return(
@@ -524,7 +577,7 @@ def keep_preset_for_return(
     actor = actor_behind(origin)
     if region.phase is PresencePhase.PRESENT or _is_the_users(actor):
         _note_replaced_preset(self, preset, actor)
-        hold_setting(self, actor)
+        hold_setting(self, actor, is_boost=preset == PRESET_BOOST)
         return False
     if region.phase is PresencePhase.PREHEATING and preset not in _NOT_RETURNED_TO:
         return False

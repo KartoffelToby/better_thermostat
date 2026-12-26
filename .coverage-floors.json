@@ -27,6 +27,7 @@
   "custom_components/better_thermostat/core/desired.py": 100.0,
   "custom_components/better_thermostat/core/expected_return.py": 100.0,
   "custom_components/better_thermostat/core/fsm/__init__.py": 100.0,
+  "custom_components/better_thermostat/core/fsm/boost.py": 100.0,
   "custom_components/better_thermostat/core/fsm/control_mode.py": 100.0,
   "custom_components/better_thermostat/core/fsm/lifecycle.py": 100.0,
   "custom_components/better_thermostat/core/fsm/maintenance.py": 100.0,

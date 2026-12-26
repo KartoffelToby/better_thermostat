@@ -2291,6 +2291,7 @@ async def control_queue(self: BetterThermostat) -> None:
                         self.ignore_states = False
                         await read_reports_held_during_cycle(self)
                         step_presence(self)
+                        self.end_boost_when_over()
 
                 except Exception:
                     # This task runs every cycle the thermostat ever does and

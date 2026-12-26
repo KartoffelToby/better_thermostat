@@ -652,6 +652,9 @@
       "tolerance": {
         "name": "Tolerancia"
       },
+      "boost_duration": {
+        "name": "Duración del impulso"
+      },
       "target_offset": {
         "name": "Desfase de la temperatura objetivo"
       }
@@ -760,6 +763,7 @@
           "absence": "Nadie presente",
           "return": "Regreso",
           "preheating": "Calentamiento antes del regreso",
+          "boost_ended": "Impulso terminado",
           "preset_temperature": "Temperatura del preajuste",
           "trv": "Válvula termostática",
           "cooler": "Dispositivo de refrigeración",
@@ -815,6 +819,7 @@
           "absence": "Nadie presente",
           "return": "Regreso",
           "preheating": "Calentamiento antes del regreso",
+          "boost_ended": "Impulso terminado",
           "preset_temperature": "Temperatura del preajuste",
           "trv": "Válvula termostática",
           "cooler": "Dispositivo de refrigeración",

@@ -652,6 +652,9 @@
       "tolerance": {
         "name": "Toleranz"
       },
+      "boost_duration": {
+        "name": "Boost-Dauer"
+      },
       "target_offset": {
         "name": "Zieltemperatur-Offset"
       }
@@ -760,6 +763,7 @@
           "absence": "Niemand da",
           "return": "Rückkehr",
           "preheating": "Vorwärmen vor der Rückkehr",
+          "boost_ended": "Boost beendet",
           "preset_temperature": "Temperatur der Voreinstellung",
           "trv": "Thermostatventil",
           "cooler": "Kühlgerät",
@@ -815,6 +819,7 @@
           "absence": "Niemand da",
           "return": "Rückkehr",
           "preheating": "Vorwärmen vor der Rückkehr",
+          "boost_ended": "Boost beendet",
           "preset_temperature": "Temperatur der Voreinstellung",
           "trv": "Thermostatventil",
           "cooler": "Kühlgerät",

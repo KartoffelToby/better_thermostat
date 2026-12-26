@@ -257,6 +257,11 @@ def hold(state: PresenceState) -> PresenceState:
     return replace(state, phase=PresencePhase.AWAY, held=True)
 
 
+def release(state: PresenceState) -> PresenceState:
+    """Return a running absence in which no setting of the user holds any more."""
+    return replace(state, held=False)
+
+
 def _present(state: PresenceState) -> PresenceState:
     """Return the region with the absence over and nothing left of it."""
     return PresenceState(

@@ -301,8 +301,8 @@ STAND_IN_DEFAULTS: dict[str, Callable[[], object]] = {
     "_critical_grace_until": lambda: datetime.min.replace(tzinfo=UTC),
     # Built from config the constructor takes; these are the values of a
     # thermostat configured without a temperature step, without an
-    # availability guard and without a presence source, before Home Assistant
-    # assigned it a unique id.
+    # availability guard, without a presence source and without a boost
+    # duration, before Home Assistant assigned it a unique id.
     "flight_recorder": FlightRecorder,
     "control_hold_changed": asyncio.Event,
     # The constructor builds a system clock; the stand-in's stands still.
@@ -316,6 +316,7 @@ STAND_IN_DEFAULTS: dict[str, Callable[[], object]] = {
     "absence": RoomAbsence,
     "person_entity_ids": tuple,
     "presence_sensor_entity_ids": tuple,
+    "boost_duration_minutes": lambda: 0.0,
     "_unique_id": lambda: None,
 }
 

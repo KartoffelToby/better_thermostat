@@ -652,6 +652,9 @@
       "tolerance": {
         "name": "Tolerans"
       },
+      "boost_duration": {
+        "name": "Boost süresi"
+      },
       "target_offset": {
         "name": "Hedef sıcaklık ofseti"
       }
@@ -760,6 +763,7 @@
           "absence": "Kimse yok",
           "return": "Dönüş",
           "preheating": "Dönüşten önce ısıtma",
+          "boost_ended": "Boost sona erdi",
           "preset_temperature": "Ön ayar sıcaklığı",
           "trv": "Termostatik vana",
           "cooler": "Soğutma cihazı",
@@ -815,6 +819,7 @@
           "absence": "Kimse yok",
           "return": "Dönüş",
           "preheating": "Dönüşten önce ısıtma",
+          "boost_ended": "Boost sona erdi",
           "preset_temperature": "Ön ayar sıcaklığı",
           "trv": "Termostatik vana",
           "cooler": "Soğutma cihazı",

@@ -652,6 +652,9 @@
       "tolerance": {
         "name": "容差"
       },
+      "boost_duration": {
+        "name": "全速模式時長"
+      },
       "target_offset": {
         "name": "目標偏移"
       }
@@ -760,6 +763,7 @@
           "absence": "無人在場",
           "return": "返回",
           "preheating": "返回前預熱",
+          "boost_ended": "全速模式結束",
           "preset_temperature": "預置溫度",
           "trv": "溫控器閥門",
           "cooler": "降溫裝置",
@@ -815,6 +819,7 @@
           "absence": "無人在場",
           "return": "返回",
           "preheating": "返回前預熱",
+          "boost_ended": "全速模式結束",
           "preset_temperature": "預置溫度",
           "trv": "溫控器閥門",
           "cooler": "降溫裝置",
