@@ -16,12 +16,12 @@ import pytest
 from tests.benchmark.adapters.base import BenchmarkContext, BenchmarkOutput
 from tests.benchmark.adapters.baselines import (
     BangBangAdapter,
-    IdealOracleAdapter,
     LinearPAdapter,
+    SteadyStateOracleAdapter,
 )
 from tests.benchmark.adapters.heating_power_adapter import HeatingPowerAdapter
 from tests.benchmark.adapters.mpc_adapter import MpcAdapter
-from tests.benchmark.adapters.mpc_v2_adapter import MpcV2Adapter
+from tests.benchmark.adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
 from tests.benchmark.adapters.passive_modes import (
     AggressiveCalibrationAdapter,
     DefaultCalibrationAdapter,
@@ -33,7 +33,7 @@ from tests.benchmark.sensor import SensorParams
 
 _ADAPTERS = [
     pytest.param(MpcAdapter, id="mpc"),
-    pytest.param(MpcV2Adapter, id="mpc_v2"),
+    pytest.param(MpcV2ProductionAdapter, id="mpc_v2"),
     pytest.param(TpiAdapter, id="tpi"),
     pytest.param(PidAdapter, id="pid"),
     pytest.param(HeatingPowerAdapter, id="heating_power"),
@@ -42,7 +42,7 @@ _ADAPTERS = [
     pytest.param(NoCalibrationAdapter, id="no_calibration"),
     pytest.param(BangBangAdapter, id="bangbang"),
     pytest.param(LinearPAdapter, id="linear_p"),
-    pytest.param(IdealOracleAdapter, id="ideal_oracle"),
+    pytest.param(SteadyStateOracleAdapter, id="steady_state_oracle"),
 ]
 
 
@@ -119,15 +119,16 @@ def test_benchmark_output_requires_exactly_one_family_field():
 
 def test_state_backed_adapters_use_unique_default_keys():
     """Two default-keyed instances must not share controller state entries."""
-    for cls in (PidAdapter, TpiAdapter, MpcAdapter, MpcV2Adapter):
+    for cls in (PidAdapter, TpiAdapter, MpcAdapter):
         a, b = cls(), cls()
         assert a._key != b._key
+    assert MpcV2ProductionAdapter()._unique_id != MpcV2ProductionAdapter()._unique_id
     assert PidAdapter(key="shared")._key == "shared"
 
 
-def test_oracle_feedback_uses_plant_truth():
+def test_steady_state_oracle_feedback_uses_plant_truth():
     """The oracle's P-term reads the plant truth, not the lagged sensor."""
-    adapter = IdealOracleAdapter()
+    adapter = SteadyStateOracleAdapter()
     ctx = BenchmarkContext(
         t=0.0,
         dt=30.0,
@@ -141,9 +142,9 @@ def test_oracle_feedback_uses_plant_truth():
     assert out.diagnostics["error_K"] == pytest.approx(0.0)
 
 
-def test_oracle_feedback_includes_the_sensor_calibration_error():
+def test_steady_state_oracle_feedback_includes_the_sensor_calibration_error():
     """The oracle sees a sensor bias as every other controller does."""
-    adapter = IdealOracleAdapter()
+    adapter = SteadyStateOracleAdapter()
     ctx = BenchmarkContext(
         t=0.0,
         dt=30.0,
@@ -163,6 +164,17 @@ def test_benchmark_output_rejects_mismatched_duty_valve_mirror():
     BenchmarkOutput(valve_percent=30.0, duty_cycle_percent=30.0)  # mirror OK
     with pytest.raises(ValueError):
         BenchmarkOutput(valve_percent=50.0, duty_cycle_percent=30.0)
+
+
+def test_benchmark_output_checks_the_per_trv_commands():
+    """Per-TRV commands come alone with a valve output that is their mean."""
+    BenchmarkOutput(valve_percent=30.0, valve_percent_per_trv=(20.0, 40.0))
+    with pytest.raises(ValueError, match="empty"):
+        BenchmarkOutput(valve_percent=0.0, valve_percent_per_trv=())
+    with pytest.raises(ValueError, match="mean"):
+        BenchmarkOutput(valve_percent=25.0, valve_percent_per_trv=(20.0, 40.0))
+    with pytest.raises(ValueError, match="valve output alone"):
+        BenchmarkOutput(setpoint_offset_K=1.0, valve_percent_per_trv=(20.0,))
 
 
 def _ctx_at(t: float, target: float = 21.0, current: float = 20.0) -> BenchmarkContext:
@@ -232,21 +244,24 @@ def test_tpi_adapter_rehydrates_from_prior():
 
 def test_mpc_v2_adapter_rehydrates_from_prior():
     """reset(prior=export_state()) restores the MPC v2 controller."""
-    adapter = MpcV2Adapter()
+    adapter = MpcV2ProductionAdapter()
     for i in range(5):
         adapter.step(_ctx_at(i * 30.0))
     snapshot = adapter.export_state()
-    last_percent = adapter._state.last_percent
+    key = adapter._state_key(21.0)
+    last_percent = adapter._live[key].last_percent
     adapter.reset(prior=snapshot)
-    assert adapter._state.controller is not None
-    assert adapter._state.last_percent == last_percent
+    adapter.step(_ctx_at(150.0))
+    assert adapter.controller_for(21.0) is not None
+    assert adapter._live[key].last_compute_ts == 150.0
+    assert adapter._stored[key].last_percent == last_percent
 
 
 def test_mpc_v2_adapter_reports_the_previous_plant_valve_as_applied():
     """The valve the plant received last step reaches the controller as applied."""
-    adapter = MpcV2Adapter()
+    adapter = MpcV2ProductionAdapter()
     adapter.step(_ctx_at(0.0))
-    controller = adapter._state.controller
+    controller = adapter.controller_for(21.0)
     assert controller is not None
     applied: list[float] = []
     original = controller.set_applied_u
@@ -263,7 +278,7 @@ def test_mpc_v2_adapter_reports_the_previous_plant_valve_as_applied():
 
 def test_mpc_v2_adapter_closes_the_valve_while_the_window_is_open():
     """An early exit maps to a closed valve, not to the previous command."""
-    adapter = MpcV2Adapter()
+    adapter = MpcV2ProductionAdapter()
     ctx = _ctx_at(0.0, target=22.0, current=18.0)
     out = adapter.step(replace(ctx, window_open=True, last_valve_percent=60.0))
     assert out.valve_percent == 0.0
@@ -283,11 +298,26 @@ def test_mpc_v2_adapter_adopts_the_sensor_threshold_and_keeps_it(
     report_threshold_K: float, resolution_K: float, learned_K: float
 ) -> None:
     """The report band starts learned and survives the first control step."""
-    adapter = MpcV2Adapter()
+    adapter = MpcV2ProductionAdapter()
     adapter.adopt_sensor(
         SensorParams(report_threshold_K=report_threshold_K, resolution_K=resolution_K)
     )
     adapter.step(_ctx_at(0.0))
-    controller = adapter._state.controller
+    adapter.step(_ctx_at(300.0))
+    controller = adapter.controller_for(21.0)
     assert controller is not None
     assert controller.report_band.threshold_K == pytest.approx(learned_K)
+
+
+def test_mpc_v2_adapter_seeds_the_sensor_threshold_after_an_open_window_start():
+    """A bucket first seen with the window open gets its band once it is built."""
+    adapter = MpcV2ProductionAdapter()
+    adapter.adopt_sensor(SensorParams(report_threshold_K=0.5, resolution_K=0.1))
+
+    adapter.step(replace(_ctx_at(0.0), window_open=True))
+    assert adapter.controller_for(21.0) is None
+    adapter.step(_ctx_at(300.0))
+
+    controller = adapter.controller_for(21.0)
+    assert controller is not None
+    assert controller.report_band.threshold_K == pytest.approx(0.5)

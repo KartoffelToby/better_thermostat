@@ -23,6 +23,7 @@ from .conftest import (
     set_room_sensor,
 )
 from .device_profiles import GENERIC_HEAT_TRV, SPARE_HEAT_TRV, SPARE_TRV_ID, TRV_ID
+from .setup_mode import open_full_user_form
 
 ENTRY_NAME = "Stored Room"
 GUARD_ID = "binary_sensor.heat_pump_powered"
@@ -44,9 +45,7 @@ async def _submit_all(hass, manager, flow_id, result, submissions):
 
 
 async def _run_create_flow(hass, user_input, advanced_steps, refused_first=None):
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": "user"}
-    )
+    result = await open_full_user_form(hass)
     flow_id = result["flow_id"]
     if refused_first is not None:
         result = await hass.config_entries.flow.async_configure(flow_id, refused_first)
@@ -112,6 +111,7 @@ CREATED_OPTIONS = {
                 "child_lock": True,
                 "homematicip": False,
                 "keep_sensor_selection": True,
+                "predictive_disturbance": False,
             },
         },
         {
@@ -121,7 +121,7 @@ CREATED_OPTIONS = {
             "adapter": None,
             "advanced": {
                 "calibration": "target_temp_based",
-                "calibration_mode": "heating_power_calibration",
+                "calibration_mode": "mpc_v2_calibration",
                 "mpc_v2_plant_preset": "small_room",
                 "protect_overheating": False,
                 "no_off_system_mode": False,
@@ -130,6 +130,7 @@ CREATED_OPTIONS = {
                 "child_lock": False,
                 "homematicip": False,
                 "keep_sensor_selection": False,
+                "predictive_disturbance": False,
             },
         },
     ],
@@ -139,6 +140,7 @@ CREATED_OPTIONS = {
     "door_sensors": None,
     "humidity_sensor": None,
     "outdoor_sensor": None,
+    "flow_temperature_sensor": None,
     "weather": None,
     "availability_guard": GUARD_ID,
     "availability_guard_grace_seconds": 900,
@@ -154,6 +156,7 @@ CREATED_OPTIONS = {
     "target_temp_step": "0.5",
     "distribute_valve_by_trv_temperature": True,
     "model": "generic/generic",
+    "boost_duration_minutes": 120,
 }
 
 
@@ -169,8 +172,13 @@ async def test_the_create_flow_writes_the_frozen_options(hass):
                 "child_lock": True,
                 "calibration_mode": "pid_calibration",
                 "keep_sensor_selection": True,
+                "predictive_disturbance": False,
             },
-            {"protect_overheating": False, "mpc_v2_plant_preset": "small_room"},
+            {
+                "protect_overheating": False,
+                "calibration_mode": "mpc_v2_calibration",
+                "mpc_v2_plant_preset": "small_room",
+            },
         ],
     )
 
@@ -239,6 +247,7 @@ UPDATED_OPTIONS = {
                 "child_lock": True,
                 "homematicip": False,
                 "keep_sensor_selection": False,
+                "predictive_disturbance": False,
             },
             "adapter": None,
         },
@@ -258,12 +267,13 @@ UPDATED_OPTIONS = {
                 "child_lock": False,
                 "homematicip": True,
                 "keep_sensor_selection": False,
+                "predictive_disturbance": False,
             },
         },
     ],
     "custom_top_level": [1, 2],
     "temperature_sensor": SENSOR_ID,
-    "window_sensors": None,
+    "window_sensors": WINDOW_ID,
     "window_off_delay": 60,
     "model": "Generic",
     "tolerance": 0.2,
@@ -274,12 +284,10 @@ UPDATED_OPTIONS = {
     "door_sensors": None,
     "humidity_sensor": None,
     "outdoor_sensor": None,
+    "flow_temperature_sensor": None,
     "weather": None,
     "availability_guard": None,
-    "availability_guard_grace_seconds": 600,
     "window_off_delay_after": 0,
-    "door_off_delay": 0,
-    "door_off_delay_after": 0,
     "target_temp_min": "-1.0",
     "target_temp_max": "25.0",
     "distribute_valve_by_trv_temperature": False,
@@ -299,6 +307,7 @@ async def _update(hass, *, in_data: bool):
             "name": "Renamed Room",
             "thermostat": [TRV_ID, SPARE_TRV_ID],
             "temperature_sensor": SENSOR_ID,
+            "window_sensors": WINDOW_ID,
             "window_off_delay": {"hours": 0, "minutes": 1, "seconds": 0},
             "tolerance": 0.2,
             "target_temp_max": "min_max_25",
@@ -342,8 +351,13 @@ async def test_a_refused_first_submission_leaves_nothing_behind(hass):
                 "child_lock": True,
                 "calibration_mode": "pid_calibration",
                 "keep_sensor_selection": True,
+                "predictive_disturbance": False,
             },
-            {"protect_overheating": False, "mpc_v2_plant_preset": "small_room"},
+            {
+                "protect_overheating": False,
+                "calibration_mode": "mpc_v2_calibration",
+                "mpc_v2_plant_preset": "small_room",
+            },
         ],
         refused_first=CREATE_USER_INPUT
         | {"target_temp_min": "min_max_30", "tolerance": 1.5, "presets": ["away"]},

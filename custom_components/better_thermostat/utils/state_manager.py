@@ -54,7 +54,13 @@ from homeassistant.core import (
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
+from ..core.fsm.night_setback import NightSetbackState
+from ..core.recorder import night_setback_from_mapping
+from .anomaly_evidence import HEATING_SHORTFALL_BOUND_KELVIN_PER_MIN, HeatingShortfall
+from .calibration.disturbance_profile import DisturbanceProfile
+from .calibration.flow_reference import FlowReference
 from .calibration.mpc import MpcState, TrvProfile
 from .calibration.mpc_v2 import (
     MpcV2Params,
@@ -62,11 +68,8 @@ from .calibration.mpc_v2 import (
     export_mpc_v2_state,
     import_mpc_v2_state,
 )
-from .calibration.mpc_v2.reid import ReidBuffer
 from .calibration.mpc_v2.state import MpcV2Payload
-from .calibration.mpc_v2_internals.plant import GAIN_HEATER_BOUNDS, TAU_ROOM_BOUNDS_MIN
 from .calibration.pid import PIDState
-from .calibration.plant_preset import DEFAULT_FLOW_TEMPERATURE
 from .calibration.state_key import GROUP_KEY_SEGMENT, StateKey
 from .calibration.tpi import TpiState
 from .const import (
@@ -77,10 +80,13 @@ from .const import (
     MIN_HEATING_POWER,
 )
 from .stored_state import (
+    StoredDisturbanceProfile,
     StoredFilterState,
+    StoredFlowReference,
+    StoredHeatingShortfall,
     StoredMpcState,
-    StoredMpcV2Reid,
     StoredMpcV2State,
+    StoredNightSetback,
     StoredPidState,
     StoredRuntimeState,
     StoredThermalStats,
@@ -118,40 +124,6 @@ class MpcV2StateData:
     snapshot: Mapping[str, object] = field(default_factory=dict)
 
 
-@dataclass
-class MpcV2ReidData:
-    """Persisted result of an accepted offline re-identification.
-
-    Carries the fitted plant-prior components plus the validation metrics
-    of the accepting fit; the sample buffer that produced it is in-memory
-    only and never persisted. ``flow_temperature`` is the supply water
-    temperature in °C the fit simulated the room with: the fitted gain
-    absorbs any error in it, so the result only describes the room under
-    that flow temperature.
-    """
-
-    tau_room_minutes: float = 0.0
-    gain_heater: float = 0.0
-    fitted_ts: float = 0.0
-    rmse_prior_kelvin: float = 0.0
-    rmse_fit_kelvin: float = 0.0
-    n_segments: int = 0
-    flow_temperature: float = DEFAULT_FLOW_TEMPERATURE
-
-
-@dataclass
-class MpcV2ReidRuntime:
-    """In-memory collection/scheduling state for one MPC key.
-
-    Lost on restart by design: the buffer refills within a day and the
-    attempt timer simply starts over.
-    """
-
-    buffer: ReidBuffer = field(default_factory=ReidBuffer)
-    last_fit_attempt_ts: float = 0.0
-    fit_inflight: bool = False
-
-
 _LOGGER = logging.getLogger(__name__)
 
 CURRENT_VERSION = 1
@@ -184,6 +156,7 @@ class ThermalStats:
 
     heating_power: float | None = None
     heat_loss_rate: float | None = None
+    cooling_time_constant_minutes: float | None = None
 
 
 @dataclass
@@ -217,20 +190,32 @@ class RuntimeState:
     version: int = CURRENT_VERSION
     mpc: dict[str, MpcState] = field(default_factory=dict)
     mpc_v2: dict[str, MpcV2StateData] = field(default_factory=dict)
-    mpc_v2_reid: dict[str, MpcV2ReidData] = field(default_factory=dict)
+    disturbance_profile: dict[str, DisturbanceProfile] = field(default_factory=dict)
     pid: dict[str, PIDState] = field(default_factory=dict)
     tpi: dict[str, TpiState] = field(default_factory=dict)
     thermal: ThermalStats = field(default_factory=ThermalStats)
     filters: FilterState = field(default_factory=FilterState)
+    night_setback: NightSetbackState = field(default_factory=NightSetbackState)
+    heating_shortfall: HeatingShortfall = field(default_factory=HeatingShortfall)
+    flow_reference: FlowReference = field(default_factory=FlowReference)
     # Learned preset temperatures are user input and live in the preset
     # number entities (RestoreEntity is correct for genuine UI state);
     # they are deliberately not duplicated here.
 
 
 # The sections of the store: one per controller, keyed by state key, and the
-# two unkeyed sections of entity-held values.
+# unkeyed sections, whose values belong to the whole thermostat.
 type StoreSection = Literal[
-    "mpc", "mpc_v2", "mpc_v2_reid", "pid", "tpi", "thermal", "filters"
+    "mpc",
+    "mpc_v2",
+    "disturbance_profile",
+    "pid",
+    "tpi",
+    "thermal",
+    "filters",
+    "night_setback",
+    "heating_shortfall",
+    "flow_reference",
 ]
 
 # Serialization helpers
@@ -273,14 +258,6 @@ _STORED_MPC_KEYS: Final[Mapping[str, str]] = {
 # field name. The other fields are stored under their own names.
 _STORED_PID_KEYS: Final[Mapping[str, str]] = {
     "last_target_temperature": "last_target_temp"
-}
-
-# Store keys of the ``MpcV2ReidData`` fields whose stored name differs from
-# the field name. The other fields are stored under their own names.
-_STORED_MPC_V2_REID_KEYS: Final[Mapping[str, str]] = {
-    "tau_room_minutes": "tau_room_min",
-    "rmse_prior_kelvin": "rmse_prior_K",
-    "rmse_fit_kelvin": "rmse_fit_K",
 }
 
 
@@ -350,28 +327,23 @@ def write_mpc_v2_state(data: MpcV2StateData) -> StoredMpcV2State:
     }
 
 
-def write_mpc_v2_reid(data: MpcV2ReidData) -> StoredMpcV2Reid:
-    """Return the stored form of one accepted re-identification.
-
-    The fields with a legacy store name (:data:`_STORED_MPC_V2_REID_KEYS`)
-    are written under that name.
-    """
+def write_disturbance_profile(profile: DisturbanceProfile) -> StoredDisturbanceProfile:
+    """Return the stored form of one learned disturbance profile."""
     return {
-        "tau_room_min": data.tau_room_minutes,
-        "gain_heater": data.gain_heater,
-        "fitted_ts": data.fitted_ts,
-        "n_segments": data.n_segments,
-        "rmse_prior_K": data.rmse_prior_kelvin,
-        "rmse_fit_K": data.rmse_fit_kelvin,
-        "flow_temperature": data.flow_temperature,
+        "routine_gain_kelvin_per_min": list(profile.routine_gain_kelvin_per_min),
+        "solar_gain_kelvin_per_min": list(profile.solar_gain_kelvin_per_min),
+        "routine_samples": list(profile.routine_samples),
+        "solar_samples": list(profile.solar_samples),
+        "last_learned_ts": profile.last_learned_ts,
     }
 
 
-def write_pid_state(state: PIDState) -> StoredPidState:
+def write_pid_state(state: PIDState, *, loop_entry: bool = False) -> StoredPidState:
     """Return the stored form of one PID state.
 
     The fields with a legacy store name (:data:`_STORED_PID_KEYS`) are
-    written under that name.
+    written under that name. A loop entry (``loop_entry``) writes the
+    auto-tuning flag off, whatever it was read with.
     """
     return {
         "pid_integral": state.pid_integral,
@@ -381,9 +353,13 @@ def write_pid_state(state: PIDState) -> StoredPidState:
         "pid_kp": state.pid_kp,
         "pid_ki": state.pid_ki,
         "pid_kd": state.pid_kd,
-        "auto_tune": state.auto_tune,
-        "last_tune_ts": state.last_tune_ts,
-        "last_delta_sign": state.last_delta_sign,
+        # The three auto-tuning keys stay in the stored format so an older
+        # release reads the entry. A loop entry carries the flag off, so
+        # such a release keeps the gains set by hand instead of tuning them;
+        # a bucket entry not yet carried over keeps the flag it was read with.
+        "auto_tune": False if loop_entry else state.auto_tune,
+        "last_tune_ts": 0.0,
+        "last_delta_sign": None,
         "last_error_sign": state.last_error_sign,
         "previous_abs_error": state.previous_abs_error,
         "last_abs_error": state.last_abs_error,
@@ -404,6 +380,7 @@ def write_thermal(stats: ThermalStats) -> StoredThermalStats:
     return {
         "heating_power": stats.heating_power,
         "heat_loss_rate": stats.heat_loss_rate,
+        "cooling_time_constant_minutes": stats.cooling_time_constant_minutes,
     }
 
 
@@ -416,6 +393,52 @@ def write_filters(filters: FilterState) -> StoredFilterState:
     }
 
 
+def write_night_setback(region: NightSetbackState) -> StoredNightSetback:
+    """Return the stored form of the night setback region.
+
+    The window with its last confirmation and the closed supply episodes
+    are kept. The episode in progress and what the last step did are not:
+    a restart reads them afresh from the room.
+    """
+    window = region.window
+    return {
+        "window": None
+        if window is None
+        else {
+            "start": window.start.isoformat(),
+            "end": window.end.isoformat(),
+            "last_confirmed": window.last_confirmed.isoformat(),
+        },
+        "episodes": [
+            {"start": episode.start.isoformat(), "end": episode.end.isoformat()}
+            for episode in region.episodes
+        ],
+    }
+
+
+def write_heating_shortfall(shortfall: HeatingShortfall) -> StoredHeatingShortfall:
+    """Return the stored form of the learned heating shortfall."""
+    return {
+        "kelvin_per_min": shortfall.kelvin_per_min,
+        "heating_seconds": shortfall.heating_seconds,
+    }
+
+
+def write_flow_reference(reference: FlowReference) -> StoredFlowReference:
+    """Return the stored form of the running mean of the flow temperature."""
+    return {
+        "mean": reference.mean,
+        "observed_seconds": reference.observed_seconds,
+        "source": reference.source,
+    }
+
+
+def _is_pid_loop_key(key: str) -> bool:
+    """Return whether ``key`` is the key of a TRV's PID loop entry."""
+    parsed = StateKey.parse(key)
+    return parsed is not None and parsed.bucket_tag is None
+
+
 def _serialize(state: RuntimeState) -> StoredRuntimeState:
     """Return the payload the Store writes for *state*.
 
@@ -426,27 +449,25 @@ def _serialize(state: RuntimeState) -> StoredRuntimeState:
         "version": state.version,
         "mpc": {key: write_mpc_state(mpc) for key, mpc in state.mpc.items()},
         "mpc_v2": {key: write_mpc_v2_state(data) for key, data in state.mpc_v2.items()},
-        "mpc_v2_reid": {
-            key: write_mpc_v2_reid(data) for key, data in state.mpc_v2_reid.items()
+        "disturbance_profile": {
+            key: write_disturbance_profile(profile)
+            for key, profile in state.disturbance_profile.items()
         },
-        "pid": {key: write_pid_state(pid) for key, pid in state.pid.items()},
+        "pid": {
+            key: write_pid_state(pid, loop_entry=_is_pid_loop_key(key))
+            for key, pid in state.pid.items()
+        },
         "tpi": {key: write_tpi_state(tpi) for key, tpi in state.tpi.items()},
         "thermal": write_thermal(state.thermal),
         "filters": write_filters(state.filters),
+        "night_setback": write_night_setback(state.night_setback),
+        "heating_shortfall": write_heating_shortfall(state.heating_shortfall),
+        "flow_reference": write_flow_reference(state.flow_reference),
     }
 
 
 class _PoisonedStateError(ValueError):
     """A stored entry carries a mathematical anomaly (NaN/inf)."""
-
-
-def _within(value: float, bounds: tuple[float, float]) -> bool:
-    """Return whether *value* lies inside *bounds*, inclusive at both ends.
-
-    A NaN answers ``False`` on both comparisons, so it reads as outside.
-    """
-    low, high = bounds
-    return low <= value <= high
 
 
 def _refuse_null(stored: str) -> NoReturn:
@@ -946,98 +967,6 @@ def deserialize_mpc_v2(
     return state
 
 
-def deserialize_mpc_v2_reid(
-    raw: Mapping[str, object],
-    *,
-    key: str | None = None,
-    poisoned: list[str] | None = None,
-) -> MpcV2ReidData | None:
-    """Deserialize a persisted re-identification result; None if malformed.
-
-    Returning ``None`` leaves the entry out of the restored state, so the
-    plant-prior lookup moves on: to another stored result sharing this
-    entity's key prefix, and failing that to the heat-loss-derived prior.
-
-    Three checks reject an entry. A NaN or infinity in one of the six
-    float fields; a stored ``null`` in any of the seven, since none of them
-    is declared to hold one; and a ``tau_room_minutes`` or ``gain_heater``
-    outside :data:`TAU_ROOM_BOUNDS_MIN` / :data:`GAIN_HEATER_BOUNDS`,
-    inclusive at both ends, since those two are the pair that seeds the
-    prior and the plant's room dynamics divide by ``tau_room_min``.
-
-    The magnitude check rejects rather than clamps: this deserialiser's
-    contract is that a corrupt entry is left out so the lookup moves on to
-    the heat-loss-derived prior, whereas clamping would present a nonsense
-    stored value as a learned result sitting at the edge of the band.
-
-    A float field that does not parse keeps its default, which leaves the
-    entry usable as the schema grows. An entry without a flow temperature
-    was fitted with the default one. ``n_segments`` is metadata: a value
-    that is not a storable count falls back to 0 and the entry survives —
-    except a null, which is refused there as in every other field.
-
-    Every rejection and every skipped field is logged, since past this
-    point a dropped result looks like one that was never learned.
-
-    Parameters
-    ----------
-    raw : Mapping[str, object]
-        the stored entry to read
-    key : str | None
-        names the state entry, so a report about a value that cannot be read
-        can point at the room rather than at nothing
-    poisoned : list[str] | None
-        collects the entry's section and key when a non-finite value or an
-        out-of-band fit discards its stored values
-    """
-    read = _StoredEntryReader(raw, "mpc_v2_reid", key, renamed=_STORED_MPC_V2_REID_KEYS)
-    number = _finite_or_poison
-    held = MpcV2ReidData()
-    try:
-        state = MpcV2ReidData(
-            tau_room_minutes=read.required(
-                "tau_room_minutes", number, held.tau_room_minutes
-            ),
-            gain_heater=read.required("gain_heater", number, held.gain_heater),
-            fitted_ts=read.required("fitted_ts", number, held.fitted_ts),
-            rmse_prior_kelvin=read.required(
-                "rmse_prior_kelvin", number, held.rmse_prior_kelvin
-            ),
-            rmse_fit_kelvin=read.required(
-                "rmse_fit_kelvin", number, held.rmse_fit_kelvin
-            ),
-            n_segments=read.required("n_segments", _stored_tally, held.n_segments),
-            flow_temperature=read.required(
-                "flow_temperature", number, held.flow_temperature
-            ),
-        )
-    except _PoisonedStateError as error:
-        _discard_poisoned_entry(error, "mpc_v2_reid", key, poisoned)
-        return None
-    # A result whose fitted components lie outside the plausible band cannot
-    # seed a plant prior. The band is two-sided on both: too small a
-    # ``tau_room_minutes`` and the room dynamics blow up, too large and they
-    # freeze, and either rail pins the commanded valve.
-    for attr, value, bounds in (
-        ("tau_room_min", state.tau_room_minutes, TAU_ROOM_BOUNDS_MIN),
-        ("gain_heater", state.gain_heater, GAIN_HEATER_BOUNDS),
-    ):
-        if not _within(value, bounds):
-            _LOGGER.warning(
-                "better_thermostat: stored mpc_v2_reid result for %s has %s=%s "
-                "outside the plausible band %s; falling back to the derived "
-                "plant prior",
-                key or "an unnamed state entry",
-                attr,
-                value,
-                bounds,
-            )
-            if poisoned is not None:
-                poisoned.append(f"mpc_v2_reid:{key}")
-            return None
-    return state
-
-
 def deserialize_pid(
     raw: Mapping[str, object],
     *,
@@ -1048,15 +977,15 @@ def deserialize_pid(
 
     A non-finite number in a float field rejects the whole entry: learning
     restarts from defaults rather than continuing on corrupt math. This
-    state's two integer fields record a direction and are read as integers
+    state's integer field records a direction and is read as an integer
     instead, so a value ``int()`` cannot make sense of — ``"NaN"`` and
     ``"Infinity"`` among them, the spellings a stored file delivers a
     non-finite number in — keeps its default and leaves the rest of the
     entry standing.
 
     A stored ``null`` rejects the entry wherever the field's type has no
-    ``None``, because that is the shape a saved NaN comes back in; both
-    direction fields are declared ``int | None`` and keep theirs.
+    ``None``, because that is the shape a saved NaN comes back in; the
+    direction field is declared ``int | None`` and keeps its own.
 
     Parameters
     ----------
@@ -1082,10 +1011,6 @@ def deserialize_pid(
             pid_ki=read.optional("pid_ki", number, held.pid_ki),
             pid_kd=read.optional("pid_kd", number, held.pid_kd),
             auto_tune=read.optional("auto_tune", _stored_flag, held.auto_tune),
-            last_tune_ts=read.required("last_tune_ts", number, held.last_tune_ts),
-            last_delta_sign=read.optional(
-                "last_delta_sign", _stored_direction, held.last_delta_sign
-            ),
             last_error_sign=read.optional(
                 "last_error_sign", _stored_direction, held.last_error_sign
             ),
@@ -1214,6 +1139,84 @@ def _stored_optional_number(
     return number
 
 
+def _stored_night_setback(
+    raw: Mapping[str, object], poisoned: list[str]
+) -> NightSetbackState:
+    """Return the stored night setback, or nothing learned when it is unusable.
+
+    A store from before the region carries no section and loads as nothing
+    learned, silently. A section that cannot be read loads the same way and
+    is named, since the next save replaces it. A window whose last
+    confirmation lies in the future would never be forgotten while the
+    clock catches up, so it loads as nothing learned too.
+    """
+    try:
+        region = night_setback_from_mapping(raw.get("night_setback"))
+    except ValueError:
+        _LOGGER.warning(
+            "better_thermostat: stored night_setback section cannot be read; "
+            "the night setback is learned again"
+        )
+        poisoned.append("night_setback")
+        return NightSetbackState()
+    if region.window is not None and region.window.last_confirmed > dt_util.utcnow():
+        _LOGGER.warning(
+            "better_thermostat: stored night setback was confirmed in the future; "
+            "the night setback is learned again"
+        )
+        return NightSetbackState()
+    return NightSetbackState(window=region.window, episodes=region.episodes)
+
+
+def _finite_real(value: object) -> float | None:
+    """Return *value* when it is a finite JSON number, else ``None``.
+
+    A string or a bool is not read as a number here: neither is what the
+    store writes for one.
+    """
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
+
+
+def _stored_heating_shortfall(
+    raw: Mapping[str, object], poisoned: list[str]
+) -> HeatingShortfall:
+    """Return the stored heating shortfall, or one still learning when it is unusable.
+
+    A store from before the shortfall carries no entry and loads as
+    learning, silently. An entry of the wrong shape, or with a shortfall
+    past the observer's bound or a heating time that is not a finite count
+    of seconds, loads the same way and is named, since the next save
+    replaces it.
+    """
+    if "heating_shortfall" not in raw:
+        return HeatingShortfall()
+    entry = raw["heating_shortfall"]
+    kelvin_per_min = (
+        _finite_real(entry.get("kelvin_per_min")) if is_json_object(entry) else None
+    )
+    heating_seconds = (
+        _finite_real(entry.get("heating_seconds")) if is_json_object(entry) else None
+    )
+    if (
+        kelvin_per_min is None
+        or heating_seconds is None
+        or abs(kelvin_per_min) > HEATING_SHORTFALL_BOUND_KELVIN_PER_MIN
+        or heating_seconds < 0.0
+    ):
+        _LOGGER.warning(
+            "better_thermostat: stored heating_shortfall section cannot be read; "
+            "the heating shortfall is learned again"
+        )
+        poisoned.append("heating_shortfall")
+        return HeatingShortfall()
+    return HeatingShortfall(
+        kelvin_per_min=kelvin_per_min, heating_seconds=heating_seconds
+    )
+
+
 def _deserialize(
     raw: Mapping[str, object], *, poisoned: list[str] | None = None
 ) -> RuntimeState:
@@ -1221,8 +1224,7 @@ def _deserialize(
 
     *poisoned* collects the section, or the section and key, of every part
     of the store whose stored values are discarded as a whole: an entry a
-    non-finite number reset, a re-identification result outside its
-    plausible band, and a section or entry of the wrong shape. Without it
+    non-finite number reset and a section or entry of the wrong shape. Without it
     they are named in the log only.
     """
     if poisoned is None:
@@ -1237,10 +1239,10 @@ def _deserialize(
         if mpc_v2 is not None:
             state.mpc_v2[key] = mpc_v2
 
-    for key, entry in _stored_entries(raw, "mpc_v2_reid", poisoned):
-        reid = deserialize_mpc_v2_reid(entry, key=key, poisoned=poisoned)
-        if reid is not None:
-            state.mpc_v2_reid[key] = reid
+    for key, entry in _stored_entries(raw, "disturbance_profile", poisoned):
+        state.disturbance_profile[key] = DisturbanceProfile.from_mapping(
+            entry, key=key, poisoned=poisoned
+        )
 
     for key, entry in _stored_entries(raw, "pid", poisoned):
         state.pid[key] = deserialize_pid(entry, key=key, poisoned=poisoned)
@@ -1253,6 +1255,9 @@ def _deserialize(
         heating_power=_stored_optional_number(thermal_raw, "thermal", "heating_power"),
         heat_loss_rate=_stored_optional_number(
             thermal_raw, "thermal", "heat_loss_rate"
+        ),
+        cooling_time_constant_minutes=_stored_optional_number(
+            thermal_raw, "thermal", "cooling_time_constant_minutes"
         ),
     )
 
@@ -1267,6 +1272,16 @@ def _deserialize(
         room_temperature_ema_recorded_at=_stored_optional_number(
             filters_raw, "filters", "room_temperature_ema_recorded_at"
         ),
+    )
+
+    state.night_setback = _stored_night_setback(raw, poisoned)
+    state.heating_shortfall = _stored_heating_shortfall(raw, poisoned)
+    flow_raw = _stored_section(raw, "flow_reference", poisoned)
+    flow_source = flow_raw.get("source")
+    state.flow_reference = FlowReference.from_stored(
+        _stored_optional_number(flow_raw, "flow_reference", "mean"),
+        _stored_optional_number(flow_raw, "flow_reference", "observed_seconds"),
+        flow_source if isinstance(flow_source, str) else None,
     )
 
     # A legacy "presets" section is ignored: preset temperatures are UI
@@ -1408,8 +1423,6 @@ class StateManager:
         # Live MPC v2 controllers, held in memory across cycles. The persisted
         # ``_state.mpc_v2`` snapshots are folded in only at save time.
         self._mpc_v2_live: dict[str, MpcV2State] = {}
-        # Re-identification sample buffers and scheduling flags, in-memory only.
-        self._mpc_v2_reid_live: dict[str, MpcV2ReidRuntime] = {}
         self._dirty = False
         self._delay_save_pending = False
         # A payload load() could not read in full and could not set aside
@@ -1524,65 +1537,13 @@ class StateManager:
             if persistable is not None:
                 self._state.mpc_v2[key] = persistable
 
-    def get_mpc_v2_reid(self, key: str) -> MpcV2ReidData | None:
-        """Return the persisted re-identification result for a key, if any."""
-        return self._state.mpc_v2_reid.get(key)
+    def get_disturbance_profile(self, key: str) -> DisturbanceProfile:
+        """Return the learned disturbance profile of a key, zero when new."""
+        return self._state.disturbance_profile.get(key, DisturbanceProfile())
 
-    def get_mpc_v2_reid_runtime(self, key: str) -> MpcV2ReidRuntime:
-        """Return the in-memory re-ID collection state, building it on first use."""
-        runtime = self._mpc_v2_reid_live.get(key)
-        if runtime is None:
-            runtime = MpcV2ReidRuntime()
-            self._mpc_v2_reid_live[key] = runtime
-        return runtime
-
-    def adopt_mpc_v2_reid(self, key: str, data: MpcV2ReidData) -> None:
-        """Adopt a validated re-identification result, bumplessly.
-
-        The plant prior describes the room, so every cached live controller
-        of this instance is stale after adoption — regardless of which
-        target bucket it is keyed under. Each one is exported into the
-        persisted snapshot and then dropped, so the next
-        :meth:`get_mpc_v2_live` for that key rebuilds the controller with
-        the new plant prior while restoring the observer state (Kalman,
-        DOB, integral, last command) from the snapshot — no cold start.
-        The result is stored under ``key``.
-
-        When ``key`` is the shared, target-independent ``{uid}:reid`` key,
-        this instance's obsolete per-bucket result entries are removed:
-        the shared key wins every read, so they are dead weight that could
-        only resurrect stale data through the legacy fallback lookup.
-        """
-        for live_key in list(self._mpc_v2_live):
-            live = self._mpc_v2_live.pop(live_key)
-            exported = export_mpc_v2_state(live)
-            persistable = (
-                deserialize_mpc_v2(exported, key=live_key)
-                if exported is not None
-                else None
-            )
-            if persistable is not None:
-                self._state.mpc_v2[live_key] = persistable
-            else:
-                # No observer state to carry over: the controller had none to
-                # export, or what it exported was rejected. The rebuild with
-                # the new prior falls back to the last stored snapshot (or a
-                # cold start). Rare, but log it so a lost transfer is
-                # diagnosable.
-                _LOGGER.debug(
-                    "MPC v2 re-identification adopt for %s: live controller had "
-                    "no usable state to carry over; rebuild will not be bumpless",
-                    live_key,
-                )
-        self._state.mpc_v2_reid[key] = data
-        if key.endswith(":reid"):
-            uid_prefix = key[: -len("reid")]
-            for legacy_key in [
-                k
-                for k in self._state.mpc_v2_reid
-                if k != key and k.startswith(uid_prefix)
-            ]:
-                del self._state.mpc_v2_reid[legacy_key]
+    def set_disturbance_profile(self, key: str, profile: DisturbanceProfile) -> None:
+        """Store one learned disturbance profile and mark the state dirty."""
+        self._state.disturbance_profile[key] = profile
         self._dirty = True
 
     def get_pid(self, key: str) -> PIDState:
@@ -1643,11 +1604,10 @@ class StateManager:
         moved = (
             move(self._state.mpc)
             + move(self._state.mpc_v2)
-            + move(self._state.mpc_v2_reid)
             + move(self._state.pid)
             + move(self._state.tpi)
+            + move(self._state.disturbance_profile)
             + move(self._mpc_v2_live)
-            + move(self._mpc_v2_reid_live)
         )
         if moved:
             self._dirty = True
@@ -1680,11 +1640,10 @@ class StateManager:
         dropped = (
             forget(self._state.mpc)
             + forget(self._state.mpc_v2)
-            + forget(self._state.mpc_v2_reid)
             + forget(self._state.pid)
             + forget(self._state.tpi)
+            + forget(self._state.disturbance_profile)
             + forget(self._mpc_v2_live)
-            + forget(self._mpc_v2_reid_live)
         )
         if dropped:
             self._dirty = True
@@ -1715,12 +1674,18 @@ class StateManager:
         thermal = self._state.thermal
         heating_power = thermal.heating_power
         heat_loss_rate = thermal.heat_loss_rate
+        time_constant = thermal.cooling_time_constant_minutes
         return ThermalStats(
             heating_power=clamp(heating_power, MIN_HEATING_POWER, MAX_HEATING_POWER)
             if heating_power is not None and math.isfinite(heating_power)
             else None,
             heat_loss_rate=clamp(heat_loss_rate, MIN_HEAT_LOSS, MAX_HEAT_LOSS)
             if heat_loss_rate is not None and math.isfinite(heat_loss_rate)
+            else None,
+            cooling_time_constant_minutes=time_constant
+            if time_constant is not None
+            and math.isfinite(time_constant)
+            and time_constant > 0.0
             else None,
         )
 
@@ -1734,12 +1699,20 @@ class StateManager:
         self.thermal = ThermalStats(
             heating_power=finite_or_none(stats.heating_power),
             heat_loss_rate=finite_or_none(stats.heat_loss_rate),
+            cooling_time_constant_minutes=finite_or_none(
+                stats.cooling_time_constant_minutes
+            ),
         )
 
     @property
     def filters(self) -> FilterState:
         """Return the persisted runtime filter state."""
         return self._state.filters
+
+    @property
+    def flow_reference(self) -> FlowReference:
+        """Return the running mean of the flow temperature."""
+        return self._state.flow_reference
 
     def record_filters(self, filters: FilterState) -> None:
         """Record the entity-held filter state before a save.
@@ -1756,6 +1729,27 @@ class StateManager:
             ),
         )
         self._dirty = True
+
+    # -- Night setback ---------------------------------------------------------
+
+    @property
+    def night_setback(self) -> NightSetbackState:
+        """Return the stored night setback region."""
+        return self._state.night_setback
+
+    def record_night_setback(self, region: NightSetbackState) -> None:
+        """Record the kernel's night setback region before a save."""
+        self._state.night_setback = region
+        self._dirty = True
+
+    @property
+    def heating_shortfall(self) -> HeatingShortfall:
+        """Return the stored heating shortfall of the anomaly evidence tracker."""
+        return self._state.heating_shortfall
+
+    def record_heating_shortfall(self, shortfall: HeatingShortfall) -> None:
+        """Record the tracker's heating shortfall before a save."""
+        self._state.heating_shortfall = shortfall
 
     # -- Load / Save ---------------------------------------------------------
 

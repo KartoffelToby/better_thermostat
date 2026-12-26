@@ -27,6 +27,8 @@ import probatio as vol
 from .tracked_entities import TrackedEntities
 from .utils.const import (
     BETTERTHERMOSTAT_RESET_PID_SCHEMA,
+    CONF_AIRING_TEMPERATURE_DROP,
+    CONF_BOOST_DURATION_MINUTES,
     CONF_CALIBRATION_MODE,
     CONF_NO_OFF_SYSTEM_MODE,
     CONF_OFF_TEMPERATURE,
@@ -47,7 +49,7 @@ from .utils.const import (
 )
 from .utils.entry_schema import BtSettings, InvalidSettingsError, parse_settings
 from .utils.helpers import (
-    async_delete_entry_issues,
+    entry_issue_id,
     entry_name,
     entry_settings,
     get_device_model,
@@ -71,15 +73,28 @@ if TYPE_CHECKING:
     from .climate import BetterThermostat
 
 _LOGGER = logging.getLogger(__name__)
-PLATFORMS = [Platform.CLIMATE, Platform.SENSOR, Platform.NUMBER, Platform.SWITCH]
+PLATFORMS = [
+    Platform.CLIMATE,
+    Platform.SENSOR,
+    Platform.BINARY_SENSOR,
+    Platform.NUMBER,
+    Platform.SWITCH,
+]
 CONFIG_SCHEMA = vol.Schema({DOMAIN: vol.Schema({})}, extra=vol.ALLOW_EXTRA)
 
 RELOAD_LOCKS = f"{DOMAIN}_reload_locks"
 
 # The settings a running thermostat takes without a reload.
-type LiveSetting = Literal["off_temperature", "tolerance"]
+type LiveSetting = Literal[
+    "off_temperature", "tolerance", "airing_temperature_drop", "boost_duration_minutes"
+]
 LIVE_SETTINGS: Final[frozenset[LiveSetting]] = frozenset(
-    {CONF_OFF_TEMPERATURE, CONF_TOLERANCE}
+    {
+        CONF_OFF_TEMPERATURE,
+        CONF_TOLERANCE,
+        CONF_AIRING_TEMPERATURE_DROP,
+        CONF_BOOST_DURATION_MINUTES,
+    }
 )
 
 
@@ -264,15 +279,12 @@ def _sync_shared_trv_issues(
         for trv_entity_id, names in owners.items()
         if len(names) > 1
     }
-    for trv_entity_id, names in shared.items():
-        _raise_shared_trv_issue(hass, trv_entity_id, names)
-    for domain, issue_id in list(ir.async_get(hass).issues):
-        if (
-            domain == DOMAIN
-            and issue_id.startswith(SHARED_TRV_ISSUE_PREFIX)
-            and issue_id.removeprefix(SHARED_TRV_ISSUE_PREFIX) not in shared
-        ):
-            ir.async_delete_issue(hass, DOMAIN, issue_id)
+    # The refresh deletes the issues of this kind that are not raised again.
+    with ir.async_refresh_issues(
+        hass, DOMAIN, issue_id_pattern=SHARED_TRV_ISSUE_PREFIX
+    ):
+        for trv_entity_id, names in shared.items():
+            _raise_shared_trv_issue(hass, trv_entity_id, names)
 
 
 def _warn_about_an_off_temperature_below_freezing(
@@ -332,6 +344,17 @@ def _keep_settings_in_options(
         )
 
 
+def _delete_leftover_night_setback_issue(hass: HomeAssistant, entry_id: str) -> None:
+    """Delete the ``night_setback_detected`` issue an earlier version raised.
+
+    Home Assistant keeps an issue in its registry across restarts, an
+    ignored one included, and nothing raises or withdraws this one any more.
+    """
+    ir.async_delete_issue(
+        hass, DOMAIN, entry_issue_id(entry_id, "night_setback_detected")
+    )
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: BetterThermostatConfigEntry
 ) -> bool:
@@ -345,6 +368,7 @@ async def async_setup_entry(
         stored settings, still opens for it.
     """
     _keep_settings_in_options(hass, entry)
+    _delete_leftover_night_setback_issue(hass, entry.entry_id)
     try:
         settings = parse_settings(entry_settings(entry))
     except InvalidSettingsError as err:
@@ -361,7 +385,8 @@ async def async_setup_entry(
         await hass.config_entries.async_forward_entry_setups(entry, [Platform.CLIMATE])
         # Setup other platforms that depend on climate entity
         await hass.config_entries.async_forward_entry_setups(
-            entry, [Platform.SENSOR, Platform.NUMBER, Platform.SWITCH]
+            entry,
+            [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.NUMBER, Platform.SWITCH],
         )
     except Exception:
         _LOGGER.exception(
@@ -425,10 +450,10 @@ def _without_live_settings(settings: BtSettings) -> dict[str, object]:
 def _apply_live_settings(entry: BetterThermostatConfigEntry) -> bool:
     """Hand a change of the live settings alone to the running thermostat.
 
-    The entry's stored settings are the one source of the outdoor threshold
-    and the tolerance. When they differ from the settings the thermostat was
-    set up with in nothing but those two, the thermostat takes them as they
-    are and keeps running.
+    The entry's stored settings are the one source of the live settings.
+    When they differ from the settings the thermostat was set up with in
+    nothing but those, the thermostat takes them as they are and keeps
+    running.
 
     Parameters
     ----------
@@ -608,8 +633,9 @@ def _follow_entity_rename(
         move_trv_unique_ids(
             er.async_get(hass), entry.entry_id, trvs, old_entity_id, new_entity_id
         )
-        if state_mgr is not None:
+        if climate is not None and state_mgr is not None:
             state_mgr.move_thermostat(old_entity_id, new_entity_id)
+            climate.write_logs.move(old_entity_id, new_entity_id)
         else:
             record_thermostat_move(hass, entry.entry_id, old_entity_id, new_entity_id)
     _LOGGER.info(
@@ -624,6 +650,27 @@ def _follow_entity_rename(
     return None
 
 
+def _delete_entry_issues(hass: HomeAssistant, entry_id: str) -> None:
+    """Delete every repair issue of one entry, whether linked to it or not.
+
+    The issue registry is stored across restarts, and an issue stored by
+    Better Thermostat 2.0 carries no link. Home Assistant deletes only linked
+    issues with their entry, so all are found by the entry id their own id
+    starts with, see ``entry_issue_id``.
+
+    Parameters
+    ----------
+    hass : HomeAssistant
+        The running Home Assistant instance.
+    entry_id : str
+        The config entry whose issues are deleted.
+    """
+    # Nothing is raised during the refresh, so finishing it deletes the whole set.
+    ir.async_refresh_issues(
+        hass, DOMAIN, issue_id_pattern=f"{re.escape(entry_id)}_"
+    ).async_finish()
+
+
 async def async_unload_entry(
     hass: HomeAssistant, entry: BetterThermostatConfigEntry
 ) -> bool:
@@ -635,7 +682,7 @@ async def async_unload_entry(
     """
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
-        async_delete_entry_issues(hass, entry.entry_id)
+        _delete_entry_issues(hass, entry.entry_id)
     return unloaded
 
 
@@ -645,10 +692,11 @@ async def async_remove_entry(
     """Clean up everything this Better Thermostat instance left behind.
 
     The repair issues of the entry go with it, also when the entry is
-    removed without having been loaded; the unified state store is a
-    per-entry file that would otherwise be orphaned. The reload lock and the
-    recorded entity-id names outlive the entry's unload by design, so
-    removal is where they are dropped.
+    removed without having been loaded. A shared thermostat's issue belongs
+    to several entries, so it is linked to none and updated here. The unified
+    state store is a per-entry file that would otherwise be orphaned. The
+    reload lock and the recorded entity-id names outlive the entry's unload
+    by design, so removal is where they are dropped.
 
     Parameters
     ----------
@@ -663,6 +711,7 @@ async def async_remove_entry(
     # the control kernel, calibration models and numpy behind it, on those
     # paths.
     from .utils.state_manager import StateManager  # noqa: PLC0415
+    from .utils.write_log import RoomWriteLogs  # noqa: PLC0415
 
     hass.data.get(RELOAD_LOCKS, {}).pop(entry.entry_id, None)
     hass.data.get(NORMALIZED_ID_NAMES, {}).pop(entry.entry_id, None)
@@ -678,8 +727,15 @@ async def async_remove_entry(
                 "better_thermostat: failed to remove state store for entry %s",
                 entry.entry_id,
             )
+        try:
+            await RoomWriteLogs.async_remove_store(hass, entry.entry_id)
+        except Exception:
+            _LOGGER.exception(
+                "better_thermostat: failed to remove write log for entry %s",
+                entry.entry_id,
+            )
 
-    async_delete_entry_issues(hass, entry.entry_id)
+    _delete_entry_issues(hass, entry.entry_id)
 
     for trv_entity_id in trv_entity_ids(entry):
         remaining = other_entries_controlling(hass, trv_entity_id, entry.entry_id)

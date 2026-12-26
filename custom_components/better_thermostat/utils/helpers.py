@@ -38,7 +38,6 @@ from homeassistant.core import HomeAssistant, State, callback
 from homeassistant.helpers import (
     device_registry as dr,
     entity_registry as er,
-    issue_registry as ir,
     translation,
 )
 from homeassistant.helpers.entity_registry import async_entries_for_config_entry
@@ -82,6 +81,60 @@ if TYPE_CHECKING:
     from custom_components.better_thermostat.trv import Trv
 
 _LOGGER = logging.getLogger(__name__)
+
+
+class _RegulationTargetHost(Protocol):
+    """The heating target read by regulation and device quirks."""
+
+    @property
+    def heat_target_temperature(self) -> float:
+        """Return the unshifted heating target."""
+        ...
+
+
+def target_offset_of(host: object) -> float:
+    """Return the host's target offset in kelvin, or 0 when it is not finite."""
+    target_offset = getattr(host, "target_offset", 0.0)
+    if not isinstance(target_offset, (int, float)) or not math.isfinite(target_offset):
+        return 0.0
+    return target_offset
+
+
+def cooling_target_cap(host: object) -> float | None:
+    """Return the highest regulation target one step below cooling, if a cooler sets one."""
+    cool_target_temperature = getattr(host, "cool_target_temperature", None)
+    if getattr(host, "cooler_entity_id", None) is None or not (
+        isinstance(cool_target_temperature, (int, float))
+        and math.isfinite(cool_target_temperature)
+    ):
+        return None
+    step = normalize_step(getattr(host, "bt_target_temperature_step", None))
+    return cool_target_temperature - step
+
+
+def regulation_target(self: _RegulationTargetHost) -> float:
+    """Return an offset heating target clamped to Better Thermostat's range.
+
+    The shifted target stops one step below the cooling target, so the offset
+    never has to move the cooling target to keep the two apart.
+    """
+    base_target = self.heat_target_temperature
+    target_offset = target_offset_of(self)
+    if target_offset == 0.0:
+        return base_target
+    target = base_target + target_offset
+    if not math.isfinite(target):
+        return target
+    cap = cooling_target_cap(self)
+    if cap is not None:
+        target = min(target, max(base_target, cap))
+    lower = getattr(self, "bt_min_temp", None)
+    upper = getattr(self, "bt_max_temp", None)
+    if not isinstance(lower, (int, float)) or not math.isfinite(lower):
+        lower = CLIMATE_DEFAULT_MIN_TEMP
+    if not isinstance(upper, (int, float)) or not math.isfinite(upper):
+        upper = CLIMATE_DEFAULT_MAX_TEMP
+    return min(max(target, lower), upper)
 
 
 class _CalibrationConfiguredTrv(Protocol):
@@ -132,6 +185,16 @@ class ReleaseHost(Protocol):
     def released_trvs(self) -> Set[str]:
         """The TRVs the user has released one by one, by entity id."""
         ...
+
+
+def room_option_source(real_trvs: Mapping[str, object]) -> str:
+    """Return the TRV a room with several TRVs reads its shared options from.
+
+    The TRVs of such a room plan on one shared controller, which has to read
+    options such as the MPC v2 room size from one TRV, the same on every
+    cycle: the one whose entity ID sorts first.
+    """
+    return min(real_trvs)
 
 
 def device_released(host: ReleaseHost, entity_id: str | None) -> bool:
@@ -213,7 +276,7 @@ def entry_issue_id(
 
     The id starts with the config entry id, so a thermostat keeps its issues
     when it is renamed, two thermostats of the same name keep theirs apart,
-    and ``async_delete_entry_issues`` finds every issue of the entry. An issue
+    and unloading or removing the entry finds every issue of it. An issue
     about one entity of the entry carries that entity id as well.
 
     Parameters
@@ -233,25 +296,6 @@ def entry_issue_id(
     if entity_id is None:
         return f"{entry_id}_{translation_key}"
     return f"{entry_id}_{translation_key}_{entity_id}"
-
-
-def async_delete_entry_issues(hass: HomeAssistant, entry_id: str) -> None:
-    """Delete every repair issue ``entry_issue_id`` named for ``entry_id``.
-
-    Issues about thermostats shared between entries belong to no single entry
-    and are left alone.
-
-    Parameters
-    ----------
-    hass : HomeAssistant
-        The running Home Assistant instance.
-    entry_id : str
-        The config entry whose issues are deleted.
-    """
-    prefix = f"{entry_id}_"
-    for domain, issue_id in list(ir.async_get(hass).issues):
-        if domain == DOMAIN and issue_id.startswith(prefix):
-            ir.async_delete_issue(hass, DOMAIN, issue_id)
 
 
 def stored_trv_configs(settings: Mapping[str, object]) -> list[dict[str, object]]:
@@ -494,6 +538,37 @@ def on_other_matter_endpoint(
     return bool(endpoint and other_endpoint and endpoint != other_endpoint)
 
 
+def is_switchbot_matter_trv(hass: HomeAssistant, trv_entity_id: str) -> bool:
+    """Whether a TRV is a SwitchBot device paired over Matter.
+
+    A SwitchBot radiator thermostat reaches Matter through a SwitchBot hub.
+    Home Assistant registers a bridged Matter device without a model id, so
+    no quirk module can be named after its product id, and the device is known
+    by its manufacturer.
+
+    Parameters
+    ----------
+    hass : HomeAssistant
+        The Home Assistant instance whose registries are searched.
+    trv_entity_id : str
+        The climate entity of the TRV.
+
+    Returns
+    -------
+    bool
+        True when the entity belongs to the Matter integration and its device
+        names SwitchBot as the manufacturer.
+    """
+    entry = er.async_get(hass).async_get(trv_entity_id)
+    if entry is None or entry.platform != "matter" or entry.device_id is None:
+        return False
+    device = dr.async_get(hass).async_get(entry.device_id)
+    return (
+        isinstance(device, dr.DeviceEntry)
+        and (device.manufacturer or "").strip().casefold() == "switchbot"
+    )
+
+
 def remote_sensing_entity(hass: HomeAssistant, trv_entity_id: str) -> str | None:
     """Return the remote-sensing binary sensor of a TRV's device, if it has one.
 
@@ -586,6 +661,28 @@ def defers_to_bound_sensor(hass: HomeAssistant, trv_entity_id: str) -> bool:
     return regulates_on_bound_sensor(hass, trv_entity_id) is not False
 
 
+def _temperature_input_unit(state: State | None) -> str:
+    """Return the temperature unit an input publishes, Celsius without one."""
+    declared = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) if state else None
+    if isinstance(declared, str) and declared in TemperatureConverter.VALID_UNITS:
+        return declared
+    return UnitOfTemperature.CELSIUS
+
+
+def external_temperature_input_celsius(state: State | None, value: float) -> float:
+    """Return the degrees Celsius a value of the external input stands for.
+
+    The inverse of the conversion :func:`external_temperature_input_value`
+    applies, to a hundredth of a degree.
+    """
+    return round(
+        TemperatureConverter.convert(
+            value, _temperature_input_unit(state), UnitOfTemperature.CELSIUS
+        ),
+        2,
+    )
+
+
 def external_temperature_input_value(
     state: State | None, celsius: float, fallback_min_c: float, fallback_max_c: float
 ) -> float:
@@ -613,13 +710,7 @@ def external_temperature_input_value(
         The value to write, in the input's published unit.
     """
     attributes: Mapping[str, object] = state.attributes if state is not None else {}
-    declared_unit = attributes.get(ATTR_UNIT_OF_MEASUREMENT)
-    unit = (
-        declared_unit
-        if isinstance(declared_unit, str)
-        and declared_unit in TemperatureConverter.VALID_UNITS
-        else UnitOfTemperature.CELSIUS
-    )
+    unit = _temperature_input_unit(state)
 
     def published(degrees: float) -> float:
         return TemperatureConverter.convert(degrees, UnitOfTemperature.CELSIUS, unit)
@@ -1272,6 +1363,12 @@ def group_all_members_off(self: BetterThermostat) -> bool:
     With at most one TRV under control there is no group to disagree, so the
     gate is open.
 
+    A device carrying both roles that Better Thermostat switched off in a room
+    that is on says nothing about the room: the heating channel rests it while
+    the room needs no heat. It keeps the gate closed rather than leaving the
+    vote, because the member that reports ``off`` would otherwise be the only
+    one asked in a room with one radiator.
+
     What makes one member count as off is :func:`member_counts_as_off`, which
     the startup path reads too so the two cannot drift apart.
     """
@@ -1291,9 +1388,25 @@ def group_all_members_off(self: BetterThermostat) -> bool:
         if not state_is_live(state):
             continue
         saw_member = True
+        if _rested_by_better_thermostat(self, entity_id):
+            return False
         if not member_counts_as_off(self, entity_id, state):
             return False
     return saw_member
+
+
+def _rested_by_better_thermostat(self: BetterThermostat, entity_id: str) -> bool:
+    """Whether Better Thermostat wants a dual-role device off in a room that is on.
+
+    A device switched off at its own controls while the room wants it to heat
+    or cool is not at rest, also when the write that would switch it on again
+    was refused. It counts as off like any other member.
+    """
+    return (
+        entity_id == dual_role_entity_id(self)
+        and self.bt_hvac_mode != HVACMode.OFF
+        and self.real_trvs[entity_id].rested
+    )
 
 
 def heating_power_valve_position(
@@ -1321,7 +1434,9 @@ def heating_power_valve_position(
     | 0.4       | 0.3232  | 0.6227  | 1.0000   |
     | 0.5       | 0.3992  | 0.7691  | 1.0000   |
     """
-    target_temperature = self.heat_target_temperature
+    target_temperature = (
+        regulation_target(self) if self.heat_target_temperature is not None else None
+    )
     if room_temperature is None or target_temperature is None:
         _LOGGER.debug(
             "better_thermostat %s: %s / heating_power_valve_position - no room "
@@ -1484,8 +1599,8 @@ def convert_to_float_celsius(
 ) -> float | None:
     """Convert value to float and ensure it is in Celsius.
 
-    If *unit_of_measurement* indicates Fahrenheit the value is converted to
-    Celsius after the initial float conversion.
+    If *unit_of_measurement* names Fahrenheit or Kelvin the value is converted
+    to Celsius after the initial float conversion.
 
     Parameters
     ----------
@@ -1504,9 +1619,12 @@ def convert_to_float_celsius(
             the value in Celsius, or None if conversion failed
     """
     result = convert_to_float(value, instance_name, context)
-    if result is not None and unit_of_measurement == UnitOfTemperature.FAHRENHEIT:
+    if result is not None and unit_of_measurement in (
+        UnitOfTemperature.FAHRENHEIT,
+        UnitOfTemperature.KELVIN,
+    ):
         result = TemperatureConverter.convert(
-            result, UnitOfTemperature.FAHRENHEIT, UnitOfTemperature.CELSIUS
+            result, unit_of_measurement, UnitOfTemperature.CELSIUS
         )
         result = round(result, 2)
     return result
@@ -1963,6 +2081,7 @@ def resolve_inbound_setpoint(
     step: float,
     log_source: str,
     cooling: bool = False,
+    echo_offset: float = 0.0,
 ) -> InboundSetpoint | None:
     """Prepare a setpoint reported by a controlled device for adoption.
 
@@ -2003,6 +2122,9 @@ def resolve_inbound_setpoint(
     cooling : bool
             whether the setpoint is adopted into the cooling channel, which
             bounds it by the cooling range instead of the heating one
+    echo_offset : float
+            Offset between the reported setpoint and the displayed heating
+            target, used to compare bounded reports with device writes.
 
     Returns
     -------
@@ -2032,9 +2154,18 @@ def resolve_inbound_setpoint(
         clamped = True
 
     echo_window = setpoint_echo_window(step)
+    echo_value = raw - echo_offset
+    if lower is not None and echo_value < lower:
+        echo_value = lower
+    if upper is not None and upper < echo_value:
+        echo_value = upper
+    echo_value += echo_offset
     is_echo = any(
         isinstance(known, (int, float))
-        and (abs(raw - known) < echo_window or abs(value - known) < echo_window)
+        and (
+            abs(raw - known) < echo_window
+            or (clamped and abs(echo_value - known) < echo_window)
+        )
         for known in known_values
     )
     return InboundSetpoint(raw=raw, value=value, clamped=clamped, is_echo=is_echo)
@@ -2378,6 +2509,15 @@ def state_is_assumed(state: State | None) -> bool:
     return state is not None and state.attributes.get(ATTR_ASSUMED_STATE) is True
 
 
+def is_own_context(self: BetterThermostat, context: object) -> bool:
+    """Return whether a state change carries the context of one of BT's writes.
+
+    BT writes each control cycle under a context of its own, and a device
+    reports under the context of a write for a few seconds after it.
+    """
+    return context == self.context or context in self.command_contexts
+
+
 def resolve_state_change_event(
     self: BetterThermostat,
     event: Event[EventStateChangedData],
@@ -2389,8 +2529,8 @@ def resolve_state_change_event(
 
     Shared prologue of the device event handlers: an event is actionable when
     it carries both states, both are States with attributes, it names an
-    entity, and, unless ``skip_own_context`` is False, it does not carry
-    ``self.context``, the context of BT's own service calls.
+    entity, and, unless ``skip_own_context`` is False, it does not carry the
+    context of one of BT's own writes.
 
     Parameters
     ----------
@@ -2450,7 +2590,7 @@ def resolve_state_change_event(
         )
         return None
 
-    if skip_own_context and self.context == event.context:
+    if skip_own_context and is_own_context(self, event.context):
         return None
 
     return old_state, new_state, entity_id
@@ -2929,16 +3069,21 @@ _VALVE_CLOSING_DESCRIPTORS = ("valve_closing_degree", "valve closing degree")
 _VALVE_IDLE_DESCRIPTORS = ("idle_valve_position",)
 
 # Device models whose valve takes a position only as a pair of numbers that
-# their model quirk writes together. The adapter's channel writes the one
-# number this lookup finds, which would leave the other at its old opening,
-# so on these models that number is read back but not offered as writable.
-# The names are lower case and compared without regard to case, as the
-# quirk modules match.
-_MODELS_WITH_A_PAIRED_VALVE = frozenset({"trv-zbt"})
+# their model quirk writes together: the Sonoff TRVZB's opening and closing
+# degree, the TRV-ZBT's heating and idle opening. The adapter's channel
+# writes the one number this lookup finds, which would leave the other at
+# its old value, so on these models that number is read back but not
+# offered as writable. The names are lower case and compared without regard
+# to case, as the quirk modules match.
+_MODELS_WITH_A_PAIRED_VALVE = frozenset({"trv-zbt", "trvzb"})
 
 
 async def find_valve_entity(
-    self: AdapterProbeHost, entity_id: str, *, trv: Trv | None = None
+    self: AdapterProbeHost,
+    entity_id: str,
+    *,
+    trv: Trv | None = None,
+    accepts: Callable[[er.RegistryEntry], bool] | None = None,
 ) -> ValveEntityInfo | None:
     """Locate a per-TRV valve position helper entity, if available.
 
@@ -2951,6 +3096,9 @@ async def find_valve_entity(
     trv : Trv or None
         Record of the TRV, which remembers the warning about a disabled
         helper so it is logged once; None where no record exists yet.
+    accepts : Callable or None
+        Predicate a registry entry has to pass to be considered as the valve
+        entity; None considers every entity of the device.
 
     Returns
     -------
@@ -2984,6 +3132,9 @@ async def find_valve_entity(
     )
     if not base_model and trv is not None:
         base_model = trv.model
+    # The name is cut before the parentheses as the model the quirk is
+    # loaded for is, so a model this set names here is driven by the quirk
+    # that writes the pair.
     paired_valve = (
         isinstance(base_model, str)
         and re.sub(r"\s*\(.*\)\s*$", "", base_model).strip().lower()
@@ -3075,6 +3226,8 @@ async def find_valve_entity(
     for entity in entity_entries:
         uid = entity.unique_id or ""
         if not _device_matches(entity) or _is_closing_degree(entity):
+            continue
+        if accepts is not None and not accepts(entity):
             continue
 
         # Prefer translation_key (stable, language-independent) over string matching

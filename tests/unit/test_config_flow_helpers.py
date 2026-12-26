@@ -38,6 +38,8 @@ from custom_components.better_thermostat.config_flow import (
 )
 from custom_components.better_thermostat.utils.const import (
     CONF_CALIBRATION_MODE,
+    CONF_HEAT_AUTO_SWAPPED,
+    CONF_NO_OFF_SYSTEM_MODE,
     CONF_OFF_TEMPERATURE,
     CONF_TARGET_TEMP_MAX,
     CONF_TARGET_TEMP_MIN,
@@ -89,6 +91,8 @@ def test_a_missing_flag_takes_the_default():
         (float("inf"), 0),
         ({"minutes": 2, "seconds": 5}, 125),
         ({"minutes": "two"}, 0),
+        ({"minutes": -2}, 0),
+        ({"minutes": float("inf")}, 0),
         ("ninety", 0),
     ],
 )
@@ -545,8 +549,20 @@ def test_resaving_an_entry_in_the_same_mode_changes_no_algorithm(stored):
     ) == OptionsFlowHandler._get_active_algorithms(new)
 
 
-def test_a_delay_stored_as_text_is_offered_as_no_delay():
-    assert _seconds_to_duration_dict("soon") == {"hours": 0, "minutes": 0, "seconds": 0}
+@pytest.mark.parametrize(
+    "stored", ["soon", "", None, -5, "-5", float("inf"), "inf", "nan"]
+)
+def test_a_delay_that_is_no_duration_is_offered_as_no_delay(stored):
+    assert _seconds_to_duration_dict(stored) == {"hours": 0, "minutes": 0, "seconds": 0}
+
+
+@pytest.mark.parametrize("stored", [100, 100.7, "100", "100.7", "1e2"])
+def test_a_delay_is_offered_as_the_setup_reads_it(stored):
+    """Saving the form unchanged keeps the whole seconds the setup runs on."""
+    offered = _seconds_to_duration_dict(stored)
+
+    assert offered == {"hours": 0, "minutes": 1, "seconds": 40}
+    assert _duration_dict_to_seconds(offered) == 100
 
 
 def test_a_range_bound_that_is_not_a_number_raises_no_range_error():
@@ -638,3 +654,47 @@ def test_only_stored_thermostats_with_an_entity_id_are_found():
     assert _stored_thermostats([found, {"trv": ""}, {"trv": 5}, "climate.b"]) == {
         "climate.a": found
     }
+
+
+@pytest.mark.parametrize("option", [CONF_NO_OFF_SYSTEM_MODE, CONF_HEAT_AUTO_SWAPPED])
+@pytest.mark.parametrize("configured", [True, False])
+def test_ramses_mode_options_are_always_disabled(configured, option):
+    """A RAMSES zone takes neither setpoint-based OFF nor swapped modes."""
+    advanced = _normalize_advanced_submission(
+        {option: configured},
+        default_calibration=CalibrationOutput.TARGET_TEMP_BASED,
+        homematic=False,
+        has_auto=False,
+        ramses=True,
+    )
+
+    assert dict(advanced)[option] is False
+
+
+@pytest.mark.parametrize("option", [CONF_NO_OFF_SYSTEM_MODE, CONF_HEAT_AUTO_SWAPPED])
+@pytest.mark.parametrize("ramses", [True, False])
+def test_ramses_mode_option_visibility(ramses, option):
+    """Only non-RAMSES thermostats offer setpoint-based OFF and swapped modes."""
+    fields = _build_advanced_fields(
+        sources=[{option: True}],
+        default_calibration=CalibrationOutput.TARGET_TEMP_BASED,
+        homematic=False,
+        has_auto=False,
+        system_unit=UnitOfTemperature.CELSIUS,
+        ramses=ramses,
+    )
+
+    assert any(marker == option for marker in fields) is not ramses
+
+
+def test_no_advanced_field_carries_a_validation_message_of_its_own():
+    """A field's error is voluptuous' own, not another field's name."""
+    fields = _build_advanced_fields(
+        sources=[{}],
+        default_calibration=CalibrationOutput.TARGET_TEMP_BASED,
+        homematic=False,
+        has_auto=False,
+        system_unit=UnitOfTemperature.CELSIUS,
+    )
+
+    assert {str(marker): marker.msg for marker in fields if marker.msg} == {}

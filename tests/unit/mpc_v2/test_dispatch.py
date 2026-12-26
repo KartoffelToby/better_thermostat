@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, Literal
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from homeassistant.components.climate.const import HVACMode
 from homeassistant.const import STATE_UNAVAILABLE, UnitOfTemperature
@@ -19,20 +19,28 @@ import pytest
 
 from custom_components.better_thermostat.calibration import _compute_mpc_v2_balance
 from custom_components.better_thermostat.core.clock import FakeClock
+from custom_components.better_thermostat.core.fsm.anomaly import AnomalyState
 from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
 from custom_components.better_thermostat.trv import Trv
+from custom_components.better_thermostat.utils.anomaly_evidence import (
+    AnomalyEvidenceTracker,
+)
+from custom_components.better_thermostat.utils.calibration.disturbance_profile import (
+    DisturbanceProfile,
+)
 from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
     MpcV2Params,
     MpcV2State,
+    make_plant_prior,
 )
 from custom_components.better_thermostat.utils.const import (
     CalibrationMode,
     CalibrationOutput,
     MpcV2PlantPreset,
 )
-from custom_components.better_thermostat.utils.state_manager import MpcV2ReidRuntime
 from custom_components.better_thermostat.utils.telemetry import MpcV2Balance
-from tests.factories import trv_record
+from custom_components.better_thermostat.utils.weather import DampedSource
+from tests.factories import NeverAiredRoom, trv_record
 
 
 class _FakeStateManager:
@@ -46,13 +54,6 @@ class _FakeStateManager:
     def __init__(self) -> None:
         """Start with an empty per-key live MPC v2 state store."""
         self._mpc_v2_live: dict[str, MpcV2State] = {}
-        self._mpc_v2_reid_live: dict[str, MpcV2ReidRuntime] = {}
-        self.mpc_v2_reid: dict[str, object] = {}
-
-    @property
-    def state(self):
-        """Return self so ``state.mpc_v2_reid`` resolves like on the real store."""
-        return self
 
     def get_mpc_v2_live(self, key: str, params: MpcV2Params) -> MpcV2State:
         """Return the live state for key, creating a fresh one on first use."""
@@ -65,18 +66,6 @@ class _FakeStateManager:
     def set_mpc_v2_live(self, key: str, state: MpcV2State) -> None:
         """Store the live MPC v2 state for key."""
         self._mpc_v2_live[key] = state
-
-    def get_mpc_v2_reid(self, key: str) -> None:
-        """No persisted re-identification result in the fake store."""
-        return None
-
-    def get_mpc_v2_reid_runtime(self, key: str) -> MpcV2ReidRuntime:
-        """Return the in-memory re-ID collection state, building it on first use."""
-        runtime = self._mpc_v2_reid_live.get(key)
-        if runtime is None:
-            runtime = MpcV2ReidRuntime()
-            self._mpc_v2_reid_live[key] = runtime
-        return runtime
 
 
 def _published_balance(trv: Trv) -> MpcV2Balance:
@@ -96,7 +85,7 @@ def _debug_number(
 
 def _make_bt(*, real_trvs: dict[str, Trv], unique_id: str = "bt_test") -> Any:
     """Build a minimal BT-shaped namespace good enough for the dispatcher."""
-    return SimpleNamespace(
+    return NeverAiredRoom(
         real_trvs=real_trvs,
         heat_target_temperature=21.0,
         room_temperature=19.5,
@@ -115,19 +104,27 @@ def _make_bt(*, real_trvs: dict[str, Trv], unique_id: str = "bt_test") -> Any:
         call_for_heat=True,
         contact_sensed_open=False,
         kernel_state=SimpleNamespace(
-            control_mode=SimpleNamespace(mode=ControlMode.OPTIMAL)
+            control_mode=SimpleNamespace(mode=ControlMode.OPTIMAL),
+            anomaly_detection=False,
+            anomaly_suppression=False,
+            anomaly=AnomalyState(),
         ),
         device_name="BT_TEST",
         bt_hvac_mode=HVACMode.HEAT,
         heating_power=0.04,
         heat_loss_rate=0.02,
         outdoor_sensor_entity_id=None,
+        flow_sensor_entity_id=None,
         weather_entity_id=None,
+        outdoor_source=DampedSource(),
+        off_temperature=20.0,
+        weather_source=DampedSource(),
         hass=None,
         unique_id=unique_id,
         device_id="bt_test_device",
         entry_id="bt_test_entry",
         state_mgr=_FakeStateManager(),
+        anomaly_evidence=AnomalyEvidenceTracker(),
         clock=FakeClock(monotonic_value=1_000_000.0),
         schedule_save_state=MagicMock(),
         dispatched_control_cycle=None,
@@ -361,7 +358,7 @@ def test_single_trv_passes_the_group_valve_through() -> None:
 
 
 def test_hvac_off_returns_none() -> None:
-    """HVAC OFF must short-circuit before constructing a controller."""
+    """HVAC OFF commands nothing."""
     real_trvs = {
         "climate.x": _make_trv(
             "climate.x", current_temperature=19.0, supports_valve=True
@@ -374,6 +371,126 @@ def test_hvac_off_returns_none() -> None:
     assert out is None
     assert supports is False
     assert real_trvs["climate.x"].calibration_balance is None
+
+
+def test_a_group_takes_its_room_size_from_a_trv_that_runs_mpc_v2() -> None:
+    """A TRV in another mode does not show the room size, so it sets none."""
+    real_trvs = {
+        entity_id: _make_trv(entity_id, current_temperature=19.0, supports_valve=True)
+        for entity_id in ("climate.living_a", "climate.living_b", "climate.living_c")
+    }
+    first, second, third = real_trvs.values()
+    first.advanced["calibration_mode"] = CalibrationMode.PID_CALIBRATION
+    first.advanced["mpc_v2_plant_preset"] = MpcV2PlantPreset.LARGE_ROOM
+    second.advanced["mpc_v2_plant_preset"] = MpcV2PlantPreset.SMALL_ROOM
+    third.advanced["mpc_v2_plant_preset"] = MpcV2PlantPreset.MEDIUM_ROOM
+    bt = _make_bt(real_trvs=real_trvs)
+
+    with patch(
+        "custom_components.better_thermostat.calibration.make_plant_prior",
+        wraps=make_plant_prior,
+    ) as prior:
+        _compute_mpc_v2_balance(bt, "climate.living_c")
+
+    prior.assert_called_once_with(MpcV2PlantPreset.SMALL_ROOM)
+
+
+def test_hvac_off_pauses_the_controller_with_the_valve_closed() -> None:
+    """A room switched off pauses the controller as an open window does."""
+    real_trvs = {
+        "climate.x": _make_trv(
+            "climate.x", current_temperature=19.0, supports_valve=True
+        )
+    }
+    bt = _make_bt(real_trvs=real_trvs)
+    out, _ = _compute_mpc_v2_balance(bt, "climate.x")
+    assert out is not None and out.valve_percent > 0
+    bt.bt_hvac_mode = HVACMode.OFF
+
+    _compute_mpc_v2_balance(bt, "climate.x")
+
+    (live,) = bt.state_mgr._mpc_v2_live.values()
+    assert live.controller is not None
+    assert live.controller.paused
+    assert live.controller._u_history[-1] == 0.0
+
+
+@pytest.mark.parametrize(
+    "stops_heating",
+    [{"bt_hvac_mode": HVACMode.OFF}, {"contact_open": True}, {"call_for_heat": False}],
+    ids=["off", "contact_open", "no_call_for_heat"],
+)
+def test_a_group_that_stops_heating_mid_cycle_drops_the_cycles_command(
+    stops_heating,
+) -> None:
+    """The TRVs dispatched after the room stopped heating get no opening."""
+    real_trvs = {
+        entity_id: _make_trv(entity_id, current_temperature=19.0, supports_valve=True)
+        for entity_id in ("climate.living_a", "climate.living_b")
+    }
+    bt = _make_bt(real_trvs=real_trvs)
+    bt.dispatched_control_cycle = object()
+    out_a, _ = _compute_mpc_v2_balance(bt, "climate.living_a")
+    assert out_a is not None and out_a.valve_percent > 0
+    for name, value in stops_heating.items():
+        setattr(bt, name, value)
+
+    out_b, supports = _compute_mpc_v2_balance(bt, "climate.living_b")
+
+    assert out_b is None
+    assert supports is False
+    assert real_trvs["climate.living_b"].calibration_balance is None
+    (live,) = bt.state_mgr._mpc_v2_live.values()
+    assert live.controller is not None and live.controller.paused
+
+
+@pytest.mark.parametrize(
+    ("position", "written_in_pause", "closed"),
+    [
+        (30.0, None, False),
+        (None, None, False),
+        (30.0, 0.0, True),
+        (0.0, None, True),
+        (0.0, 0.0, True),
+    ],
+    ids=[
+        "refused",
+        "refused_without_position",
+        "position_lags",
+        "closed_by_device",
+        "closed",
+    ],
+)
+def test_only_a_refused_closure_is_taken_out_of_the_commands(
+    monkeypatch, position: float | None, written_in_pause: float | None, closed: bool
+) -> None:
+    """After a pause the valve counts as closed unless it refused to close."""
+    from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
+        compute as compute_module,
+    )
+
+    clock = [1_700_000_000.0]
+    monkeypatch.setattr(compute_module, "time", lambda: clock[0])
+    trv = _make_trv("climate.x", current_temperature=19.0, supports_valve=True)
+    bt = _make_bt(real_trvs={"climate.x": trv})
+    first, _ = _compute_mpc_v2_balance(bt, "climate.x")
+    assert first is not None and first.valve_percent > 0
+    trv.last_valve_percent = float(first.valve_percent)
+    clock[0] += 600.0
+    bt.contact_open = True
+    _compute_mpc_v2_balance(bt, "climate.x")
+    paused_at = clock[0]
+    if written_in_pause is not None:
+        trv.last_valve_percent = written_in_pause
+    trv.valve_position = position
+    clock[0] += 600.0
+    bt.contact_open = False
+
+    _compute_mpc_v2_balance(bt, "climate.x")
+
+    (live,) = bt.state_mgr._mpc_v2_live.values()
+    assert live.controller is not None
+    assert (paused_at in live.controller._u_times) is closed
 
 
 def test_daqp_absence_uses_portable_solver(monkeypatch) -> None:
@@ -430,23 +547,6 @@ def test_setpoint_steered_trv_keeps_its_reported_opening_out_of_the_controller(
 
     assert len(seen) == 1
     assert seen[0].applied_valve_percent is None
-
-
-def test_setpoint_steered_trv_reported_opening_still_feeds_re_identification(
-    monkeypatch,
-) -> None:
-    """The reported opening must stay a re-identification sample of the room's input."""
-    _capture_controller_input(monkeypatch)
-    trv = _make_trv("climate.x", current_temperature=19.0, supports_valve=False)
-    trv.valve_position = 80.0
-    bt = _make_bt(real_trvs={"climate.x": trv})
-
-    _compute_mpc_v2_balance(bt, "climate.x")
-
-    runtimes = list(bt.state_mgr._mpc_v2_reid_live.values())
-    assert len(runtimes) == 1
-    samples = runtimes[0].buffer.samples
-    assert [s.u_frac for s in samples] == [0.8]
 
 
 def test_direct_valve_trv_feeds_its_reported_opening_to_the_controller(
@@ -638,3 +738,42 @@ def test_an_unavailable_trv_is_no_reference() -> None:
     assert _debug_number(balance, "distributed_valve_pct") == _debug_number(
         balance, "group_valve_pct"
     )
+
+
+@pytest.mark.parametrize(("predictive", "horizon_steps"), [(False, 12), (True, 24)])
+def test_only_a_room_planning_with_predicted_gains_takes_the_longer_horizon(
+    predictive: bool, horizon_steps: int
+) -> None:
+    """The room that did not ask for the prediction keeps its one-hour plan."""
+    trv = _make_trv("climate.single", current_temperature=19.0, supports_valve=True)
+    trv.advanced["predictive_disturbance"] = predictive
+    bt = _make_bt(real_trvs={"climate.single": trv})
+    bt.heating_blocked_by = None
+    bt.hourly_forecast = None
+    bt.state_mgr.get_disturbance_profile = lambda key: DisturbanceProfile()
+    bt.state_mgr.set_disturbance_profile = lambda key, profile: None
+
+    _compute_mpc_v2_balance(bt, "climate.single")
+
+    (state,) = bt.state_mgr._mpc_v2_live.values()
+    assert state.controller is not None
+    assert state.controller.optimiser.N == horizon_steps
+
+
+def test_the_tracker_reads_the_coupling_as_a_rate_per_minute() -> None:
+    """The plant's coupling is a ratio; the tracker's model wants 1/min."""
+    trv = _make_trv("climate.single", current_temperature=19.0, supports_valve=True)
+    bt = _make_bt(real_trvs={"climate.single": trv})
+    record = MagicMock()
+    bt.anomaly_evidence.record_mpc_v2_diagnostics = record
+
+    _compute_mpc_v2_balance(bt, "climate.single")
+
+    kwargs = record.call_args.kwargs
+    (state,) = bt.state_mgr._mpc_v2_live.values()
+    assert state.cycle_output is not None
+    diagnostics = state.cycle_output.diagnostics
+    assert kwargs["k_rad_room_per_min"] == pytest.approx(
+        diagnostics.coupling_rad_room / diagnostics.tau_room_min
+    )
+    assert kwargs["k_loss_per_min"] == pytest.approx(1.0 / diagnostics.tau_room_min)

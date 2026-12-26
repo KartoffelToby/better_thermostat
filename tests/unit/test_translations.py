@@ -4,19 +4,27 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Mapping
+import importlib
 import json
 from pathlib import Path
 import re
+from typing import Any
 
 from homeassistant.const import UnitOfTemperature
+from homeassistant.data_entry_flow import section
 import pytest
 import yaml
 
 from custom_components.better_thermostat.climate import BetterThermostat
 from custom_components.better_thermostat.core.desired import HeatingBlock
-from custom_components.better_thermostat.utils.calibration.pid import PIDParams
+from custom_components.better_thermostat.core.fsm.airing import AiringPhase
+from custom_components.better_thermostat.utils.automation_state import (
+    SELECTABLE_HEATING_BLOCKS,
+)
+from custom_components.better_thermostat.utils.calibration.pid import PID_GAIN_LIMITS
 from custom_components.better_thermostat.utils.const import (
     ATTR_STATE_ACTIVE_OVERRIDES,
+    ATTR_STATE_AIRING,
     ATTR_STATE_HEATING_BLOCKED_BY,
     Override,
 )
@@ -31,6 +39,12 @@ LANGUAGES = [language for language in ALL_LANGUAGES if language != "en"]
 
 ENTITY_TRANSLATION_KEYS = {
     "climate": {"better_thermostat"},
+    "binary_sensor": {
+        "suspected_open_window",
+        "window_door",
+        "no_heat_delivery",
+        "valve_stuck_open",
+    },
     "sensor": {
         "external_temp_ema",
         "external_temp_ema_1h",
@@ -44,9 +58,24 @@ ENTITY_TRANSLATION_KEYS = {
         "mpc_v2_virtual_temp",
         "mpc_v2_coupling",
         "mpc_v2_disturbance",
+        "mpc_v2_predicted_disturbance",
         "mpc_v2_room_time_constant",
+        "sustained_heat_loss_detection",
+        "insulation",
+        "additional_heat_source",
         "pid_output",
         "pid_error",
+        "pid_i_term",
+        "pid_d_term",
+        "target_change",
+        "mode_change",
+        "trv_status",
+        "airing",
+        "heat_supply",
+        "trv_operating_status",
+        "trv_operating_status_no_trv",
+        "trv_battery",
+        "trv_battery_no_trv",
     },
     "number": {
         *(
@@ -70,17 +99,19 @@ ENTITY_TRANSLATION_KEYS = {
         "pid_kd_no_trv",
         "valve_max_opening",
         "valve_max_opening_no_trv",
+        "target_offset",
+        "airing_temperature_drop",
     },
     "switch": {
         "release_devices",
         "release_trv",
         "release_trv_no_trv",
-        "pid_auto_tune",
-        "pid_auto_tune_no_trv",
         "child_lock",
         "child_lock_no_trv",
         "pause_learning",
         "window_detection",
+        "anomaly_detection",
+        "anomaly_suppression",
     },
 }
 
@@ -175,18 +206,10 @@ def test_no_unknown_keys(lang: str):
 
 @pytest.mark.parametrize("lang", LANGUAGES)
 def test_all_keys_translated(lang: str):
-    """Catalogs cover runtime keys except those awaiting translation."""
+    """Every catalog must cover every key of the English one."""
     english = _load(TRANSLATIONS / "en.json")
     translated = _load(TRANSLATIONS / f"{lang}.json")
-    # These errors and repair ship in English until translators add them.
-    # Other completeness checks still apply.
-    pending_translation = {
-        "config.error.valve_only_calibration_mode",
-        "options.error.valve_only_calibration_mode",
-        "issues.invalid_valve_calibration.title",
-        "issues.invalid_valve_calibration.description",
-    }
-    missing = sorted(english.keys() - translated.keys() - pending_translation)
+    missing = sorted(english.keys() - translated.keys())
     assert not missing, f"{lang}.json is missing keys: {missing}"
 
 
@@ -230,12 +253,16 @@ def test_climate_attribute_values_are_translated(lang: str):
     assert set(attributes) == {
         ATTR_STATE_HEATING_BLOCKED_BY,
         ATTR_STATE_ACTIVE_OVERRIDES,
+        ATTR_STATE_AIRING,
     }
     assert set(_section(attributes, ATTR_STATE_HEATING_BLOCKED_BY, "state")) == {
         block.value for block in HeatingBlock
     }
     assert set(_section(attributes, ATTR_STATE_ACTIVE_OVERRIDES, "state")) == {
         override.value for override in Override
+    }
+    assert set(_section(attributes, ATTR_STATE_AIRING, "state")) == {
+        phase.value for phase in AiringPhase
     }
 
 
@@ -246,7 +273,9 @@ def _is_attr_name_target(target: ast.expr) -> bool:
     )
 
 
-@pytest.mark.parametrize("platform", ["sensor.py", "number.py", "switch.py"])
+@pytest.mark.parametrize(
+    "platform", ["sensor.py", "binary_sensor.py", "number.py", "switch.py"]
+)
 def test_entity_platforms_do_not_hardcode_natural_language_names(platform: str):
     """Entity names must use translation keys instead of English Python text."""
     source_path = COMPONENT / platform
@@ -296,15 +325,87 @@ def test_services_yaml_covered():
         )
 
 
+@pytest.mark.parametrize("kind", ["trigger", "condition"])
+def test_triggers_and_conditions_are_covered(kind: str):
+    """Every trigger and condition, and every field of one, has its strings.
+
+    The names in the YAML description, the catalog and the icons are those the
+    platform module offers.
+    """
+    platform = importlib.import_module(f"custom_components.better_thermostat.{kind}")
+    offered = set(getattr(platform, f"{kind.upper()}S"))
+    described = {
+        name: spec
+        for name, spec in yaml.safe_load(
+            (COMPONENT / f"{kind}s.yaml").read_text(encoding="utf-8")
+        ).items()
+        if not name.startswith(".")
+    }
+    catalog = _section(_load_json(TRANSLATIONS / "en.json"), f"{kind}s")
+    icons = _section(_load_json(COMPONENT / "icons.json"), f"{kind}s")
+
+    assert set(described) == set(catalog) == set(icons) == offered
+    for name, spec in described.items():
+        assert set(_section(catalog, name, "fields")) == set(spec["fields"]), name
+        assert _is_mdi_icon(_section(icons, name)[kind]), name
+
+
+@pytest.mark.parametrize(
+    ("lang", "phrase"),
+    [
+        ("ar", "صمام TRV"),
+        ("ar", "نقطة الضبط"),
+        ("bg", "температура"),
+        ("el", "τη θερμοκρασία στόχου"),
+        ("es", "un TRV que"),
+        ("sk", "TRV, ktorý"),
+        ("sk", "cieľovú teplotu"),
+        ("sr", "циљну температуру"),
+        ("sr-Latn", "ciljnu temperaturu"),
+        ("tr", "hedef sıcaklığı"),
+        ("zh-Hans", "设定点"),
+        ("zh-Hant", "設定點"),
+    ],
+)
+def test_the_device_error_texts_speak_like_their_catalog(lang: str, phrase: str):
+    """The device-error texts name the TRV and its setpoint as the catalog does.
+
+    The same fault shows in the TRV status sensor and in a repair issue, so
+    the automation editor must not give it a word of its own.
+    """
+    catalog = _load_json(TRANSLATIONS / f"{lang}.json")
+    texts = [
+        _section(catalog, "triggers", "device_error_detected")["description"],
+        _section(catalog, "conditions", "has_device_error")["description"],
+    ]
+    elsewhere = json.dumps(
+        {
+            section: strings
+            for section, strings in catalog.items()
+            if section not in ("triggers", "conditions")
+        },
+        ensure_ascii=False,
+    )
+
+    assert phrase in elsewhere
+    for text in texts:
+        assert phrase in str(text)
+
+
 # Sensors whose icon comes from their device class.
-DEVICE_CLASS_ICON_KEYS = {"external_temp_ema", "external_temp_ema_1h"}
+DEVICE_CLASS_ICON_KEYS = {
+    "external_temp_ema",
+    "external_temp_ema_1h",
+    "trv_battery",
+    "trv_battery_no_trv",
+}
 
 
 def test_icons_json_names_an_icon_for_every_sensor_and_switch():
     """Each sensor and switch key has an icon, and the catalog has no stray key."""
     icons = _section(_load_json(COMPONENT / "icons.json"), "entity")
 
-    assert set(icons) == {"sensor", "switch"}
+    assert set(icons) == {"sensor", "binary_sensor", "switch"}
     for platform in icons:
         keys = _section(icons, platform)
         assert set(keys) == ENTITY_TRANSLATION_KEYS[platform] - DEVICE_CLASS_ICON_KEYS
@@ -366,20 +467,37 @@ def test_selector_catalog_covers_every_option():
         CalibrationOutput,
         MpcV2PlantPreset,
     )
+    from custom_components.better_thermostat.utils.quick_setup_rules import (
+        RoomSize,
+        RoomType,
+    )
 
     catalog = _section(_load_json(TRANSLATIONS / "en.json"), "selector")
     expected = {
+        "heating_block_reason": set(SELECTABLE_HEATING_BLOCKS),
         "calibration_mode": {member.value for member in CalibrationMode},
         "calibration_output": {member.value for member in CalibrationOutput},
         "mpc_v2_plant_preset": {member.value for member in MpcV2PlantPreset},
         "target_temp_min": set(_TARGET_TEMP_MIN_MAX_SELECTOR_TO_VALUE),
         "target_temp_max": set(_TARGET_TEMP_MIN_MAX_SELECTOR_TO_VALUE),
         "target_temp_step": set(_TARGET_TEMP_STEP_SELECTOR_TO_VALUE),
+        "room_type": {member.value for member in RoomType},
+        "room_size": {member.value for member in RoomSize},
     }
     for key, options in expected.items():
         assert set(_section(catalog, key, "options")) == options, (
             f"selector.{key} options and the catalog have drifted apart"
         )
+
+
+def _labelled_fields(step_catalog: dict[str, Any]) -> set[str]:
+    """Return the fields a step's catalog labels, a section's fields as ``section.field``."""
+    labelled = set(step_catalog.get("data", {}))
+    for key, section_catalog in step_catalog.get("sections", {}).items():
+        if "name" in section_catalog:
+            labelled.add(key)
+        labelled |= {f"{key}.{field}" for field in section_catalog.get("data", {})}
+    return labelled
 
 
 def _published_form_fields() -> dict[tuple[str, str], set[str]]:
@@ -388,11 +506,20 @@ def _published_form_fields() -> dict[tuple[str, str], set[str]]:
     from custom_components.better_thermostat.config_flow import (
         _build_advanced_fields,
         _build_user_fields,
+        _quick_confirm_schema,
+        _quick_schema,
     )
     from custom_components.better_thermostat.utils.const import CalibrationOutput
 
     def keys(fields) -> set[str]:
-        return {str(marker.schema) for marker in fields}
+        published: set[str] = set()
+        for marker, value in fields.items():
+            published.add(str(marker.schema))
+            if isinstance(value, section):
+                published |= {
+                    f"{marker.schema}.{inner.schema}" for inner in value.schema.schema
+                }
+        return published
 
     advanced = keys(
         _build_advanced_fields(
@@ -411,6 +538,9 @@ def _published_form_fields() -> dict[tuple[str, str], set[str]]:
             )
         ),
         ("config", "advanced"): advanced,
+        ("config", "quick"): keys(_quick_schema([]).schema),
+        ("config", "quick_confirm"): keys(_quick_confirm_schema().schema),
+        ("config", "quick_confirm_no_off_mode"): keys(_quick_confirm_schema().schema),
         ("options", "user"): keys(
             _build_user_fields(
                 mode="update", current={}, system_unit=UnitOfTemperature.CELSIUS
@@ -421,15 +551,23 @@ def _published_form_fields() -> dict[tuple[str, str], set[str]]:
 
 
 @pytest.mark.parametrize("lang", ALL_LANGUAGES)
+def test_every_menu_option_has_a_label(lang: str):
+    """Each setup mode the config flow's menu offers is labelled in every language."""
+    from custom_components.better_thermostat.config_flow import SetupMode
+
+    menu = _section(_load_json(TRANSLATIONS / f"{lang}.json"), "config", "step", "menu")
+    assert set(_section(menu, "menu_options")) == {mode.value for mode in SetupMode}
+
+
+@pytest.mark.parametrize("lang", ALL_LANGUAGES)
 def test_every_form_field_has_a_label(lang: str):
     """Each field a settings form shows is labelled in every language."""
     catalog = _load_json(TRANSLATIONS / f"{lang}.json")
     unlabelled = {
-        f"{section}.step.{step}": sorted(
-            published
-            - set(_section(_section(catalog, section, "step", step).get("data", {})))
+        f"{flow}.step.{step}": sorted(
+            published - _labelled_fields(_section(catalog, flow, "step", step))
         )
-        for (section, step), published in _published_form_fields().items()
+        for (flow, step), published in _published_form_fields().items()
     }
     assert {step: keys for step, keys in unlabelled.items() if keys} == {}
 
@@ -522,21 +660,28 @@ def test_flow_step_texts_are_localized(lang: str):
     assert not untranslated, f"{lang}.json shows English step texts: {untranslated}"
 
 
-# Help texts that explain a dropdown with one ***label*** line per option.
+# Help texts that explain a dropdown with one ***label*** line per option:
+# (flow, step, field) and the selector whose labels the help text names.
 OPTION_HELP_TEXTS = {
-    "calibration": "calibration_output",
-    "calibration_mode": "calibration_mode",
+    ("config", "advanced", "calibration"): "calibration_output",
+    ("config", "advanced", "calibration_mode"): "calibration_mode",
+    ("options", "advanced", "calibration"): "calibration_output",
+    ("options", "advanced", "calibration_mode"): "calibration_mode",
+    ("config", "quick", "room_type"): "room_type",
+    ("config", "quick", "room_size"): "room_size",
 }
 
 
 @pytest.mark.parametrize("lang", ALL_LANGUAGES)
-@pytest.mark.parametrize("flow", ["config", "options"])
-@pytest.mark.parametrize("field", sorted(OPTION_HELP_TEXTS))
-def test_option_help_text_explains_every_option(lang: str, flow: str, field: str):
+@pytest.mark.parametrize("help_text_at", sorted(OPTION_HELP_TEXTS))
+def test_option_help_text_explains_every_option(
+    lang: str, help_text_at: tuple[str, str, str]
+):
     """Each dropdown option is explained under the label the dropdown shows."""
+    flow, step, field = help_text_at
     catalog = _load_json(TRANSLATIONS / f"{lang}.json")
-    help_text = _section(catalog, flow, "step", "advanced", "data_description")[field]
-    labels = _section(catalog, "selector", OPTION_HELP_TEXTS[field], "options")
+    help_text = _section(catalog, flow, "step", step, "data_description")[field]
+    labels = _section(catalog, "selector", OPTION_HELP_TEXTS[help_text_at], "options")
     assert isinstance(help_text, str)
 
     assert sorted(re.findall(r"\*\*\*(.+?)\*\*\*", help_text)) == sorted(
@@ -544,13 +689,38 @@ def test_option_help_text_explains_every_option(lang: str, flow: str, field: str
     )
 
 
-def test_reset_pid_learnings_gain_selectors_reach_the_pid_limits():
-    """The action UI accepts every gain the PID controller can learn."""
+def test_reset_pid_learnings_gain_selectors_stay_within_the_pid_limits():
+    """The action UI offers only gains the store keeps as set.
+
+    A gain outside the limits is read as a poisoned state and goes back to
+    its default.
+    """
     services = yaml.safe_load((COMPONENT / "services.yaml").read_text(encoding="utf-8"))
     fields = services["reset_pid_learnings"]["fields"]
-    limits = PIDParams()
 
-    for gain in ("kp", "ki", "kd"):
+    for gain, (low, high) in PID_GAIN_LIMITS.items():
         number = fields[f"defaults_{gain}"]["selector"]["number"]
-        assert number["min"] <= getattr(limits, f"{gain}_min")
-        assert number["max"] >= getattr(limits, f"{gain}_max"), gain
+        assert low <= number["min"] <= number["max"] <= high, gain
+
+
+@pytest.mark.parametrize("lang", ALL_LANGUAGES)
+def test_every_quick_sensor_field_has_a_help_text(lang: str):
+    """Each field of the quick step's sensor section carries a help text."""
+    from custom_components.better_thermostat.config_flow import (
+        QUICK_SENSORS_SECTION,
+        _quick_schema,
+    )
+
+    schema = _quick_schema([]).schema
+    (sensors,) = [
+        value
+        for marker, value in schema.items()
+        if marker.schema == QUICK_SENSORS_SECTION
+    ]
+    fields = {str(marker.schema) for marker in sensors.schema.schema}
+    quick = _section(
+        _load_json(TRANSLATIONS / f"{lang}.json"), "config", "step", "quick"
+    )
+    catalog = _section(quick, "sections", QUICK_SENSORS_SECTION)
+    assert set(_section(catalog, "data_description")) == fields
+    assert isinstance(catalog["description"], str)

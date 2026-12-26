@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -30,9 +30,13 @@ from ..core.outdoor import (
     heat_threshold,
     start_damping,
 )
+from .advanced_flags import advanced_flag
+from .calibration.disturbance_forecast import HourlyForecastPoint, clear_sky_factor
+from .const import CONF_PREDICTIVE_DISTURBANCE
 from .helpers import (
     async_fire_logbook_entry,
     convert_to_float_celsius,
+    room_option_source,
     state_says_nothing,
 )
 
@@ -90,9 +94,13 @@ async def check_weather(self: BetterThermostat) -> bool:
     )
     _call_for_heat_weather: bool | None = None
     _call_for_heat_outdoor = False
+    # The forecasts this check read, by type, for the hourly cache below.
+    forecasts_read: dict[str, Sequence[object]] = {}
 
     if self.weather_entity_id is not None:
-        _call_for_heat_weather = await check_weather_prediction(self)
+        _call_for_heat_weather = await check_weather_prediction(self, forecasts_read)
+        if _call_for_heat_weather is None:
+            await _damp_weather_without_forecast(self, self.weather_entity_id)
         if isinstance(_call_for_heat_weather, bool):
             if self.weather_fallback_active:
                 _LOGGER.info(
@@ -192,15 +200,38 @@ async def check_weather(self: BetterThermostat) -> bool:
                 "resumed heating because the outdoor temperature dropped",
             )
 
+    # The hourly forecast serves the disturbance horizon only. One the
+    # verdict has read is at hand. Any other is read beside this check: the
+    # caller acts on the verdict once the check returns, and a slow answer
+    # may not hold that back.
+    hourly = forecasts_read.get("hourly")
+    if hourly is not None or not _wants_hourly_forecast(self):
+        _cache_hourly_forecast(self, hourly)
+    else:
+        self._spawn_owned(
+            _refresh_hourly_forecast(self),
+            name=f"bt_hourly_forecast_{self.device_name}",
+        )
+
     return old_call_for_heat != self.call_for_heat
 
 
-async def check_weather_prediction(self: BetterThermostat) -> bool | None:
+async def check_weather_prediction(
+    self: BetterThermostat, forecasts_read: dict[str, Sequence[object]] | None = None
+) -> bool | None:
     """Check configured weather entity over roughly the next two days.
 
     The forecast horizon is normalised to about two days regardless of the
     entity's forecast granularity (daily, twice-daily or hourly), and the
     sampled temperatures are averaged.
+
+    Parameters
+    ----------
+    self :
+            self instance of better_thermostat
+    forecasts_read :
+            takes the forecast this check read, under its type, so the
+            caller does not ask the entity for the same one again
 
     Returns
     -------
@@ -278,6 +309,8 @@ async def check_weather_prediction(self: BetterThermostat) -> bool | None:
             else None
         )
         if isinstance(forecast, list) and len(forecast) > 0:
+            if forecasts_read is not None:
+                forecasts_read[ftype] = forecast
             entity_temperature_unit = state.attributes.get("temperature_unit")
             temps = [
                 _forecast_entry_temperature(self, entry, entity_temperature_unit)
@@ -320,8 +353,7 @@ async def check_weather_prediction(self: BetterThermostat) -> bool | None:
             cond_cur = damped_current is not None and damped_current < threshold
             cond_fc = forecast_mean is not None and forecast_mean < threshold
             return cond_cur or cond_fc
-        else:
-            raise TypeError
+        raise TypeError
     except TypeError, ServiceNotSupported, HomeAssistantError:
         _LOGGER.warning(
             "better_thermostat %s: no weather entity data found.", self.device_name
@@ -364,6 +396,105 @@ def _weather_reading(
         "check_weather_prediction()",
         unit_of_measurement=unit if isinstance(unit, str) else entity_unit,
     )
+
+
+def _wants_hourly_forecast(self: BetterThermostat) -> bool:
+    """Return whether the room plans with predicted gains and has a forecast.
+
+    The option is a TRV's. A room with several TRVs plans on one shared
+    controller, which reads it from the TRV whose entity ID sorts first;
+    the forecast follows the same TRV.
+    """
+    if self.weather_entity_id is None or not self.real_trvs:
+        return False
+    source = self.real_trvs[room_option_source(self.real_trvs)]
+    return advanced_flag(source.advanced, CONF_PREDICTIVE_DISTURBANCE, False)
+
+
+def _cache_hourly_forecast(
+    self: BetterThermostat, forecast: Sequence[object] | None
+) -> None:
+    """Cache an hourly forecast as the cloud factors the disturbance horizon reads.
+
+    The forecast is a best-effort extra: a room that does not plan with it,
+    a missing forecast and entries without a timestamp leave the cache
+    empty, and the learned profile then predicts the routine envelope alone.
+    """
+    points: list[HourlyForecastPoint] = []
+    for entry in (forecast or ()) if _wants_hourly_forecast(self) else ():
+        if not isinstance(entry, dict):
+            continue
+        timestamp = _forecast_entry_timestamp(entry)
+        if timestamp is None:
+            continue
+        points.append(
+            HourlyForecastPoint(
+                timestamp=timestamp,
+                clear_sky_factor=clear_sky_factor(
+                    entry.get("condition"), entry.get("cloud_coverage")
+                ),
+            )
+        )
+    points.sort(key=lambda point: point.timestamp)
+    self.hourly_forecast = tuple(points) if points else None
+
+
+async def _refresh_hourly_forecast(self: BetterThermostat) -> None:
+    """Read the weather entity's hourly forecast into the cache.
+
+    An entity without hourly support and a failed call leave the cache
+    empty.
+    """
+    weather_entity_id = self.weather_entity_id
+    _cache_hourly_forecast(
+        self,
+        await _read_hourly_forecast(self, weather_entity_id)
+        if weather_entity_id is not None and _wants_hourly_forecast(self)
+        else None,
+    )
+
+
+async def _read_hourly_forecast(
+    self: BetterThermostat, weather_entity_id: str
+) -> Sequence[object] | None:
+    """Ask the weather entity for its hourly forecast, ``None`` without one."""
+    state = self.hass.states.get(weather_entity_id)
+    features = state.attributes.get("supported_features", 0) if state else 0
+    if not features & WeatherEntityFeature.FORECAST_HOURLY:
+        return None
+    try:
+        async with asyncio.timeout(FORECAST_CALL_TIMEOUT.total_seconds()):
+            forecasts = await self.hass.services.async_call(
+                WEATHER_DOMAIN,
+                "get_forecasts",
+                {"type": "hourly", "entity_id": [weather_entity_id]},
+                blocking=True,
+                return_response=True,
+            )
+    except TimeoutError, ServiceNotSupported, HomeAssistantError, TypeError:
+        return None
+    container = (
+        forecasts.get(weather_entity_id) if isinstance(forecasts, dict) else None
+    )
+    forecast = container.get("forecast") if isinstance(container, dict) else None
+    return forecast if isinstance(forecast, list) else None
+
+
+def _forecast_entry_timestamp(entry: Mapping[str, object]) -> float | None:
+    """Return a forecast entry's UTC timestamp, or None without a usable one."""
+    raw = entry.get("datetime")
+    if not isinstance(raw, str):
+        return None
+    try:
+        moment = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    try:
+        return moment.timestamp()
+    except OverflowError, OSError, ValueError:
+        return None
 
 
 def _forecast_entry_temperature(
@@ -489,6 +620,31 @@ async def _damp_live_reading(
     return damped_value_at(source.damping, self.clock.utcnow().timestamp())
 
 
+async def _damp_weather_without_forecast(
+    self: BetterThermostat, weather_entity_id: str
+) -> None:
+    """Keep a started weather filter on the entity's current temperature.
+
+    A weather entity can report the current temperature while its forecast
+    fails. MPC v2 plans with the filter whether or not there is a forecast.
+    The filter starts only together with a forecast, which reads the
+    recorder's history into it.
+    """
+    async with outdoor_check_lock(self):
+        state = self.hass.states.get(weather_entity_id)
+        if (
+            state is None
+            or state_says_nothing(state)
+            or self.weather_source.damping is None
+        ):
+            return
+        reading = _weather_reading(self, None, state)
+        if reading is not None:
+            self.weather_source.damping = add_reading(
+                self.weather_source.damping, reading, state.last_updated.timestamp()
+            )
+
+
 async def check_ambient_air_temperature(self: BetterThermostat) -> None:
     """Feed the outdoor reading into the damped temperature and decide on it.
 
@@ -506,14 +662,14 @@ async def _check_ambient_air_temperature(self: BetterThermostat) -> None:
     """Decide call_for_heat from the outdoor sensor; callers hold the lock."""
     outdoor_sensor_entity_id = self.outdoor_sensor_entity_id
     if outdoor_sensor_entity_id is None:
-        return None
+        return
 
     if self.off_temperature is None or not isinstance(self.off_temperature, float):
         _LOGGER.warning(
             "better_thermostat %s: off_temperature not set or not a float.",
             self.device_name,
         )
-        return None
+        return
 
     # Check if outdoor sensor is available
     outdoor_state = self.hass.states.get(outdoor_sensor_entity_id)
@@ -529,7 +685,7 @@ async def _check_ambient_air_temperature(self: BetterThermostat) -> None:
         # Keep last known value or default to heating enabled
         if self.damped_outdoor_temperature is None:
             self.call_for_heat = True
-        return None
+        return
 
     unit = outdoor_state.attributes.get("unit_of_measurement")
 
@@ -556,7 +712,7 @@ async def _check_ambient_air_temperature(self: BetterThermostat) -> None:
         # Neither history nor the current state holds a usable reading.
         self.damped_outdoor_temperature = None
         self.call_for_heat = True
-        return None
+        return
 
     threshold = heat_threshold(self.off_temperature, self.call_for_heat)
     _LOGGER.debug(

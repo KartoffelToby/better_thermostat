@@ -14,15 +14,18 @@ from homeassistant.helpers.config_validation import make_entity_service_schema
 from homeassistant.util.signal_type import SignalTypeFormat
 import probatio as vol
 
-# The preset enum lives with the calibration code, which imports nothing from
-# Home Assistant, and is re-exported here next to the configuration key that
-# stores it.
+from .calibration.modes import CalibrationMode, CalibrationOutput  # noqa: F401
 from .calibration.plant_preset import MpcV2PlantPreset  # noqa: F401
 
 _LOGGER = logging.getLogger(__name__)
 
 
 DOMAIN: Final = "better_thermostat"
+# Fired on the bus whenever the thermostat records a change of its target.
+# The name and the data are a public contract: automations trigger on them.
+EVENT_TARGET_CHANGED: Final = "better_thermostat_target_changed"
+# Fired whenever the thermostat records a change of its HVAC mode or preset.
+EVENT_MODE_CHANGED: Final = "better_thermostat_mode_changed"
 
 # The oldest Home Assistant release the integration runs on. ``hacs.json``,
 # the README and the docs state the same release.
@@ -44,6 +47,11 @@ NORMALIZED_ID_NAMES: Final = f"{DOMAIN}_normalized_id_names"
 # when a calibration algorithm of that entry changed, so the sensor platform
 # adds and removes the entities the algorithms bring.
 SIGNAL_CONFIG_CHANGED: Final = SignalTypeFormat[()]("bt_config_changed_{}")
+
+# Dispatcher signal, formatted with a thermostat's unique id, sent whenever
+# the thermostat records a change of its target; its published state need
+# not change with it.
+SIGNAL_TARGET_CHANGED: Final = SignalTypeFormat[()]("bt_target_changed_{}")
 
 
 class _Manifest(TypedDict):
@@ -75,6 +83,7 @@ CONF_WINDOW_OFF_DELAY_AFTER: Final = "window_off_delay_after"
 CONF_DOOR_OFF_DELAY: Final = "door_off_delay"
 CONF_DOOR_OFF_DELAY_AFTER: Final = "door_off_delay_after"
 CONF_OUTDOOR_SENSOR: Final = "outdoor_sensor"
+CONF_FLOW_TEMPERATURE_SENSOR: Final = "flow_temperature_sensor"
 CONF_AVAILABILITY_GUARD: Final = "availability_guard"
 CONF_AVAILABILITY_GUARD_GRACE_SECONDS: Final = "availability_guard_grace_seconds"
 CONF_VALVE_MAINTENANCE: Final = "valve_maintenance"
@@ -86,6 +95,7 @@ CONF_CHILD_LOCK: Final = "child_lock"
 CONF_PROTECT_OVERHEATING: Final = "protect_overheating"
 CONF_CALIBRATION_MODE: Final = "calibration_mode"
 CONF_MPC_V2_PLANT_PRESET: Final = "mpc_v2_plant_preset"
+CONF_PREDICTIVE_DISTURBANCE: Final = "predictive_disturbance"
 CONF_HEAT_AUTO_SWAPPED: Final = "heat_auto_swapped"
 CONF_MODEL: Final = "model"
 CONF_HOMEMATICIP: Final = "homematicip"
@@ -94,6 +104,10 @@ CONF_PRESETS: Final = "presets"
 CONF_INTEGRATION: Final = "integration"
 CONF_NO_OFF_SYSTEM_MODE: Final = "no_off_system_mode"
 CONF_TOLERANCE: Final = "tolerance"
+CONF_AIRING_TEMPERATURE_DROP: Final = "airing_temperature_drop"
+CONF_BOOST_DURATION_MINUTES: Final = "boost_duration_minutes"
+MAX_BOOST_DURATION_MINUTES: Final = 1440
+NEW_ENTRY_BOOST_DURATION_MINUTES: Final = 120
 CONF_DISTRIBUTE_VALVE_BY_TRV_TEMPERATURE: Final = "distribute_valve_by_trv_temperature"
 CONF_TARGET_TEMP_MIN: Final = "target_temp_min"
 CONF_TARGET_TEMP_MAX: Final = "target_temp_max"
@@ -116,13 +130,21 @@ SUPPORT_FLAGS: Final = (
 ATTR_STATE_WINDOW_OPEN: Final = "window_open"
 ATTR_STATE_DOOR_OPEN: Final = "door_open"
 ATTR_STATE_WINDOW_DETECTION: Final = "window_detection"
+ATTR_STATE_AIRING: Final = "airing"
+ATTR_STATE_AIRING_STARTED_AT: Final = "airing_started_at"
 ATTR_STATE_CALL_FOR_HEAT: Final = "call_for_heat"
 ATTR_STATE_DEVICES_RELEASED: Final = "devices_released"
+ATTR_STATE_TRV_ENTITY_IDS: Final = "trv_entity_ids"
 ATTR_STATE_RELEASED_TRVS: Final = "released_trvs"
+ATTR_STATE_TRV_ENTITIES: Final = "trv_entities"
 ATTR_STATE_PRESET_TEMPERATURE: Final = "preset_temperature"
 ATTR_STATE_PRESET_COOL_TEMPERATURE: Final = "preset_cool_temperature"
 ATTR_STATE_PRESET_COOL_TEMPERATURES: Final = "preset_cool_temperatures"
 ATTR_STATE_PRESET_HEAT_TEMPERATURES: Final = "preset_heat_temperatures"
+ATTR_STATE_BOOST_ENDS_AT: Final = "boost_ends_at"
+ATTR_STATE_BOOST_STARTED_AT: Final = "boost_started_at"
+ATTR_STATE_BOOST_PRESET_BEFORE: Final = "boost_preset_before"
+ATTR_STATE_BOOST_WAS_BELOW_TARGET: Final = "boost_was_below_target"
 ATTR_STATE_ROOM_TEMPERATURE_FILTERED: Final = "room_temperature_filtered"
 ATTR_STATE_DEGRADED_FOR_SECONDS: Final = "degraded_for_seconds"
 ATTR_STATE_TEMPERATURE_SLOPE: Final = "temperature_slope_kelvin_per_min"
@@ -136,10 +158,15 @@ ATTR_STATE_HEATING_STATS: Final = "heating_stats"
 ATTR_STATE_ERRORS: Final = "errors"
 ATTR_STATE_BATTERIES: Final = "batteries"
 ATTR_STATE_OFF_TEMPERATURE: Final = "off_temperature"
+ATTR_STATE_OFF_FROM_REPORTED_MINIMUM: Final = "off_from_reported_minimum"
+ATTR_STATE_TARGET_OFFSET: Final = "target_offset"
+ATTR_STATE_REGULATION_TARGET: Final = "regulation_target_temp"
 ATTR_STATE_LEARNING_PAUSED: Final = "learning_paused"
 ATTR_STATE_NEXT_VALVE_MAINTENANCE: Final = "next_valve_maintenance"
 ATTR_STATE_HEATING_BLOCKED_BY: Final = "heating_blocked_by"
 ATTR_STATE_ACTIVE_OVERRIDES: Final = "active_overrides"
+ATTR_STATE_ANOMALIES: Final = "anomalies"
+ATTR_STATE_TRV_ANOMALIES: Final = "trv_anomalies"
 ATTR_HEATING_POWER_NORMALIZED: Final = "heating_power_normalized"
 ATTR_PID_ERROR: Final = "pid_error_kelvin"
 ATTR_PID_MEASUREMENT_FILTERED: Final = "pid_measurement_filtered"
@@ -151,7 +178,6 @@ ATTR_MPC_V2_COUPLING: Final = "mpc_v2_radiator_room_coupling"
 ATTR_MPC_V2_DISTURBANCE: Final = "mpc_v2_disturbance_kelvin_per_min"
 ATTR_MPC_V2_TAU_ROOM: Final = "mpc_v2_tau_room_minutes"
 ATTR_MPC_V2_GROUP_VALVE: Final = "mpc_v2_group_valve_percent"
-ATTR_MPC_V2_REID_TAU_ROOM: Final = "mpc_v2_reid_tau_room_minutes"
 
 # DEPRECATED, remove in 3.0: state attributes under the names 1.9 published,
 # keyed by the current name. The entity publishes each value under
@@ -193,39 +219,22 @@ BETTERTHERMOSTAT_RESET_PID_SCHEMA: Final = make_entity_service_schema(
 
 
 class Override(StrEnum):
-    """A switch the user holds away from its default.
+    """What keeps the thermostat from its normal work.
 
     The thermostat lists the ones in effect in its ``active_overrides``
-    attribute, whatever the kernel decides meanwhile, so a switch an
-    automation forgot to turn back does not act unseen. The values are a
-    public contract: automations compare against them.
+    attribute, whatever the kernel decides meanwhile. All but one are
+    switches the user holds away from their default, so a switch an
+    automation forgot to turn back does not act unseen.
+    ``LEARNING_HELD_BY_AIRING`` comes and goes on its own: a contact is
+    open, or the room still recovers from it. The values are a public
+    contract: automations compare against them.
     """
 
     DEVICES_RELEASED = "devices_released"
     TRVS_RELEASED = "trvs_released"
     LEARNING_PAUSED = "learning_paused"
+    LEARNING_HELD_BY_AIRING = "learning_held_by_airing"
     WINDOW_DETECTION_OFF = "window_detection_off"
-
-
-class CalibrationOutput(StrEnum):
-    """What BT writes to a TRV to calibrate it: setpoint, offset or valve."""
-
-    TARGET_TEMP_BASED = "target_temp_based"
-    LOCAL_BASED = "local_calibration_based"
-    DIRECT_VALVE_BASED = "direct_valve_based"
-
-
-class CalibrationMode(StrEnum):
-    """The algorithm that computes the calibration."""
-
-    DEFAULT = "default"
-    AGGRESSIVE_CALIBRATION = "fix_calibration"
-    HEATING_POWER_CALIBRATION = "heating_power_calibration"
-    NO_CALIBRATION = "no_calibration"
-    MPC_CALIBRATION = "mpc_calibration"
-    MPC_V2_CALIBRATION = "mpc_v2_calibration"
-    TPI_CALIBRATION = "tpi_calibration"
-    PID_CALIBRATION = "pid_calibration"
 
 
 # The calibration mode a TRV runs in when its config carries none. Read by
@@ -255,6 +264,9 @@ VALVE_HOLD_OPENING_PERCENT: Final = 25
 # is in OFF / ON mode) and rejected at the BT input boundary.
 MIN_REASONABLE_TEMPERATURE = -50.0
 MAX_REASONABLE_TEMPERATURE = 60.0
+
+MIN_AIRING_TEMPERATURE_DROP_KELVIN: Final = 1.0
+MAX_AIRING_TEMPERATURE_DROP_KELVIN: Final = 10.0
 
 # Default temperature bounds / setpoint for the BT climate entity (Celsius),
 # used until the underlying TRV reports its own min/max/target.

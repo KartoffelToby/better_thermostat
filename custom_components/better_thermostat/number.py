@@ -19,15 +19,17 @@ from homeassistant.components.climate.const import (
     HVACMode,
 )
 from homeassistant.components.number import NumberDeviceClass, NumberEntity, NumberMode
-from homeassistant.const import EntityCategory, Platform, UnitOfTemperature
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EntityCategory, Platform, UnitOfTemperature, UnitOfTime
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util.unit_conversion import TemperatureConverter
 
-from . import BetterThermostatConfigEntry, store_live_setting
+from . import BetterThermostatConfigEntry, LiveSetting, store_live_setting
+from .climate import _supersede_held_reports
+from .core.target_change import ChangeCause
 from .entity import (
     ControlsOneTrv,
     FollowsThermostat,
@@ -45,13 +47,20 @@ from .utils.calibration.pid import (
     PidGain,
     build_pid_key,
     build_pid_loop_key,
-    effective_pid_gain,
+    pid_bucket_prefix,
+    pid_gain_in_use,
     pid_loop_state,
     set_pid_gain,
 )
+from .utils.command_context import call_context, pass_call_context
 from .utils.const import (
+    CONF_AIRING_TEMPERATURE_DROP,
+    CONF_BOOST_DURATION_MINUTES,
     CONF_OFF_TEMPERATURE,
     CONF_TOLERANCE,
+    MAX_AIRING_TEMPERATURE_DROP_KELVIN,
+    MAX_BOOST_DURATION_MINUTES,
+    MIN_AIRING_TEMPERATURE_DROP_KELVIN,
     CalibrationMode,
     CalibrationOutput,
 )
@@ -64,6 +73,7 @@ from .utils.helpers import (
     get_heat_temperature_range,
 )
 from .utils.scheduler import request_control_cycle
+from .utils.target_changes import change_cause
 
 if TYPE_CHECKING:
     from .climate import BetterThermostat
@@ -131,6 +141,9 @@ _OFF_TEMPERATURE_STEP: Final = 1.0
 # wider one too but warns that it makes the control sluggish.
 _TOLERANCE_MAX_KELVIN: Final = 10.0
 _TOLERANCE_STEP: Final = 0.1
+
+_AIRING_DROP_STEP_KELVIN: Final = 0.5
+_BOOST_DURATION_STEP_MINUTES: Final = 5
 
 
 def _is_usable_setting(
@@ -230,6 +243,14 @@ async def async_setup_entry(
     if bt_climate.outdoor_sensor_entity_id or bt_climate.weather_entity_id:
         numbers.append(BetterThermostatOffTemperatureNumber(bt_climate, entry, unit))
     numbers.append(BetterThermostatToleranceNumber(bt_climate, entry, unit))
+    if bt_climate.window_sensor_entity_id is not None:
+        numbers.append(
+            BetterThermostatAiringTemperatureDropNumber(bt_climate, entry, unit)
+        )
+    if PRESET_BOOST in bt_climate.preset_modes:
+        numbers.append(BetterThermostatBoostDurationNumber(bt_climate, entry))
+    if has_heater:
+        numbers.append(BetterThermostatTargetOffsetNumber(bt_climate, unit))
 
     # Track created number entities for cleanup
     tracked = entry.runtime_data.tracked_entities
@@ -252,6 +273,90 @@ async def async_setup_entry(
     )
     async_normalize_bt_entity_ids(hass, entry, Platform.NUMBER)
     async_add_entities(numbers)
+
+
+class BetterThermostatTargetOffsetNumber(
+    FollowsThermostat, NumberEntity, RestoreEntity
+):
+    """The temperature difference applied to the internal heating target."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "target_offset"
+    _attr_mode = NumberMode.BOX
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_native_step = 0.1
+
+    def __init__(self, bt_climate: BetterThermostat, unit: UnitOfTemperature) -> None:
+        """Initialize the offset number in the system temperature unit."""
+        self._bt_climate = bt_climate
+        self._attr_unique_id = f"{bt_climate.unique_id}_target_offset"
+        self._attr_native_unit_of_measurement = unit
+        self._per_kelvin = 1.8 if unit == UnitOfTemperature.FAHRENHEIT else 1.0
+        self._attr_native_min_value = -10.0 * self._per_kelvin
+        self._attr_native_max_value = 10.0 * self._per_kelvin
+
+    @property
+    @override
+    def device_class(self) -> NumberDeviceClass:
+        """Return the temperature difference device class."""
+        return NumberDeviceClass.TEMPERATURE_DELTA
+
+    @property
+    @override
+    def device_info(self) -> DeviceInfo:
+        """Return the thermostat's device information."""
+        return self._bt_climate.device_info
+
+    @property
+    @override
+    def native_value(self) -> float:
+        """Return the offset in the system temperature unit."""
+        return round(self._bt_climate.target_offset * self._per_kelvin, 2)
+
+    @override
+    async def _async_restore(self) -> None:
+        """Restore the last valid offset and request a control cycle."""
+        last_state = await self.async_get_last_state()
+        if last_state is None:
+            return
+        try:
+            value = float(last_state.state)
+        except TypeError, ValueError:
+            return
+        if (
+            last_state.attributes.get("unit_of_measurement")
+            == UnitOfTemperature.FAHRENHEIT
+        ):
+            value /= 1.8
+        self._apply_offset(value)
+
+    @override
+    async def async_set_native_value(self, value: float) -> None:
+        """Set the offset and request a new control cycle."""
+        self._apply_offset(value / self._per_kelvin, origin=call_context(self))
+
+    def _apply_offset(self, value: float, *, origin: Context | None = None) -> None:
+        """Apply a finite, in-range offset in kelvin.
+
+        ``origin`` is the call that sets it, which the control cycle the
+        offset asks for answers; a restored offset answers none.
+        """
+        if not _is_usable_setting(self._bt_climate, value, "target offset"):
+            return
+        if not -10.0 <= value <= 10.0:
+            return
+        if self._bt_climate.target_offset == value:
+            return
+        self._bt_climate.target_offset = value
+        self._bt_climate.last_user_change_monotonic = self._bt_climate.clock.monotonic()
+        _supersede_held_reports(self._bt_climate, snapshot_setpoints=True)
+        if (
+            not self._bt_climate.startup_running
+            and self._bt_climate.bt_hvac_mode != HVACMode.OFF
+        ):
+            request_control_cycle(self._bt_climate, origin=origin)
+        self.async_write_ha_state()
+        self._bt_climate.async_write_ha_state()
 
 
 class BetterThermostatPresetNumber(FollowsThermostat, NumberEntity, RestoreEntity):
@@ -317,10 +422,8 @@ class BetterThermostatPresetNumber(FollowsThermostat, NumberEntity, RestoreEntit
         return self._bt_climate.target_temperature_step or 0.1
 
     @override
-    async def async_added_to_hass(self) -> None:
-        """Run when entity about to be added."""
-        await super().async_added_to_hass()
-        self._follow_thermostat()
+    async def _async_restore(self) -> None:
+        """Restore the preset's temperature and the target it stands for."""
         last_state = await self.async_get_last_state()
         if last_state is None or last_state.state in (None, "unknown", "unavailable"):
             return
@@ -330,7 +433,7 @@ class BetterThermostatPresetNumber(FollowsThermostat, NumberEntity, RestoreEntit
         val_celsius = convert_to_float_celsius(
             last_state.state,
             self._bt_climate.device_name,
-            "BetterThermostatPresetNumber.async_added_to_hass",
+            "BetterThermostatPresetNumber._async_restore",
             unit_of_measurement=saved_unit,
         )
         if val_celsius is None:
@@ -383,7 +486,13 @@ class BetterThermostatPresetNumber(FollowsThermostat, NumberEntity, RestoreEntit
 
         # If this preset is currently active, update the target temperature immediately
         if self._bt_climate.preset_mode == self._preset_mode:
-            await self._bt_climate.async_set_temperature(temperature=value)
+            pass_call_context(self, self._bt_climate)
+            with change_cause(
+                self._bt_climate,
+                ChangeCause.PRESET_TEMPERATURE,
+                origin=call_context(self),
+            ):
+                await self._bt_climate.async_set_temperature(temperature=value)
 
         self.async_write_ha_state()
         # Force update of climate entity state to persist the new preset temperature in attributes
@@ -421,7 +530,7 @@ class BetterThermostatPresetCoolNumber(BetterThermostatPresetNumber):
         self._attr_translation_key = _PRESET_MAX_TRANSLATION_KEYS[preset_mode]
 
     @override
-    async def async_added_to_hass(self) -> None:
+    async def _async_restore(self) -> None:
         """Restore the last persisted cooling preset value.
 
         The restored Home Assistant state is converted to Celsius before it is
@@ -432,11 +541,8 @@ class BetterThermostatPresetCoolNumber(BetterThermostatPresetNumber):
         None
             This method only updates internal state.
         """
-        # Skip BetterThermostatPresetNumber.async_added_to_hass (heating-only preset
-        # restore into preset_mgr) and call the RestoreEntity/NumberEntity bases; this
-        # entity restores into the cooling map below instead.
-        await super(BetterThermostatPresetNumber, self).async_added_to_hass()
-        self._follow_thermostat()
+        # The heating number restores into preset_mgr, this one into the
+        # cooling map, so the inherited restore is not called.
         last_state = await self.async_get_last_state()
         if last_state is None or last_state.state in (None, "unknown", "unavailable"):
             return
@@ -444,7 +550,7 @@ class BetterThermostatPresetCoolNumber(BetterThermostatPresetNumber):
         val_celsius = convert_to_float_celsius(
             last_state.state,
             self._bt_climate.device_name,
-            "BetterThermostatPresetCoolNumber.async_added_to_hass",
+            "BetterThermostatPresetCoolNumber._async_restore",
             unit_of_measurement=saved_unit,
         )
         if val_celsius is None:
@@ -513,14 +619,19 @@ class BetterThermostatPresetCoolNumber(BetterThermostatPresetNumber):
         self._bt_climate._preset_cool_temperatures[self._preset_mode] = cool_value
 
         if self._bt_climate.preset_mode == self._preset_mode:
-            self._bt_climate.cool_target_temperature = cool_value
-            self._bt_climate._enforce_cool_above_heat()
+            with change_cause(
+                self._bt_climate,
+                ChangeCause.PRESET_TEMPERATURE,
+                origin=call_context(self),
+            ):
+                self._bt_climate.cool_target_temperature = cool_value
+                self._bt_climate._enforce_cool_above_heat()
             # The ordering only moves a cooling target that is set, so it stays set.
             enforced = self._bt_climate.cool_target_temperature
             assert enforced is not None
             self._bt_climate._preset_cool_temperatures[self._preset_mode] = enforced
             if self._bt_climate.bt_hvac_mode != HVACMode.OFF:
-                request_control_cycle(self._bt_climate)
+                request_control_cycle(self._bt_climate, origin=call_context(self))
 
         self.async_write_ha_state()
         self._bt_climate.async_write_ha_state()
@@ -570,13 +681,6 @@ class BetterThermostatPIDNumber(
         self._attr_native_max_value = setting.maximum
         self._attr_native_step = setting.step
 
-    @override
-    async def async_added_to_hass(self) -> None:
-        """Run when entity about to be added."""
-        await super().async_added_to_hass()
-        self._follow_trv_name()
-        self._follow_thermostat()
-
     @property
     @override
     def device_info(self) -> DeviceInfo:
@@ -590,15 +694,12 @@ class BetterThermostatPIDNumber(
         state_mgr = self._bt_climate.state_mgr
         if not self._bt_climate.state_loaded:
             return _PID_GAIN_SETTINGS[self._parameter].default
-        states = state_mgr.state.pid
-        bucket_key = build_pid_key(self._bt_climate, self._trv_entity_id)
-        return effective_pid_gain(
+        return pid_gain_in_use(
             pid_loop_state(
-                states,
+                state_mgr.state.pid,
                 build_pid_loop_key(self._bt_climate, self._trv_entity_id),
-                bucket_key,
+                build_pid_key(self._bt_climate, self._trv_entity_id),
             ),
-            states.get(bucket_key),
             self._parameter,
         )
 
@@ -618,26 +719,25 @@ class BetterThermostatPIDNumber(
             )
             return
 
-        # The TRV's loop entry keeps the value for every target. The bucket
-        # of the current target takes it too, so auto-tuning adjusts from it
-        # here; the gains learned at other targets stay as they are.
+        # The TRV's loop entry keeps the value for every target.
         loop_key = build_pid_loop_key(self._bt_climate, self._trv_entity_id)
-        bucket_key = build_pid_key(self._bt_climate, self._trv_entity_id)
-        loop = pid_loop_state(state_mgr.state.pid, loop_key, bucket_key)
-        bucket = state_mgr.get_pid(bucket_key)
+        loop = pid_loop_state(
+            state_mgr.state.pid,
+            loop_key,
+            build_pid_key(self._bt_climate, self._trv_entity_id),
+        )
 
         _LOGGER.debug(
-            "Updating PID %s of %s at %s: %s -> %s",
+            "Updating PID %s of %s: %s -> %s",
             self._parameter,
             loop_key,
-            bucket_key,
-            effective_pid_gain(loop, bucket, self._parameter),
+            pid_gain_in_use(loop, self._parameter),
             value,
         )
         set_pid_gain(loop, self._parameter, value)
-        set_pid_gain(bucket, self._parameter, value)
+        loop.auto_tune = False
         state_mgr.set_pid(loop_key, loop)
-        state_mgr.set_pid(bucket_key, bucket)
+        state_mgr.reset_pid_states(pid_bucket_prefix(loop_key))
 
         self._bt_climate.schedule_save_state()
         self.async_write_ha_state()
@@ -683,12 +783,8 @@ class BetterThermostatValveMaxOpeningNumber(
         self._attr_native_step = 1.0
 
     @override
-    async def async_added_to_hass(self) -> None:
-        """Run when entity about to be added."""
-        await super().async_added_to_hass()
-        self._follow_trv_name()
-        self._follow_trv_availability()
-        self._follow_thermostat()
+    async def _async_restore(self) -> None:
+        """Restore the limit the valve was last given."""
         last_state = await self.async_get_last_available_state()
         if last_state is not None and last_state.state not in (
             None,
@@ -795,12 +891,6 @@ class BetterThermostatOffTemperatureNumber(FollowsThermostat, NumberEntity):
         """Return the temperature device class."""
         return NumberDeviceClass.TEMPERATURE
 
-    @override
-    async def async_added_to_hass(self) -> None:
-        """Run when entity about to be added."""
-        await super().async_added_to_hass()
-        self._follow_thermostat()
-
     @property
     @override
     def device_info(self) -> DeviceInfo:
@@ -830,20 +920,19 @@ class BetterThermostatOffTemperatureNumber(FollowsThermostat, NumberEntity):
         self.async_write_ha_state()
 
 
-class BetterThermostatToleranceNumber(FollowsThermostat, NumberEntity):
-    """The tolerance the room drops below its target before heating resumes.
+class _TemperatureDifferenceNumber(FollowsThermostat, NumberEntity):
+    """A temperature difference that is one of the entry's live settings.
 
-    The tolerance is a temperature difference, so Home Assistant converts it
-    between units as one. Like the outdoor threshold, it lives in the entry's
-    settings and applies without a reload.
+    Home Assistant converts a difference between units as one, without the
+    offset of an absolute temperature. Like the outdoor threshold, the value
+    lives in the entry's settings and applies without a reload.
     """
 
     _attr_has_entity_name = True
-    _attr_translation_key = "tolerance"
     _attr_mode = NumberMode.BOX
     _attr_entity_category = EntityCategory.CONFIG
-    _attr_native_min_value = 0.0
-    _attr_native_step = _TOLERANCE_STEP
+    _setting: LiveSetting
+    _setting_name: str
 
     def __init__(
         self,
@@ -856,18 +945,17 @@ class BetterThermostatToleranceNumber(FollowsThermostat, NumberEntity):
         Parameters
         ----------
         bt_climate : BetterThermostat
-            The thermostat the tolerance belongs to.
+            The thermostat the setting belongs to.
         entry : BetterThermostatConfigEntry
-            The config entry the tolerance is stored in.
+            The config entry the setting is stored in.
         unit : UnitOfTemperature
-            The system unit, the one the tolerance is stored in.
+            The system unit, the one the setting is stored in.
         """
         self._bt_climate = bt_climate
         self._entry = entry
-        self._attr_unique_id = f"{bt_climate.unique_id}_tolerance"
+        self._attr_unique_id = f"{bt_climate.unique_id}_{self._setting}"
         self._attr_native_unit_of_measurement = unit
         self._per_kelvin = 1.8 if unit == UnitOfTemperature.FAHRENHEIT else 1.0
-        self._attr_native_max_value = _TOLERANCE_MAX_KELVIN * self._per_kelvin
 
     # See BetterThermostatPresetNumber.device_class.
     @property
@@ -876,11 +964,123 @@ class BetterThermostatToleranceNumber(FollowsThermostat, NumberEntity):
         """Return the temperature difference device class."""
         return NumberDeviceClass.TEMPERATURE_DELTA
 
+    @property
     @override
-    async def async_added_to_hass(self) -> None:
-        """Run when entity about to be added."""
-        await super().async_added_to_hass()
-        self._follow_thermostat()
+    def device_info(self) -> DeviceInfo:
+        """Return the device info."""
+        return self._bt_climate.device_info
+
+    def _in_kelvin(self) -> float:
+        """Return the value the thermostat runs on."""
+        raise NotImplementedError
+
+    @property
+    @override
+    def native_value(self) -> float:
+        """Return the value the thermostat runs on, in the system unit."""
+        return round(self._in_kelvin() * self._per_kelvin, 2)
+
+    @override
+    async def async_set_native_value(self, value: float) -> None:
+        """Store a new value."""
+        if not _is_usable_setting(self._bt_climate, value, self._setting_name):
+            return
+        store_live_setting(self.hass, self._entry, self._setting, round(value, 2))
+        self.async_write_ha_state()
+
+
+class BetterThermostatToleranceNumber(_TemperatureDifferenceNumber):
+    """The tolerance the room drops below its target before heating resumes."""
+
+    _attr_translation_key = "tolerance"
+    _attr_native_min_value = 0.0
+    _attr_native_step = _TOLERANCE_STEP
+    _setting = CONF_TOLERANCE
+    _setting_name = "tolerance"
+
+    def __init__(
+        self,
+        bt_climate: BetterThermostat,
+        entry: BetterThermostatConfigEntry,
+        unit: UnitOfTemperature,
+    ) -> None:
+        """Initialize the number with its widest tolerance in the system unit."""
+        super().__init__(bt_climate, entry, unit)
+        self._attr_native_max_value = _TOLERANCE_MAX_KELVIN * self._per_kelvin
+
+    @override
+    def _in_kelvin(self) -> float:
+        """Return the tolerance the thermostat runs on."""
+        return self._bt_climate.tolerance
+
+
+class BetterThermostatAiringTemperatureDropNumber(_TemperatureDifferenceNumber):
+    """How far the room may cool before an airing counts as finished."""
+
+    _attr_translation_key = "airing_temperature_drop"
+    _setting = CONF_AIRING_TEMPERATURE_DROP
+    _setting_name = "airing temperature drop"
+
+    def __init__(
+        self,
+        bt_climate: BetterThermostat,
+        entry: BetterThermostatConfigEntry,
+        unit: UnitOfTemperature,
+    ) -> None:
+        """Initialize the number with its range and step in the system unit."""
+        super().__init__(bt_climate, entry, unit)
+        self._attr_native_min_value = (
+            MIN_AIRING_TEMPERATURE_DROP_KELVIN * self._per_kelvin
+        )
+        self._attr_native_max_value = (
+            MAX_AIRING_TEMPERATURE_DROP_KELVIN * self._per_kelvin
+        )
+        self._attr_native_step = _AIRING_DROP_STEP_KELVIN * self._per_kelvin
+
+    @override
+    def _in_kelvin(self) -> float:
+        """Return the drop the thermostat runs on."""
+        return self._bt_climate.airing_temperature_drop_kelvin
+
+
+class BetterThermostatBoostDurationNumber(FollowsThermostat, NumberEntity):
+    """How long a boost lasts before it ends by itself.
+
+    A duration of 0 leaves the end of a boost to the user. Like the
+    tolerance, it lives in the entry's settings and applies without a reload,
+    also to a boost that is running.
+    """
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "boost_duration"
+    _attr_mode = NumberMode.BOX
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_native_min_value = 0.0
+    _attr_native_max_value = float(MAX_BOOST_DURATION_MINUTES)
+    _attr_native_step = _BOOST_DURATION_STEP_MINUTES
+    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+
+    def __init__(
+        self, bt_climate: BetterThermostat, entry: BetterThermostatConfigEntry
+    ) -> None:
+        """Initialize the number.
+
+        Parameters
+        ----------
+        bt_climate : BetterThermostat
+            The thermostat the duration belongs to.
+        entry : BetterThermostatConfigEntry
+            The config entry the duration is stored in.
+        """
+        self._bt_climate = bt_climate
+        self._entry = entry
+        self._attr_unique_id = f"{bt_climate.unique_id}_boost_duration"
+
+    @property
+    @override
+    def device_class(self) -> NumberDeviceClass:
+        """Return the duration device class."""
+        return NumberDeviceClass.DURATION
 
     @property
     @override
@@ -891,13 +1091,15 @@ class BetterThermostatToleranceNumber(FollowsThermostat, NumberEntity):
     @property
     @override
     def native_value(self) -> float:
-        """Return the tolerance the thermostat runs on, in the system unit."""
-        return round(self._bt_climate.tolerance * self._per_kelvin, 2)
+        """Return the duration the thermostat runs on, in minutes."""
+        return self._bt_climate.boost_duration_minutes
 
     @override
     async def async_set_native_value(self, value: float) -> None:
-        """Store a new tolerance."""
-        if not _is_usable_setting(self._bt_climate, value, "tolerance"):
+        """Store a new duration, in whole minutes."""
+        if not _is_usable_setting(self._bt_climate, value, "boost duration"):
             return
-        store_live_setting(self.hass, self._entry, CONF_TOLERANCE, round(value, 2))
+        store_live_setting(
+            self.hass, self._entry, CONF_BOOST_DURATION_MINUTES, round(value)
+        )
         self.async_write_ha_state()

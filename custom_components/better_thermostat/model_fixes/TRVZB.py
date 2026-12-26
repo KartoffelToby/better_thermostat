@@ -26,8 +26,10 @@ from custom_components.better_thermostat.model_fixes.types import (
     ValveReading,
     ValveReadingsQuirk,
 )
+from custom_components.better_thermostat.utils.clock import wait_for_ha_timer
 from custom_components.better_thermostat.utils.helpers import (
     device_released,
+    external_temperature_input_celsius,
     external_temperature_input_value,
     find_keyed_device_entity,
     is_sibling_entry,
@@ -35,6 +37,8 @@ from custom_components.better_thermostat.utils.helpers import (
     state_is_assumed,
     state_is_live,
 )
+from custom_components.better_thermostat.utils.stored_values import finite_or_none
+from custom_components.better_thermostat.utils.write_log import log_quirk_write
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -61,6 +65,11 @@ _TRV_ZBT_MODEL = "trv-zbt"
 _TRVZB_CLOSE_BUMP_OPEN_DELTA_PCT = 10
 _TRVZB_CLOSE_BUMP_MAX_TARGET_PCT = 5
 _TRVZB_CLOSE_BUMP_DELAY_S = 5.0
+
+# The numbers of one valve position go out one after the other, with this
+# pause in between. A battery TRV that has just taken one Zigbee write often
+# lets the next one sent straight after it time out.
+_TRVZB_VALVE_PAIR_PAUSE_S = 2.0
 
 
 def _cancel_pending_valve_bump(trv_state: ModelFixTrv) -> bool:
@@ -328,6 +337,30 @@ def _valve_writes(
     return writes
 
 
+def _closes_the_valve(
+    self: ModelFixHost, candidates: _ValveNumberCandidates, percent: int
+) -> bool:
+    """Whether ``percent`` lies below the opening the device reports.
+
+    The TRVZB holds the opening degree while its own controller heats and
+    the closing degree while it idles; the TRV-ZBT has an opening for each.
+    A valve being closed most likely sits in a room that is warm enough,
+    where the device idles, so the number for the idle state goes out
+    first. A valve being opened most likely sits in a room that is too cold,
+    where the device heats, so the opening goes out first. Either way the
+    number the device most likely acts on is written before the one a
+    failed second write would leave behind. An opening that cannot be read
+    leaves the order as written.
+    """
+    if not candidates.opening:
+        return False
+    reported = self.hass.states.get(candidates.opening[0])
+    if not state_is_live(reported):
+        return False
+    opening = finite_or_none(reported.state)
+    return opening is not None and percent < opening
+
+
 def has_valve_channel(self: ModelFixHost, entity_id: str) -> bool:
     """Whether the TRV's device carries an enabled number to write the valve to.
 
@@ -350,6 +383,11 @@ async def maybe_set_sonoff_valve_percent(
       - ``number.*.valve_opening_degree`` = percent
       - ``number.*.valve_closing_degree`` = 100 - percent
       - ``number.*.idle_valve_position`` = percent (TRV-ZBT)
+
+    The numbers go out one at a time, ``_TRVZB_VALVE_PAIR_PAUSE_S`` apart.
+    A position below the reported opening writes the second number first,
+    as :func:`_closes_the_valve` describes. A position the device took only
+    in part is forgotten, so the next control cycle writes it again.
 
     Parameters
     ----------
@@ -387,22 +425,41 @@ async def maybe_set_sonoff_valve_percent(
             entity_id,
         )
         writes = _valve_writes(candidates, clamped_percent)
-        for write in writes:
-            await self.hass.services.async_call(
-                "number",
-                "set_value",
-                {"entity_id": write.entity_id, "value": write.value},
-                blocking=True,
-                context=self.context,
-            )
-            _LOGGER.debug(
-                "better_thermostat %s: set TRVZB %s=%s on %s (for %s)",
-                self.device_name,
-                write.label,
-                write.value,
-                write.entity_id,
-                entity_id,
-            )
+        if _closes_the_valve(self, candidates, clamped_percent):
+            writes.reverse()
+        taken = 0
+        try:
+            for write in writes:
+                if taken:
+                    await wait_for_ha_timer(self.hass, _TRVZB_VALVE_PAIR_PAUSE_S)
+                    if device_released(self, entity_id):
+                        return False
+                self.real_trvs[entity_id].write_log.went_out_as(
+                    "valve override", clamped_percent
+                )
+                await self.hass.services.async_call(
+                    "number",
+                    "set_value",
+                    {"entity_id": write.entity_id, "value": write.value},
+                    blocking=True,
+                    context=self.context,
+                )
+                taken += 1
+                _LOGGER.debug(
+                    "better_thermostat %s: set TRVZB %s=%s on %s (for %s)",
+                    self.device_name,
+                    write.label,
+                    write.value,
+                    write.entity_id,
+                    entity_id,
+                )
+        finally:
+            # A position the device took only in part matches neither the
+            # one on record nor the one requested, so the next control cycle
+            # writes the valve whether or not its target moved.
+            # The candidate lookup above already required the TRV's record.
+            if 0 < taken < len(writes):
+                self.real_trvs[entity_id].forget_valve_write()
         wrote = bool(writes)
 
         if not wrote:
@@ -433,6 +490,18 @@ async def maybe_set_sonoff_valve_percent(
             ex,
         )
         return False
+
+
+async def _logged_valve_percent(
+    self: ModelFixHost, entity_id: str, percent: int
+) -> bool:
+    """Write a valve position and log it as a write of its own."""
+    return await log_quirk_write(
+        self.real_trvs[entity_id].write_log,
+        "valve override",
+        percent,
+        maybe_set_sonoff_valve_percent(self, entity_id, percent),
+    )
 
 
 async def override_set_valve(self: ModelFixHost, entity_id: str, percent: int) -> bool:
@@ -481,13 +550,12 @@ async def override_set_valve(self: ModelFixHost, entity_id: str, percent: int) -
             and not bump_pending
         ):
             # If we can't "bump open", fall back to direct set.
-            ok_bump = await maybe_set_sonoff_valve_percent(
-                self, entity_id, bump_percent
-            )
+            # Two positions go out for the one requested, each with an outcome
+            # of its own, so each is logged here and not by the caller.
+            trv_state.write_log.nothing_sent("valve override")
+            ok_bump = await _logged_valve_percent(self, entity_id, bump_percent)
             if not ok_bump:
-                ok = await maybe_set_sonoff_valve_percent(
-                    self, entity_id, target_percent
-                )
+                ok = await _logged_valve_percent(self, entity_id, target_percent)
                 return ok
 
             seq = trv_state.extra.get("_trvzb_valve_bump_seq", 0) + 1
@@ -506,12 +574,11 @@ async def override_set_valve(self: ModelFixHost, entity_id: str, percent: int) -
 
             async def _delayed_set() -> None:
                 try:
-                    await asyncio.sleep(float(_TRVZB_CLOSE_BUMP_DELAY_S))
-                    if _still_current() is None:
+                    await wait_for_ha_timer(self.hass, float(_TRVZB_CLOSE_BUMP_DELAY_S))
+                    due = _still_current()
+                    if due is None or device_released(self, entity_id):
                         return
-                    if await maybe_set_sonoff_valve_percent(
-                        self, entity_id, target_percent
-                    ):
+                    if await _logged_valve_percent(self, entity_id, target_percent):
                         return
                     reason = "the device did not take it"
                 except asyncio.CancelledError:
@@ -544,9 +611,7 @@ async def override_set_valve(self: ModelFixHost, entity_id: str, percent: int) -
                 # The thermostat is being removed and starts no deferred
                 # work. The bump has opened the valve already, so the target
                 # goes out now rather than leaving it open.
-                ok = await maybe_set_sonoff_valve_percent(
-                    self, entity_id, target_percent
-                )
+                ok = await _logged_valve_percent(self, entity_id, target_percent)
                 return ok
             trv_state.extra["_trvzb_valve_bump_task"] = bump_task
             return True
@@ -987,13 +1052,18 @@ async def maybe_set_external_temperature(
                 temperature,
             )
             return False
+        target_state = self.hass.states.get(target)
         value = external_temperature_input_value(
-            self.hass.states.get(target),
+            target_state,
             celsius,
             _EXTERNAL_TEMPERATURE_MIN_C,
             _EXTERNAL_TEMPERATURE_MAX_C,
         )
 
+        self.real_trvs[entity_id].write_log.went_out_as(
+            "external_temperature",
+            external_temperature_input_celsius(target_state, value),
+        )
         await self.hass.services.async_call(
             "number",
             "set_value",
@@ -1015,7 +1085,17 @@ async def maybe_set_external_temperature(
         # switched to it later starts from the current room temperature.
         if device_released(self, entity_id) or keeps_sensor_selection(self, entity_id):
             return True
-        await maybe_select_external_sensor(self, entity_id)
+        try:
+            await maybe_select_external_sensor(self, entity_id)
+        except (HomeAssistantError, OSError) as ex:
+            # The input took the value, so the write stands; the selector is
+            # checked again with the next one.
+            _LOGGER.warning(
+                "better_thermostat %s: TRVZB sensor selector of %s not set: %s",
+                self.device_name,
+                entity_id,
+                ex,
+            )
         return True
     except (
         HomeAssistantError,

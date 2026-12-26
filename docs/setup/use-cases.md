@@ -40,7 +40,7 @@ flowchart TB
 
 - **Better Thermostat UI Card (Frontend companion):** Available in HACS under *Frontend* ([`better-thermostat-ui-card`](https://github.com/KartoffelToby/better-thermostat-ui-card)). Shows open-window icons, Summer Mode status, ambient humidity, and dual heating/cooling dials. *(In UI Card **v3.0+**, use `custom:better-thermostat-normal-climate-card` or `custom:better-thermostat-mini-climate-card` in YAML instead of the retired `custom:better-thermostat-ui-card` tag.)*
 - **Bundled Blueprints vs. *Advanced Heating Control (AHC)*:**
-  - Out of the box, Better Thermostat ships **9 ready-made [Automation Blueprints](/setup/automation-blueprints/)**, including a 4-slot **Weekly Heating Schedule** with presence-based `Away` setback and pause switch.
+  - Out of the box, Better Thermostat ships **10 ready-made [Automation Blueprints](/setup/automation-blueprints/)**, including a 4-slot **Weekly Heating Schedule** with presence-based `Away` setback and pause switch.
   - Want party timers, guest modes, or complex multi-person presence calendars? You can point the popular *Advanced Heating Control* blueprint at your `climate.<better_thermostat>` entity! **Important:** Leave AHC's own TRV calibration *disabled* when targeting a Better Thermostat entity so two integrations never double-calibrate the same radiator.
 - **Better Thermostat vs. *Versatile Thermostat*:**
   - **Better Thermostat** specializes in **hydronic radiator TRVs** (plus optional AC coolers): it speaks all 3 TRV hardware channels (`Direct Valve Based`, `Offset Based`, `Target Temperature Based`), includes built-in firmware quirk fixes for 15+ popular Zigbee/Z-Wave/Wi-Fi TRV models, and runs self-learning thermal models (`(AI) Time Based`, `(AI) MPC v2`, `PID`, `TPI`).
@@ -76,7 +76,7 @@ Running separate radiator and AC cards risks heating to `22 °C` while the AC tr
 - **Solution:** Enable the **[Presets](/setup/presets/)** you use (`Comfort`, `Eco`, `Sleep`, `Away`, `Home`, `Activity`, `Boost`). Each gets its own `number` slider on the device, and switching back to `none` restores your baseline manual target. Automate them with our **[Automation Blueprints](/setup/automation-blueprints/)**.
 
 ### 7. Taming rooms that overshoot—or waking up rooms that heat too slowly
-- **Solution:** Match the algorithm to the room ([Quick algorithm selector](/optimal-settings/algorithm-selection/)): **`TPI Controller`** (or **`(AI) MPC v2`** on direct-valve TRVs) usually reduces overshoot quietly; **`Aggressive`** adds a `+2.5 °C` push while heating for cold, leaky rooms; **`Overheating protection?`** gives `(AI) Time Based` and `Aggressive` an `8×` closing push past `target + tolerance`.
+- **Solution:** Match the algorithm to the room ([Quick algorithm selector](/optimal-settings/algorithm-selection/)): **`TPI Controller`** usually reduces overshoot quietly; **`Aggressive`** adds a `+2.5 °C` push while heating for cold, leaky rooms; **`Overheating protection?`** gives `(AI) Time Based` and `Aggressive` an `8×` closing push past `target + tolerance`.
 
 ### 8. Throttling one oversized radiator
 One small study or bathroom radiator heats twice as fast as the rest of the apartment.

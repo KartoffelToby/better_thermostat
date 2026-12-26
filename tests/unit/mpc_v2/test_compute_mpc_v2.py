@@ -29,6 +29,9 @@ from custom_components.better_thermostat.utils.calibration.mpc_v2 import (
 from custom_components.better_thermostat.utils.calibration.mpc_v2.controller import (
     MIN_STEP_DT_S,
 )
+from custom_components.better_thermostat.utils.calibration.mpc_v2.params import (
+    ASSUMED_VALVE_DEAD_TIME_S,
+)
 from custom_components.better_thermostat.utils.calibration.mpc_v2.state import (
     _plant_signature_of,
 )
@@ -116,6 +119,7 @@ def _step_returning(fraction: float):
         u_max: float = 1.0,
         learning_paused: bool = False,
         room_reading_from_trvs: bool = False,
+        predicted_disturbance_K_per_min: tuple[float, ...] = (),
     ) -> tuple[float, MpcV2Diagnostics]:
         _u, diagnostics = real_step(
             self,
@@ -127,6 +131,7 @@ def _step_returning(fraction: float):
             u_max=u_max,
             learning_paused=learning_paused,
             room_reading_from_trvs=room_reading_from_trvs,
+            predicted_disturbance_K_per_min=predicted_disturbance_K_per_min,
         )
         return fraction, diagnostics
 
@@ -288,9 +293,9 @@ def test_a_fixed_step_keeps_the_configured_horizon_grid() -> None:
 def test_a_command_before_the_first_step_records_no_history() -> None:
     """Nothing has been planned yet, so there is no entry to overwrite.
 
-    `set_command_u` and `set_applied_u` amend the command the last cycle
-    planned. Called on a controller that has never stepped, they must clamp the
-    value and leave the empty history alone rather than index into it.
+    `set_command_u` amends the command the last cycle planned, and
+    `set_applied_u` only moves the plant input. Called on a controller that has
+    never stepped, both must clamp the value and leave the empty history alone.
     """
     controller = MpcV2Controller(MpcV2Params())
 
@@ -306,42 +311,30 @@ def test_a_command_before_the_first_step_records_no_history() -> None:
 def test_make_plant_prior_defaults_when_no_input() -> None:
     """With no input make_plant_prior returns the PlantParams defaults."""
     prior = make_plant_prior()
-    # Defaults from PlantParams() — sanity check that no derivation kicks in.
     assert prior.tau_room_min == 480.0
     assert prior.coupling_rad_room == 1.0
 
 
-def test_make_plant_prior_derives_tau_from_heat_loss_rate() -> None:
-    """A learned heat_loss_rate derives tau_room within bounds."""
-    # heat_loss_rate = 0.03 °C/min at 15 K delta ⇒ tau = 500 min, inside bounds.
-    prior = make_plant_prior(heat_loss_rate=0.03)
-    assert abs(prior.tau_room_min - 500.0) < 1e-6
-
-
-def test_make_plant_prior_clamps_extreme_heat_loss() -> None:
-    """Extreme heat-loss rates clamp the derived tau to its bounds."""
-    # Very low loss would imply tau >> upper bound; should clamp to 2000.
-    high_tau = make_plant_prior(heat_loss_rate=0.0001)
-    assert high_tau.tau_room_min == 2000.0
-    # Very high loss would imply tau << lower bound; clamp to 60.
-    low_tau = make_plant_prior(heat_loss_rate=1.0)
-    assert low_tau.tau_room_min == 60.0
-
-
-def test_make_plant_prior_preset_overrides_learnings() -> None:
-    """A named preset overrides the learned derivation and copies independently."""
-    # Preset wins even when heat_loss_rate would otherwise derive a value.
-    prior = make_plant_prior(heat_loss_rate=0.03, preset=MpcV2PlantPreset.SMALL_ROOM)
+def test_make_plant_prior_returns_an_independent_preset_copy() -> None:
+    """A named preset yields its entry as a copy, not the shared singleton."""
+    prior = make_plant_prior(preset=MpcV2PlantPreset.SMALL_ROOM)
     assert prior.tau_room_min == PLANT_PRESETS[MpcV2PlantPreset.SMALL_ROOM].tau_room_min
-    # And presets are independent copies, not the shared singleton.
     prior.tau_room_min = 999.0
     assert PLANT_PRESETS[MpcV2PlantPreset.SMALL_ROOM].tau_room_min != 999.0
 
 
-def test_make_plant_prior_auto_preset_falls_back_to_derivation() -> None:
-    """The AUTO preset has no static entry and derives from the heat-loss rate."""
-    prior = make_plant_prior(heat_loss_rate=0.03, preset=MpcV2PlantPreset.AUTO)
-    assert abs(prior.tau_room_min - 500.0) < 1e-6
+def test_make_plant_prior_auto_preset_has_no_static_entry() -> None:
+    """The AUTO preset yields the defaults with the assumed valve dead time."""
+    assert make_plant_prior(preset=MpcV2PlantPreset.AUTO) == PlantParams(
+        valve_command_delay_s=ASSUMED_VALVE_DEAD_TIME_S
+    )
+
+
+@pytest.mark.parametrize("preset", list(MpcV2PlantPreset))
+def test_every_plant_prior_assumes_the_valve_dead_time(
+    preset: MpcV2PlantPreset,
+) -> None:
+    assert make_plant_prior(preset).valve_command_delay_s == ASSUMED_VALVE_DEAD_TIME_S
 
 
 def test_plant_signature_change_rebuilds_controller(caplog) -> None:
@@ -367,11 +360,11 @@ def test_plant_signature_change_rebuilds_controller(caplog) -> None:
 
 
 def test_small_plant_prior_drift_keeps_controller(caplog) -> None:
-    """Sub-tolerance tau drift (AUTO learning tick) must not rebuild."""
+    """Sub-tolerance tau drift (a refit of the same room) must not rebuild."""
     state: MpcV2State | None = None
     out, state = compute_mpc_v2(
         _baseline_input(key="drift-test-key"),
-        MpcV2Params(plant=make_plant_prior(heat_loss_rate=0.03)),  # tau = 500
+        MpcV2Params(plant=PlantParams(tau_room_min=500.0)),
         state,
     )
     assert out is not None
@@ -380,7 +373,7 @@ def test_small_plant_prior_drift_keeps_controller(caplog) -> None:
     with caplog.at_level("INFO"):
         _, state = compute_mpc_v2(
             _baseline_input(key="drift-test-key"),
-            MpcV2Params(plant=make_plant_prior(heat_loss_rate=0.0294)),  # tau ≈ 510
+            MpcV2Params(plant=PlantParams(tau_room_min=510.0)),
             state,
         )
     assert state.controller is original_ctrl
@@ -392,7 +385,7 @@ def test_cumulative_plant_prior_drift_rebuilds_once() -> None:
     state: MpcV2State | None = None
     _, state = compute_mpc_v2(
         _baseline_input(key="cumulative-drift-key"),
-        MpcV2Params(plant=make_plant_prior(heat_loss_rate=0.03)),  # tau = 500
+        MpcV2Params(plant=PlantParams(tau_room_min=500.0)),
         state,
     )
     original_ctrl = state.controller
@@ -401,13 +394,13 @@ def test_cumulative_plant_prior_drift_rebuilds_once() -> None:
     # stays anchored at the build-time tau (500), so the second tick trips it.
     _, state = compute_mpc_v2(
         _baseline_input(key="cumulative-drift-key"),
-        MpcV2Params(plant=make_plant_prior(heat_loss_rate=0.0283)),  # tau ≈ 530
+        MpcV2Params(plant=PlantParams(tau_room_min=530.0)),
         state,
     )
     assert state.controller is original_ctrl
     _, state = compute_mpc_v2(
         _baseline_input(key="cumulative-drift-key"),
-        MpcV2Params(plant=make_plant_prior(heat_loss_rate=0.0263)),  # tau ≈ 570
+        MpcV2Params(plant=PlantParams(tau_room_min=570.0)),
         state,
     )
     assert state.controller is not original_ctrl
@@ -1434,16 +1427,16 @@ def _hold_room_with_feedback(
 
 
 def test_a_drifting_prior_hands_the_room_over_without_a_valve_jump() -> None:
-    """A learned prior that moves past the rebuild tolerance keeps the valve calm.
+    """A prior that moves past the rebuild tolerance keeps the valve calm.
 
-    Under AUTO the prior follows the learned heat loss, so ``tau_room`` moves by
-    more than the tolerance in normal operation. The rebuilt controller takes
+    A room model that moves ``tau_room`` by more than the tolerance rebuilds
+    the controller. The rebuilt controller takes
     over the estimates, the disturbance reading and the error integral, so the
     opening it commands continues from where the old controller held the room
     instead of re-learning the offset from a cold start.
     """
     truth = PlantModelRC2(PlantParams(tau_room_min=500.0), dt_s=300.0)
-    before = MpcV2Params(plant=make_plant_prior(heat_loss_rate=15.0 / 480.0))
+    before = MpcV2Params(plant=PlantParams(tau_room_min=480.0))
     state, cursor, commands, _ = _hold_room_with_feedback(
         before,
         truth,
@@ -1460,7 +1453,7 @@ def test_a_drifting_prior_hands_the_room_over_without_a_valve_jump() -> None:
     integral = old_controller.optimiser.e_integral_K_min
     disturbance_reading = old_controller.dob.D_hat_K_per_min
 
-    after = MpcV2Params(plant=make_plant_prior(heat_loss_rate=15.0 / 540.0))
+    after = MpcV2Params(plant=PlantParams(tau_room_min=540.0))
     state, _, commands, _ = _hold_room_with_feedback(
         after,
         truth,
@@ -1488,7 +1481,7 @@ def test_a_drifting_prior_hands_the_room_over_without_a_valve_jump() -> None:
 def test_a_drifting_prior_keeps_the_room_where_it_was() -> None:
     """Over the hours after a prior drift the valve and the room stay settled."""
     truth = PlantModelRC2(PlantParams(tau_room_min=500.0), dt_s=300.0)
-    before = MpcV2Params(plant=make_plant_prior(heat_loss_rate=15.0 / 480.0))
+    before = MpcV2Params(plant=PlantParams(tau_room_min=480.0))
     state, cursor, commands, _ = _hold_room_with_feedback(
         before,
         truth,
@@ -1501,7 +1494,7 @@ def test_a_drifting_prior_keeps_the_room_where_it_was() -> None:
     )
     held = commands[-1]
 
-    after = MpcV2Params(plant=make_plant_prior(heat_loss_rate=15.0 / 540.0))
+    after = MpcV2Params(plant=PlantParams(tau_room_min=540.0))
     _, _, commands, rooms = _hold_room_with_feedback(
         after,
         truth,
@@ -1848,3 +1841,48 @@ def test_a_prior_change_after_a_pause_keeps_the_pause() -> None:
     assert state.controller.dob.planning_filtered == pytest.approx(
         planning_before, abs=1e-12
     )
+
+
+def test_diagnostics_report_normalised_innovation_and_unbounded_disturbance() -> None:
+    """Controller diagnostics forward the observer's innovation and unclipped rate."""
+    controller = MpcV2Controller(MpcV2Params())
+    _, first = controller.step(t_s=1_000.0, T_room=21.0, T_target=21.0, T_outdoor=21.0)
+    assert first.D_hat_K_per_min == pytest.approx(0.0, abs=1e-12)
+    assert first.disturbance_at_bound is False
+
+    _, dropped = controller.step(
+        t_s=1_300.0, T_room=18.0, T_target=21.0, T_outdoor=21.0
+    )
+    assert dropped.normalised_innovation == pytest.approx(
+        controller.kalman.normalised_innovation
+    )
+    assert dropped.normalised_innovation < -3.0
+    assert dropped.unbounded_D_hat_K_per_min == pytest.approx(
+        controller.kalman.unbounded_disturbance_K_per_min
+    )
+    assert dropped.unbounded_D_hat_K_per_min < -controller.dob.bound_K_per_min
+
+
+def test_diagnostics_disturbance_at_bound_tracks_rail() -> None:
+    """``disturbance_at_bound`` is False inside the rail and True once saturated."""
+    controller = MpcV2Controller(MpcV2Params())
+    controller.step(t_s=1_000.0, T_room=21.0, T_target=21.0, T_outdoor=21.0)
+
+    _, interior = controller.step(
+        t_s=1_300.0, T_room=20.9, T_target=21.0, T_outdoor=21.0
+    )
+    assert 0.0 < abs(interior.D_hat_K_per_min) < controller.dob.bound_K_per_min
+    assert interior.disturbance_at_bound is False
+
+    saturated = interior
+    for idx in range(1, 20):
+        _, saturated = controller.step(
+            t_s=1_300.0 + 300.0 * idx,
+            T_room=20.9 - 1.5 * idx,
+            T_target=21.0,
+            T_outdoor=21.0,
+        )
+    assert abs(saturated.D_hat_K_per_min) == pytest.approx(
+        controller.dob.bound_K_per_min
+    )
+    assert saturated.disturbance_at_bound is True

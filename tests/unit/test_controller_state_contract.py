@@ -27,7 +27,7 @@ from custom_components.better_thermostat.utils.calibration.tpi import (
 
 def _pid_call(state: PIDState, key: str = "k") -> PIDState:
     """Call ``compute_pid`` with fixed inputs (error = 2.0 K)."""
-    params = PIDParams(auto_tune=False, min_hold_time_s=0.0)
+    params = PIDParams(min_hold_time_s=0.0)
     _, _, out = compute_pid(
         params=params,
         inp_target_temperature=22.0,

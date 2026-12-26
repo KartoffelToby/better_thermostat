@@ -19,8 +19,11 @@ from packaging.requirements import Requirement
 import pytest
 import yaml
 
+from custom_components.better_thermostat.condition import CONDITIONS
 from custom_components.better_thermostat.device_condition import CONDITION_TYPES
 from custom_components.better_thermostat.device_trigger import TRIGGER_TYPES
+from custom_components.better_thermostat.trigger import TRIGGERS
+from custom_components.better_thermostat.utils.const import DOMAIN
 from tests.quality_scale import REPO_ROOT
 
 COMPONENT = REPO_ROOT / "custom_components" / "better_thermostat"
@@ -142,6 +145,25 @@ def test_no_entity_subscribes_in_its_constructor():
     assert found == []
 
 
+@pytest.mark.quality_rule("entity-event-setup")
+def test_every_own_subscription_helper_is_recognised():
+    """A module's own subscribing function is named like Home Assistant's.
+
+    The constructor check knows a subscription by the name it is called by, so
+    a function that returns the callback ending one has to match as well.
+    """
+    helpers = {
+        f"{name}:{function.name}": bool(SUBSCRIPTIONS.search(function.name))
+        for name in ENTITY_MODULES
+        for function in ast.parse((COMPONENT / name).read_text(encoding="utf-8")).body
+        if isinstance(function, ast.FunctionDef)
+        and function.returns is not None
+        and ast.unparse(function.returns) == "CALLBACK_TYPE"
+    }
+    assert helpers
+    assert [helper for helper, recognised in helpers.items() if not recognised] == []
+
+
 @pytest.mark.quality_rule("docs-high-level-description")
 def test_the_landing_page_says_what_better_thermostat_is():
     """The page the manifest links to opens with prose, not only links.
@@ -215,3 +237,17 @@ def test_every_device_condition_is_documented():
 def test_every_device_trigger_is_documented():
     docs = _docs_text()
     assert sorted(t for t in TRIGGER_TYPES if f"`{t}`" not in docs) == []
+
+
+@pytest.mark.quality_rule("docs-conditions")
+def test_every_purpose_specific_condition_is_documented():
+    docs = _docs_text()
+    names = [f"`{DOMAIN}.{name}`" for name in CONDITIONS]
+    assert sorted(name for name in names if name not in docs) == []
+
+
+@pytest.mark.quality_rule("docs-triggers")
+def test_every_purpose_specific_trigger_is_documented():
+    docs = _docs_text()
+    names = [f"`{DOMAIN}.{name}`" for name in TRIGGERS]
+    assert sorted(name for name in names if name not in docs) == []

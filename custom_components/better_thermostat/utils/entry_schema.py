@@ -44,8 +44,10 @@ from homeassistant.const import CONF_NAME
 
 from .advanced_flags import as_bool
 from .const import (
+    CONF_AIRING_TEMPERATURE_DROP,
     CONF_AVAILABILITY_GUARD,
     CONF_AVAILABILITY_GUARD_GRACE_SECONDS,
+    CONF_BOOST_DURATION_MINUTES,
     CONF_CALIBRATION,
     CONF_CALIBRATION_MODE,
     CONF_CHILD_LOCK,
@@ -54,6 +56,7 @@ from .const import (
     CONF_DOOR_OFF_DELAY,
     CONF_DOOR_OFF_DELAY_AFTER,
     CONF_DOOR_SENSORS,
+    CONF_FLOW_TEMPERATURE_SENSOR,
     CONF_HEAT_AUTO_SWAPPED,
     CONF_HOMEMATICIP,
     CONF_HUMIDITY_SENSOR,
@@ -64,6 +67,7 @@ from .const import (
     CONF_NO_OFF_SYSTEM_MODE,
     CONF_OFF_TEMPERATURE,
     CONF_OUTDOOR_SENSOR,
+    CONF_PREDICTIVE_DISTURBANCE,
     CONF_PRESETS,
     CONF_PROTECT_OVERHEATING,
     CONF_TARGET_TEMP_MAX,
@@ -105,6 +109,7 @@ TrvAdvanced = TypedDict(  # noqa: UP013
         "child_lock": bool,
         "homematicip": bool,
         "keep_sensor_selection": bool,
+        "predictive_disturbance": bool,
         "balance_mode": StoredChoice,
     },
     total=False,
@@ -139,6 +144,7 @@ BtSettings = TypedDict(  # noqa: UP013
         "window_sensors": NotRequired[str | None],
         "door_sensors": NotRequired[str | None],
         "outdoor_sensor": NotRequired[str | None],
+        "flow_temperature_sensor": NotRequired[str | None],
         "weather": NotRequired[str | None],
         "availability_guard": NotRequired[str | None],
         "availability_guard_grace_seconds": NotRequired[str | float | None],
@@ -148,6 +154,8 @@ BtSettings = TypedDict(  # noqa: UP013
         "door_off_delay_after": NotRequired[str | float | None],
         "off_temperature": NotRequired[str | float | None],
         "tolerance": NotRequired[str | float | None],
+        "airing_temperature_drop": NotRequired[str | float | None],
+        "boost_duration_minutes": NotRequired[str | float | None],
         "target_temp_min": NotRequired[str | float | None],
         "target_temp_max": NotRequired[str | float | None],
         "target_temp_step": NotRequired[str | float | None],
@@ -163,6 +171,7 @@ type _TextKey = Literal[
     "window_sensors",
     "door_sensors",
     "outdoor_sensor",
+    "flow_temperature_sensor",
     "weather",
     "availability_guard",
 ]
@@ -174,6 +183,8 @@ type _NumberOrTextKey = Literal[
     "door_off_delay_after",
     "off_temperature",
     "tolerance",
+    "airing_temperature_drop",
+    "boost_duration_minutes",
     "target_temp_min",
     "target_temp_max",
     "target_temp_step",
@@ -189,6 +200,7 @@ type _FlagKey = Literal[
     "child_lock",
     "homematicip",
     "keep_sensor_selection",
+    "predictive_disturbance",
 ]
 
 _TEXT_KEYS: Final[tuple[_TextKey, ...]] = (
@@ -198,6 +210,7 @@ _TEXT_KEYS: Final[tuple[_TextKey, ...]] = (
     CONF_WINDOW_SENSORS,
     CONF_DOOR_SENSORS,
     CONF_OUTDOOR_SENSOR,
+    CONF_FLOW_TEMPERATURE_SENSOR,
     CONF_WEATHER,
     CONF_AVAILABILITY_GUARD,
 )
@@ -209,6 +222,8 @@ _NUMBER_OR_TEXT_KEYS: Final[tuple[_NumberOrTextKey, ...]] = (
     CONF_DOOR_OFF_DELAY_AFTER,
     CONF_OFF_TEMPERATURE,
     CONF_TOLERANCE,
+    CONF_AIRING_TEMPERATURE_DROP,
+    CONF_BOOST_DURATION_MINUTES,
     CONF_TARGET_TEMP_MIN,
     CONF_TARGET_TEMP_MAX,
     CONF_TARGET_TEMP_STEP,
@@ -227,6 +242,7 @@ _FLAG_KEYS: Final[tuple[_FlagKey, ...]] = (
     CONF_CHILD_LOCK,
     CONF_HOMEMATICIP,
     CONF_KEEP_SENSOR_SELECTION,
+    CONF_PREDICTIVE_DISTURBANCE,
 )
 
 

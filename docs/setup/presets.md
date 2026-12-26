@@ -3,7 +3,7 @@ title: Presets
 description: What each Better Thermostat preset does, what it defaults to and how to change it.
 ---
 
-A preset is a named target temperature. Switching from `none` into a preset applies that preset's temperature and remembers the target you had; switching back to `none` puts that target back. No preset name carries a schedule or a timer behind it, so `away` and `sleep` differ only in the number attached to them. Boost is the one preset that does more than carry a temperature, and only on one calibration type; see [Boost is the one exception](#boost-is-the-one-exception).
+A preset is a named target temperature. Switching from `none` into a preset applies that preset's temperature and remembers the target you had; switching back to `none` puts that target back. No preset carries a schedule, so `away` and `sleep` differ only in the number attached to them. Boost is the one preset that does more than carry a temperature. It can end by itself, see [How long a boost lasts](#how-long-a-boost-lasts), and on some TRVs it also opens the valve further, see [Boost is the one exception](#boost-is-the-one-exception).
 
 ## The shipped defaults
 
@@ -46,9 +46,40 @@ The stored value is published as the `preset_temperature` state attribute and re
 
 If the preset that was active is no longer enabled when the thermostat starts, for example because you removed it from the presets in the options, the thermostat comes back on `none` with the stored target, as if you had switched back to `none` yourself. A restart outside a preset keeps no stored target.
 
+## How long a boost lasts
+
+The number **Boost duration** in the *Configuration* section of the device sets how long a boost lasts, in minutes. It exists while the Boost preset is enabled. With a duration set, a boost ends at whichever of these comes first:
+
+- **The time is up.** The duration counts from the moment you select Boost.
+- **The room is warm.** The room temperature has reached the boost temperature. The room must have been colder than that at some point during the boost. If you select Boost in a room that is already warm enough, the boost therefore runs for its full time instead of ending at once.
+
+Two things affect when the room counts as warm:
+
+- **Target Offset counts.** With an offset of 2 °C and a boost temperature of 24 °C, the thermostat heats the room to 26 °C, and the boost ends at 26 °C.
+- **Only your room temperature sensor counts.** While it has no reading, the boost ends when its time is up. If the sensor was away for less than about two minutes, its readings count again at once. After a longer outage, Better Thermostat first waits until the sensor has delivered readings for about five minutes without another gap.
+
+The thermostat then returns to the preset that was active before the boost. If there was none, it returns to the target you had set yourself. With 60 minutes, a boost over Eco puts the room back on Eco after an hour at the latest.
+
+| Boost duration | What a boost does |
+| --- | --- |
+| `0` | Lasts until you end it, however warm the room gets. |
+| `5` to `1440` | Ends by itself, after a day at the latest. |
+
+A thermostat you set up now starts with 120 minutes. A thermostat that existed before this setting was added stays at `0`, so its boosts last until you end them. Set the number to change that.
+
+While a boost runs:
+
+- **Select Boost again** to start the time anew. The preset it returns to stays the same.
+- **Change the number** to shorten or extend the running boost. The new duration also counts from the start of the boost, so a duration that has already passed ends it within a minute.
+- **Select another preset, set a target or turn the TRV** to end the boost yourself. What you chose then stays, and the thermostat does not go back to the earlier preset later. A target equal to the boost temperature is the exception: it changes nothing, so the boost goes on and ends by itself as before.
+
+The time keeps running while a window is open, while the heating is off and over a restart of Home Assistant. If you switch the heating off during a boost, it stays off when the boost ends.
+
+The thermostat's `boost_ends_at` attribute holds the time at which the running boost ends at the latest. When a boost has ended by itself, the logbook says *Boost ended*, and so do the sensors **Last target change** and **Last mode change**. See [Entities](/setup/entities/#boost-duration).
+
 ## Boost is the one exception
 
-Every other preset is only a temperature. Boost also changes how the valve is driven, but only where Better Thermostat can drive it directly: with calibration type *Direct Valve Based*, Boost holds the valve at its *Valve Max Opening* (100 % unless you have capped that TRV) for as long as the room is below target, rather than modulating towards it. On the other calibration types Boost is its temperature and nothing more.
+Every other preset is only a temperature. Boost has a [duration](#how-long-a-boost-lasts), and it also changes how the valve is driven, but only where Better Thermostat can drive it directly: with calibration type *Direct Valve Based* and a calibration mode that writes the valve, Boost holds the valve at its *Valve Max Opening* (100 % unless you have capped that TRV) for as long as the room is below target, rather than modulating towards it. Under a mode that only sends setpoints (`Aggressive`, `External Sensor Offset Only`, `No Calibration`), Boost sends the TRV its maximum setpoint and leaves the valve alone. On the other calibration types Boost is its temperature and nothing more.
 
 ## Coming from the old save and restore actions
 

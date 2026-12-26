@@ -174,6 +174,7 @@ async def override_set_temperature(
         )
         await _select_manual_preset(self, entity_id)
         if device_released(self, entity_id):
+            self.real_trvs[entity_id].write_log.nothing_sent("temperature")
             return True
 
     try:

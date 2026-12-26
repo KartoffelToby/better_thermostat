@@ -59,6 +59,7 @@ htmlcov/
 ehthumbs.db
 Thumbs.db
 Desktop.ini
+.coverage*
 
 # Home Assistant
 custom_components/hacs
@@ -98,3 +99,5 @@ opencode.json
 .codebase-memory
 .serena
 RELEASE.md
+# Benchmark run cache (tests/benchmark/cell_cache.py)
+.benchmark-cache/

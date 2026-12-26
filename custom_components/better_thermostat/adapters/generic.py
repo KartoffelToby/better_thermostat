@@ -193,8 +193,7 @@ async def get_calibration_offset(self: AdapterHost, entity_id: str) -> float:
             )
             return 0.0
         return reading
-    else:
-        return 0.0
+    return 0.0
 
 
 def _calibration_state(self: AdapterHost, entity_id: str) -> State | None:
@@ -610,6 +609,9 @@ async def set_calibration_offset(
 
             calibration_offset = commanded
 
+            self.real_trvs[entity_id].write_log.went_out_as(
+                "offset", calibration_offset
+            )
             await self.hass.services.async_call(
                 "select",
                 "select_option",
@@ -618,13 +620,14 @@ async def set_calibration_offset(
                 context=self.context,
             )
         else:
+            published = _published_offset(entity_state, calibration_offset)
+            self.real_trvs[entity_id].write_log.went_out_as(
+                "offset", published_to_offset(offset_scale(entity_state), published)
+            )
             await self.hass.services.async_call(
                 "number",
                 SERVICE_SET_VALUE,
-                {
-                    "entity_id": calibration_entity,
-                    "value": _published_offset(entity_state, calibration_offset),
-                },
+                {"entity_id": calibration_entity, "value": published},
                 blocking=True,
                 context=self.context,
             )
@@ -633,8 +636,7 @@ async def set_calibration_offset(
             self, entity_id, calibration_offset
         )
         return True
-    else:
-        return False
+    return False
 
 
 async def set_valve(self: AdapterHost, entity_id: str, valve: float) -> None:

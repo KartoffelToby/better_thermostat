@@ -1,0 +1,1325 @@
+{
+  "title": "Better Thermostat",
+  "config": {
+    "step": {
+      "menu": {
+        "title": "Better Thermostat konfiguratu",
+        "description": "**Erraza** moduak gailuak eta gela zehazteko eskatzen dizu, eta gainerako ezarpenak zure ordez aukeratzen ditu. **Aurreratua** moduak ezarpen guztiak zehazteko eskatzen dizu. Ezarpen guztiak geroago alda ditzakezu «Konfiguratu» atalean.",
+        "menu_options": {
+          "quick": "Erraza (gomendatua)",
+          "full": "Aurreratua"
+        }
+      },
+      "quick": {
+        "title": "Konfigurazio erraza",
+        "description": "Hautatu gela honetako gailuak eta deskribatu gela. Better Thermostatek termostato bakoitzaren funtzioen arabera aukeratzen du kalibrazioa. Ezarpen guztiak geroago alda ditzakezu «Konfiguratu» atalean.\n\n**Informazio xehatua:** {docs_url}",
+        "data": {
+          "name": "Izena",
+          "thermostat": "Benetako termostatoa",
+          "cooler": "Hozte-gailua (aukerakoa)",
+          "temperature_sensor": "Gelako tenperatura-sentsorea",
+          "room_type": "Gela mota",
+          "room_size": "Gelaren tamaina"
+        },
+        "data_description": {
+          "name": "Termostato honen eta bere gailuaren izena Home Assistanten.",
+          "thermostat": "Gela honetako erradiadore-termostatoak (TRVak). Better Thermostatek guztiak batera kontrolatzen ditu.",
+          "cooler": "Aukerakoa. Gela hau termostatoekin batera hozten duen aire girotua edo beste klimatizazio-entitate bat.",
+          "temperature_sensor": "Better Thermostatek erregulatzeko erabiltzen duen gelako tenperatura-sentsorea. Jarri erradiadoretik urrun.",
+          "room_type": "Zertarako erabiltzen den gela.\n***Egongela edo bulegoa***: eguna igarotzen duzun gela.\n***Logela edo haurren logela***: lo egiten duzun gela.\n***Bainugela***: aireztatu ondoren azkar berotu behar den gela.\n***Sukaldea***: sukaldatzean ere berotzen den gela.\n***Pasilloa edo beste bat***: beste edozein gela.",
+          "room_size": "Gutxi gorabeherako azalera. MPC v2 kalibrazioa hasteko erabiliko den gelaren eredua zehazten du.\n***Txikia (12 m² baino gutxiago)***: azkar berotzen den gela.\n***Ertaina (12–25 m²)***: tamaina ertaineko gela.\n***Handia (25 m² baino gehiago)***: poliki berotzen den gela.\n***Ez dakit***: Better Thermostatek gela ertain baten eredua erabiltzen du, eta gelara egokitzen da funtzionatzen ari den bitartean. Zalantzarik baduzu, hautatu aukera hau."
+        },
+        "sections": {
+          "sensors": {
+            "name": "Aukerako sentsoreak",
+            "description": "Leiho-, ate-, hezetasun- eta kanpoko tenperatura-sentsoreek ezarpenak doitzeko aukera ematen dute. Eremu guztiak hutsik utz ditzakezu.",
+            "data": {
+              "humidity_sensor": "Hezetasun-sentsorea",
+              "window_sensors": "Leihoko sentsorea",
+              "door_sensors": "Ateko sentsorea",
+              "outdoor_sensor": "Kanpoko tenperatura-sentsorea",
+              "flow_temperature_sensor": "Bulkada-tenperaturaren sentsorea",
+              "weather": "Kanpoko tenperatura lortzeko eguraldi-entitatea"
+            },
+            "data_description": {
+              "humidity_sensor": "Aukerakoa. Haren irakurketa termostatoan erakusten da, eta hezetasunaren gailu-abiarazleek erabiltzen dute.",
+              "window_sensors": "Aukerakoa. Leiho bat irekita dagoela adierazten duen sentsore edo talde bat; hala adierazten duen bitartean, berotzea pausatu egiten da.",
+              "door_sensors": "Aukerakoa. Leihoko sentsorearen antzera funtzionatzen du, bere atzerapenekin.",
+              "outdoor_sensor": "Aukerakoa. Kanpoko atalaserako kanpoko tenperatura ematen du, eta eguraldi-entitatearen gainetik lehentasuna du.",
+              "flow_temperature_sensor": "Aukerakoa. MPC v2 kalibrazio moduak bakarrik erabiltzen du. Erradiadoreetara doan berokuntzako uraren tenperatura, tenperatura hori aldatzen den instalazioetarako. Bulkada-tenperatura konstantea bada, ez du eraginik.",
+              "weather": "Aukerakoa. Kanpoko tenperatura ematen du kanpoko sentsorerik hautatuta ez dagoenean."
+            }
+          }
+        }
+      },
+      "quick_confirm": {
+        "title": "Berretsi konfigurazio erraza",
+        "description": "Home Assistanti `{name}` gehitzera zoaz.\n\nBetter Thermostatek ezarpen hauek aukeratu ditu.\n\nTermostatoak (kalibrazio mota · kalibrazio modua · MPC v2 gelaren tamaina):\n{trvs}\n\nGela:\n- Tolerantzia: {tolerance}\n- Leihoa: termostatoa itzali egiten da {window_open_delay} igarotakoan, eta berriro piztu {window_close_delay} igarotakoan (minutuak:segundoak)\n- Atea: termostatoa itzali egiten da {door_open_delay} igarotakoan, eta berriro piztu {door_close_delay} igarotakoan (minutuak:segundoak)\n- Udako atalasea: {summer_cutoff}\n\nBalio guztiak geroago alda ditzakezu «Konfiguratu» atalean.",
+        "data": {
+          "predictive_disturbance": "Ikasi gelaren portaera"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat-ek gela noiz berotzen den bere kabuz ikasten du (adibidez, eguzkiagatik, sukaldatzean edo gelako pertsonengatik) eta aldez aurretik murrizten du berogailua, gela gehiegi bero ez dadin. Egun batzuetako funtzionamendu arruntaren ondoren hasten da eragiten; eguraldi-entitate batekin eguzkia ere kontuan hartzen da."
+        }
+      },
+      "quick_confirm_no_off_mode": {
+        "title": "Berretsi konfigurazio erraza",
+        "description": "Home Assistanti `{name}` gehitzera zoaz.\n\nBetter Thermostatek ezarpen hauek aukeratu ditu.\n\nTermostatoak (kalibrazio mota · kalibrazio modua · MPC v2 gelaren tamaina):\n{trvs}\n\nGela:\n- Tolerantzia: {tolerance}\n- Leihoa: termostatoa itzali egiten da {window_open_delay} igarotakoan, eta berriro piztu {window_close_delay} igarotakoan (minutuak:segundoak)\n- Atea: termostatoa itzali egiten da {door_open_delay} igarotakoan, eta berriro piztu {door_close_delay} igarotakoan (minutuak:segundoak)\n- Udako atalasea: {summer_cutoff}\n\nTermostato hauek ez dute itzaltzeko modurik: {trv_without_off_mode}. Better Thermostatek gutxieneko tenperatura erabiltzen du haiek itzali beharrean.\n\nBalio guztiak geroago alda ditzakezu «Konfiguratu» atalean.",
+        "data": {
+          "predictive_disturbance": "Ikasi gelaren portaera"
+        },
+        "data_description": {
+          "predictive_disturbance": "Better Thermostat-ek gela noiz berotzen den bere kabuz ikasten du (adibidez, eguzkiagatik, sukaldatzean edo gelako pertsonengatik) eta aldez aurretik murrizten du berogailua, gela gehiegi bero ez dadin. Egun batzuetako funtzionamendu arruntaren ondoren hasten da eragiten; eguraldi-entitate batekin eguzkia ere kontuan hartzen da."
+        }
+      },
+      "user": {
+        "description": "Konfiguratu zure Better Thermostat Home Assistantekin integratzeko\n\n**Informazio xehatua:** {docs_url}",
+        "data": {
+          "name": "Izena",
+          "thermostat": "Benetako termostatoa",
+          "cooler": "Hozte-gailua (aukerakoa)",
+          "temperature_sensor": "Gelako tenperatura-sentsorea",
+          "humidity_sensor": "Hezetasun-sentsorea",
+          "window_sensors": "Leihoko sentsorea",
+          "door_sensors": "Ateko sentsorea",
+          "off_temperature": "Termostatoa itzali behar den kanpoko tenperatura",
+          "tolerance": "Tolerantzia, termostatoa maizegi piztu eta itzal ez dadin",
+          "window_off_delay": "Leihoa irekitzean termostatoa itzali aurreko atzerapena",
+          "window_off_delay_after": "Leihoa ixtean termostatoa piztu aurreko atzerapena",
+          "door_off_delay": "Atea irekitzean termostatoa itzali aurreko atzerapena",
+          "door_off_delay_after": "Atea ixtean termostatoa piztu aurreko atzerapena",
+          "outdoor_sensor": "Kanpoko tenperatura-sentsorea",
+          "flow_temperature_sensor": "Bulkada-tenperaturaren sentsorea",
+          "weather": "Kanpoko tenperatura lortzeko eguraldi-entitatea",
+          "availability_guard": "Erabilgarritasun-babesa",
+          "availability_guard_grace_seconds": "Grazia-epea erabilgarritasun-babesa aktibatu ondoren",
+          "target_temp_min": "Gutxieneko helburu-tenperatura",
+          "target_temp_max": "Gehieneko helburu-tenperatura",
+          "target_temp_step": "Helburu-tenperaturaren urratsa",
+          "presets": "Gaitutako aurrezarpenak",
+          "distribute_valve_by_trv_temperature": "Banatu balbularen irekiera TRV bakoitzaren tenperaturaren arabera"
+        },
+        "data_description": {
+          "name": "Termostato honen eta bere gailuaren izena Home Assistanten.",
+          "thermostat": "Gela honetako erradiadore-termostatoak (TRVak). Better Thermostatek guztiak batera kontrolatzen ditu.",
+          "cooler": "Aukerakoa. Gela hau termostatoekin batera hozten duen aire girotua edo beste klimatizazio-entitate bat.",
+          "temperature_sensor": "Better Thermostatek erregulatzeko erabiltzen duen gelako tenperatura-sentsorea. Jarri erradiadoretik urrun.",
+          "humidity_sensor": "Aukerakoa. Haren irakurketa termostatoan erakusten da, eta hezetasunaren gailu-abiarazleek erabiltzen dute.",
+          "window_sensors": "Aukerakoa. Leiho bat irekita dagoela adierazten duen sentsore edo talde bat; hala adierazten duen bitartean, berotzea pausatu egiten da.",
+          "door_sensors": "Aukerakoa. Leihoko sentsorearen antzera funtzionatzen du, bere atzerapenekin.",
+          "off_temperature": "Berotzea itzali egiten da kanpoko tenperaturak balio hori lortzen duenean, eta berriro pizten da balio horretatik 1 °C (1,8 °F) behera jaisten denean. Kanpoko uneko tenperaturaren batez bestekoa egun bat inguruan kalkulatzen da.",
+          "tolerance": "Gela helburutik zenbat hoztu daitekeen berriro berotzen hasi aurretik: 20ko helburuarekin eta 0,3ko tolerantziarekin, 19,7an berotzen da berriro.",
+          "window_off_delay": "Leiho batek zenbat denbora egon behar duen irekita berotzea pausatu aurretik.",
+          "window_off_delay_after": "Leiho guztiek zenbat denbora egon behar duten itxita berotzeari berriro ekin aurretik.",
+          "door_off_delay": "Ate batek zenbat denbora egon behar duen irekita berotzea pausatu aurretik.",
+          "door_off_delay_after": "Ate guztiek zenbat denbora egon behar duten itxita berotzeari berriro ekin aurretik.",
+          "outdoor_sensor": "Aukerakoa. Kanpoko atalaserako kanpoko tenperatura ematen du, eta eguraldi-entitatearen gainetik lehentasuna du.",
+          "flow_temperature_sensor": "Aukerakoa. MPC v2 kalibrazio moduak bakarrik erabiltzen du. Erradiadoreetara doan berokuntzako uraren tenperatura, tenperatura hori aldatzen den instalazioetarako. Bulkada-tenperatura konstantea bada, ez du eraginik.",
+          "weather": "Aukerakoa. Kanpoko tenperatura ematen du kanpoko sentsorerik hautatuta ez dagoenean.",
+          "availability_guard": "Aukerakoa. Termostatoek elikadura duten bitartean aktibatuta dagoen sentsore bitar, etengailu edo input boolean bat. Desaktibatuta dagoen bitartean, erabilgarri ez dagoen termostato batek ez du ez abisurik ez konponketarik sortzen.",
+          "availability_guard_grace_seconds": "Erabilgarritasun-babesa aktibatu ondoren, termostato bat zenbat denboran egon daitekeen erabilgarri gabe, jakinarazi aurretik.",
+          "target_temp_min": "Ezar dezakezun helburu baxuena. Automatikoak zure gailuek adierazten duten tartea hartzen du.",
+          "target_temp_max": "Ezar dezakezun helburu altuena. Automatikoak zure gailuek adierazten duten tartea hartzen du.",
+          "target_temp_step": "Helburua zenbat aldatzen den urrats bakoitzean. Automatikoak zure termostatoek adierazten duten urratsik handiena hartzen du.",
+          "presets": "Hautatu termostato honetarako erabilgarri egotea nahi dituzun aurrezarpenak.",
+          "distribute_valve_by_trv_temperature": "Bi TRV edo gehiagorako soilik, MPC edo MPC v2 kalibrazio moduan. Desaktibatuta: TRV guztiek balbula-irekiera bera jasotzen dute. Aktibatuta: gelako TRV beroenak baino tenperatura baxuagoa neurtzen duen TRV bat gehiago irekitzen da, diferentziako °C bakoitzeko % 8 (°F bakoitzeko % 4,4). TRVen beren irakurketak alderatzen dira; beraz, Sonoff TRVZB edo TRV-ZBT batek bere sentsorea hautatuta eta 'Mantendu TRVaren sentsore-hautapena' aktibatuta izan behar ditu. Desplazamenduaren bidez kalibratutako TRV batek gelako balbula-irekiera jasotzen du."
+        }
+      },
+      "advanced": {
+        "description": "Konfigurazio aurreratua {trv}\n\n**Informazio xehatua:** {docs_url}",
+        "data": {
+          "protect_overheating": "Gainberotzearen aurkako babesa?",
+          "heat_auto_swapped": "Zure TRVan 'auto' moduak 'heat' esan nahi badu eta trukatu nahi baduzu",
+          "child_lock": "Ez ikusi egin TRVko sarrera guztiei, haurren blokeo bat bezala",
+          "homematicip": "HomematicIP erabiltzen baduzu, hau gaitu beharko zenuke eskaerak moteltzeko eta lan-zikloa (duty cycle) ez gainditzeko",
+          "valve_maintenance": "Zure termostatoak mantentze-modu propiorik ez badu, hau erabil dezakezu",
+          "calibration": "Kalibrazio mota",
+          "calibration_mode": "Kalibrazio modua",
+          "no_off_system_mode": "Erabili gutxieneko tenperatura 'off' moduaren ordez",
+          "mpc_v2_plant_preset": "MPC v2 gelaren tamaina",
+          "keep_sensor_selection": "Mantendu TRVaren sentsore-hautapena",
+          "predictive_disturbance": "Perturbazioen ikaskuntza prediktiboa"
+        },
+        "data_description": {
+          "protect_overheating": "TRV batzuek ez dute balbula guztiz ixten tenperatura lortzen denean, edo erradiadoreak hondar-bero handia gordetzen du. Horrek gainberotzea eragin dezake. Aukera honek hori saihets dezake.",
+          "heat_auto_swapped": "Berotze-moduari 'auto' deitzen dion TRV baterako: Better Thermostatek 'auto' igortzen du orduan berotzeko.",
+          "child_lock": "TRVaren botoiak blokeatzen ditu haurren blokeoa badu; horrela, TRVan bertan egindako aldaketei ez zaie jaramonik egiten.",
+          "homematicip": "Komandoak maiztasun txikiagoz igortzen ditu, HomematicIP gailuek beren lan-zikloaren (duty cycle) barruan jarrai dezaten.",
+          "valve_maintenance": "Balbula noizean behin ireki eta ixten du, trabatu ez dadin. Mantentze-errutina propiorik ez duten TRVetarako.",
+          "calibration": "Kalibrazioa TRVan nola aplikatzen den\n***Helburu-tenperaturan oinarritua***: kalibrazioa helburu-tenperaturari aplikatzen dio.\n***Desplazamenduan oinarritua***: kalibrazioa tenperatura-desplazamenduari aplikatzen dio. TRVak tenperatura-desplazamendu idazgarria duenean soilik eskaintzen da.\n***Balbularen kontrol zuzena***: balbularen irekiera zuzenean ezartzen du. TRVak balbula-posizio idazgarria duenean edo Better Thermostatek haren eredurako balbula-kontrola duenean soilik eskaintzen da. Balbula-irekierarik sortzen ez duten kalibrazio moduek helburu-tenperatura bat igortzen dute horren ordez.",
+          "calibration_mode": "Kalibrazioa nola kalkulatzen den\n***(AA) Denboran oinarritua (lehenetsia)***: zure gelaren berotze-potentzia ikasten du denborarekin, eta hortik ateratzen du kalibrazioa.\n***Kanpoko sentsorearen desplazamendua soilik***: TRVaren barneko sentsorea zuzentzen du zure kanpoko tenperatura-sentsorearekin. Ez dago gainean beste kontrolagailurik.\n***MPC prediktiboa (beta)***: gelaren tenperatura aurreikusten du eta hortik balbula-irekiera bat kalkulatzen du. Zure gelaren portaera termikoa ikasten du.\n***(AA) MPC v2 (QP + Kalman, esperimentala)***: gelaren egoera Kalman iragazki batekin estimatzen du, eta balbula-irekiera bat kalkulatzen du ereduan oinarritutako kontrolagailu prediktibo batekin. MPC v2 gelaren tamaina ezarpenak gelaren eredua aukeratzen du: gela ertain batena (Automatikoa) edo hautatutako gelaren tamainari dagokiona (txikia, ertaina, handia).\n***Oldarkorra***: bultzada bat gehitzen dio kalibrazioari gela berotzen ari den bitartean eta tolerantzia-atzerapena saltatzen du, TRVa lehenago has dadin berotzen. Erabilgarria zure gela poliki berotzen bada.\n***TPI kontrolagailua***: berotzearen lan-zikloak kalkulatzen ditu tenperatura-diferentziatik abiatuta.\n***PID kontrolagailua***: balbula-irekiera bat kalkulatzen du tenperatura-errorearen arabera, termino proportzional, integral eta deribatu batekin.\n***Kalibraziorik gabe***: helburu-tenperatura TRVari aldatu gabe igortzen dio, eta ez du zuzenketarik aplikatzen.",
+          "no_off_system_mode": "Aukera honekin, Better Thermostatek TRVari bere gutxieneko tenperatura igortzen dio 'off' moduaren ordez. Gutxieneko tenperaturan jarritako TRV bat itzalitzat hartzen da: gelako TRV guztiak itzalita daudenean, gela itzali egiten da, eta biragailu bat igotzean berriro pizten da. Leiho edo ate bat irekita dagoen bitartean egindako biraketak ere balio du; kasu horretan, berotzeak leiho eta ate guztiak itxi arte itxaroten du. 'off' modurik ez duen TRV batek gutxieneko tenperatura jasotzen du aukera hau gabe ere. Gaitu hau 'off' moduak funtzionatzen ez duen TRV baterako, edo 'off' modurik ez duen eta bere biragailuak Better Thermostat piztu eta itzali behar duen TRV baterako.",
+          "mpc_v2_plant_preset": "MPC v2 kalibrazio moduak soilik erabiltzen du.\n***Automatikoa***: gela ertain baten eredua erabiltzen du, eta ereduak kontuan hartzen ez dituen bero-irabazietara eta -galeretara egokitzen da, hala nola eguzkiak edo ate ireki batek eragindakoetara. Ez du gelaren eredua gelako datuetatik ikasten.\n***Gela txikia, ertaina edo handia***: gelaren tamaina horretarako eredu finko bat erabiltzen du, eta ez du gelaren datuetatik ikasten.",
+          "keep_sensor_selection": "Kanpoko tenperatura batekin erregula dezaketen TRVetarako (Sonoff TRVZB eta TRV-ZBT, Aqara SRTS-A01). Desaktibatuta: Better Thermostatek TRVa berak idazten duen kanpoko tenperaturara aldatzen du, baita berrezarri edo berriro parekatu ondoren ere. Aktibatuta: TRVan hautatu zenuen sentsoreak hautatuta jarraitzen du, eta gelako tenperatura kanpoko sarreran idazten jarraitzen da. Kasu horretan, bere sentsorera itzultzen den TRV bat ez da berriro aldatzen.",
+          "predictive_disturbance": "Itzalita: MPC v2-ren horizonteak uneko perturbazio-estimazioarekin soilik planifikatzen du. Piztuta: Better Thermostat-ek errepikatzen diren ekarpenak (okupazioa, sukaldaritza, eguzkia) ikasten ditu ordu erdiko tarteetan, eta hurrengo bi orduetan espero den ekarpena planean sartzen du. Eguzki-zatirako eguraldi-entitatearen orduko iragarpena behar du, eta erabilgarria izateko gutxienez MPC v2 ziklo garbiko egun batzuk. Lehenespenez itzalita dago iragarpena frogatu gabe dagoen bitartean; piztu zure gelak eguneko ekarpen errepikakorra erakusten duenean."
+        }
+      },
+      "confirm": {
+        "title": "Berretsi Better Thermostat bat gehitzea",
+        "description": "`{name}` Home Assistantera gehitzera zoaz.\n{trv} benetako termostato gisa"
+      }
+    },
+    "error": {
+      "failed": "Zerbait gaizki atera da.",
+      "no_name": "Idatzi izen bat.",
+      "no_heater": "Hautatu gutxienez benetako termostato bat.",
+      "no_off_mode": "Zure gailua berezia da, eta ez du itzaltze-modurik :(\nBetter Thermostatek gutxieneko helburu-tenperatura erabiliko du horren ordez.",
+      "no_outside_temp": "Ez duzu kanpoko tenperatura-sentsorerik. Better Thermostatek eguraldi-entitatea erabiliko du horren ordez.",
+      "target_temp_min_above_max": "Gutxieneko helburu-tenperaturak ezin du gehieneko helburu-tenperatura gainditu.",
+      "trv_not_found": "Home Assistantek ez du {trv} ezagutzen. Hautatu existitzen den termostato bat.",
+      "trv_is_better_thermostat": "{trv} Better Thermostat bat da. Hautatu benetako termostato bat horren ordez.",
+      "trv_no_target_temperature": "{trv} gailuak ez du helburu-tenperaturarik onartzen. Hautatu onartzen duen termostato bat.",
+      "ramses_requires_heating_zone": "RAMSES RF {trv} entitatea ez da Evohome berokuntza-gune bat. Evohome sistemaren kontrolagailua eta aireztapen-entitateak ezin dira termostato gisa erabili. Hautatu berokuntza-gune bakar baten climate entitatea.",
+      "cooler_is_better_thermostat": "{cooler} Better Thermostat bat da. Hautatu benetako hozte-gailu bat horren ordez.",
+      "cooler_no_target_temperature": "{cooler} gailuak ez du helburu-tenperaturarik onartzen. Hautatu onartzen duen hozte-gailu bat.",
+      "valve_only_calibration_mode": "Gailu honetan balbula zuzenean kontrolatzeko, balbula-posizio bat sortzen duen kontrolagailu bat behar da. Aukeratu (AA) Denboran oinarritua, MPC, MPC v2, PID edo TPI.",
+      "bound_sensor_calibration_mode": "Termostato honek berari lotutako tenperatura-sentsore batekin erregulatzen du (Matter Binding), eta gela berak kontrolatzen du. Aukeratu Kalibraziorik gabe: beste edozein moduk bigarren kontrol-begizta bat gehitzen dio termostatoaren berezkoari."
+    },
+    "abort": {
+      "single_instance_allowed": "Benetako termostato bakoitzeko Better Thermostat bakarra onartzen da.",
+      "no_devices_found": "Ez da termostato-entitaterik aurkitu; ziurtatu klimatizazio-entitate bat duzula zure Home Assistanten",
+      "already_configured": "Izen hau duen Better Thermostat batek kontrolatzen ditu dagoeneko termostato hauek.",
+      "trv_in_use": "{entry} Better Thermostatek kontrolatzen du dagoeneko {trv}. Termostato bat Better Thermostat bakar batena izan daiteke; kendu hortik lehenik."
+    }
+  },
+  "options": {
+    "step": {
+      "user": {
+        "description": "Eguneratu zure Better Thermostaten ezarpenak\n\n**Informazio xehatua:** {docs_url}",
+        "data": {
+          "name": "Izena",
+          "thermostat": "Benetako termostatoa",
+          "temperature_sensor": "Gelako tenperatura-sentsorea",
+          "humidity_sensor": "Hezetasun-sentsorea",
+          "window_sensors": "Leihoko sentsorea",
+          "door_sensors": "Ateko sentsorea",
+          "off_temperature": "Termostatoa itzali behar den kanpoko tenperatura",
+          "tolerance": "Tolerantzia, termostatoa maizegi piztu eta itzal ez dadin",
+          "window_off_delay": "Leihoa irekitzean termostatoa itzali aurreko atzerapena",
+          "window_off_delay_after": "Leihoa ixtean termostatoa piztu aurreko atzerapena",
+          "door_off_delay": "Atea irekitzean termostatoa itzali aurreko atzerapena",
+          "door_off_delay_after": "Atea ixtean termostatoa piztu aurreko atzerapena",
+          "outdoor_sensor": "Kanpoko tenperatura-sentsorea",
+          "flow_temperature_sensor": "Bulkada-tenperaturaren sentsorea",
+          "weather": "Kanpoko tenperatura lortzeko eguraldi-entitatea",
+          "availability_guard": "Erabilgarritasun-babesa",
+          "availability_guard_grace_seconds": "Grazia-epea erabilgarritasun-babesa aktibatu ondoren",
+          "target_temp_min": "Gutxieneko helburu-tenperatura",
+          "target_temp_max": "Gehieneko helburu-tenperatura",
+          "target_temp_step": "Helburu-tenperaturaren urratsa",
+          "presets": "Gaitutako aurrezarpenak",
+          "cooler": "Hozte-gailua (aukerakoa)",
+          "distribute_valve_by_trv_temperature": "Banatu balbularen irekiera TRV bakoitzaren tenperaturaren arabera"
+        },
+        "data_description": {
+          "name": "Termostato honen eta bere gailuaren izena Home Assistanten.",
+          "thermostat": "Gela honetako erradiadore-termostatoak (TRVak). Better Thermostatek guztiak batera kontrolatzen ditu.",
+          "temperature_sensor": "Better Thermostatek erregulatzeko erabiltzen duen gelako tenperatura-sentsorea. Jarri erradiadoretik urrun.",
+          "humidity_sensor": "Aukerakoa. Haren irakurketa termostatoan erakusten da, eta hezetasunaren gailu-abiarazleek erabiltzen dute.",
+          "window_sensors": "Aukerakoa. Leiho bat irekita dagoela adierazten duen sentsore edo talde bat; hala adierazten duen bitartean, berotzea pausatu egiten da.",
+          "door_sensors": "Aukerakoa. Leihoko sentsorearen antzera funtzionatzen du, bere atzerapenekin.",
+          "off_temperature": "Berotzea itzali egiten da kanpoko tenperaturak balio hori lortzen duenean, eta berriro pizten da balio horretatik 1 °C (1,8 °F) behera jaisten denean. Kanpoko uneko tenperaturaren batez bestekoa egun bat inguruan kalkulatzen da.",
+          "tolerance": "Gela helburutik zenbat hoztu daitekeen berriro berotzen hasi aurretik: 20ko helburuarekin eta 0,3ko tolerantziarekin, 19,7an berotzen da berriro.",
+          "window_off_delay": "Leiho batek zenbat denbora egon behar duen irekita berotzea pausatu aurretik.",
+          "window_off_delay_after": "Leiho guztiek zenbat denbora egon behar duten itxita berotzeari berriro ekin aurretik.",
+          "door_off_delay": "Ate batek zenbat denbora egon behar duen irekita berotzea pausatu aurretik.",
+          "door_off_delay_after": "Ate guztiek zenbat denbora egon behar duten itxita berotzeari berriro ekin aurretik.",
+          "outdoor_sensor": "Aukerakoa. Kanpoko atalaserako kanpoko tenperatura ematen du, eta eguraldi-entitatearen gainetik lehentasuna du.",
+          "flow_temperature_sensor": "Aukerakoa. MPC v2 kalibrazio moduak bakarrik erabiltzen du. Erradiadoreetara doan berokuntzako uraren tenperatura, tenperatura hori aldatzen den instalazioetarako. Bulkada-tenperatura konstantea bada, ez du eraginik.",
+          "weather": "Aukerakoa. Kanpoko tenperatura ematen du kanpoko sentsorerik hautatuta ez dagoenean.",
+          "availability_guard": "Aukerakoa. Termostatoek elikadura duten bitartean aktibatuta dagoen sentsore bitar, etengailu edo input boolean bat. Desaktibatuta dagoen bitartean, erabilgarri ez dagoen termostato batek ez du ez abisurik ez konponketarik sortzen.",
+          "availability_guard_grace_seconds": "Erabilgarritasun-babesa aktibatu ondoren, termostato bat zenbat denboran egon daitekeen erabilgarri gabe, jakinarazi aurretik.",
+          "target_temp_min": "Ezar dezakezun helburu baxuena. Automatikoak zure gailuek adierazten duten tartea hartzen du.",
+          "target_temp_max": "Ezar dezakezun helburu altuena. Automatikoak zure gailuek adierazten duten tartea hartzen du.",
+          "target_temp_step": "Helburua zenbat aldatzen den urrats bakoitzean. Automatikoak zure termostatoek adierazten duten urratsik handiena hartzen du.",
+          "presets": "Hautatu termostato honetarako erabilgarri egotea nahi dituzun aurrezarpenak.",
+          "cooler": "Aukerakoa. Gela hau termostatoekin batera hozten duen aire girotua edo beste klimatizazio-entitate bat.",
+          "distribute_valve_by_trv_temperature": "Bi TRV edo gehiagorako soilik, MPC edo MPC v2 kalibrazio moduan. Desaktibatuta: TRV guztiek balbula-irekiera bera jasotzen dute. Aktibatuta: gelako TRV beroenak baino tenperatura baxuagoa neurtzen duen TRV bat gehiago irekitzen da, diferentziako °C bakoitzeko % 8 (°F bakoitzeko % 4,4). TRVen beren irakurketak alderatzen dira; beraz, Sonoff TRVZB edo TRV-ZBT batek bere sentsorea hautatuta eta 'Mantendu TRVaren sentsore-hautapena' aktibatuta izan behar ditu. Desplazamenduaren bidez kalibratutako TRV batek gelako balbula-irekiera jasotzen du."
+        }
+      },
+      "advanced": {
+        "description": "Konfigurazio aurreratua {trv}\n\n**Informazio xehatua:** {docs_url}",
+        "data": {
+          "protect_overheating": "Gainberotzearen aurkako babesa?",
+          "heat_auto_swapped": "Zure TRVan 'auto' moduak 'heat' esan nahi badu eta trukatu nahi baduzu",
+          "child_lock": "Ez ikusi egin TRVko sarrera guztiei, haurren blokeo bat bezala",
+          "homematicip": "HomematicIP erabiltzen baduzu, hau gaitu beharko zenuke eskaerak moteltzeko eta lan-zikloa (duty cycle) ez gainditzeko",
+          "valve_maintenance": "Zure termostatoak mantentze-modu propiorik ez badu, hau erabil dezakezu",
+          "calibration": "Kalibrazio mota",
+          "calibration_mode": "Kalibrazio modua",
+          "no_off_system_mode": "Erabili gutxieneko tenperatura 'off' moduaren ordez",
+          "mpc_v2_plant_preset": "MPC v2 gelaren tamaina",
+          "keep_sensor_selection": "Mantendu TRVaren sentsore-hautapena",
+          "predictive_disturbance": "Perturbazioen ikaskuntza prediktiboa"
+        },
+        "data_description": {
+          "protect_overheating": "TRV batzuek ez dute balbula guztiz ixten tenperatura lortzen denean, edo erradiadoreak hondar-bero handia gordetzen du. Horrek gainberotzea eragin dezake. Aukera honek hori saihets dezake.",
+          "heat_auto_swapped": "Berotze-moduari 'auto' deitzen dion TRV baterako: Better Thermostatek 'auto' igortzen du orduan berotzeko.",
+          "child_lock": "TRVaren botoiak blokeatzen ditu haurren blokeoa badu; horrela, TRVan bertan egindako aldaketei ez zaie jaramonik egiten.",
+          "homematicip": "Komandoak maiztasun txikiagoz igortzen ditu, HomematicIP gailuek beren lan-zikloaren (duty cycle) barruan jarrai dezaten.",
+          "valve_maintenance": "Balbula noizean behin ireki eta ixten du, trabatu ez dadin. Mantentze-errutina propiorik ez duten TRVetarako.",
+          "calibration": "Kalibrazioa TRVan nola aplikatzen den\n***Helburu-tenperaturan oinarritua***: kalibrazioa helburu-tenperaturari aplikatzen dio.\n***Desplazamenduan oinarritua***: kalibrazioa tenperatura-desplazamenduari aplikatzen dio. TRVak tenperatura-desplazamendu idazgarria duenean soilik eskaintzen da.\n***Balbularen kontrol zuzena***: balbularen irekiera zuzenean ezartzen du. TRVak balbula-posizio idazgarria duenean edo Better Thermostatek haren eredurako balbula-kontrola duenean soilik eskaintzen da. Balbula-irekierarik sortzen ez duten kalibrazio moduek helburu-tenperatura bat igortzen dute horren ordez.",
+          "calibration_mode": "Kalibrazioa nola kalkulatzen den\n***(AA) Denboran oinarritua (lehenetsia)***: zure gelaren berotze-potentzia ikasten du denborarekin, eta hortik ateratzen du kalibrazioa.\n***Kanpoko sentsorearen desplazamendua soilik***: TRVaren barneko sentsorea zuzentzen du zure kanpoko tenperatura-sentsorearekin. Ez dago gainean beste kontrolagailurik.\n***MPC prediktiboa (beta)***: gelaren tenperatura aurreikusten du eta hortik balbula-irekiera bat kalkulatzen du. Zure gelaren portaera termikoa ikasten du.\n***(AA) MPC v2 (QP + Kalman, esperimentala)***: gelaren egoera Kalman iragazki batekin estimatzen du, eta balbula-irekiera bat kalkulatzen du ereduan oinarritutako kontrolagailu prediktibo batekin. MPC v2 gelaren tamaina ezarpenak gelaren eredua aukeratzen du: gela ertain batena (Automatikoa) edo hautatutako gelaren tamainari dagokiona (txikia, ertaina, handia).\n***Oldarkorra***: bultzada bat gehitzen dio kalibrazioari gela berotzen ari den bitartean eta tolerantzia-atzerapena saltatzen du, TRVa lehenago has dadin berotzen. Erabilgarria zure gela poliki berotzen bada.\n***TPI kontrolagailua***: berotzearen lan-zikloak kalkulatzen ditu tenperatura-diferentziatik abiatuta.\n***PID kontrolagailua***: balbula-irekiera bat kalkulatzen du tenperatura-errorearen arabera, termino proportzional, integral eta deribatu batekin.\n***Kalibraziorik gabe***: helburu-tenperatura TRVari aldatu gabe igortzen dio, eta ez du zuzenketarik aplikatzen.",
+          "no_off_system_mode": "Aukera honekin, Better Thermostatek TRVari bere gutxieneko tenperatura igortzen dio 'off' moduaren ordez. Gutxieneko tenperaturan jarritako TRV bat itzalitzat hartzen da: gelako TRV guztiak itzalita daudenean, gela itzali egiten da, eta biragailu bat igotzean berriro pizten da. Leiho edo ate bat irekita dagoen bitartean egindako biraketak ere balio du; kasu horretan, berotzeak leiho eta ate guztiak itxi arte itxaroten du. 'off' modurik ez duen TRV batek gutxieneko tenperatura jasotzen du aukera hau gabe ere. Gaitu hau 'off' moduak funtzionatzen ez duen TRV baterako, edo 'off' modurik ez duen eta bere biragailuak Better Thermostat piztu eta itzali behar duen TRV baterako.",
+          "mpc_v2_plant_preset": "MPC v2 kalibrazio moduak soilik erabiltzen du.\n***Automatikoa***: gela ertain baten eredua erabiltzen du, eta ereduak kontuan hartzen ez dituen bero-irabazietara eta -galeretara egokitzen da, hala nola eguzkiak edo ate ireki batek eragindakoetara. Ez du gelaren eredua gelako datuetatik ikasten.\n***Gela txikia, ertaina edo handia***: gelaren tamaina horretarako eredu finko bat erabiltzen du, eta ez du gelaren datuetatik ikasten.",
+          "keep_sensor_selection": "Kanpoko tenperatura batekin erregula dezaketen TRVetarako (Sonoff TRVZB eta TRV-ZBT, Aqara SRTS-A01). Desaktibatuta: Better Thermostatek TRVa berak idazten duen kanpoko tenperaturara aldatzen du, baita berrezarri edo berriro parekatu ondoren ere. Aktibatuta: TRVan hautatu zenuen sentsoreak hautatuta jarraitzen du, eta gelako tenperatura kanpoko sarreran idazten jarraitzen da. Kasu horretan, bere sentsorera itzultzen den TRV bat ez da berriro aldatzen.",
+          "predictive_disturbance": "Itzalita: MPC v2-ren horizonteak uneko perturbazio-estimazioarekin soilik planifikatzen du. Piztuta: Better Thermostat-ek errepikatzen diren ekarpenak (okupazioa, sukaldaritza, eguzkia) ikasten ditu ordu erdiko tarteetan, eta hurrengo bi orduetan espero den ekarpena planean sartzen du. Eguzki-zatirako eguraldi-entitatearen orduko iragarpena behar du, eta erabilgarria izateko gutxienez MPC v2 ziklo garbiko egun batzuk. Lehenespenez itzalita dago iragarpena frogatu gabe dagoen bitartean; piztu zure gelak eguneko ekarpen errepikakorra erakusten duenean."
+        }
+      }
+    },
+    "error": {
+      "no_heater": "Hautatu gutxienez benetako termostato bat.",
+      "target_temp_min_above_max": "Gutxieneko helburu-tenperaturak ezin du gehieneko helburu-tenperatura gainditu.",
+      "no_sensor": "Hautatu gelako tenperatura-sentsore bat.",
+      "trv_in_use": "{entry} Better Thermostatek kontrolatzen du dagoeneko {trv}. Termostato bat Better Thermostat bakar batena izan daiteke.",
+      "trv_not_found": "Home Assistantek ez du {trv} ezagutzen. Hautatu existitzen den termostato bat.",
+      "trv_is_better_thermostat": "{trv} Better Thermostat bat da. Hautatu benetako termostato bat horren ordez.",
+      "trv_no_target_temperature": "{trv} gailuak ez du helburu-tenperaturarik onartzen. Hautatu onartzen duen termostato bat.",
+      "ramses_requires_heating_zone": "RAMSES RF {trv} entitatea ez da Evohome berokuntza-gune bat. Evohome sistemaren kontrolagailua eta aireztapen-entitateak ezin dira termostato gisa erabili. Hautatu berokuntza-gune bakar baten climate entitatea.",
+      "cooler_is_better_thermostat": "{cooler} Better Thermostat bat da. Hautatu benetako hozte-gailu bat horren ordez.",
+      "cooler_no_target_temperature": "{cooler} gailuak ez du helburu-tenperaturarik onartzen. Hautatu onartzen duen hozte-gailu bat.",
+      "valve_only_calibration_mode": "Gailu honetan balbula zuzenean kontrolatzeko, balbula-posizio bat sortzen duen kontrolagailu bat behar da. Aukeratu (AA) Denboran oinarritua, MPC, MPC v2, PID edo TPI.",
+      "bound_sensor_calibration_mode": "Termostato honek berari lotutako tenperatura-sentsore batekin erregulatzen du (Matter Binding), eta gela berak kontrolatzen du. Aukeratu Kalibraziorik gabe: beste edozein moduk bigarren kontrol-begizta bat gehitzen dio termostatoaren berezkoari."
+    }
+  },
+  "issues": {
+    "invalid_valve_calibration": {
+      "title": "BT: {name} - balbula-kontrolagailu bateraezina",
+      "description": "Gordetako kalibrazio moduak ({mode}) ezin du {entity} entitatearen balbula kontrolatu. Better Thermostatek balbula ixteko eskatzen du, eta gailu honen berotzea blokeatzen du konfigurazioa zuzendu arte. Ixteko, gailuak eskuragarri egon behar du.\n\nIreki Ezarpenak → Gailuak eta zerbitzuak → Better Thermostat → Konfiguratu eta aukeratu (AA) Denboran oinarritua, MPC, MPC v2, PID edo TPI balbularen kontrol zuzenerako. Gordetako algoritmoa ez da automatikoki aldatzen."
+    },
+    "missing_entity": {
+      "title": "BT: {name} - erlazionatutako entitate bat falta da",
+      "description": "Arrazoia da entitatea ({entity}) ez dagoela erabilgarri zure Home Assistanten.\n\nEntitatearen izena aldatu bada edo gailua ordeztu bada, haren entitate-IDa aldatu egin da, eta Better Thermostatek {entity} bilatzen jarraitzen du. Ireki Better Thermostat honen ezarpenak (Ezarpenak → Gailuak eta zerbitzuak → Better Thermostat → Konfiguratu) eta hautatu entitate berria.\n\nGailuaren bateria beteta dagoen egiaztatuz edo HArekin berriro konektatuz konpon dezakezu hau. Arazo hau bere kabuz konpontzen da entitatea berriro erabilgarri dagoenean edo Better Thermostat honen ezarpenetatik kentzen denean."
+    },
+    "degraded_mode": {
+      "title": "BT: {name} - sentsore-errorea: {sensors}, modu degradatuan funtzionatzen",
+      "description": "Better Thermostat modu degradatuan ari da funtzionatzen, sentsore batzuk erabilgarri ez daudelako: {sensors}\n\nTermostatoak kontrolatzen jarraitzen du, eta funtzioak pixkanaka murrizten ditu:\n- Gelako tenperatura-sentsorea erabilgarri ez badago, TRVen barneko tenperaturen batez bestekoa erabiltzen da horren ordez.\n- Ezin bada ez gelako sentsorea ez TRVen tenperaturarik erabili, termostatoak doitzeari uzten dio eta agindutako azken egoera mantentzen du; izozteen aurkako babesak aktibo jarraitzen du. Balbula eragingailu bakar gisa erabiltzen duten gailuek, ordea, % 25eko larrialdiko irekiera finkoa jasotzen dute, beren termostatoak ezin baitu kontrola hartu. Horrek berotze mugatua mantentzen du, baina ezin du izozteen aurkako babesa bermatu. Gailuak eskuragarri egon behar du komandoa behar bezala bete dadin. Bultzada aurrezarpenak ez du irekiera hau gainidazten; OFF egoerak, irekitako leiho edo ateek eta kalibrazio modu baliogabe batek balbula ixten jarraitzen dute.\n- Kontaktu-sentsore bat (leihokoa edo atekoa) erabilgarri ez badago, kontaktua itxita dagoela suposatzen da eta berotzeak jarraitu egiten du; sentsore bat galtzeak ez du berotzea gelditu behar.\n- Kanpoko sentsoreak edo eguraldi-sentsoreak erabilgarri ez badaude, berotzeak gaituta jarraitzen du.\n\nEgiaztatu kaltetutako gailuek bateria- edo konexio-arazorik duten. Arazo hau bere kabuz konpontzen da sentsore guztiak berriro erabilgarri daudenean."
+    },
+    "invalid_window_state": {
+      "title": "BT: {name} - leihoko sentsorearen egoera baliogabea",
+      "description": "{name} Better Thermostataren leihoko sentsoreak egoera ezezagun bat jakinarazi du: {state}.\n\nEspero diren egoerak hauek dira: 'on', 'off', 'true', 'false', 'open', 'closed'.\n\nEgiaztatu leihoko sentsorearen konfigurazioa."
+    },
+    "invalid_door_state": {
+      "title": "BT: {name} - ateko sentsorearen egoera baliogabea",
+      "description": "{name} Better Thermostataren ateko sentsoreak egoera ezezagun bat jakinarazi du: {state}.\n\nEspero diren egoerak hauek dira: 'on', 'off', 'true', 'false', 'open', 'closed'.\n\nEgiaztatu ateko sentsorearen konfigurazioa."
+    },
+    "invalid_external_temperature": {
+      "title": "BT: {name} - kanpoko tenperatura baliogabea",
+      "description": "{name} Better Thermostataren kanpoko tenperatura-sentsoreak balio sinesgaitz bat jakinarazi du: {value}.\n\nIrakurketa tarte sinesgarritik kanpo zegoen, eta ez zaio jaramonik egin. Egiaztatu tenperatura-sentsorearen konfigurazioa."
+    },
+    "shared_trv": {
+      "title": "BT: {trv} Better Thermostat batek baino gehiagok kontrolatzen du",
+      "description": "{trv} termostatoa Better Thermostat hauena da: {entries}. Elkarren aurkako helburu-tenperaturak eta moduak idazten dizkiote. Kendu guztietatik bat izan ezik, haien ezarpenetan; ondoren, arazo hau bere kabuz konponduko da."
+    },
+    "unsupported_home_assistant": {
+      "title": "BT: Home Assistant {running} zaharregia da Better Thermostaterako",
+      "description": "Better Thermostaten bertsio honek Home Assistant {required} edo berriagoa behar du, baina Home Assistant {running} ari da exekutatzen. Ez da Better Thermostatik konfiguratuko Home Assistant eguneratu arte. Eguneratu Home Assistant, edo, bitartean, instalatu berriro zure Home Assistant onartzen duen Better Thermostaten azken bertsioa."
+    },
+    "setpoint_not_applied": {
+      "title": "BT: {name} - {entity} entitateak ez du helburu-tenperatura hartzen",
+      "description": "Better Thermostatek {wanted} helburu-tenperatura idazten jarraitzen du {entity} entitatean, baina termostatoak {held} adierazten jarraitzen du. Gela ez da Better Thermostatek nahi duen moduan berotzen.\n\nOhiko kausak:\n- Termostatoak berezko kontsigna-muga bat du, argitaratzen duen gehienekoaren azpitik; adibidez, `max_heat_setpoint_limit` Zigbee2MQTTn.\n- Termostatoa helburu-tenperaturei jaramonik egiten ez dien modu edo aurrezarpen batean dago, hala nola programazio-modu batean.\n- Termostatoak irrati-konexioa galdu du edo bateria baxua du.\n\nBetter Thermostatek helburu-tenperatura idazten jarraitzen du, gehienez orduan behin. Arazo hau bere kabuz konpontzen da termostatoak helburu-tenperatura adierazten duenean."
+    },
+    "heating_supply_failure": {
+      "title": "BT: {name} - berogailu-horniduraren hutsegitea detektatu da",
+      "description": "{name} gelako erradiadore-termostato guztiak denbora luzez bero handia eskatzen aritu dira, baina gela helburuko tenperaturaren azpitik dago eta ez da berotzen.\n\nEgiaztatu galdara, bero-ponpa edo zirkulazio-ponpa piztuta dauden eta ur beroa ematen duten, eta sistemako ur-presioa nahikoa den. Abisu hau berez desagertzen da gela berriro berotzen hasten denean.\n\nJakinarazpen hauek gelditzeko, itzali «Anomalien detekzioa» etengailua {name} gailuaren orrian."
+    },
+    "trv_no_heat_response": {
+      "title": "BT: {name} - {entity}-(e)k ez du berorik ematen",
+      "description": "{name} gelako {entity} erradiadore-termostatoa denbora luzez bero eskatzen aritu da gela berotu gabe.\n\nEgiaztatu erradiadorea purgatu behar den, {entity} azpiko balbularen ziria itxita trabatuta dagoen eta burua ondo finkatuta dagoen. Abisu hau berez desagertzen da berotze-erantzuna itzultzean.\n\nJakinarazpen hauek gelditzeko, itzali «Anomalien detekzioa» etengailua {name} gailuaren orrian."
+    },
+    "valve_leak_detected": {
+      "title": "BT: {name} - balbula ihesduna edo irekita trabatua {entity}-(e)n",
+      "description": "{name} gela helburuko tenperaturaren gainetik berotzen jarraitzen du, nahiz eta {entity} ixteko agindu den eta erradiadorearen hondar-beroa dagoeneko xahutu den.\n\nBegiratu {entity}-(r)en buruaren muntaketa, egokigailu-eraztuna eta balbularen ziria, balbula guztiz itxi dadin. Abisu hau berez desagertzen da ustekabeko berotzea gelditzean.\n\nJakinarazpen hauek gelditzeko, itzali «Anomalien detekzioa» etengailua {name} gailuaren orrian."
+    },
+    "calibration_offset_at_limit": {
+      "title": "BT: {name} - {entity} entitatearen kalibrazio-desplazamendua bere mugan dago",
+      "description": "Better Thermostatek {entity} entitatean idazten duen kalibrazio-desplazamenduak {minutes} minutu daramatza termostatoak onartzen duen tartearen mugan. Desplazamenduan oinarritutako kalibrazioak gelako tenperaturaren eta termostatoaren beraren irakurketaren arteko aldea gehitzen dio desplazamenduari; beraz, mugan geratzen den desplazamendu batek ez du zuzentzeko tarterik.\n\nOhiko kausak:\n- Termostatoak desplazamendua onartzen du, baina ez du aplikatzen; beraz, haren irakurketa ez da inoiz aldatzen. Matter termostato batzuek horrela jokatzen dute.\n- Termostatoak argitaratzen duena baino tarte estuagoan soilik aplikatzen ditu desplazamenduak.\n- Termostatoaren beraren irakurketa gelako tenperaturatik urrunago dago bere desplazamendu-tarteak iristen duena baino; adibidez, erradiadorearen gainean dagoelako.\n\nAldatu termostato hau **Helburu-tenperaturan oinarritua** kalibrazio motara (Ezarpenak → Gailuak eta zerbitzuak → Better Thermostat → Konfiguratu); ez dago desplazamenduaren mende. Arazo hau bere kabuz konpontzen da desplazamendua mugatik ateratzen denean edo termostatoak desplazamenduan oinarritutako kalibrazioa erabiltzeari uzten dionean."
+    }
+  },
+  "services": {
+    "run_valve_maintenance": {
+      "name": "Exekutatu balbularen mantentze-lanak orain",
+      "description": "Better Thermostat entitate honetarako balbularen mantentze-zikloa berehala exekutatzen du."
+    },
+    "reset_heating_power": {
+      "name": "Berrezarri berotze-potentzia",
+      "description": "Berotze-potentzia bere balio lehenetsira berrezartzen du."
+    },
+    "reset_pid_learnings": {
+      "name": "Berrezarri PID ikaskuntza",
+      "description": "Entitate honen PID egoera ikasi guztia garbitzen du.",
+      "fields": {
+        "apply_pid_defaults": {
+          "name": "Aplikatu PID balio lehenetsiak berrezarri ondoren",
+          "description": "Gaituta badago, berrezarri ondoren TRV guztien PID irabaziak (kp/ki/kd) balio lehenetsietan ezartzen ditu. Balio lehenetsiak behean gainidatz ditzakezu."
+        },
+        "defaults_kp": {
+          "name": "kp lehenetsia",
+          "description": "Berrezarri ondoren hasieratu beharreko irabazi proportzionala (adierazten ez bada, PIDaren barneko balio lehenetsia erabiltzen da)."
+        },
+        "defaults_ki": {
+          "name": "ki lehenetsia",
+          "description": "Berrezarri ondoren hasieratu beharreko irabazi integrala (adierazten ez bada, PIDaren barneko balio lehenetsia erabiltzen da)."
+        },
+        "defaults_kd": {
+          "name": "kd lehenetsia",
+          "description": "Berrezarri ondoren hasieratu beharreko irabazi deribatua (adierazten ez bada, PIDaren barneko balio lehenetsia erabiltzen da)."
+        }
+      }
+    }
+  },
+  "selector": {
+    "heating_block_reason": {
+      "options": {
+        "devices_released": "Gailuak askatuta",
+        "valve_maintenance": "Balbularen mantentze-lanak",
+        "hvac_off": "Termostatoa itzalita",
+        "window": "Leihoa irekita",
+        "door": "Atea irekita",
+        "suspected_window": "Leiho irekiaren susmoa",
+        "no_call_for_heat": "Bero-eskaerarik ez"
+      }
+    },
+    "presets": {
+      "options": {
+        "eco": "Eco",
+        "away": "Kanpoan",
+        "boost": "Bultzada",
+        "comfort": "Erosotasuna",
+        "home": "Etxean",
+        "sleep": "Lotan",
+        "activity": "Jarduera"
+      }
+    },
+    "target_temp_min": {
+      "options": {
+        "auto": "Automatikoa",
+        "min_max_0": "0 °C",
+        "min_max_1": "1 °C",
+        "min_max_2": "2 °C",
+        "min_max_3": "3 °C",
+        "min_max_4": "4 °C",
+        "min_max_5": "5 °C",
+        "min_max_6": "6 °C",
+        "min_max_7": "7 °C",
+        "min_max_8": "8 °C",
+        "min_max_9": "9 °C",
+        "min_max_10": "10 °C",
+        "min_max_11": "11 °C",
+        "min_max_12": "12 °C",
+        "min_max_13": "13 °C",
+        "min_max_14": "14 °C",
+        "min_max_15": "15 °C",
+        "min_max_16": "16 °C",
+        "min_max_17": "17 °C",
+        "min_max_18": "18 °C",
+        "min_max_19": "19 °C",
+        "min_max_20": "20 °C",
+        "min_max_21": "21 °C",
+        "min_max_22": "22 °C",
+        "min_max_23": "23 °C",
+        "min_max_24": "24 °C",
+        "min_max_25": "25 °C",
+        "min_max_26": "26 °C",
+        "min_max_27": "27 °C",
+        "min_max_28": "28 °C",
+        "min_max_29": "29 °C",
+        "min_max_30": "30 °C",
+        "min_max_31": "31 °C",
+        "min_max_32": "32 °C",
+        "min_max_33": "33 °C",
+        "min_max_34": "34 °C",
+        "min_max_35": "35 °C",
+        "min_max_36": "36 °C",
+        "min_max_37": "37 °C",
+        "min_max_38": "38 °C",
+        "min_max_39": "39 °C",
+        "min_max_40": "40 °C"
+      }
+    },
+    "target_temp_max": {
+      "options": {
+        "auto": "Automatikoa",
+        "min_max_0": "0 °C",
+        "min_max_1": "1 °C",
+        "min_max_2": "2 °C",
+        "min_max_3": "3 °C",
+        "min_max_4": "4 °C",
+        "min_max_5": "5 °C",
+        "min_max_6": "6 °C",
+        "min_max_7": "7 °C",
+        "min_max_8": "8 °C",
+        "min_max_9": "9 °C",
+        "min_max_10": "10 °C",
+        "min_max_11": "11 °C",
+        "min_max_12": "12 °C",
+        "min_max_13": "13 °C",
+        "min_max_14": "14 °C",
+        "min_max_15": "15 °C",
+        "min_max_16": "16 °C",
+        "min_max_17": "17 °C",
+        "min_max_18": "18 °C",
+        "min_max_19": "19 °C",
+        "min_max_20": "20 °C",
+        "min_max_21": "21 °C",
+        "min_max_22": "22 °C",
+        "min_max_23": "23 °C",
+        "min_max_24": "24 °C",
+        "min_max_25": "25 °C",
+        "min_max_26": "26 °C",
+        "min_max_27": "27 °C",
+        "min_max_28": "28 °C",
+        "min_max_29": "29 °C",
+        "min_max_30": "30 °C",
+        "min_max_31": "31 °C",
+        "min_max_32": "32 °C",
+        "min_max_33": "33 °C",
+        "min_max_34": "34 °C",
+        "min_max_35": "35 °C",
+        "min_max_36": "36 °C",
+        "min_max_37": "37 °C",
+        "min_max_38": "38 °C",
+        "min_max_39": "39 °C",
+        "min_max_40": "40 °C"
+      }
+    },
+    "target_temp_step": {
+      "options": {
+        "auto_legacy": "Automatikoa (zaharra)",
+        "auto": "Automatikoa",
+        "step_0_1": "0,1 °C",
+        "step_0_2": "0,2 °C",
+        "step_0_25": "0,25 °C",
+        "step_0_5": "0,5 °C",
+        "step_1_0": "1 °C"
+      }
+    },
+    "calibration_mode": {
+      "options": {
+        "heating_power_calibration": "(AA) Denboran oinarritua (lehenetsia)",
+        "default": "Kanpoko sentsorearen desplazamendua soilik",
+        "mpc_calibration": "MPC prediktiboa (beta)",
+        "mpc_v2_calibration": "(AA) MPC v2 (QP + Kalman, esperimentala)",
+        "fix_calibration": "Oldarkorra",
+        "tpi_calibration": "TPI kontrolagailua",
+        "pid_calibration": "PID kontrolagailua",
+        "no_calibration": "Kalibraziorik gabe"
+      }
+    },
+    "calibration_output": {
+      "options": {
+        "direct_valve_based": "Balbularen kontrol zuzena",
+        "target_temp_based": "Helburu-tenperaturan oinarritua",
+        "local_calibration_based": "Desplazamenduan oinarritua"
+      }
+    },
+    "mpc_v2_plant_preset": {
+      "options": {
+        "auto": "Automatikoa (gela ertainaren eredua, perturbazioetara egokitzen da)",
+        "small_room": "Gela txikia (~10 m², erantzun azkarra)",
+        "medium_room": "Gela ertaina (~20 m², estandarra)",
+        "large_room": "Gela handia (~40 m², inguratzaile motela)"
+      }
+    },
+    "room_type": {
+      "options": {
+        "living": "Egongela edo bulegoa",
+        "bedroom": "Logela edo haurren logela",
+        "bathroom": "Bainugela",
+        "kitchen": "Sukaldea",
+        "other": "Pasilloa edo beste bat"
+      }
+    },
+    "room_size": {
+      "options": {
+        "small": "Txikia (12 m² baino gutxiago)",
+        "medium": "Ertaina (12–25 m²)",
+        "large": "Handia (25 m² baino gehiago)",
+        "auto": "Ez dakit"
+      }
+    },
+    "heat_source_strength": {
+      "options": {
+        "any": "Edozein",
+        "weak": "Ahula",
+        "strong": "Indartsua"
+      }
+    }
+  },
+  "entity": {
+    "climate": {
+      "better_thermostat": {
+        "state_attributes": {
+          "heating_blocked_by": {
+            "name": "Berotzea blokeatzen duena",
+            "state": {
+              "devices_released": "Gailuak askatuta",
+              "startup": "Abiarazten",
+              "valve_maintenance": "Balbularen mantentze-lanak",
+              "hvac_off": "Termostatoa itzalita",
+              "window": "Leihoa irekita",
+              "door": "Atea irekita",
+              "suspected_window": "Leiho irekiaren susmoa",
+              "no_call_for_heat": "Bero-eskaerarik ez"
+            }
+          },
+          "active_overrides": {
+            "name": "Gainidazketa aktiboak",
+            "state": {
+              "devices_released": "Gailuak askatuta",
+              "trvs_released": "TRVak askatuta",
+              "learning_paused": "Ikaskuntza pausatuta",
+              "learning_held_by_airing": "Ikaskuntza zain (aireztapena)",
+              "window_detection_off": "Leihoen detekzioa desaktibatuta"
+            }
+          },
+          "airing": {
+            "name": "Aireztapena",
+            "state": {
+              "closed": "Leihoa itxita",
+              "airing": "Aireztatzen",
+              "finished": "Amaituta"
+            }
+          }
+        }
+      }
+    },
+    "binary_sensor": {
+      "suspected_open_window": {
+        "name": "Leiho irekiaren susmoa"
+      },
+      "window_door": {
+        "name": "Leihoa/atea"
+      },
+      "no_heat_delivery": {
+        "name": "Berorik ez"
+      },
+      "valve_stuck_open": {
+        "name": "Balbula irekita trabatua"
+      }
+    },
+    "number": {
+      "pid_kp": {
+        "name": "{trv_name} PID Kp (proportzionala)"
+      },
+      "pid_ki": {
+        "name": "{trv_name} PID Ki (integrala)"
+      },
+      "pid_kd": {
+        "name": "{trv_name} PID Kd (deribatua)"
+      },
+      "pid_kp_no_trv": {
+        "name": "PID Kp (proportzionala)"
+      },
+      "pid_ki_no_trv": {
+        "name": "PID Ki (integrala)"
+      },
+      "pid_kd_no_trv": {
+        "name": "PID Kd (deribatua)"
+      },
+      "preset_eco": {
+        "name": "Eco"
+      },
+      "preset_eco_min": {
+        "name": "Eco min."
+      },
+      "preset_eco_max": {
+        "name": "Eco max."
+      },
+      "preset_away": {
+        "name": "Kanpoan"
+      },
+      "preset_away_min": {
+        "name": "Kanpoan min."
+      },
+      "preset_away_max": {
+        "name": "Kanpoan max."
+      },
+      "preset_boost": {
+        "name": "Bultzada"
+      },
+      "preset_boost_min": {
+        "name": "Bultzada min."
+      },
+      "preset_boost_max": {
+        "name": "Bultzada max."
+      },
+      "preset_comfort": {
+        "name": "Erosotasuna"
+      },
+      "preset_comfort_min": {
+        "name": "Erosotasuna min."
+      },
+      "preset_comfort_max": {
+        "name": "Erosotasuna max."
+      },
+      "preset_home": {
+        "name": "Etxean"
+      },
+      "preset_home_min": {
+        "name": "Etxean min."
+      },
+      "preset_home_max": {
+        "name": "Etxean max."
+      },
+      "preset_sleep": {
+        "name": "Lotan"
+      },
+      "preset_sleep_min": {
+        "name": "Lotan min."
+      },
+      "preset_sleep_max": {
+        "name": "Lotan max."
+      },
+      "preset_activity": {
+        "name": "Jarduera"
+      },
+      "preset_activity_min": {
+        "name": "Jarduera min."
+      },
+      "preset_activity_max": {
+        "name": "Jarduera max."
+      },
+      "valve_max_opening": {
+        "name": "{trv_name} Balbularen gehieneko irekiera"
+      },
+      "valve_max_opening_no_trv": {
+        "name": "Balbularen gehieneko irekiera"
+      },
+      "off_temperature": {
+        "name": "Kanpoko tenperaturaren atalasea"
+      },
+      "tolerance": {
+        "name": "Tolerantzia"
+      },
+      "boost_duration": {
+        "name": "Bultzadaren iraupena"
+      },
+      "target_offset": {
+        "name": "Helburu-tenperaturaren desplazamendua"
+      },
+      "airing_temperature_drop": {
+        "name": "Tenperatura-jaitsiera aireztatzean"
+      }
+    },
+    "switch": {
+      "release_devices": {
+        "name": "Askatu gailuak"
+      },
+      "release_trv": {
+        "name": "{trv_name} Askatu"
+      },
+      "release_trv_no_trv": {
+        "name": "Askatu TRVa"
+      },
+      "child_lock": {
+        "name": "{trv_name} Haurren blokeoa"
+      },
+      "child_lock_no_trv": {
+        "name": "Haurren blokeoa"
+      },
+      "pause_learning": {
+        "name": "Pausatu ikaskuntza"
+      },
+      "window_detection": {
+        "name": "Leihoen detekzioa"
+      },
+      "anomaly_detection": {
+        "name": "Anomalien detekzioa"
+      },
+      "anomaly_suppression": {
+        "name": "Leiho-susmoaren araberako etetea"
+      }
+    },
+    "sensor": {
+      "logbook": {
+        "state": {
+          "window_open": "itzali egin da leiho bat ireki delako",
+          "window_close": "berotzeari berriro ekin dio leiho bat itxi delako",
+          "summer_mode_on": "itzali egin da kanpoko tenperatura altuegia delako",
+          "summer_mode_off": "berotzeari berriro ekin dio kanpoko tenperatura jaitsi delako",
+          "weather_forecast_missing": "berotzeari berriro ekin dio eguraldi-iragarpena erabilgarri ez dagoelako",
+          "degraded_mode_entered": "modu degradatuan sartu da sentsore batzuk erabilgarri ez daudelako",
+          "degraded_mode_resolved": "modu degradatutik irten da sentsore guztiak erabilgarri daudelako",
+          "door_open": "itzali egin da ate bat ireki delako",
+          "door_close": "berotzeari berriro ekin dio ate bat itxi delako",
+          "anomaly_heating_supply_failure": "berogailu-horniduraren hutsegitea detektatu du",
+          "anomaly_heating_supply_failure_resolved": "berogailu-horniduraren hutsegitea konpondu da",
+          "anomaly_trv_no_heat_response": "erradiadore-termostato baten berotze-erantzunik eza detektatu du",
+          "anomaly_trv_no_heat_response_resolved": "erradiadore-termostatoaren berotze-erantzuna berreskuratu da",
+          "anomaly_valve_leak_detected": "erradiadore-balbula ihesduna edo irekita trabatua detektatu du",
+          "anomaly_valve_leak_detected_resolved": "erradiadore-balbularen ihesa konpondu da",
+          "anomaly_rapid_heat_loss": "bero-galera azkarra detektatu du (leiho irekiaren susmoa)",
+          "anomaly_rapid_heat_loss_resolved": "bero-galera azkarra amaitu da",
+          "anomaly_sustained_parasitic_loss": "bero-galera handi iraunkorra detektatu du",
+          "anomaly_sustained_parasitic_loss_resolved": "bero-galera handi iraunkorra amaitu da",
+          "target_changed": "helburu-tenperatura aldatu da",
+          "cooling_target_changed": "hozte-helburua aldatu da",
+          "mode_changed": "klimatizazio-modua aldatu da",
+          "preset_changed": "aurrezarpena aldatu da"
+        }
+      },
+      "external_temp_ema": {
+        "name": "Tenperaturaren EMA"
+      },
+      "external_temp_ema_1h": {
+        "name": "Tenperaturaren EMA 1h"
+      },
+      "temp_slope": {
+        "name": "Tenperaturaren malda"
+      },
+      "heating_power": {
+        "name": "Ikasitako berotze-abiadura"
+      },
+      "heat_loss": {
+        "name": "Ikasitako hozte-abiadura"
+      },
+      "virtual_temp": {
+        "name": "Tenperatura birtuala"
+      },
+      "mpc_gain": {
+        "name": "MPC irabazia"
+      },
+      "mpc_loss": {
+        "name": "MPC galera"
+      },
+      "mpc_ka": {
+        "name": "MPC isolamendua (Ka)"
+      },
+      "mpc_v2_virtual_temp": {
+        "name": "MPC v2 tenperatura birtuala"
+      },
+      "mpc_v2_coupling": {
+        "name": "MPC v2 akoplamendua"
+      },
+      "mpc_v2_disturbance": {
+        "name": "MPC v2 perturbazioa"
+      },
+      "mpc_v2_predicted_disturbance": {
+        "name": "MPC v2 aurreikusitako perturbazioa"
+      },
+      "mpc_v2_room_time_constant": {
+        "name": "MPC v2 gelaren denbora-konstantea"
+      },
+      "pid_output": {
+        "name": "PID irteera"
+      },
+      "pid_error": {
+        "name": "PID errorea"
+      },
+      "sustained_heat_loss_detection": {
+        "name": "Bero-galera iraunkorra",
+        "state": {
+          "monitoring": "Zaintzen",
+          "paused": "Pausatuta",
+          "loss_above_target": "Galera ikusi da, gela helburuaren gainetik",
+          "loss_after_warm_up": "Galera ikusi da, gela berriki berotua",
+          "checking": "Egiaztatzen",
+          "detected": "Detektatuta"
+        }
+      },
+      "insulation": {
+        "name": "Isolamendua",
+        "state": {
+          "additional_loss": "Galera gehigarria",
+          "not_learned": "Ikasi gabe",
+          "poor": "Eskasa",
+          "average": "Ertaina",
+          "good": "Ona"
+        }
+      },
+      "additional_heat_source": {
+        "name": "Bero-iturri gehigarria",
+        "state": {
+          "none": "Bat ere ez",
+          "weak": "Ahula",
+          "strong": "Indartsua"
+        }
+      },
+      "pid_i_term": {
+        "name": "PID gai integrala"
+      },
+      "pid_d_term": {
+        "name": "PID gai deribatua"
+      },
+      "target_change": {
+        "name": "Azken helburu-aldaketa",
+        "state": {
+          "set_temperature": "Helburua ezarrita",
+          "set_hvac_mode": "Modua ezarrita",
+          "preset": "Aurrezarpena",
+          "boost_ended": "Bultzada amaituta",
+          "preset_temperature": "Aurrezarpenaren tenperatura",
+          "trv": "Balbula termostatikoa",
+          "cooler": "Hozte-gailua",
+          "range": "Gailuaren tartea",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "Aldaketaren egilea",
+            "state": {
+              "user": "Erabiltzailea",
+              "automation": "Automatizazioa",
+              "service": "Zerbitzu-deia",
+              "device": "Gailua",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "Aldaketaren unea"
+          },
+          "heat_target_before": {
+            "name": "Aurreko berotze-helburua"
+          },
+          "heat_target_after": {
+            "name": "Berotze-helburu berria"
+          },
+          "cool_target_before": {
+            "name": "Aurreko hozte-helburua"
+          },
+          "cool_target_after": {
+            "name": "Hozte-helburu berria"
+          },
+          "source_entity_id": {
+            "name": "Jatorriko gailua"
+          },
+          "user_id": {
+            "name": "Erabiltzailearen IDa"
+          },
+          "context_id": {
+            "name": "Testuinguruaren IDa"
+          },
+          "temperature_unit": {
+            "name": "Tenperatura-unitatea"
+          }
+        }
+      },
+      "mode_change": {
+        "name": "Azken modu-aldaketa",
+        "state": {
+          "set_temperature": "Helburua ezarrita",
+          "set_hvac_mode": "Modua ezarrita",
+          "preset": "Aurrezarpena",
+          "boost_ended": "Bultzada amaituta",
+          "preset_temperature": "Aurrezarpenaren tenperatura",
+          "trv": "Balbula termostatikoa",
+          "cooler": "Hozte-gailua",
+          "range": "Gailuaren tartea",
+          "other": "Better Thermostat"
+        },
+        "state_attributes": {
+          "actor": {
+            "name": "Aldaketaren egilea",
+            "state": {
+              "user": "Erabiltzailea",
+              "automation": "Automatizazioa",
+              "service": "Zerbitzu-deia",
+              "device": "Gailua",
+              "better_thermostat": "Better Thermostat"
+            }
+          },
+          "changed_at": {
+            "name": "Aldaketaren unea"
+          },
+          "hvac_mode_before": {
+            "name": "Aurreko modua"
+          },
+          "hvac_mode_after": {
+            "name": "Modu berria"
+          },
+          "preset_before": {
+            "name": "Aurreko aurrezarpena"
+          },
+          "preset_after": {
+            "name": "Aurrezarpen berria"
+          },
+          "source_entity_id": {
+            "name": "Jatorriko gailua"
+          },
+          "user_id": {
+            "name": "Erabiltzailearen IDa"
+          },
+          "context_id": {
+            "name": "Testuinguruaren IDa"
+          }
+        }
+      },
+      "trv_status": {
+        "name": "TRVen egoera",
+        "state": {
+          "offline": "Konexiorik gabe",
+          "write_failing": "Idazketa-hutsegiteak",
+          "setpoint_not_applied": "Kontsigna aplikatu gabe",
+          "valve_refused": "Balbula-posizioa baztertuta",
+          "offset_at_limit": "Desplazamendua mugan",
+          "initializing": "Hasieratzen",
+          "released": "Askatuta",
+          "ok": "OK"
+        },
+        "state_attributes": {
+          "trvs": {
+            "name": "TRVak"
+          }
+        }
+      },
+      "airing": {
+        "name": "Aireztapena",
+        "state": {
+          "closed": "Leihoa itxita",
+          "airing": "Aireztatzen",
+          "finished": "Amaituta"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Arrazoia",
+            "state": {
+              "temperature_drop": "Gela hoztu egin da",
+              "humidity": "Hezetasuna atera da",
+              "time": "Aireztatzeko denbora igaro da"
+            }
+          },
+          "started_at": {
+            "name": "Hasiera"
+          },
+          "finished_at": {
+            "name": "Amaiera"
+          }
+        }
+      },
+      "heat_supply": {
+        "name": "Bero-hornidura",
+        "state": {
+          "normal": "Normala",
+          "night_setback": "Gaueko jaitsiera",
+          "failure": "Hutsegitea"
+        }
+      },
+      "trv_operating_status": {
+        "name": "{trv_name} ekintza",
+        "state": {
+          "cooling": "Hozten",
+          "defrosting": "Desizozten",
+          "drying": "Lehortzen",
+          "fan": "Haizagailua",
+          "heating": "Berotzen",
+          "idle": "Geldirik",
+          "off": "Itzalita",
+          "preheating": "Aurreberotzen"
+        }
+      },
+      "trv_operating_status_no_trv": {
+        "name": "TRVaren ekintza",
+        "state": {
+          "cooling": "Hozten",
+          "defrosting": "Desizozten",
+          "drying": "Lehortzen",
+          "fan": "Haizagailua",
+          "heating": "Berotzen",
+          "idle": "Geldirik",
+          "off": "Itzalita",
+          "preheating": "Aurreberotzen"
+        }
+      },
+      "trv_battery": {
+        "name": "{trv_name} bateria"
+      },
+      "trv_battery_no_trv": {
+        "name": "TRVaren bateria"
+      }
+    }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "heating_active": "Termostatoa berotzera igarotzen da",
+      "heating_stopped": "Termostatoak berotzeari uzten dio",
+      "humidity_high": "Hezetasunak atalasea gainditzen du",
+      "window_opened": "Leihoa ireki da",
+      "window_closed": "Leihoa itxi da",
+      "battery_low": "Bateria baxua",
+      "device_error": "Gailu-errorea detektatu da",
+      "target_temp_reached": "Helburu-tenperatura lortu da",
+      "hvac_mode_changed": "HVAC modua aldatu da",
+      "current_temperature_changed": "Uneko tenperatura aldatu da",
+      "current_humidity_changed": "Uneko hezetasuna aldatu da"
+    },
+    "condition_type": {
+      "is_hvac_mode": "Termostatoa HVAC modu jakin batean dago",
+      "is_hvac_action": "Termostatoa HVAC ekintza jakin bat egiten ari da"
+    },
+    "action_type": {
+      "set_hvac_mode": "Ezarri HVAC modua",
+      "set_temperature": "Ezarri helburu-tenperatura"
+    }
+  },
+  "exceptions": {
+    "ramses_invalid_zone": {
+      "message": "{entity} ez da RAMSES RF berokuntza-gune bat."
+    },
+    "ramses_missing_zone_config": {
+      "message": "RAMSES RF {entity} guneak ez du gune-konfiguraziorik."
+    },
+    "ramses_invalid_zone_bounds": {
+      "message": "RAMSES RF {entity} guneak tenperatura-muga baliogabeak ditu."
+    },
+    "ramses_service_unavailable": {
+      "message": "RAMSES RF set_zone_mode ekintza ez dago erabilgarri."
+    },
+    "ramses_unsupported_hvac_mode": {
+      "message": "RAMSES RF {entity} guneak ez du {mode} HVAC modua onartzen."
+    },
+    "ramses_invalid_setpoint": {
+      "message": "RAMSES RF {entity} guneak kontsigna baliogabea du: {temperature}."
+    },
+    "unsupported_hvac_mode": {
+      "message": "{device_name} gailuak ez du {mode} HVAC modua onartzen. Onartutako moduak: {modes}."
+    },
+    "non_numeric_temperature": {
+      "message": "{device_name} gailuak {value} jaso du {attribute} atributurako, eta hori ez da zenbaki bat."
+    },
+    "valve_maintenance_running": {
+      "message": "Balbularen mantentze-lanak exekutatzen ari dira dagoeneko {device_name} gailuan."
+    },
+    "valve_maintenance_not_enabled": {
+      "message": "{device_name} gailuak ez du balbula-mantentzea gaituta duen balbularik."
+    },
+    "valve_maintenance_failed": {
+      "message": "Huts egin dute {device_name} gailuko balbularen mantentze-lanek. Xehetasunak erregistroan daude."
+    },
+    "pid_state_not_ready": {
+      "message": "{device_name} gailuak ez du oraindik bere egoera ikasia kargatu. Saiatu berriro abiarazi ondoren."
+    },
+    "pid_reset_failed": {
+      "message": "Huts egin du {device_name} gailuaren PID ikaskuntza berrezartzeak. Xehetasunak erregistroan daude."
+    },
+    "invalid_settings": {
+      "message": "Ezin dira Better Thermostat honen gordetako ezarpenak irakurri: {reason}. Aldatu haren aukeretan, edo kendu eta gehitu berriro."
+    },
+    "devices_released": {
+      "message": "{device_name} gailuaren gailuak askatuta daude. Desaktibatu Askatu gailuak, Better Thermostatek berriro kontrola ditzan."
+    },
+    "trv_released": {
+      "message": "{device_name} gailuaren TRV hauek askatuta daude: {entity}. Desaktibatu haien askatze-etengailua, Better Thermostatek berriro kontrola ditzan."
+    }
+  },
+  "triggers": {
+    "airing_finished": {
+      "name": "Aireztapena amaitu da",
+      "description": "Leiho ireki batek termostato baten edo gehiagoren gela nahikoa aireztatu duenean abiarazten da, hortik aurrera beroa galtzen baita soilik.",
+      "fields": {
+        "behavior": {
+          "name": "Abiarazi honako hau gertatzean"
+        },
+        "for": {
+          "name": "Gutxienez honenbestez"
+        }
+      }
+    },
+    "degraded_mode_entered": {
+      "name": "Modu degradatua hasi da",
+      "description": "Termostato batek edo gehiagok sentsore bat galdu eta modu degradatuan jarraitzen duenean abiarazten da.",
+      "fields": {
+        "behavior": {
+          "name": "Abiarazi honako hau gertatzean"
+        },
+        "for": {
+          "name": "Gutxienez honenbestez"
+        }
+      }
+    },
+    "device_error_detected": {
+      "name": "Gailu-errorea detektatu da",
+      "description": "Termostato batek edo gehiagok erabilgarri ez dagoen edo bere kontsigna onartzen ez duen TRV baten berri ematen duenean abiarazten da.",
+      "fields": {
+        "behavior": {
+          "name": "Abiarazi honako hau gertatzean"
+        },
+        "for": {
+          "name": "Gutxienez honenbestez"
+        }
+      }
+    },
+    "heating_blocked": {
+      "name": "Berotzea blokeatu da",
+      "description": "Zerbait termostato bati edo gehiagori berotzea eragozten hasten denean abiarazten da, adibidez leiho ireki bat.",
+      "fields": {
+        "behavior": {
+          "name": "Abiarazi honako hau gertatzean"
+        },
+        "for": {
+          "name": "Gutxienez honenbestez"
+        },
+        "reason": {
+          "name": "Arrazoiak",
+          "description": "Abiarazten duten arrazoiak. Aukerarik gabe, arrazoi guztiek balio dute."
+        }
+      }
+    },
+    "target_temperature_reached": {
+      "name": "Helburu-tenperatura lortu da",
+      "description": "Termostato baten edo gehiagoren gela helburu-tenperaturara iristen denean abiarazten da.",
+      "fields": {
+        "behavior": {
+          "name": "Abiarazi honako hau gertatzean"
+        },
+        "for": {
+          "name": "Gutxienez honenbestez"
+        }
+      }
+    },
+    "heat_loss_detected": {
+      "name": "Bero-galera detektatu da",
+      "description": "Better Thermostat-ek gelan ustekabeko bero-galera detektatzen duenean aktibatzen da.",
+      "fields": {
+        "behavior": {
+          "name": "Aktibatu noiz"
+        },
+        "for": {
+          "name": "Gutxienez"
+        }
+      }
+    },
+    "suspected_open_window_detected": {
+      "name": "Leiho irekiaren susmoa detektatu da",
+      "description": "Better Thermostat-ek bero-galera azkarragatik leiho irekia susmatzen duenean aktibatzen da.",
+      "fields": {
+        "behavior": {
+          "name": "Aktibatu noiz"
+        },
+        "for": {
+          "name": "Gutxienez"
+        }
+      }
+    },
+    "window_opened": {
+      "name": "Leihoa edo atea ireki da",
+      "description": "Better Thermostat-en leiho- edo ate-sentsore batek irekiera baieztatzen duenean aktibatzen da.",
+      "fields": {
+        "behavior": {
+          "name": "Aktibatu noiz"
+        },
+        "for": {
+          "name": "Gutxienez"
+        }
+      }
+    },
+    "window_closed": {
+      "name": "Leihoa edo atea itxi da",
+      "description": "Better Thermostat-en leiho- edo ate-sentsore batek itxiera baieztatzen duenean aktibatzen da.",
+      "fields": {
+        "behavior": {
+          "name": "Aktibatu noiz"
+        },
+        "for": {
+          "name": "Gutxienez"
+        }
+      }
+    },
+    "additional_heat_source_detected": {
+      "name": "Bero-iturri gehigarria detektatu da",
+      "description": "Better Thermostat-ek beste iturri bateko beroa detektatzen duenean aktibatzen da.",
+      "fields": {
+        "behavior": {
+          "name": "Aktibatu noiz"
+        },
+        "for": {
+          "name": "Gutxienez"
+        },
+        "strength": {
+          "name": "Indarra",
+          "description": "Bero-iturri gehigarriaren gutxieneko edo indar zehatza."
+        }
+      }
+    },
+    "no_heat_delivery_detected": {
+      "name": "Berorik ez dela iristen detektatu da",
+      "description": "Better Thermostat-ek eskatutako beroa iristen ez dela detektatzen duenean aktibatzen da.",
+      "fields": {
+        "behavior": {
+          "name": "Aktibatu noiz"
+        },
+        "for": {
+          "name": "Gutxienez"
+        }
+      }
+    },
+    "sustained_heat_loss_detected": {
+      "name": "Bero-galera iraunkorra detektatu da",
+      "description": "Better Thermostat-ek bero-galera gehigarri iraunkorra detektatzen duenean aktibatzen da.",
+      "fields": {
+        "behavior": {
+          "name": "Aktibatu noiz"
+        },
+        "for": {
+          "name": "Gutxienez"
+        }
+      }
+    }
+  },
+  "conditions": {
+    "has_device_error": {
+      "name": "Termostatoak gailu-errore bat du",
+      "description": "Termostato batek edo gehiagok erabilgarri ez dagoen edo bere kontsigna onartzen ez duen TRV baten berri ematen duen egiaztatzen du.",
+      "fields": {
+        "behavior": {
+          "name": "Baldintza betetzen da baldin eta"
+        },
+        "for": {
+          "name": "Gutxienez honenbestez"
+        }
+      }
+    },
+    "is_airing_finished": {
+      "name": "Gela aireztatuta dago",
+      "description": "Termostato baten edo gehiagoren gelako leiho bat aireztatzeko behar dena baino denbora luzeagoan irekita dagoen egiaztatzen du.",
+      "fields": {
+        "behavior": {
+          "name": "Baldintza betetzen da baldin eta"
+        },
+        "for": {
+          "name": "Gutxienez honenbestez"
+        }
+      }
+    },
+    "is_degraded": {
+      "name": "Termostatoa modu degradatuan dago",
+      "description": "Sentsore bat erabilgarri ez dagoelako termostato bat edo gehiago modu degradatuan dabilen egiaztatzen du.",
+      "fields": {
+        "behavior": {
+          "name": "Baldintza betetzen da baldin eta"
+        },
+        "for": {
+          "name": "Gutxienez honenbestez"
+        }
+      }
+    },
+    "is_heating_blocked": {
+      "name": "Berotzea blokeatuta dago",
+      "description": "Zerbaitek termostato bati edo gehiagori berotzea eragozten dion egiaztatzen du, adibidez leiho ireki batek.",
+      "fields": {
+        "behavior": {
+          "name": "Baldintza betetzen da baldin eta"
+        },
+        "for": {
+          "name": "Gutxienez honenbestez"
+        },
+        "reason": {
+          "name": "Arrazoiak",
+          "description": "Egiaztatzen diren arrazoiak. Aukerarik gabe, arrazoi guztiek balio dute."
+        }
+      }
+    },
+    "is_target_temperature_reached": {
+      "name": "Gela helburu-tenperaturan dago",
+      "description": "Termostato baten edo gehiagoren gela helburu-tenperaturan edo hortik gora dagoen egiaztatzen du.",
+      "fields": {
+        "behavior": {
+          "name": "Baldintza betetzen da baldin eta"
+        },
+        "for": {
+          "name": "Gutxienez honenbestez"
+        }
+      }
+    }
+  }
+}

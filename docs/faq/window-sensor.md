@@ -75,6 +75,58 @@ slamming or a quick airing check, are filtered out.
   is picked up when startup finishes, and the delays apply to it as to
   any other change. The same holds for a door sensor.
 
+## When an airing is finished
+
+Most of the moisture leaves a room within the first minutes. After that
+an open window mainly cools the walls. The **Airing** sensor says when
+that point is reached: it shows `airing` from the moment the window
+opens and `finished` once one of these three is true, checked in this
+order:
+
+| `reason` | The airing is finished because |
+| --- | --- |
+| `temperature_drop` | The room is colder than at the opening by the **Airing Temperature Drop** you set, 4 K by default. |
+| `humidity` | The moisture is out: the water vapour in the air has fallen by at least 1 g/m³ from its highest value during this airing, and at most a fifth of that fall happened in the last 8 minutes. |
+| `time` | The humidity tells nothing, and the time that fits the weather has passed: 10 minutes at 0 °C outside or colder, 30 minutes at 15 °C or warmer, and in between in proportion. Without an outdoor temperature it is 20 minutes. |
+
+The `humidity` reason needs a humidity sensor in the thermostat's
+settings. Better Thermostat computes the water vapour from the humidity
+and the room temperature, because the relative humidity hardly moves
+while a room cools and dries at the same time. The humidity counts once
+the sensor has reported since the window opened; a report that repeats
+the old value is enough. Without a humidity sensor, with one that stays
+silent or with a fall below 1 g/m³, the time decides.
+
+- The sensor follows the window contact at once. The open and close
+  delays do not hold a reported opening or closing back, the **Window
+  Detection** switch changes nothing about it, and a door sensor starts
+  no airing.
+- A window contact that drops out (`unavailable`, `unknown` or removed)
+  ends the airing only when the heating takes the window for closed, so
+  the close delay covers a short dropout. With a close delay of `0`, or
+  with window detection off, every dropout ends the airing at once. When
+  the contact comes back open, a new airing starts, and a second message
+  can follow.
+- An airing is only finished while Better Thermostat would heat the room
+  with the window closed. With the thermostat off or in summer mode it
+  stays on `airing`, because the open window costs no heat then.
+- A window that opens again starts a new airing.
+- A restart of Home Assistant or a reload of the thermostat while the
+  window is open starts a new airing as well, so a second message can
+  follow.
+- The sensor does not change the heating. What an open window does to it
+  is described above.
+
+To get a message on your phone, import the
+[Airing finished message](/setup/automation-blueprints/#10--airing-finished-message)
+blueprint, or use the trigger `better_thermostat.airing_finished` in an
+automation of your own.
+
+Better Thermostat gives no advice on when to open a window. It does not
+rate the humidity in the room, compare it with the air outside or know
+about mould. It only says when a window that is already open, and already
+stops the heating, can be closed again.
+
 ## Turning window detection off
 
 Every device with a window or door sensor has a **Window Detection**

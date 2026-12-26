@@ -18,34 +18,45 @@ from custom_components.better_thermostat import (
     number as number_platform,
     switch as switch_platform,
 )
+from custom_components.better_thermostat.binary_sensor import (
+    BetterThermostatNoHeatDeliveryBinarySensor,
+    BetterThermostatSuspectedOpenWindowBinarySensor,
+    BetterThermostatValveStuckOpenBinarySensor,
+)
 from custom_components.better_thermostat.number import (
     BetterThermostatPIDNumber,
     BetterThermostatPresetCoolNumber,
     BetterThermostatPresetNumber,
 )
 from custom_components.better_thermostat.sensor import (
+    BetterThermostatAdditionalHeatSourceSensor,
     BetterThermostatExternalTemp1hEMASensor,
     BetterThermostatExternalTempSensor,
     BetterThermostatHeatingPowerSensor,
     BetterThermostatHeatLossSensor,
+    BetterThermostatHeatSupplySensor,
+    BetterThermostatInsulationSensor,
     BetterThermostatMpcGainSensor,
     BetterThermostatMpcKaSensor,
     BetterThermostatMpcLossSensor,
     BetterThermostatMpcV2CouplingSensor,
     BetterThermostatMpcV2DisturbanceSensor,
+    BetterThermostatMpcV2PredictedDisturbanceSensor,
     BetterThermostatMpcV2RoomTimeConstantSensor,
     BetterThermostatMpcV2VirtualTempSensor,
+    BetterThermostatPidDTermSensor,
     BetterThermostatPidErrorSensor,
+    BetterThermostatPidITermSensor,
     BetterThermostatPidOutputSensor,
+    BetterThermostatSustainedHeatLossDetectionSensor,
     BetterThermostatTempSlopeSensor,
     BetterThermostatVirtualTempSensor,
     _cleanup_pid_number_entities,
-    _cleanup_pid_switch_entities,
     _cleanup_preset_number_entities,
+    _cleanup_trv_switch_entities,
 )
 from custom_components.better_thermostat.switch import (
     BetterThermostatChildLockSwitch,
-    BetterThermostatPIDAutoTuneSwitch,
     BetterThermostatReleaseTrvSwitch,
 )
 from custom_components.better_thermostat.tracked_entities import TrackedEntities
@@ -83,10 +94,6 @@ def _bt_climate() -> ThermostatStandIn:
             "bt_1_climate.trv_living_pid_ki",
         ),
         (
-            lambda bt: BetterThermostatPIDAutoTuneSwitch(bt, _TRV, False),
-            "bt_1_climate.trv_living_pid_auto_tune",
-        ),
-        (
             lambda bt: BetterThermostatChildLockSwitch(bt, _TRV, False),
             "bt_1_climate.trv_living_child_lock",
         ),
@@ -106,9 +113,25 @@ def _bt_climate() -> ThermostatStandIn:
         (BetterThermostatMpcV2VirtualTempSensor, "bt_1_mpc_v2_virtual_temp"),
         (BetterThermostatMpcV2CouplingSensor, "bt_1_mpc_v2_coupling"),
         (BetterThermostatMpcV2DisturbanceSensor, "bt_1_mpc_v2_disturbance"),
+        (
+            BetterThermostatMpcV2PredictedDisturbanceSensor,
+            "bt_1_mpc_v2_predicted_disturbance",
+        ),
         (BetterThermostatMpcV2RoomTimeConstantSensor, "bt_1_mpc_v2_room_time_constant"),
         (BetterThermostatPidOutputSensor, "bt_1_pid_output"),
         (BetterThermostatPidErrorSensor, "bt_1_pid_error"),
+        (
+            BetterThermostatSustainedHeatLossDetectionSensor,
+            "bt_1_sustained_heat_loss_detection",
+        ),
+        (BetterThermostatInsulationSensor, "bt_1_insulation"),
+        (BetterThermostatAdditionalHeatSourceSensor, "bt_1_additional_heat_source"),
+        (BetterThermostatHeatSupplySensor, "bt_1_heat_supply"),
+        (BetterThermostatSuspectedOpenWindowBinarySensor, "bt_1_suspected_open_window"),
+        (BetterThermostatNoHeatDeliveryBinarySensor, "bt_1_no_heat_delivery"),
+        (BetterThermostatValveStuckOpenBinarySensor, "bt_1_valve_stuck_open"),
+        (BetterThermostatPidITermSensor, "bt_1_pid_i_term"),
+        (BetterThermostatPidDTermSensor, "bt_1_pid_d_term"),
     ],
 )
 def test_entity_unique_id_is_spelled_as_registered(entity, expected):
@@ -136,7 +159,7 @@ async def test_tracked_number_and_switch_keys_are_the_entities_unique_ids():
 
     await _cleanup_preset_number_entities(MagicMock(), registry, tracked, bt, {"eco"})
     await _cleanup_pid_number_entities(MagicMock(), registry, tracked, bt)
-    await _cleanup_pid_switch_entities(MagicMock(), registry, tracked, bt)
+    await _cleanup_trv_switch_entities(MagicMock(), registry, tracked, bt)
 
     assert set(tracked.preset_numbers) == {
         BetterThermostatPresetNumber(bt, "eco").unique_id
@@ -148,7 +171,6 @@ async def test_tracked_number_and_switch_keys_are_the_entities_unique_ids():
     assert set(tracked.switches) == {
         switch(bt, _TRV, False).unique_id
         for switch in (
-            BetterThermostatPIDAutoTuneSwitch,
             BetterThermostatChildLockSwitch,
             BetterThermostatReleaseTrvSwitch,
         )
@@ -161,6 +183,7 @@ def _pid_thermostat() -> ThermostatStandIn:
     bt.preset_modes = ["none", "eco"]
     bt.cooler_entity_id = "climate.cooler"
     bt.outdoor_sensor_entity_id = None
+    bt.flow_sensor_entity_id = None
     bt.weather_entity_id = None
     bt.has_contact_sensor = False
     advanced: TrvAdvanced = {"calibration_mode": CalibrationMode.PID_CALIBRATION}
@@ -209,11 +232,9 @@ async def test_switch_setup_tracks_each_trv_switch_under_its_unique_id():
         s.unique_id
         for s in switches
         if isinstance(
-            s,
-            BetterThermostatPIDAutoTuneSwitch
-            | BetterThermostatChildLockSwitch
-            | BetterThermostatReleaseTrvSwitch,
+            s, BetterThermostatChildLockSwitch | BetterThermostatReleaseTrvSwitch
         )
     }
-    assert len(trv_switch_ids) == 3
+    assert len(trv_switch_ids) == 2
+    assert not any(str(s.unique_id).endswith("_pid_auto_tune") for s in switches)
     assert set(entry.runtime_data.tracked_entities.switches) == trv_switch_ids

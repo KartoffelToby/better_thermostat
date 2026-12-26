@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import logging
 import math
 from time import time
 
+from ..disturbance_forecast import build_predicted_disturbance
+from ..send_on_delta import is_held_by_delta
 from .controller import MpcV2Controller
 from .io import MpcV2Input, MpcV2Output
 from .params import MpcV2Params
-from .state import MpcV2State, _plant_signature_of, plant_signature_differs
+from .state import HeldChange, MpcV2State, _plant_signature_of, plant_signature_differs
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -20,6 +23,9 @@ _LOGGER = logging.getLogger(__name__)
 # reference governor catches.
 OUTDOOR_TEMPERATURE_FALLBACK = 10.0
 
+# A target that moves by more than this is a new setpoint, in K.
+_TARGET_CHANGE_KELVIN = 0.05
+
 
 def _all_finite(*values: float | None) -> bool:
     """Return ``True`` when every non-None value passes ``math.isfinite``."""
@@ -29,6 +35,39 @@ def _all_finite(*values: float | None) -> bool:
         if not math.isfinite(v):
             return False
     return True
+
+
+def _kept_opening(
+    state: MpcV2State,
+    target_temperature: float,
+    opening: int,
+    max_opening: int,
+    params: MpcV2Params,
+    now: float,
+) -> int | None:
+    """Return the opening last sent if it stays, ``None`` if the new one is sent.
+
+    A new target is sent whatever the change. So is a small change once the
+    plan has asked for one in the same direction for ``small_change_hold_s``.
+    """
+    if (
+        state.last_percent is None
+        or state.last_target_temperature is None
+        or abs(target_temperature - state.last_target_temperature)
+        > _TARGET_CHANGE_KELVIN
+    ):
+        return None
+    last_sent = round(state.last_percent)
+    if not is_held_by_delta(
+        opening, last_sent, max_opening, params.min_write_delta_percent
+    ):
+        return None
+    opens = opening > last_sent
+    held = state.held_change
+    # A stamp ahead of the clock is from before the clock was set back.
+    if held is None or held.opens != opens or held.since > now:
+        held = state.held_change = HeldChange(opens, now)
+    return last_sent if now - held.since < params.small_change_hold_s else None
 
 
 def compute_mpc_v2(
@@ -61,7 +100,8 @@ def compute_mpc_v2(
         # after the pause is fresh, not a step of the sensor.
         if state.controller is not None:
             state.controller.report_band.forget_reading()
-            state.controller.mark_paused()
+            state.controller.mark_paused(now)
+        state.last_target_temperature = None
         return None, state
 
     # Reject non-finite sensor inputs. Without this guard a NaN propagates
@@ -73,6 +113,7 @@ def compute_mpc_v2(
         inp.outdoor_temperature,
         inp.trv_temperature,
         inp.applied_valve_percent,
+        inp.flow_temperature,
     ):
         _LOGGER.warning(
             "better_thermostat %s: MPC v2 (%s) non-finite input "
@@ -116,11 +157,16 @@ def compute_mpc_v2(
         state.controller = MpcV2Controller(params)
         state.plant_signature = new_signature
 
+    if inp.flow_temperature is not None:
+        state.controller.set_flow_temperature(inp.flow_temperature)
+
     # A successful adapter write (or a device position echo) is the source of
     # truth for the preceding plant input.  In particular, do not assume that
     # the recommendation from the last call made it through a write budget.
     if inp.applied_valve_percent is not None:
         state.controller.set_applied_u(inp.applied_valve_percent / 100.0)
+    if inp.closure_refused:
+        state.controller.drop_refused_closure()
 
     if inp.outdoor_temperature is None:
         T_outdoor = OUTDOOR_TEMPERATURE_FALLBACK
@@ -143,6 +189,20 @@ def compute_mpc_v2(
     # fractional cap still admits.
     cap_percent = int(max(0.0, min(100.0, inp.max_opening_percent)))
 
+    predicted = inp.predicted_disturbance_K_per_min
+    if (
+        not predicted
+        and inp.disturbance_profile is not None
+        and inp.now_wall is not None
+    ):
+        predicted = build_predicted_disturbance(
+            inp.disturbance_profile,
+            inp.hourly_forecast,
+            now=inp.now_wall,
+            steps=state.controller.params.qp.horizon_steps,
+            step_seconds=state.controller.params.qp.step_s,
+        )
+
     u, diag = state.controller.step(
         t_s=now,
         T_room=inp.room_temperature,
@@ -152,7 +212,10 @@ def compute_mpc_v2(
         u_max=cap_percent / 100.0,
         learning_paused=inp.learning_paused,
         room_reading_from_trvs=inp.room_temperature_from_trvs,
+        predicted_disturbance_K_per_min=predicted,
     )
+    if predicted:
+        diag = replace(diag, predicted_disturbance_kelvin_per_min=predicted[0])
 
     # Round half up. The built-in ``round`` is half to even, so it sends every
     # second exact half percent down (12.5 → 12) and the next one up (13.5 →
@@ -165,6 +228,18 @@ def compute_mpc_v2(
     # and leaves every fraction that is not one where it was.
     percent_int = int(round(max(0.0, min(1.0, u)) * 100.0, 6) + 0.5)
     percent_int = min(percent_int, cap_percent)
+
+    # A cycle between two plans repeats the opening last sent. It says nothing
+    # about a held change and answers no new target.
+    if state.controller.planned:
+        kept = _kept_opening(
+            state, inp.target_temperature, percent_int, cap_percent, params, now
+        )
+        if kept is not None:
+            percent_int = kept
+        else:
+            state.held_change = None
+            state.last_target_temperature = inp.target_temperature
 
     # This is the bounded command requested this cycle.  It is replaced by the
     # confirmed input above on the next cycle once the adapter has succeeded.

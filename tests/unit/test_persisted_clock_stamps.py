@@ -21,7 +21,15 @@ import re
 from typing import get_args, get_type_hints
 from unittest.mock import patch
 
+from custom_components.better_thermostat.core.fsm.night_setback import NightSetbackState
+from custom_components.better_thermostat.utils.anomaly_evidence import HeatingShortfall
 from custom_components.better_thermostat.utils.calibration import mpc as mpc_module
+from custom_components.better_thermostat.utils.calibration.disturbance_profile import (
+    DisturbanceProfile,
+)
+from custom_components.better_thermostat.utils.calibration.flow_reference import (
+    FlowReference,
+)
 from custom_components.better_thermostat.utils.calibration.mpc import (
     MpcInput,
     MpcParams,
@@ -54,7 +62,6 @@ from custom_components.better_thermostat.utils.calibration.tpi import (
 )
 from custom_components.better_thermostat.utils.state_manager import (
     FilterState,
-    MpcV2ReidData,
     MpcV2StateData,
     RuntimeState,
     ThermalStats,
@@ -67,7 +74,6 @@ WALL = "wall"
 
 CLOCK_OF_PERSISTED_STAMP = {
     (PIDState, "pid_last_time"): MONOTONIC,
-    (PIDState, "last_tune_ts"): MONOTONIC,
     (PIDState, "last_output_change_ts"): MONOTONIC,
     (TpiState, "last_update_ts"): MONOTONIC,
     (MpcState, "last_update_ts"): WALL,
@@ -85,7 +91,7 @@ CLOCK_OF_PERSISTED_STAMP = {
     (ControllerSnapshot, "last_t_s"): WALL,
     (ControllerSnapshot, "next_mpc_t_s"): WALL,
     (ControllerSnapshot, "last_mpc_t_s"): WALL,
-    (MpcV2ReidData, "fitted_ts"): WALL,
+    (DisturbanceProfile, "last_learned_ts"): WALL,
 }
 """The clock every persisted timestamp is read from, per state class and field.
 
@@ -122,9 +128,12 @@ def test_every_persisted_state_class_is_known():
         MpcState,
         MpcV2StateData,
         ControllerSnapshot,
-        MpcV2ReidData,
+        DisturbanceProfile,
         ThermalStats,
         FilterState,
+        NightSetbackState,
+        HeatingShortfall,
+        FlowReference,
     }
 
 
@@ -164,7 +173,6 @@ def _state_at_shutdown(**overrides) -> PIDState:
         pid_kp=60.0,
         pid_ki=0.01,
         pid_kd=2000.0,
-        last_tune_ts=_PREVIOUS_UPTIME_S - 60.0,
         last_percent=40.0,
         last_output_change_ts=_PREVIOUS_UPTIME_S - 60.0,
         last_target_temperature=21.0,
@@ -180,7 +188,7 @@ def test_output_follows_the_controller_on_the_first_cycle_after_a_host_reboot():
     The hold time protects the valve from rapid changes within one run; an
     output that was last changed before the reboot has been held long enough.
     """
-    params = PIDParams(auto_tune=False)
+    params = PIDParams()
     state = _restored_after_reboot(_state_at_shutdown())
 
     percent, debug, state = _cycle(params, state, now=_UPTIME_AFTER_REBOOT_S, room=20.8)
@@ -192,14 +200,14 @@ def test_output_follows_the_controller_on_the_first_cycle_after_a_host_reboot():
     assert percent != 40
 
 
-def test_hold_and_tuning_stamps_ahead_of_the_clock_reset_on_their_own():
-    """A hold or tuning stamp from the previous uptime is dropped by itself.
+def test_a_hold_stamp_ahead_of_the_clock_resets_on_its_own():
+    """A hold stamp from the previous uptime is dropped by itself.
 
-    The measurement stamp can be missing from the store while the other
-    two survive; each stamp that lies ahead of the clock is from the
-    previous uptime whatever the others hold.
+    The measurement stamp can be missing from the store while the hold
+    stamp survives; a stamp that lies ahead of the clock is from the
+    previous uptime whatever the other holds.
     """
-    params = PIDParams(auto_tune=False)
+    params = PIDParams()
     state = _restored_after_reboot(_state_at_shutdown(pid_last_time=0.0))
 
     percent, debug, state = _cycle(params, state, now=_UPTIME_AFTER_REBOOT_S, room=20.8)
@@ -208,7 +216,7 @@ def test_hold_and_tuning_stamps_ahead_of_the_clock_reset_on_their_own():
     assert output is not None
     assert percent == round(output)
     assert percent != 40
-    assert state.last_tune_ts == 0.0
+    assert state.last_output_change_ts == _UPTIME_AFTER_REBOOT_S
 
 
 def test_output_is_held_within_the_hold_time_after_a_core_restart():
@@ -217,7 +225,7 @@ def test_output_is_held_within_the_hold_time_after_a_core_restart():
     A restart of Home Assistant alone continues the monotonic clock, so an
     output changed a minute before the restart is still held.
     """
-    params = PIDParams(auto_tune=False)
+    params = PIDParams()
     state = _restored_after_reboot(_state_at_shutdown())
 
     percent, debug, _ = _cycle(params, state, now=_PREVIOUS_UPTIME_S + 30.0, room=20.8)
@@ -234,7 +242,7 @@ def test_derivative_does_not_read_the_downtime_drift_as_a_one_second_change():
     spread over the longest gap it integrates, never as a change within one
     second.
     """
-    params = PIDParams(auto_tune=False)
+    params = PIDParams()
     state = _restored_after_reboot(_state_at_shutdown())
     drift_kelvin = 0.3
 
@@ -249,7 +257,7 @@ def test_derivative_does_not_read_the_downtime_drift_as_a_one_second_change():
 
 def test_derivative_after_a_core_restart_spreads_the_drift_over_the_gap():
     """After a restart of Home Assistant the derivative uses the real gap."""
-    params = PIDParams(auto_tune=False)
+    params = PIDParams()
     state = _restored_after_reboot(_state_at_shutdown())
 
     _, debug, _ = _cycle(params, state, now=_PREVIOUS_UPTIME_S + 240.0, room=20.5)
@@ -267,91 +275,13 @@ def test_standby_after_a_host_reboot_keeps_tracking_the_room():
     first cycle after the window closes measures its gap from that
     observation, as it does within one uptime.
     """
-    params = PIDParams(auto_tune=False)
+    params = PIDParams()
     state = _restored_after_reboot(_state_at_shutdown())
 
     state = observe_standby(params, state, 20.6, now=_UPTIME_AFTER_REBOOT_S)
     _, debug, _ = _cycle(params, state, now=_UPTIME_AFTER_REBOOT_S + 60.0, room=20.6)
 
     assert debug["dt_s"] == 60.0
-    assert state.last_tune_ts == _UPTIME_AFTER_REBOOT_S
-
-
-def test_auto_tune_reads_no_overshoot_across_a_host_reboot():
-    """The error before a reboot and the first one after it form no pair.
-
-    The room was well below target at shutdown and reached it while the
-    host was down. Auto-tune reads an overshoot from two errors of
-    consecutive cycles; across the downtime they are not, so the first
-    cycle after the reboot leaves the proportional and derivative gains.
-    """
-    params = PIDParams(auto_tune=True, min_hold_time_s=0.0)
-    state = _restored_after_reboot(_state_at_shutdown(last_abs_error=1.0))
-    first_cycle_seconds = params.tune_min_interval_s + 60.0
-
-    _, _, state = _cycle(params, state, now=first_cycle_seconds, room=21.0)
-
-    assert (state.pid_kp, state.pid_kd) == (60.0, 2000.0)
-
-
-def test_integrator_relief_reads_no_setpoint_crossing_across_a_host_reboot():
-    """A room that crossed the setpoint while the host was down keeps its integral.
-
-    The relief answers a sign change of the error between consecutive
-    cycles. The error before the reboot and the first one after it are
-    not consecutive, so the first cycle integrates as from a fresh start.
-    """
-    params = PIDParams(auto_tune=False, min_hold_time_s=0.0)
-    below_at_shutdown = _restored_after_reboot(_state_at_shutdown(last_error_sign=1))
-    no_sign_at_shutdown = _restored_after_reboot(
-        _state_at_shutdown(last_error_sign=None)
-    )
-
-    _, after_crossing, _ = _cycle(
-        params, below_at_shutdown, now=_UPTIME_AFTER_REBOOT_S, room=21.05
-    )
-    _, fresh, _ = _cycle(
-        params, no_sign_at_shutdown, now=_UPTIME_AFTER_REBOOT_S, room=21.05
-    )
-
-    assert after_crossing["i_relief"] is False
-    assert after_crossing["i"] == fresh["i"]
-
-
-def _tuning_cycles(start_seconds: float) -> PIDState:
-    """Run a sluggish room for three cycles from ``start_seconds`` and return the state.
-
-    The room sits well below target, does not move, and the valve is not yet
-    fully open: the pattern auto-tune answers by raising the integral gain.
-    """
-    params = PIDParams(auto_tune=True, min_hold_time_s=0.0)
-    state = _restored_after_reboot(_state_at_shutdown())
-    for cycle in range(3):
-        _, _, state = _cycle(
-            params, state, now=start_seconds + cycle * 300.0, room=20.7
-        )
-    return state
-
-
-def test_auto_tune_resumes_within_the_first_cycles_after_a_host_reboot():
-    """Auto-tune answers a sluggish room within the first cycles after a reboot.
-
-    The minimum interval between two tunings is measured within one run; a
-    tuning before the reboot does not hold back the next one.
-    """
-    state = _tuning_cycles(_UPTIME_AFTER_REBOOT_S)
-
-    assert state.pid_ki is not None
-    assert state.pid_ki > 0.01
-    assert state.last_tune_ts <= _UPTIME_AFTER_REBOOT_S + 2 * 300.0
-
-
-def test_auto_tune_resumes_within_the_first_cycles_after_a_core_restart():
-    """After a restart of Home Assistant auto-tune resumes as scheduled."""
-    state = _tuning_cycles(_PREVIOUS_UPTIME_S + 300.0)
-
-    assert state.pid_ki is not None
-    assert state.pid_ki > 0.01
 
 
 def test_tpi_duty_cycle_ignores_its_stamp_from_the_previous_uptime():

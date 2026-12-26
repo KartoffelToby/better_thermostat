@@ -23,6 +23,7 @@ from custom_components.better_thermostat.core.clock import FakeClock
 from custom_components.better_thermostat.core.decide import KernelState
 from custom_components.better_thermostat.core.fsm.maintenance import (
     MaintenanceDue,
+    MaintenanceIdle,
     start_run,
 )
 from custom_components.better_thermostat.events.trv import trigger_trv_change
@@ -82,6 +83,29 @@ async def test_happy_path_resets_flags_and_reschedules(bt):
 
 
 @pytest.mark.asyncio
+async def test_a_run_started_by_hand_serves_a_deferred_anomaly_run(bt):
+    """The exercise an anomaly waits for is done by whichever run comes first.
+
+    A run the user starts while the anomaly's own one waits for the window
+    has exercised the valve, so the cooldown starts with it.
+    """
+    bt.kernel_state = replace(
+        bt.kernel_state,
+        maintenance=MaintenanceIdle(next_due=_NEXT, anomaly_run_pending=True),
+    )
+    with (
+        patch(f"{_CLIMATE}.build_trv_snapshots", _snapshots()),
+        patch(f"{_CLIMATE}.run_valve_maintenance", AsyncMock()),
+        patch(f"{_CLIMATE}.compute_next_maintenance", MagicMock(return_value=_NEXT)),
+    ):
+        await BetterThermostat._run_valve_maintenance(bt, ["climate.trv"])
+
+    assert bt.kernel_state.maintenance == MaintenanceIdle(
+        next_due=_NEXT, last_anomaly_run_monotonic=1000.0
+    )
+
+
+@pytest.mark.asyncio
 async def test_a_setpoint_moved_by_maintenance_is_not_left_as_a_turn(bt):
     """The setpoints maintenance moves are its own, not a turn for a cycle to read."""
     trv = bt.real_trvs["climate.trv"]
@@ -103,8 +127,8 @@ async def test_a_setpoint_moved_by_maintenance_is_not_left_as_a_turn(bt):
         await BetterThermostat._run_valve_maintenance(bt, ["climate.trv"])
     assert trv.held_turn is None
     assert trv.unread_report is None
-    assert trv.temperature_moved_while_held is False
-    assert trv.switched_on_during_cycle is False
+    assert not trv.temperature_moved_while_held
+    assert not trv.switched_on_during_cycle
 
 
 @pytest.mark.asyncio
@@ -148,7 +172,7 @@ async def test_maintenance_restored_setpoint_arms_confirmation_watchdog(bt):
     assert trv.commanded_setpoint == 21.0
     assert trv.echo_setpoint_values() == [21.0]
     assert trv.target_temperature_received is False
-    assert trv.system_mode_received is False
+    assert not trv.system_mode_received
     assert "bt_check_target_temp_climate.trv" in scheduled
     assert "bt_check_system_mode_climate.trv" in scheduled
 
@@ -180,7 +204,7 @@ async def test_failed_maintenance_restores_previous_commanded_setpoint(bt):
 
     assert trv.commanded_setpoint == 21.0
     assert trv.echo_setpoint_values() == [30.0]
-    assert trv.target_temperature_received is True
+    assert trv.target_temperature_received
     bt.task_manager.create_task.assert_not_called()
 
 
@@ -504,6 +528,52 @@ async def test_a_maintenance_setpoint_waits_for_a_running_control_write(bt):
 
     assert written_while_held == []
     assert writes == [("climate.trv", 30.0)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("callback", "adapter", "argument"),
+    [
+        ("set_valve_fn", "adapter_set_valve", 100),
+        ("set_hvac_mode_fn", "write_hvac_mode", "heat"),
+    ],
+)
+async def test_a_maintenance_valve_or_mode_write_waits_for_a_running_control_write(
+    bt, callback, adapter, argument
+):
+    """The exercise moves the valve only between the writes of a control cycle.
+
+    A cycle that was already writing to the TRV when maintenance started
+    holds the control lock for all of its writes. A valve or mode command of
+    the exercise landing among them would be overwritten by the next one.
+    """
+    bt._temperature_lock = asyncio.Lock()
+    writes = []
+
+    async def _record(_bt, entity_id, value):
+        writes.append((entity_id, value))
+        return True
+
+    async def _exercise(infos, **callbacks):
+        await callbacks[callback]("climate.trv", argument)
+
+    with (
+        patch(f"{_CLIMATE}.build_trv_snapshots", _snapshots()),
+        patch(f"{_CLIMATE}.run_valve_maintenance", _exercise),
+        patch(f"{_CLIMATE}.{adapter}", _record),
+        patch(f"{_CLIMATE}.compute_next_maintenance", MagicMock(return_value=_NEXT)),
+    ):
+        async with bt._temperature_lock:
+            run = asyncio.create_task(
+                BetterThermostat._run_valve_maintenance(bt, ["climate.trv"])
+            )
+            for _ in range(5):
+                await asyncio.sleep(0)
+            written_while_held = list(writes)
+        await run
+
+    assert written_while_held == []
+    assert writes == [("climate.trv", argument)]
 
 
 # ---------------------------------------------------------------------------

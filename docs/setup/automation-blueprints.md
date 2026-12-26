@@ -5,9 +5,9 @@ sidebar:
 description: Ready-made Home Assistant automation blueprints for weekly heating schedules, night mode, presence setbacks, pause learning, and alerts.
 ---
 
-Because Better Thermostat focuses on **how** to regulate your room hardware rather than embedding a rigid internal timetable, it ships **9 ready-made Home Assistant automation blueprints** for **when** to switch presets, pause learning, and send alerts.
+Because Better Thermostat focuses on **how** to regulate your room hardware rather than embedding a rigid internal timetable, it ships **10 ready-made Home Assistant automation blueprints** for **when** to switch presets, pause learning, and send alerts.
 
-The first four use Better Thermostat's purpose-specific device triggers; the night mode, presence, weekly schedule, and pause-learning blueprints react to schedule helpers, presence entities, sensors, and the clock instead. Every blueprint imports into Home Assistant with one click and is configured cleanly in the UI—no YAML editing required.
+The first four use Better Thermostat's purpose-specific device triggers, and the airing message uses a [trigger that takes areas and labels](/setup/actions-and-conditions/#triggers); the night mode, presence, weekly schedule, and pause-learning blueprints react to schedule helpers, presence entities, sensors, and the clock instead. Every blueprint imports into Home Assistant with one click and is configured cleanly in the UI—no YAML editing required.
 
 For custom scenarios no blueprint covers, see **[Automation recipes](/setup/automation-recipes/)**.
 
@@ -225,6 +225,18 @@ All 8 BT presets are available per slot per day type: `none`, `eco`, `away`,
 > several thermostats targeted, those that do offer it may have switched
 > already.
 
+> **Boost in a slot:** With a **Boost duration** set, a boost ends by itself,
+> even if the slot runs longer. The thermostat then returns to the preset it had
+> before, usually that of the slot before, and keeps it until the next slot
+> starts. The blueprint also applies the current slot again after Home Assistant
+> starts, when the schedule pause ends and when someone comes home. In a Boost
+> slot, each of these starts a new boost with its full time, even if the
+> earlier one was already over. A thermostat you set
+> up now ends a boost after two hours, or earlier once the room is warm. To
+> heat for the whole slot, set the number **Boost duration** to `0`, or use
+> `comfort` with a higher temperature. See
+> [How long a boost lasts](/setup/presets/#how-long-a-boost-lasts).
+
 #### Additional features
 
 | Feature | How it works |
@@ -320,6 +332,36 @@ fire is not restored.
 
 [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FKartoffelToby%2Fbetter_thermostat%2Fblob%2Fmaster%2Fblueprints%2Fpause_learning_fireplace.yaml)
 
+---
+
+### 10 · Airing finished message
+
+**File:** `blueprints/airing_finished_notify.yaml`
+
+Sends a message to one or several phones once a window has been open long
+enough and only costs heat from then on. Each airing sends one message per
+thermostat; two that finish at the same time send one each. The title is the
+name of the thermostat. A restart or a reload with the window open starts a new
+airing, so a second message can follow.
+
+What counts as long enough is described under
+[When an airing is finished](/faq/window-sensor/#when-an-airing-is-finished).
+The blueprint never tells you to open a window, and it does not take a message
+back when you close the window.
+
+> **Prerequisite:** The thermostats need a window sensor, and the phones the
+> Home Assistant app with notifications allowed.
+
+| Input | Description | Default |
+|---|---|---|
+| Thermostats | Thermostats, areas, floors or labels to watch | – |
+| Phones | One or several `notify.*` entities of the mobile app | – |
+| Text | The message; `{room}` becomes the name of the thermostat, `{minutes}` the minutes the window has been open. An empty text sends the default | "{room} has been aired for {minutes} minutes. You can close the window now." |
+
+[![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FKartoffelToby%2Fbetter_thermostat%2Fblob%2Fmaster%2Fblueprints%2Fairing_finished_notify.yaml)
+
+---
+
 ### Both pause-learning blueprints in one room
 
 Each of the two blueprints tracks only its own reason. When both act on the same
@@ -385,6 +427,10 @@ configured with a humidity sensor.
 You can also use these triggers directly in your own automations via the
 **Automation editor → Add trigger → Device**. Select your Better Thermostat
 device and choose the desired trigger type from the list.
+
+A device trigger watches one thermostat. To watch a whole area, floor or label
+with one automation, use the triggers under
+[Triggers](/setup/actions-and-conditions/#triggers) instead.
 
 ### Trigger parameters
 

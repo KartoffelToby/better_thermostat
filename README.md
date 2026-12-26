@@ -39,7 +39,7 @@ Display open-window status, Summer Mode, ambient humidity, and heating/cooling s
 - **24-hour damped Summer Mode:** Smooths outdoor sensors or weather forecasts over 24 hours with a `1.0 °C` (`1.8 °F`) hysteresis band so sunny sensor spikes or cool spring mornings don't flip heating erratically.
 - **Selectable Presets with live sliders:** Enable `Eco`, `Comfort`, `Sleep`, `Away`, `Home`, `Activity`, or `Boost`—each backed by persistent `number` entities (`Min`/`Max` pairs when a cooler is configured).
 - **Pause Learning & Device Release switches:** Freeze model adaptation while a fireplace burns or a boiler heats tap water, or hand TRVs back to manual control with one toggle.
-- **9 ready-made Automation Blueprints:** Including a 4-slot [Weekly Heating Schedule](https://better-thermostat.org/setup/automation-blueprints/), Night Mode, Presence Away, Pause Learning, and battery/humidity alerts.
+- **10 ready-made Automation Blueprints:** Including a 4-slot [Weekly Heating Schedule](https://better-thermostat.org/setup/automation-blueprints/), Night Mode, Presence Away, Pause Learning, and battery/humidity alerts.
 - **Fail-soft & observable:** Steps down gracefully (`optimal` → `sensor_fallback` → `hold`) if sensors drop offline, spaces radio writes (30 s default / 10 min HomematicIP) to protect batteries, and includes a 50-cycle deterministic flight recorder in Home Assistant Diagnostics.
 
 ---
@@ -51,7 +51,7 @@ Better Thermostat offers **8 control algorithms**—see [Calibration types & alg
 - **AI Time Based**: Uses a custom algorithm based on simple measurements and calculations (not actual AI) to calculate the required heating power and adjusts the TRV calibration to achieve it. This improves upon the standard TRV internal algorithm. It is the default.
 - **TPI (Time Proportional Integral)**: Turns the distance from the target into a duty cycle and holds the valve at that opening, which keeps the temperature stable and reduces overshoot.
 - **MPC v2** (experimental): A predictive controller with a Kalman observer and a quadratic-program optimiser. It writes the valve directly with Direct Valve Based and otherwise works through the target temperature or the offset.
-- **PID Controller**: A classic Proportional-Integral-Derivative controller that learns your room's characteristics to maintain a stable temperature. It features auto-tuning (currently in beta) to automatically find the best parameters (Kp, Ki, Kd) for your room.
+- **PID Controller**: A classic Proportional-Integral-Derivative controller with fixed gains (Kp, Ki, Kd) that you can adjust per TRV. The defaults suit most rooms.
 - **Aggressive**: Pushes the TRV harder while heating for a faster warm-up, at the price of more overshoot.
 - **External Sensor Offset Only**: Corrects the TRV's internal sensor with your room sensor and nothing more.
 - **MPC (Model Predictive Control)**: Uses a physical model of your room and radiator to predict future temperature changes and optimize valve opening.

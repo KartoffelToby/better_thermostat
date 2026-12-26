@@ -13,7 +13,6 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er, restore_state
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.restore_state import RestoreEntity
 import probatio as vol
 
 from . import BetterThermostatConfigEntry
@@ -22,7 +21,6 @@ from .entity import (
     FollowsThermostat,
     RestoresLastAvailableState,
     TrvNamedEntity,
-    announce_learned_state,
     current_trv_name,
     last_available_state,
     remove_unclaimed_registry_entries,
@@ -30,19 +28,10 @@ from .entity import (
 from .events.contact import set_window_detection
 from .tracked_entities import SwitchKind, SwitchRef
 from .utils.advanced_flags import advanced_flag
-from .utils.calibration.pid import (
-    DEFAULT_PID_AUTO_TUNE,
-    build_pid_key,
-    build_pid_loop_key,
-    freeze_pid_gains,
-    pid_auto_tune,
-    pid_loop_state,
-    resolve_unique_id,
-)
-from .utils.const import CONF_CHILD_LOCK, DOMAIN, CalibrationMode
+from .utils.command_context import pass_call_context
+from .utils.const import CONF_CHILD_LOCK, DOMAIN
 from .utils.helpers import (
     async_normalize_bt_entity_ids,
-    configured_calibration_mode,
     device_released,
     find_child_lock_entity,
 )
@@ -69,22 +58,12 @@ async def async_setup_entry(
     switches: list[SwitchEntity] = [
         BetterThermostatReleaseDevicesSwitch(bt_climate),
         BetterThermostatPauseLearningSwitch(bt_climate),
+        BetterThermostatAnomalyDetectionSwitch(bt_climate),
+        BetterThermostatAnomalySuppressionSwitch(bt_climate),
     ]
     switch_unique_ids: dict[str, SwitchRef] = {}
     has_multiple_trvs = len(bt_climate.real_trvs) > 1
-    for trv_entity_id, trv in bt_climate.real_trvs.items():
-        if configured_calibration_mode(trv.advanced) == CalibrationMode.PID_CALIBRATION:
-            switches.append(
-                BetterThermostatPIDAutoTuneSwitch(
-                    bt_climate, trv_entity_id, has_multiple_trvs
-                )
-            )
-            switch_unique_ids[
-                BetterThermostatPIDAutoTuneSwitch.build_unique_id(
-                    bt_climate.unique_id, trv_entity_id
-                )
-            ] = SwitchRef(trv_entity_id, SwitchKind.PID_AUTO_TUNE)
-
+    for trv_entity_id in bt_climate.real_trvs:
         switches.append(
             BetterThermostatChildLockSwitch(
                 bt_climate, trv_entity_id, has_multiple_trvs
@@ -147,12 +126,6 @@ class BetterThermostatReleaseDevicesSwitch(FollowsThermostat, SwitchEntity):
         self._bt_climate = bt_climate
         self._attr_unique_id = f"{bt_climate.unique_id}_release_devices"
 
-    @override
-    async def async_added_to_hass(self) -> None:
-        """Run when entity about to be added."""
-        await super().async_added_to_hass()
-        self._follow_thermostat()
-
     @property
     @override
     def device_info(self) -> DeviceInfo:
@@ -168,12 +141,14 @@ class BetterThermostatReleaseDevicesSwitch(FollowsThermostat, SwitchEntity):
     @override
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Release the devices."""
+        pass_call_context(self, self._bt_climate)
         await self._bt_climate.async_set_devices_released(True)
         self.async_write_ha_state()
 
     @override
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Take the devices back."""
+        pass_call_context(self, self._bt_climate)
         await self._bt_climate.async_set_devices_released(False)
         self.async_write_ha_state()
 
@@ -214,13 +189,6 @@ class BetterThermostatReleaseTrvSwitch(FollowsThermostat, TrvNamedEntity, Switch
         else:
             self._attr_translation_key = "release_trv_no_trv"
 
-    @override
-    async def async_added_to_hass(self) -> None:
-        """Run when entity about to be added."""
-        await super().async_added_to_hass()
-        self._follow_trv_name()
-        self._follow_thermostat()
-
     @property
     @override
     def device_info(self) -> DeviceInfo:
@@ -236,12 +204,14 @@ class BetterThermostatReleaseTrvSwitch(FollowsThermostat, TrvNamedEntity, Switch
     @override
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Release the TRV."""
+        pass_call_context(self, self._bt_climate)
         await self._bt_climate.async_set_trv_released(self._trv_entity_id, True)
         self.async_write_ha_state()
 
     @override
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Take the TRV back."""
+        pass_call_context(self, self._bt_climate)
         await self._bt_climate.async_set_trv_released(self._trv_entity_id, False)
         self.async_write_ha_state()
 
@@ -264,12 +234,6 @@ class BetterThermostatPauseLearningSwitch(FollowsThermostat, SwitchEntity):
         """Initialize the switch."""
         self._bt_climate = bt_climate
         self._attr_unique_id = f"{bt_climate.unique_id}_pause_learning"
-
-    @override
-    async def async_added_to_hass(self) -> None:
-        """Run when entity about to be added."""
-        await super().async_added_to_hass()
-        self._follow_thermostat()
 
     @property
     @override
@@ -294,109 +258,6 @@ class BetterThermostatPauseLearningSwitch(FollowsThermostat, SwitchEntity):
         """Resume learning."""
         self._bt_climate.set_learning_paused(False)
         self.async_write_ha_state()
-
-
-class BetterThermostatPIDAutoTuneSwitch(
-    FollowsThermostat, TrvNamedEntity, SwitchEntity, RestoreEntity
-):
-    """Switch for PID Auto Tune."""
-
-    _attr_has_entity_name = True
-    _attr_entity_category = EntityCategory.CONFIG
-
-    @staticmethod
-    def build_unique_id(bt_unique_id: str, trv_entity_id: str) -> str:
-        """Return the unique id of the PID auto-tune switch of ``trv_entity_id``."""
-        return f"{bt_unique_id}_{trv_entity_id}_pid_auto_tune"
-
-    def __init__(
-        self,
-        bt_climate: BetterThermostat,
-        trv_entity_id: str,
-        show_trv_name: bool = True,
-    ) -> None:
-        """Initialize the switch."""
-        self._bt_climate = bt_climate
-        self._trv_entity_id = trv_entity_id
-        self._attr_unique_id = BetterThermostatPIDAutoTuneSwitch.build_unique_id(
-            bt_climate.unique_id, trv_entity_id
-        )
-
-        if show_trv_name:
-            self._attr_translation_key = "pid_auto_tune"
-            self._attr_translation_placeholders = {
-                "trv_name": current_trv_name(bt_climate.hass, trv_entity_id)
-            }
-        else:
-            self._attr_translation_key = "pid_auto_tune_no_trv"
-
-    @override
-    async def async_added_to_hass(self) -> None:
-        """Run when entity about to be added."""
-        await super().async_added_to_hass()
-        self._follow_trv_name()
-        self._follow_thermostat()
-
-    @property
-    @override
-    def device_info(self) -> DeviceInfo:
-        """Return the device info."""
-        return self._bt_climate.device_info
-
-    @property
-    @override
-    def is_on(self) -> bool | None:
-        """Return true if switch is on."""
-        state_mgr = self._bt_climate.state_mgr
-        if not self._bt_climate.state_loaded:
-            return DEFAULT_PID_AUTO_TUNE
-        states = state_mgr.state.pid
-        bucket_key = build_pid_key(self._bt_climate, self._trv_entity_id)
-        return pid_auto_tune(
-            pid_loop_state(
-                states,
-                build_pid_loop_key(self._bt_climate, self._trv_entity_id),
-                bucket_key,
-            ),
-            states.get(bucket_key),
-        )
-
-    @override
-    async def async_turn_on(self, **kwargs: Any) -> None:
-        """Turn the switch on."""
-        self._update_state(True)
-
-    @override
-    async def async_turn_off(self, **kwargs: Any) -> None:
-        """Turn the switch off."""
-        self._update_state(False)
-
-    def _update_state(self, state: bool) -> None:
-        """Update the state."""
-        state_mgr = self._bt_climate.state_mgr
-        if not self._bt_climate.state_loaded:
-            _LOGGER.debug(
-                "Cannot set PID auto-tune for %s: state manager not ready",
-                self._trv_entity_id,
-            )
-            return
-
-        # The flag sits on the TRV's loop entry, so it holds at every target.
-        # Turning auto-tuning off keeps the gains in use at the current
-        # target for all targets.
-        loop_key = build_pid_loop_key(self._bt_climate, self._trv_entity_id)
-        bucket_key = build_pid_key(self._bt_climate, self._trv_entity_id)
-        loop = pid_loop_state(state_mgr.state.pid, loop_key, bucket_key)
-        if state:
-            loop.auto_tune = True
-        else:
-            freeze_pid_gains(loop, state_mgr.state.pid.get(bucket_key))
-        state_mgr.set_pid(loop_key, loop)
-
-        self._bt_climate.schedule_save_state()
-        self.async_write_ha_state()
-        # The gain numbers show the gains this may have frozen.
-        announce_learned_state(self.hass, resolve_unique_id(self._bt_climate))
 
 
 def _switch_state_wins(
@@ -441,16 +302,9 @@ def restored_child_lock(
     return _switch_state_wins(saved.state if saved else None, extra, configured)
 
 
-def restored_window_detection(hass: HomeAssistant, bt_unique_id: str) -> bool | None:
-    """Return the window detection the thermostat's switch restores to.
-
-    ``None`` when the switch has no saved state. Read before the switch
-    itself is set up, so the thermostat's first control cycle already runs
-    with the restored setting.
-    """
-    entity_id = er.async_get(hass).async_get_entity_id(
-        "switch", DOMAIN, f"{bt_unique_id}_window_detection"
-    )
+def _restored_switch_state(hass: HomeAssistant, unique_id: str) -> bool | None:
+    """Return the boolean state a switch entity restores to, or ``None``."""
+    entity_id = er.async_get(hass).async_get_entity_id("switch", DOMAIN, unique_id)
     if entity_id is None:
         return None
     restore_data = restore_state.async_get(hass)
@@ -462,6 +316,124 @@ def restored_window_detection(hass: HomeAssistant, bt_unique_id: str) -> bool | 
     if saved is None or saved.state not in (STATE_ON, STATE_OFF):
         return None
     return saved.state == STATE_ON
+
+
+def restored_window_detection(hass: HomeAssistant, bt_unique_id: str) -> bool | None:
+    """Return the window detection the thermostat's switch restores to.
+
+    ``None`` when the switch has no saved state. Read before the switch
+    itself is set up, so the thermostat's first control cycle already runs
+    with the restored setting.
+    """
+    return _restored_switch_state(hass, f"{bt_unique_id}_window_detection")
+
+
+def anomaly_detection_at_startup(hass: HomeAssistant, bt_unique_id: str) -> bool:
+    """Return whether the thermostat starts with anomaly detection on.
+
+    The setting the switch saved decides. A thermostat without one, a new
+    one or one upgraded from a version without the switch, starts with
+    anomaly detection on.
+    """
+    restored = _restored_switch_state(hass, f"{bt_unique_id}_anomaly_detection")
+    return True if restored is None else restored
+
+
+def restored_anomaly_suppression(hass: HomeAssistant, bt_unique_id: str) -> bool | None:
+    """Return the suspected-window suppression setting the switch restores to."""
+    return _restored_switch_state(hass, f"{bt_unique_id}_anomaly_suppression")
+
+
+class BetterThermostatAnomalyDetectionSwitch(
+    FollowsThermostat, SwitchEntity, RestoresLastAvailableState
+):
+    """Switch that enables sensorless heating fault and anomaly detection."""
+
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_translation_key = "anomaly_detection"
+
+    def __init__(self, bt_climate: BetterThermostat) -> None:
+        """Initialize the switch."""
+        self._bt_climate = bt_climate
+        self._attr_unique_id = f"{bt_climate.unique_id}_anomaly_detection"
+
+    @override
+    async def _async_restore(self) -> None:
+        """Take back the setting held before a restart."""
+        last_state = await self.async_get_last_available_state()
+        if last_state is not None and last_state.state in (STATE_ON, STATE_OFF):
+            self._bt_climate.set_anomaly_detection(last_state.state == STATE_ON)
+
+    @property
+    @override
+    def device_info(self) -> DeviceInfo:
+        """Return the device info."""
+        return self._bt_climate.device_info
+
+    @property
+    @override
+    def is_on(self) -> bool:
+        """Return whether anomaly detection is enabled."""
+        return self._bt_climate.kernel_state.anomaly_detection
+
+    @override
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Enable anomaly detection."""
+        self._bt_climate.set_anomaly_detection(True)
+        self.async_write_ha_state()
+
+    @override
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Disable anomaly detection."""
+        self._bt_climate.set_anomaly_detection(False)
+        self.async_write_ha_state()
+
+
+class BetterThermostatAnomalySuppressionSwitch(
+    FollowsThermostat, SwitchEntity, RestoresLastAvailableState
+):
+    """Switch that suppresses heating during a suspected open window."""
+
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_translation_key = "anomaly_suppression"
+
+    def __init__(self, bt_climate: BetterThermostat) -> None:
+        """Initialize the switch."""
+        self._bt_climate = bt_climate
+        self._attr_unique_id = f"{bt_climate.unique_id}_anomaly_suppression"
+
+    @override
+    async def _async_restore(self) -> None:
+        """Take back the setting held before a restart."""
+        last_state = await self.async_get_last_available_state()
+        if last_state is not None and last_state.state in (STATE_ON, STATE_OFF):
+            self._bt_climate.set_anomaly_suppression(last_state.state == STATE_ON)
+
+    @property
+    @override
+    def device_info(self) -> DeviceInfo:
+        """Return the device info."""
+        return self._bt_climate.device_info
+
+    @property
+    @override
+    def is_on(self) -> bool:
+        """Return whether suspected-window suppression is enabled."""
+        return self._bt_climate.kernel_state.anomaly_suppression
+
+    @override
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Enable suspected-window heating suppression."""
+        self._bt_climate.set_anomaly_suppression(True)
+        self.async_write_ha_state()
+
+    @override
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Disable suspected-window heating suppression."""
+        self._bt_climate.set_anomaly_suppression(False)
+        self.async_write_ha_state()
 
 
 class BetterThermostatWindowDetectionSwitch(
@@ -485,10 +457,8 @@ class BetterThermostatWindowDetectionSwitch(
         self._attr_unique_id = f"{bt_climate.unique_id}_window_detection"
 
     @override
-    async def async_added_to_hass(self) -> None:
-        """Run when entity about to be added."""
-        await super().async_added_to_hass()
-        self._follow_thermostat()
+    async def _async_restore(self) -> None:
+        """Put the window detection back to the switch's last position."""
         last_state = await self.async_get_last_available_state()
         if last_state is not None and last_state.state in (STATE_ON, STATE_OFF):
             await set_window_detection(self._bt_climate, last_state.state == STATE_ON)
@@ -555,15 +525,6 @@ class BetterThermostatChildLockSwitch(
         else:
             self._attr_translation_key = "child_lock_no_trv"
 
-    @override
-    async def async_added_to_hass(self) -> None:
-        """Run when entity about to be added."""
-        await super().async_added_to_hass()
-        self._follow_trv_name()
-        self._follow_trv_availability()
-        self._follow_thermostat()
-        await self._restore_child_lock()
-
     def _configured_child_lock(self) -> bool:
         """Return the child-lock option the config entry holds for the TRV."""
         for trv_config in self._bt_climate.all_trvs or []:
@@ -583,7 +544,8 @@ class BetterThermostatChildLockSwitch(
             "configured": self._configured_child_lock(),
         }
 
-    async def _restore_child_lock(self) -> None:
+    @override
+    async def _async_restore(self) -> None:
         """Put the switch state from before a reload or restart back on the TRV.
 
         The switch and the options flow both set the lock, and the one set

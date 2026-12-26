@@ -18,6 +18,15 @@ flowchart LR
     T --> V3["Target Temperature Based: Raises TRV setpoint to e.g. 25.0 °C"]
 ```
 
+The **Target Offset** number shifts the heating target used internally without
+changing the displayed target or stored presets. For example, a target of
+19 °C with an offset of +0.5 °C regulates toward 19.5 °C. The setting restores
+after a restart and accepts differences from -10 to +10 °C (or -18 to +18 °F).
+The effective target remains subject to each device's supported range. In a
+room with cooling, the effective target stops one step below the cooling target,
+which the offset never changes. The `target_offset` and `regulation_target_temp`
+attributes publish the offset and the effective target in °C.
+
 ---
 
 ## Part 1: `Calibration type` — How Better Thermostat talks to your TRV
@@ -37,7 +46,7 @@ To see what each option actually sends over the radio, imagine this everyday sna
   The algorithm sets the valve opening itself rather than asking the TRV's own logic for it, so the response arrives without a detour and the room's reaction is a cleaner signal to learn from. Valve position is not heat output (flow temperature and the valve's own authority still sit in between), but it is the most direct handle Better Thermostat can get on the device. Every mode runs without it.
 - **Compatible algorithms:** Works with the **5 valve-computing modes**: `(AI) Time Based (Default)`, `TPI Controller`, `(AI) MPC v2 (QP + Kalman, experimental)`, `PID Controller`, and `MPC Predictive (Beta)`.
   - If you pair `Direct Valve Based` with `Aggressive`, `External Sensor Offset Only`, or `No Calibration`, standard TRVs automatically fall back to setpoint control (`Target Temperature Based`). On valve-only TRVs like the **Shelly BLU TRV**, setup rejects incompatible modes—and if a stored configuration carries one, Better Thermostat returns a **`0 %` valve command** (raising a Home Assistant Repair warning and blocking heating, including `Boost`) until you select a compatible controller.
-- **Boost preset**: While Boost is heating, Better Thermostat opens the valve to the TRV's *Valve Max Opening* under every calibration mode, with one exception: a valve-only TRV (such as the Shelly BLU TRV) whose stored configuration carries an incompatible calibration mode stays blocked and receives a `0 %` valve command during Boost as well. When the TRV is switched off during Boost (Better Thermostat off, a window open, no heat called for), it closes the valve to 0 %, as it does under the modes that write the valve.
+- **Boost preset**: While Boost is heating, Better Thermostat opens the valve to the TRV's *Valve Max Opening* under the 5 modes that write the valve. Under `Aggressive`, `External Sensor Offset Only` and `No Calibration`, Boost sends the TRV its maximum setpoint and leaves the valve alone, since nothing would put the valve back once Boost ends. A valve-only TRV (such as the Shelly BLU TRV) whose stored configuration carries an incompatible calibration mode stays blocked and receives a `0 %` valve command during Boost as well. When the TRV is switched off during Boost (Better Thermostat off, a window open, no heat called for), a valve that Better Thermostat writes closes to 0 %.
 - **Target temperature sent with the valve command:** A TRV such as the Sonoff TRVZB keeps its own thermostat running next to the valve command, so under `TPI Controller`, `PID Controller`, `MPC Predictive (Beta)` and `(AI) MPC v2 (QP + Kalman, experimental)` Better Thermostat also sends it a target temperature that keeps that thermostat from working against the valve. The TRV display shows this value, not your room target. None of the targets below applies while the TRV is switched off (Better Thermostat off, a window or door open with window detection on, no call for heat). A TRV that regulates on a bound sensor is sent your room target instead of the valve-closed and valve-open targets.
   - **Valve closed (`0 %`):** the target goes below the TRV's own reading, by one setpoint step while the room sits on its target and further the more the room overshoots it, down to the TRV's minimum. The result is then rounded to the TRV's setpoint step, downwards while Better Thermostat is idle or cooling: a reading of `21.1 °C` with a step of `0.5 °C` gives `20.5 °C` with the room on its target. With a target of `19.0 °C`, a room at `21.1 °C`, the TRV reading `21.0 °C`, a TRV minimum of `4.0 °C` and a step of `0.5 °C`, the TRV is sent `9.5 °C`. The same applies while a cooler is running.
   - **Valve open:** the target is your room target or `1.0 °C` above the TRV's own reading (one setpoint step above it on a TRV with a larger step), whichever is higher, rounded up to the TRV's setpoint step and capped at the TRV's maximum, so the TRV does not close the valve Better Thermostat just opened. With a target of `19.0 °C`, the TRV reading `21.1 °C` and a step of `0.5 °C`, the TRV is sent `22.5 °C`.
@@ -56,7 +65,9 @@ Direct valve control is available for TRVs that expose their valve position as a
 - **Sonoff TRV-ZBT** (via Zigbee2MQTT or ZHA), *built-in*: Better Thermostat writes its position into both `heating_valve_position` and `idle_valve_position`, so the valve holds it whether or not the TRV's own controller heats. ZHA shows the two as the opening and closing degree
 - **Eurotronic Spirit Z / Aeotec ZWA021 / Eurotronic Stella Z** (Z-Wave JS), *built-in*: Better Thermostat drives the valve through the Multilevel Switch command class
 - **Shelly BLU TRV**, once its built-in thermostat is switched off on the Shelly side and Home Assistant shows its valve position entity. Reload Better Thermostat after switching, so it finds the entity
+- **Shelly TRV Gen1** (`SHTRV-01`), through its valve position entity. The first position Better Thermostat writes switches the TRV's own temperature control off
 - **TRVs exposed via MQTT / Zigbee2MQTT** or **Z-Wave JS** with writable valve position entities (such as Eurotronic Spirit Zigbee `SPZB0001` or Danfoss/Popp/Hive TRVs)
+- **ESPHome devices** with one climate entity and one valve position `number`, see [ESPHome](/working-devices/compatibility/#esphome-direct-valve-control)
 - **ZHA TRVs** whose quirk exposes the valve position as a writable `number` entity. A valve position that ZHA only shows as a `sensor`, such as the PI heating demand of the Bosch Radiator Thermostat II, reports the opening but cannot set it
 
 Without a built-in control, the valve entity has to accept writes. Where the device exposes both a writable valve number and a valve sensor that only reports the opening, Better Thermostat writes the number. A valve closing degree, such as the one on the Sonoff TRVZB, is never taken as the valve entity, because it holds the opposite of the opening. A TRVZB has direct valve control while at least one of its valve numbers is enabled: Better Thermostat writes the opening degree and the closing degree, the latter as the complement of the opening, and falls back to one other valve number only when neither is enabled. With all of them disabled, enable the opening degree entity and reload Better Thermostat. A TRV-ZBT has no closing degree: its second number is the opening while idle, which takes the position itself, and the valve is read back from `heating_valve_position`.
@@ -89,15 +100,15 @@ Even without `Direct Valve Based`, algorithms like `(AI) Time Based`, `TPI`, and
 
 ## Part 2: Quick comparison of all 8 `Calibration mode` algorithms
 
-Qualitative ratings below reflect the single-TRV `balanced` profile of Better Thermostat's thermal benchmark (`uv run python -m tests.benchmark.runner`); actual behavior depends on your room insulation, radiator sizing, hardware channel (`Direct Valve Based` vs. offset/setpoint), and room-sensor resolution (`0.1 °C` vs. `0.5 °C`).
+Qualitative ratings below reflect the single-TRV `balanced` profile of Better Thermostat's thermal benchmark (`uv run python -m tests.benchmark.runner`), run in 26 rooms fitted to measured homes. *Overshoot protection* follows the mean peak excess over the setpoint in those rooms, from `0.47 °C` for `(AI) Time Based` to `0.66 °C` for `MPC Predictive` and `PID`; MPC v2 on `Auto` peaks `0.57 °C` above it. Actual behavior depends on your room insulation, radiator sizing, hardware channel (`Direct Valve Based` vs. offset/setpoint), and room-sensor resolution (`0.1 °C` vs. `0.5 °C`).
 
 | Exact UI name (`Calibration mode`) | Needs learning? | Overshoot protection | Warm-up speed | Valve & battery wear | Works with `Direct Valve`? | Uses `Overheating protection?` toggle? | Best for |
 |---|---|---|---|---|---|---|---|
-| **`(AI) Time Based (Default)`** | Yes (every heating cycle) | Good | Medium–Fast | Low | **Yes** | **Yes** (non-valve) | Everyday rooms; set-and-forget default |
-| **`TPI Controller`** | **No** (instant) | **Very high** *(in steady rooms)* | Steady / Gentle | **Very low** *(steady proportional)* | **Yes** | No (built-in) | Bedrooms, well-insulated rooms, multi-TRV rooms, overshoot issues |
-| **`(AI) MPC v2 (QP + Kalman, experimental)`** | Optional (`Auto` adapts) | **Very high** *(on direct valve)* | Fast & smooth *(direct valve)* | Low–Medium *(direct valve)* | **Yes (designed for it)** | No (built-in) | **Direct-valve TRVs** (Sonoff TRVZB, Shelly BLU, Spirit) |
-| **`PID Controller`** *(Beta)* | Auto-Tune or manual | High *(once tuned, `≤0.2 °C` sensor)* | Fast *(direct valve)* | Medium–High *(higher on `0.5 °C` sensors)* | **Yes (best)** | No (built-in) | Sunny rooms, kitchens, hallways with sudden heat/cold swings (`0.1 °C` sensor) |
-| **`Aggressive`** | No | Low (can overshoot) | **Fast** *(`+2.5 °C` boost, non-valve)* | Low–Medium | No (falls back) | **Yes** | Drafty, poorly insulated, or sluggish rooms where fast heat-up beats precision |
+| **`(AI) Time Based (Default)`** | Yes (every heating cycle) | High | Medium–Fast | Medium–High | **Yes** | **Yes** (non-valve) | Everyday rooms; set-and-forget default |
+| **`TPI Controller`** | **No** (instant) | High | Steady / Gentle | Medium *(less than PID and `MPC Predictive` on `0.5 °C` sensors; more than PID on `0.1 °C` sensors)* | **Yes** | No (built-in) | Bedrooms, well-insulated rooms, multi-TRV rooms, overshoot issues |
+| **`(AI) MPC v2 (QP + Kalman, experimental)`** | No *(adapts to disturbances)* | Medium | Fast & smooth *(direct valve)* | Low *(direct valve; less than TPI, about as much as PID in the benchmark)* | **Yes (designed for it)** | No (built-in) | **Direct-valve TRVs** (Sonoff TRVZB, Shelly BLU, Spirit) |
+| **`PID Controller`** *(Beta)* | No (fixed gains, adjustable) | Medium *(`≤0.2 °C` sensor)* | Fast *(direct valve)* | Medium *(higher on `0.5 °C` sensors)* | **Yes (best)** | No (built-in) | Sunny rooms, kitchens, hallways with sudden heat/cold swings (`0.1 °C` sensor) |
+| **`Aggressive`** | No | Medium *(the boost can overshoot)* | **Fast** *(`+2.5 °C` boost, non-valve)* | **High** | No (falls back) | **Yes** | Drafty, poorly insulated, or sluggish rooms where fast heat-up beats precision |
 | **`External Sensor Offset Only`** | No | TRV's own loop | TRV's own loop | Very low | No (falls back) | No | Smart TRVs (e.g. tado°) whose internal controller you like—just fixes sensor bias |
 | **`MPC Predictive (Beta)`** | Yes (continuous) | Medium | Fast | **High** | Yes | No | Earlier 30-min predictive beta; prefer **TPI** or **MPC v2** for most rooms |
 | **`No Calibration`** | No | TRV's own loop | TRV's own loop | Lowest | No (falls back) | No | Using BT only for window/door pause, Summer Mode, presets, or grouping |
@@ -105,7 +116,8 @@ Qualitative ratings below reflect the single-TRV `balanced` profile of Better Th
 ### Which algorithm should I choose in 15 seconds?
 
 - **Just starting out?** Keep **`(AI) Time Based (Default)`** or pick **`TPI Controller`**. Both are rock-solid across standard radiators.
-- **Room overshoots target, has multiple radiators, or drains batteries?** Pick **`TPI Controller`**.
+- **Room overshoots target?** Pick **`TPI Controller`**.
+- **Room has several radiators?** Group them in one Better Thermostat and pick the mode you would pick for one radiator on that TRV type. In the benchmark every mode keeps about its single-radiator score when three radiators share a room, and MPC v2 stays ahead on `Direct Valve Based` TRVs.
 - **Using a `Direct Valve Based` TRV (Sonoff TRVZB, Shelly BLU TRV, Spirit) and want cutting-edge predictive control?** Try **`(AI) MPC v2 (QP + Kalman, experimental)`** (or **`PID Controller`** if your room gets sudden sun/cooking heat and has a fast `0.1 °C` sensor).
 - **Cold, leaky room takes forever to warm up?** Pick **`Aggressive`** (with `Overheating protection?` turned **On**).
 
@@ -120,12 +132,12 @@ Still unsure? Run the **[Interactive Configurator](/setup/configurator/)** for a
 - **In plain English:** Measures how fast *your specific room* actually warms up and cools down, then scales how wide it opens the radiator based on your room's thermal speed. *(Despite `(AI)` in the name, everything runs locally using transparent math—no cloud and no LLM.)*
 - **How it works (concrete numbers):**
   Over normal heating and cooling phases, Better Thermostat tracks two diagnostic sensors on your device:
-  - **`Heating Power`** (`0.005` to `0.2` °C/min, starting at `0.01`): how quickly the room warms when the radiator is hot.
-  - **`Heat Loss`**: how quickly the room cools when heating is idle.
+  - **`Learned heating rate`** (`0.005` to `0.2` °C/min, starting at `0.01`): how quickly the room warms when the radiator is hot.
+  - **`Learned cooling rate`**: how quickly the room cools when heating is idle.
 
   Look at how differently `(AI) Time Based` opens the valve when your room is **`0.3 °C` below target**:
 
-  | Room behavior | Learned `Heating Power` | Resulting valve demand at `0.3 °C` below target | Why? |
+  | Room behavior | `Learned heating rate` | Resulting valve demand at `0.3 °C` below target | Why? |
   |---|---|---|---|
   | Fast room / big radiator | `0.02 °C/min` | **~25 %** | Prevents overshooting a quick-heating room |
   | Average room (initial default) | `0.01 °C/min` | **~47 %** | Balanced mid-opening |
@@ -138,10 +150,10 @@ Still unsure? Run the **[Interactive Configurator](/setup/configurator/)** for a
 
 ---
 
-### 2. `TPI Controller` *(Time-Proportional-Integral)*
+### 2. `TPI Controller` *(Time Proportional Integral)*
 
 - **In plain English:**
-  TPI (Time Proportional Integral) turns the distance from your target (plus, when an outdoor temperature is available, the difference between target and outdoor temperature) into a duty cycle between 0 and 100 %. Better Thermostat uses that duty cycle as a steady valve opening: at 60 % demand the valve is held 60 % open.
+  TPI (Time Proportional Integral) turns the distance from your target (plus, when an outdoor temperature is available, the difference between target and outdoor temperature) into a duty cycle between 0 and 100 %. Better Thermostat uses that duty cycle as a steady valve opening: at 60 % demand the valve is held 60 % open. Despite its name, the controller has no integral term: the opening follows the current gap alone, so it acts as a proportional controller with a fixed gain.
 - **Important clarification (no noisy on/off clicking!):** Classic electric TPI thermostats click a relay 100 % ON and 0 % OFF every few minutes. **Better Thermostat does NOT pulse your radiator valve open and shut.** Instead, it holds TPI's calculated percentage as a **steady proportional valve opening**, saving motor gears and batteries.
 - **How it works (concrete numbers):**
   TPI combines `60 %` per `°C` of indoor temperature gap (`coef_int = 0.6`) with `1 %` per `°C` of indoor-to-outdoor temperature difference (`coef_ext = 0.01`).
@@ -151,11 +163,12 @@ Still unsure? Run the **[Interactive Configurator](/setup/configurator/)** for a
   |---|---|---|---|
   | **`19.5 °C`** | `1.5 °C` too cold | **`100 %`** (`90 % + 16 %`, capped) | Full heat-up power |
   | **`20.5 °C`** | `0.5 °C` below target | **`46 %`** (`30 % + 16 %`) | Gently throttles down *before* hitting `21.0 °C` |
-  | **`21.0 °C`** | `0.0 °C` (right on target!) | **`16 %`** (`0 % + 16 %`) | Holds a tiny steady trickle matching heat escaping outdoors—no sawtooth cycling. Note that at target the room's `hvac_action` is `idle`, so if your boiler is switched off whenever no room reports heating, this `16 %` request receives no hot water. |
+  | **`21.0 °C`** | `0.0 °C` (right on target!) | **`16 %`** (`0 % + 16 %`) | Holds a small steady opening for the heat escaping outdoors. Note that at target the room's `hvac_action` is `idle`, so if your boiler is switched off whenever no room reports heating, this `16 %` request receives no hot water. |
   | **`21.3 °C`** | `0.3 °C` above target | **`0 %`** | Shuts completely if sunlight or body heat warms the room |
 
   *(Without an outdoor sensor or weather entity, TPI still works great using just the `60 %` per `°C` indoor term, closing to `0 %` at `21.0 °C`.)*
-- **Best for:** Bedrooms (ultra-quiet), well-insulated modern homes, rooms with 2+ radiators, and any room that overshoots with `(AI) Time Based` or `Aggressive`.
+- **Limits:** The two coefficients are fixed. In a room that heats up quickly, for example by `0.8 °C` in `20–30` minutes, the `60 %` per `°C` gain and the cut to `0 %` at `0.3 °C` above target can make the room swing around its target. For such a room, use `MPC v2` with the room size `Small` on a `Direct Valve Based` TRV, and `(AI) Time Based` on an `Offset Based` or `Target Temperature Based` TRV, whose setpoint grid rounds MPC v2's fine adjustments away.
+- **Best for:** Bedrooms (ultra-quiet), well-insulated modern homes, rooms with 2+ radiators, and rooms that heat up slowly or moderately and overshoot with `(AI) Time Based` or `Aggressive`.
 
 ---
 
@@ -166,24 +179,27 @@ MPC v2 is an experimental predictive controller. It estimates the room's state w
 - **In plain English:** Like an experienced driver coasting before a red traffic light, MPC v2 tracks how much heat is already stored inside the radiator metal and room air, predicting ahead so it closes the valve *before* thermal momentum overshoots your setpoint.
 - **What it brings over simpler controllers:**
   - **Kalman state observer:** Estimates the hidden thermal inertia of your room (`MPC v2 Virtual Temperature`) and automatically adapts to coarse room sensors (such as `0.5 °C` step sensors) without staircase jumps in valve movement.
-  - **Smooth quadratic-program (QP) horizon:** Penalizes both temperature error *and* unnecessary valve travel, keeping motors quiet.
-  - **Automatic disturbance & parameter adaptation:** Tracks unmodeled heat gains like sunshine or people (`MPC v2 Disturbance`) under every room size. With `MPC v2 room size` on `Auto`, it also refits the room time constant (`MPC v2 Room Time Constant`) and the radiator's heating gain in the background once enough history accumulates.
-- **Choosing `MPC v2 room size` (Screen 2):** This choice decides whether MPC v2 learns its room model from your room's data.
-  - **`Auto` (Default): learns the room model.** It starts from a room time constant derived from the learned heat-loss rate (about `8 h` until a heat-loss rate is learned). Every 6 hours it tries to refit the room time constant and the heating gain to recorded heat-up and cool-down phases (re-identification), and switches to the fit only when it predicts the room clearly better than the current model. A fit needs at least 4 hours of history, at least three usable heat-up or cool-down phases and an outdoor temperature from an outdoor sensor or weather entity, so the first one usually arrives after several days. Re-identification runs for a single TRV only; a group of TRVs in one room keeps the model derived from the heat-loss rate.
-  - **`Small` / `Medium` / `Large`: fixed room model, no learning.** The room time constant stays at the preset value (`Small`: about `3 h`; `Medium`: about `8 h`; `Large`: about `12 h`) for as long as the option is set. These presets switch re-identification off: Better Thermostat records no data for it, and a fit learned earlier under `Auto` is ignored until you switch back. The disturbance estimate and the controller's error integral still adapt, so the room still settles on its target; only the room model does not change. Pick a preset only when you want the room model to stay fixed.
-- **Diagnostic entities:** Enable the 4 opt-in sensors (`MPC v2 Virtual Temperature`, `MPC v2 Coupling`, `MPC v2 Disturbance`, `MPC v2 Room Time Constant`) on the device page if you want to inspect the live model ([Entities & attributes](/setup/entities/)).
+  - **Smooth quadratic-program (QP) horizon:** Penalizes both temperature error *and* unnecessary valve travel.
+  - **Automatic disturbance adaptation:** Tracks unmodeled heat gains like sunshine or people (`MPC v2 Disturbance`) under every room size.
+- **Choosing `MPC v2 room size` (Screen 2):** This choice sets the room model MPC v2 plans with.
+  - **`Auto` (Default): the medium room model.** It runs the room model of the `Medium` room size, a room time constant of `480 min` (`8 h`), and adapts to the room through the disturbance estimate and the controller's error integral; it does not learn the room model from the room's data. MPC v2 plans one hour ahead and regulates best on a model of about this speed, in fast rooms and in rooms whose own response is far slower. In the benchmark's measured rooms a room model fitted to the room's recorded heating and cooling made the room swing and moved the valve more than twice as far, so `Auto` keeps the fixed model and Better Thermostat does not fit one. For underfloor heating pick `Large`: in the benchmark's underfloor scenario it scored higher than `Auto` (`0.986` vs `0.971`).
+  - **`Small` / `Medium` / `Large`: a fixed room model for that room size.** The room time constant stays at the preset value (`Small`: about `3 h`; `Medium`: about `8 h`, the model `Auto` runs; `Large`: about `12 h`). The disturbance estimate and the controller's error integral adapt under every room size, so the room still settles on its target.
+- **How often it writes:** MPC v2 plans every few minutes but sends a new opening only when it differs from the one last sent by at least `3 %`, as `PID Controller` does. A smaller change goes out once the plan has asked for it in the same direction for an hour. A fully closed valve, the maximum opening and a new target are always sent, however small the change.
+- **How it uses the outdoor temperature:** MPC v2 plans with the outdoor temperature smoothed over 24 hours, the value [Summer Mode](/deep-explanations/summer-mode/) also uses. A cold night or a sunny afternoon reaches the room slowly through the walls, so the valve does not follow each reading of the sensor.
+- **Diagnostic entities:** Enable the 5 opt-in sensors (`MPC v2 Virtual Temperature`, `MPC v2 Coupling`, `MPC v2 Disturbance`, `MPC v2 Predicted Disturbance`, `MPC v2 Room Time Constant`) on the device page if you want to inspect the live model ([Entities & attributes](/setup/entities/)).
 - **Best for:** Rooms with **`Direct Valve Based`** TRVs (Sonoff TRVZB, Shelly BLU TRV, Eurotronic Spirit) where you want tight comfort with minimal overshoot. *(On `Offset Based` or `Target Temperature Based` TRVs, its fine 1–2 % valve adjustments get rounded by the TRV's `0.5 °C` setpoint grid—use `TPI Controller` or `(AI) Time Based` there instead.)*
 
-#### Why MPC v2 does not use the flow temperature
+#### How MPC v2 uses the flow temperature
 
-Users with heat pumps or weather-compensated boilers often ask why MPC v2 has no setting or sensor input for radiator flow (supply) temperature.
+Without a sensor, MPC v2 models a heat source at a constant `65 °C`. That works for a heat pump at `35 °C` too, because the valve opening a room needs depends on **how the radiator size relates to the flow temperature**: `35 °C` water in oversized radiators needs almost the same valve opening as `65 °C` water in small ones.
 
-Internally, MPC v2 models a reference `65 °C` heat source because **what determines the required valve opening is the ratio between flow temperature and radiator surface area**: a heat pump running `35 °C` water through oversized low-temperature radiators (or underfloor loops) needs almost the same steady valve percentage as a `65 °C` gas boiler feeding smaller classic radiators.
+What the fixed model cannot see is a flow temperature that *changes*: a heating curve, a night setback, a district heating limiter. For that, select a **[`Flow temperature sensor`](/configuration/#flow-temperature-sensor-optional)**.
 
-In Better Thermostat's 40-scenario thermal benchmark (`S29`, `S33`, `S39`, `S40`):
-- Feeding a lower flow temperature *without* knowing the exact physical radiator wattage caused severe under-driving and nearly **4× more daily valve travel** on heat pumps (`0.108 K` vs `0.044 K` mean error).
-- Even with a live flow-temperature sensor and matched radiator sizing, accuracy improved by just `0.016 °C`—far smaller than a room thermometer's own accuracy—while MPC v2's disturbance observer and `Auto` re-identification absorb gradual heating-curve shifts automatically.
-- If your boiler temporarily stops heating radiators altogether (for example during a 45-minute domestic hot water cycle), use the **[Pause Learning switch](/setup/pause-learning/)** so no algorithm misinterprets cold pipes as room heat loss.
+- **Only changes count.** Better Thermostat compares each reading with a running average that reacts over about three days. In the first three days of heating every reading weighs the same; after that, recent readings weigh more and older ones fade out. Water below `25 °C` counts as standing in the pipe and does not enter the average. Water at the average counts as the `65 °C` source; colder or warmer water moves the model in proportion. You never enter a radiator size, and a constant flow temperature changes nothing. If you select another sensor, the average starts over.
+- **Burner cycles are filtered out.** Readings are smoothed over about half an hour, so the valve does not follow a burner that switches on and off every few minutes.
+- **What it brings:** In the benchmark's two heat pump weeks with a heating curve (`S39`, `S40`), the score rises from `0.953` to `0.973` and from `0.924` to `0.939`. The figures are in [Design decisions](/internals/design-decisions/).
+- **There is no field for a fixed flow temperature.** A fixed value entered without the matching radiator size made MPC v2 worse on heat pumps.
+- If your boiler stops heating the radiators for a while (for example during a 45-minute hot water cycle), use the **[Pause Learning switch](/setup/pause-learning/)** so no algorithm misinterprets cold pipes as room heat loss.
 
 ---
 
@@ -192,41 +208,27 @@ In Better Thermostat's 40-scenario thermal benchmark (`S29`, `S33`, `S39`, `S40`
 - **In plain English:** Classic industrial cruise-control combining three reactions:
   - **P (`Proportional`):** Pulls harder the further the room is below target right now.
   - **I (`Integral`):** Slowly adds extra valve opening if a cold winter day leaves the room stubbornly `0.2 °C` below target for an hour.
-  - **D (`Derivative`):** Hits the brakes as soon as room temperature starts rising fast (or when afternoon sun / cooking heats the room), read from the room temperature smoothed over time so two control cycles a few seconds apart do not jolt the valve.
-- **What you'll notice:** Tight setpoint holding and quick recovery from sudden disturbances, at the cost of **more frequent valve adjustments** (and slightly faster battery drain) than `TPI` or `(AI) Time Based`.
-- **Best setup:** Shines with **`Direct Valve Based`** TRVs and a responsive room sensor reporting **`0.1 °C`** changes every 1–5 minutes. Avoid PID if your room sensor only updates in `0.5 °C` jumps (coarse steps cause derivative spikes).
+  - **D (`Derivative`):** Reacts to how fast the room temperature changes, read from the room temperature smoothed over time. At the default gains this term is small (see [Tuning](#tuning)).
+- **What you'll notice:** Tight setpoint holding and quick recovery from sudden disturbances, with **more valve movement** (and faster battery drain) than `TPI` on a `0.5 °C` sensor, and **less** than `TPI` and `(AI) Time Based` on a `0.1 °C` sensor, noisy or not.
+- **Best setup:** Shines with **`Direct Valve Based`** TRVs and a responsive room sensor reporting **`0.1 °C`** changes every 1–5 minutes. Avoid PID if your room sensor only updates in `0.5 °C` jumps (at the default Kp, each `0.5 °C` step moves the valve by 30 %).
+- **How often it writes:** PID sends a new valve opening at most once every 5 minutes, and then only when it differs from the one last sent by at least `3 %`. Fully closed and the maximum opening are sent however small the change. A new target and a change of a third or more go out at once, without waiting for the 5 minutes. The integral keeps running while a smaller change waits, so a lasting error still reaches the valve. In the benchmark's measured rooms this halves the radio writes and motor starts of a TRV (median about 41 instead of 77 a day) with no measurable loss of comfort.
 
-#### Auto-tuning and manual tuning
+#### Tuning
 
-When `PID Controller` is selected, Better Thermostat exposes four configuration entities on the device ([Entities & attributes](/setup/entities/)): **`PID Auto Tune`** (`switch`, **On** by default) and the **`PID Kp (Proportional)`**, **`PID Ki (Integral)`**, and **`PID Kd (Derivative)`** `number` entities.
+When `PID Controller` is selected, Better Thermostat exposes three configuration entities for each TRV ([Entities & attributes](/setup/entities/)): the **`PID Kp (Proportional)`**, **`PID Ki (Integral)`** and **`PID Kd (Derivative)`** `number` entities.
 
-**How tuning proceeds:**
+The controller runs with fixed gains. A TRV uses the defaults (Kp=60, Ki=0.01, Kd=2000) until you set a value, and the same gains apply at every target temperature. In the benchmark's grid of gains over five measured rooms, no other combination scored better than the defaults. The integral term belongs to the TRV, not to a target, so changing the target does not restart it: a higher target opens the valve further at once, a lower one closes it further.
 
-- **At the start:** The controller keeps its gains per TRV and per target temperature, rounded to 0.5 °C. It starts from the gains kept for the current target: values you set on the PID numbers, or values it tuned earlier at that target. A target with neither starts from the defaults (Kp=60, Ki=0.01, Kd=2000), so tuning starts over at a target it has not seen. You may notice slight temperature oscillations as it adjusts.
-- **While tuning:** The algorithm adjusts the gains at most every 5 minutes, and only when one of these conditions holds (the "target band" is 0.1 °C either side of the target):
-  - **Overshoot:** The room was more than 0.2 °C on one side of the target and is now more than 0.2 °C on the other side, for example it heated from below to 0.3 °C above the target. It decreases Kp (less aggressive), increases Kd (more damping) and decreases Ki. A room that comes up to the target and stays below it, or ends up less than 0.2 °C above it, is not an overshoot. Changing the target starts the comparison over, so the room being on the other side of the new target does not count
-  - **Sluggish response:** The room is more than 0.1 °C below the target, its temperature changes by less than 0.005 °C per minute (0.3 °C per hour) and the valve output is below 95 %. It increases Ki and Kp
-  - **Steady state:** The room is inside the target band and the valve output is below 20 %. It decreases Ki
-  - **Holding the target:** The room is inside the target band and Kd is above its default of 2000. Kd falls by 1 % toward 2000, and no further. Damping added by overshoots therefore wears off again while the room holds the target
-- **Settled:** Kp stops changing once the room no longer overshoots and no longer heats up too slowly, and Kd returns to 2000 while the room holds the target. While the room holds the target with a small valve output, Ki keeps shrinking every 5 minutes until it reaches its lower limit of 0.001. How many heating cycles that takes depends on the room; the code sets no fixed period.
+Each number accepts Kp from 0 to 1000, Ki from 0 to 100 and Kd from 0 to 10,000, and Better Thermostat keeps a value set there, including 0.
 
-**What to expect:**
-
-- Auto-tuning adjustments happen at least 5 minutes (300 seconds) apart and stay within safe bounds (`Kp`: `10–500`, `Ki`: `0.001–2.0`, `Kd`: `100–10,000`).
-- The integral term belongs to the TRV, not to a target, so changing the target does not restart it: a higher target opens the valve further at once, a lower one closes it further
-
-**Manual tuning:**
-
-Each TRV's *PID Kp (Proportional)*, *PID Ki (Integral)* and *PID Kd (Derivative)* numbers accept Kp from 0 to 1000, Ki from 0 to 100 and Kd from 0 to 10,000, and Better Thermostat keeps a value set there, including 0 (Kd 0 makes a PI controller). With auto-tuning on, a value you set is the starting point it adjusts from. Auto-tuning keeps to the ranges listed above, so it can move a value set outside them into the range in a single step: Ki 0 becomes 0.001 at its first adjustment, and Kp 800 becomes 500 the first time the room heats up too slowly. Kd 0 stays 0, and a Kd above 2000 falls back toward 2000 while the room holds the target. Turn off the *PID Auto Tune* switch to keep fixed values.
-
-The *PID Auto Tune* switch and the values you set apply to the TRV at every target temperature. Turning auto-tuning off keeps the gains the numbers show at that moment, which are the ones in use at the current target, and the controller then uses them at every target; a value you set afterwards replaces them at every target too. With auto-tuning on, a target that has learned its own value uses it, and a target not tuned yet starts from the value you set, or from the values kept when auto-tuning was last turned off.
+**About the D term:** Kd acts on the smoothed room temperature, and the control cycle runs every 5 minutes. At the defaults, D adds well under 1 % of valve opening while a room warms by 1 °C per hour, so the controller behaves like a PI controller, the usual choice for room temperature. A D term large enough to brake noticeably (Kd above about 10,000 at Kp 60) would also move the valve by several percent at every 0.1 °C step of the room sensor. Lowering Kd to 0 changes little.
 
 | What you observe with PID | Manual adjustment |
 |---|---|
 | Room warms up too slowly | Increase **`PID Kp (Proportional)`** by 20–30 % |
 | Room settles `0.2–0.4 °C` below target and stays there | Slightly increase **`PID Ki (Integral)`** |
-| Room overshoots on initial heat-up | Lower **`PID Ki (Integral)`** and/or raise **`PID Kd (Derivative)`** |
-| Valve hunts back and forth continuously | Lower **`PID Kp (Proportional)`** and **`PID Kd (Derivative)`** (or switch to **`TPI Controller`**) |
+| Room overshoots on initial heat-up | Lower **`PID Ki (Integral)`** and/or **`PID Kp (Proportional)`** |
+| Valve hunts back and forth continuously | Lower **`PID Kp (Proportional)`** (or switch to **`TPI Controller`**) |
 | Want a clean slate after changing radiators or sensors | Run action **`better_thermostat.reset_pid_learnings`** (enable `apply_pid_defaults` to restore baseline `Kp`/`Ki`/`Kd`) |
 
 ---
@@ -256,7 +258,7 @@ The *PID Auto Tune* switch and the values you set apply to the TRV at every targ
   MPC (Model Predictive Control) predicts how your room temperature will change over the next 30 minutes, in six steps of five minutes. It reads several inputs, among them:
   your room sensor, outdoor temperature, and learned diagnostic parameters (`MPC Gain`, `MPC Loss`, `MPC Insulation (Ka)`, `Virtual Temperature`).
 - **Should I use it?**
-  MPC is still in testing. In the project's benchmark it does not overshoot less than the other controller modes, it works the valve harder than PID or TPI, and with several radiators in one room it can over-react. For a room that overshoots, start with TPI instead.
+  MPC is still in testing. In the project's benchmark it overshoots about as much as PID and more than TPI, it works the valve harder than PID or TPI, and with several radiators in one room it fell behind TPI in the benchmark's training rooms, though not in the rooms held back to confirm that. For a room that overshoots, start with TPI instead.
   - For **`Direct Valve Based`** TRVs, choose **`(AI) MPC v2 (QP + Kalman, experimental)`** instead.
   - For **`Offset Based`** or **`Target Temperature Based`** TRVs, choose **`TPI Controller`** or **`(AI) Time Based (Default)`** instead.
 

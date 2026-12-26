@@ -11,17 +11,26 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 import pytest
 
 from custom_components.better_thermostat.trv import Trv
-from custom_components.better_thermostat.utils import controlling
+from custom_components.better_thermostat.utils import controlling, retry
+from custom_components.better_thermostat.utils.write_log import log_quirk_write
 from tests.factories import (
     RELEASE_SCOPES,
     ThermostatStandIn,
+    logged_writes,
     make_entity_registry,
     make_registry_entry,
     release_device,
     trv_record,
+    wall_clock_wait,
 )
 
 quirk = importlib.import_module("custom_components.better_thermostat.model_fixes.TRVZB")
+
+
+@pytest.fixture(autouse=True)
+def _bump_delay_on_the_wall_clock(monkeypatch):
+    """Run the bump delay on the event loop; the mocked hass runs no timer."""
+    monkeypatch.setattr(quirk, "wait_for_ha_timer", wall_clock_wait)
 
 
 def _make_self():
@@ -120,6 +129,111 @@ class TestOverrideSetValve:
             assert task is not None and not task.done()
         finally:
             await _settle(task)
+
+    @pytest.mark.parametrize("taken", [True, False])
+    @pytest.mark.asyncio
+    async def test_the_write_log_holds_the_bump_and_the_target(
+        self, monkeypatch, taken
+    ):
+        """Two positions go out, the second without a caller to log it."""
+        monkeypatch.setattr(quirk, "_TRVZB_CLOSE_BUMP_DELAY_S", 0.0)
+        mock_self = _trvzb_with_numbers(monkeypatch, [_registry_entry(VALVE_OPENING)])
+        mock_self.is_removed = False
+        trv_state = mock_self.real_trvs[ENTITY]
+        trv_state.last_valve_percent = 40
+
+        async def _call(_domain, _service, data, **_kwargs):
+            if data["value"] == 5 and not taken:
+                raise HomeAssistantError("asleep")
+
+        mock_self.hass.services.async_call = AsyncMock(side_effect=_call)
+
+        await log_quirk_write(
+            trv_state.write_log,
+            "valve override",
+            5,
+            quirk.override_set_valve(mock_self, ENTITY, 5),
+        )
+        await asyncio.wait([trv_state.extra["_trvzb_valve_bump_task"]])
+
+        assert logged_writes(trv_state, "valve override") == [
+            ("sent", 50),
+            ("sent" if taken else "failed", 5),
+        ]
+
+    @pytest.mark.parametrize("bump_taken", [True, False])
+    @pytest.mark.asyncio
+    async def test_a_target_sent_right_after_the_bump_leaves_the_bump_in_the_log(
+        self, monkeypatch, bump_taken
+    ):
+        """The bump was refused in part, or no deferred write could start."""
+        mock_self = _trvzb_with_numbers(
+            monkeypatch,
+            [_registry_entry(VALVE_OPENING), _registry_entry(VALVE_CLOSING)],
+        )
+        mock_self.is_removed = False
+        trv_state = mock_self.real_trvs[ENTITY]
+        trv_state.last_valve_percent = 40
+
+        def _no_task(coro, **_kwargs):
+            coro.close()
+
+        mock_self.task_manager = MagicMock()
+        mock_self.task_manager.create_task = _no_task
+        mock_self.hass.services.async_call = AsyncMock(
+            side_effect=[
+                None,
+                None if bump_taken else HomeAssistantError("asleep"),
+                None,
+                None,
+            ]
+        )
+
+        assert await log_quirk_write(
+            trv_state.write_log,
+            "valve override",
+            5,
+            quirk.override_set_valve(mock_self, ENTITY, 5),
+        )
+
+        assert logged_writes(trv_state, "valve override") == [
+            ("sent" if bump_taken else "failed", 50),
+            ("sent", 5),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_a_position_taken_in_part_is_logged_as_failed(self, monkeypatch):
+        """The opening degree went out, the closing degree was refused."""
+        mock_self = _trvzb_with_numbers(
+            monkeypatch,
+            [_registry_entry(VALVE_OPENING), _registry_entry(VALVE_CLOSING)],
+        )
+        trv_state = mock_self.real_trvs[ENTITY]
+        mock_self.hass.services.async_call = AsyncMock(
+            side_effect=[None, HomeAssistantError("asleep")]
+        )
+
+        answer = await log_quirk_write(
+            trv_state.write_log,
+            "valve override",
+            40,
+            quirk.override_set_valve(mock_self, ENTITY, 40),
+        )
+
+        assert answer is False
+        assert mock_self.hass.services.async_call.await_count == 2
+        assert logged_writes(trv_state, "valve override") == [("failed", 40)]
+
+    @pytest.mark.parametrize("scope", RELEASE_SCOPES)
+    @pytest.mark.asyncio
+    async def test_a_released_device_takes_no_position(self, scope):
+        """A fallback after a refused bump is not sent to the user's device."""
+        mock_self, _trv_state = _make_valve_self(last_percent=40)
+        release_device(mock_self, ENTITY, scope)
+
+        assert await quirk.maybe_set_sonoff_valve_percent(mock_self, ENTITY, 5) is False
+
+        mock_self.hass.services.async_call.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_a_close_superseding_a_due_bump_writes_the_target(self, writes):
@@ -712,7 +826,7 @@ class TestValveWriteTheDeviceRefuses:
     )
     @pytest.mark.parametrize("refusal", WRITE_REFUSALS, ids=WRITE_REFUSAL_IDS)
     @pytest.mark.asyncio
-    async def test_the_refusal_is_reported_as_a_declined_write(
+    async def test_a_refusal_is_reported_rather_than_raised(
         self, monkeypatch, refused_entity, refusal
     ):
         """Either degree may be refused; both yield False."""
@@ -818,10 +932,10 @@ class TestExternalTemperatureWriteTheDeviceRefuses:
         ids=["unreachable", "out_of_range", "transport"],
     )
     @pytest.mark.asyncio
-    async def test_the_refusal_is_reported_as_a_declined_write(
+    async def test_a_refusal_is_reported_rather_than_raised(
         self, monkeypatch, failing_domain, refusal
     ):
-        """Either half of the write may be refused; both yield False."""
+        """The answer and the write log say whether the input took the value."""
         mock_self = self._device_on_the_internal_sensor(monkeypatch)
 
         async def _refuse(domain, *args, **kwargs):
@@ -830,10 +944,20 @@ class TestExternalTemperatureWriteTheDeviceRefuses:
 
         mock_self.hass.services.async_call = AsyncMock(side_effect=_refuse)
 
-        assert (
-            await quirk.maybe_set_external_temperature(mock_self, "climate.trv1", 21.42)
-            is False
+        trv_state = mock_self.real_trvs["climate.trv1"]
+        input_took_it = failing_domain == "select"
+
+        answer = await log_quirk_write(
+            trv_state.write_log,
+            "external_temperature",
+            21.42,
+            quirk.maybe_set_external_temperature(mock_self, "climate.trv1", 21.42),
         )
+
+        assert answer is input_took_it
+        assert logged_writes(trv_state, "external_temperature") == [
+            ("sent" if input_took_it else "failed", 21.4)
+        ]
 
 
 def _trvzb_with_numbers(monkeypatch, numbers, *, model="TRVZB"):
@@ -1189,7 +1313,12 @@ class TestTheDeferredValveWrite:
 
         assert trv_state.last_valve_percent is None
         assert controlling._valve_repeat_readback(mock_self, ENTITY, 5) is None
-        warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+        # The quirk's own warnings: asyncio adds one for a slow step.
+        warnings = [
+            r
+            for r in caplog.records
+            if r.levelname == "WARNING" and r.name == quirk.__name__
+        ]
         assert len(warnings) == 1
         assert "did not reach" in warnings[0].getMessage()
 
@@ -1365,6 +1494,168 @@ class TestNothingFollowsTheRelease:
         )
         assert len(_number_writes(mock_self)) == 1
         assert _selector_calls(mock_self) == []
+
+
+def _paired_trvzb(monkeypatch, reported_opening):
+    """A TRVZB with both degrees whose opening degree reports ``reported_opening``."""
+    mock_self = _trvzb_with_numbers(
+        monkeypatch,
+        [
+            _valve_number(VALVE_OPENING, "valve_opening_degree"),
+            _valve_number(VALVE_CLOSING, "valve_closing_degree"),
+        ],
+    )
+    mock_self.real_trvs[ENTITY].last_valve_percent = 40
+    states = {VALVE_OPENING: State(VALVE_OPENING, reported_opening)}
+    mock_self.hass.states.get = states.get
+    return mock_self
+
+
+class TestTheValvePair:
+    """The two degrees of one position go out one at a time.
+
+    The closing degree governs the valve while the TRV idles, the opening
+    degree while it heats. A position below the reported opening most likely
+    lands in a warm room the TRV idles in, so the closing degree goes first;
+    any other position writes the opening degree first.
+    """
+
+    @pytest.mark.parametrize(
+        ("reported", "percent", "expected"),
+        [
+            ("60", 0, [(VALVE_CLOSING, 100), (VALVE_OPENING, 0)]),
+            ("60", 30, [(VALVE_CLOSING, 70), (VALVE_OPENING, 30)]),
+            ("20", 60, [(VALVE_OPENING, 60), (VALVE_CLOSING, 40)]),
+            ("30", 30, [(VALVE_OPENING, 30), (VALVE_CLOSING, 70)]),
+            (STATE_UNAVAILABLE, 0, [(VALVE_OPENING, 0), (VALVE_CLOSING, 100)]),
+            (STATE_UNKNOWN, 0, [(VALVE_OPENING, 0), (VALVE_CLOSING, 100)]),
+            ("not a number", 0, [(VALVE_OPENING, 0), (VALVE_CLOSING, 100)]),
+        ],
+        ids=[
+            "closing",
+            "closing_part_way",
+            "opening",
+            "unchanged",
+            "unavailable",
+            "unknown",
+            "not_a_number",
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_the_degree_the_device_most_likely_acts_on_goes_first(
+        self, monkeypatch, reported, percent, expected
+    ):
+        """A close leads with the closing degree, anything else with the opening."""
+        mock_self = _paired_trvzb(monkeypatch, reported)
+
+        assert await quirk.maybe_set_sonoff_valve_percent(mock_self, ENTITY, percent)
+
+        assert _number_writes(mock_self) == [
+            {"entity_id": entity_id, "value": value} for entity_id, value in expected
+        ]
+
+    @pytest.mark.asyncio
+    async def test_the_second_degree_waits_for_the_pause(self, monkeypatch):
+        """One pause on Home Assistant's timer separates the two writes."""
+        mock_self = _paired_trvzb(monkeypatch, "20")
+        events = []
+
+        async def _wait(_hass, seconds):
+            events.append(("wait", seconds))
+
+        async def _write(_domain, _service, data, **_kwargs):
+            events.append(("write", data["entity_id"]))
+
+        monkeypatch.setattr(quirk, "wait_for_ha_timer", _wait)
+        mock_self.hass.services.async_call = AsyncMock(side_effect=_write)
+
+        assert await quirk.maybe_set_sonoff_valve_percent(mock_self, ENTITY, 60)
+
+        assert events == [
+            ("write", VALVE_OPENING),
+            ("wait", quirk._TRVZB_VALVE_PAIR_PAUSE_S),
+            ("write", VALVE_CLOSING),
+        ]
+        assert quirk._TRVZB_VALVE_PAIR_PAUSE_S == 2.0
+
+    @pytest.mark.parametrize("refusal", WRITE_REFUSALS, ids=WRITE_REFUSAL_IDS)
+    @pytest.mark.asyncio
+    async def test_a_position_taken_in_part_is_forgotten(self, monkeypatch, refusal):
+        """The device holds neither the recorded position nor the requested one.
+
+        With the record gone, the next control cycle writes the valve even
+        when its target has not moved.
+        """
+        mock_self = _paired_trvzb(monkeypatch, "60")
+
+        async def _refuse_the_opening(_domain, _service, data, **_kwargs):
+            if data["entity_id"] == VALVE_OPENING:
+                raise refusal
+
+        mock_self.hass.services.async_call = AsyncMock(side_effect=_refuse_the_opening)
+
+        assert await quirk.maybe_set_sonoff_valve_percent(mock_self, ENTITY, 0) is False
+
+        assert _number_writes(mock_self) == [
+            {"entity_id": VALVE_CLOSING, "value": 100},
+            {"entity_id": VALVE_OPENING, "value": 0},
+        ]
+        assert mock_self.real_trvs[ENTITY].last_valve_percent is None
+
+    @pytest.mark.parametrize("refusal", WRITE_REFUSALS, ids=WRITE_REFUSAL_IDS)
+    @pytest.mark.asyncio
+    async def test_a_position_refused_whole_keeps_the_record(
+        self, monkeypatch, refusal
+    ):
+        """Nothing reached the device, so it still holds the recorded position."""
+        mock_self = _paired_trvzb(monkeypatch, "60")
+        mock_self.hass.services.async_call = AsyncMock(side_effect=refusal)
+
+        assert await quirk.maybe_set_sonoff_valve_percent(mock_self, ENTITY, 0) is False
+
+        assert len(_number_writes(mock_self)) == 1
+        assert mock_self.real_trvs[ENTITY].last_valve_percent == 40
+
+    @pytest.mark.asyncio
+    async def test_a_second_degree_cut_off_by_the_deadline_is_forgotten(
+        self, monkeypatch
+    ):
+        """A write the deadline cancels leaves the position taken in part."""
+        monkeypatch.setattr(retry, "DEVICE_CALL_TIMEOUT_S", 0.05)
+        mock_self = _paired_trvzb(monkeypatch, "60")
+
+        async def _the_second_never_answers(_domain, _service, data, **_kwargs):
+            if data["entity_id"] == VALVE_OPENING:
+                await asyncio.Event().wait()
+
+        mock_self.hass.services.async_call = AsyncMock(
+            side_effect=_the_second_never_answers
+        )
+
+        with pytest.raises(retry.DeviceCallTimeoutError):
+            async with retry.device_call_deadline():
+                await quirk.maybe_set_sonoff_valve_percent(mock_self, ENTITY, 0)
+
+        assert mock_self.real_trvs[ENTITY].last_valve_percent is None
+
+    @pytest.mark.parametrize("scope", RELEASE_SCOPES)
+    @pytest.mark.asyncio
+    async def test_a_release_during_the_pause_withholds_the_second_degree(
+        self, monkeypatch, scope
+    ):
+        """The device is the user's from the release on."""
+        mock_self = _paired_trvzb(monkeypatch, "20")
+
+        async def _release(_hass, _seconds):
+            release_device(mock_self, ENTITY, scope)
+
+        monkeypatch.setattr(quirk, "wait_for_ha_timer", _release)
+
+        assert (
+            await quirk.maybe_set_sonoff_valve_percent(mock_self, ENTITY, 60) is False
+        )
+
+        assert _number_writes(mock_self) == [{"entity_id": VALVE_OPENING, "value": 60}]
 
 
 class TestValveReadings:

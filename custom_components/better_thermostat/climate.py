@@ -80,10 +80,22 @@ from .adapters.delegate import (
     set_valve as adapter_set_valve,
     write_hvac_mode,
 )
+from .calibration import _get_current_outdoor_temperature
 from .core.clock import Clock
 from .core.containers import BtConfig, BtRuntime
 from .core.decide import KernelState
 from .core.desired import DesiredState, HeatingBlock
+from .core.fsm.airing import DEFAULT_TEMPERATURE_DROP_KELVIN, AiringClosed
+from .core.fsm.anomaly import AnomalyState, visible_codes as anomaly_visible_codes
+from .core.fsm.boost import (
+    cap_start as boost_cap_start,
+    ends_at as boost_ends_at,
+    follow_preset as boost_follow_preset,
+    is_over as boost_is_over,
+    observe as boost_observe,
+    select_preset as boost_select_preset,
+)
+from .core.fsm.contact_recovery import ContactRecovery, recovery_after_restart
 from .core.fsm.control_mode import LADDER_TICK_S, ControlMode, start_on_rung
 from .core.fsm.lifecycle import (
     startup_finished as lifecycle_startup_finished,
@@ -101,17 +113,26 @@ from .core.fsm.mode import (
     set_hvac_mode as mode_set_hvac_mode,
     set_preset as mode_set_preset,
 )
+from .core.fsm.night_setback import NightSetbackState
 from .core.fsm.window import WindowPhase, WindowState
 from .core.recorder import FlightRecorder
-from .core.snapshot import WorldSnapshot
+from .core.snapshot import WorldSnapshot, parse_preset
+from .core.target_change import ChangeCause
 from .core.watchdog import CONTROL_TICK_S
-from .device_binding import async_bind_trv_device, async_unbind_trv_device
+from .device_binding import async_bind_trv_device
 from .entity import (
     RestoresLastAvailableState,
     announce_learned_state,
+    announce_thermostat_renamed,
     publish_when_availability_changed,
 )
-from .events.contact import CLOSED_WORDS, INACTIVE_WORDS, OPEN_WORDS
+from .events.airing import is_from_this_airing, step_airing
+from .events.contact import (
+    CLOSED_WORDS,
+    INACTIVE_WORDS,
+    OPEN_WORDS,
+    advance_contact_recovery,
+)
 from .events.cooler import COOLING_MODES, trigger_cooler_change
 from .events.door import door_queue, trigger_door_change
 from .events.temperature import (
@@ -121,11 +142,17 @@ from .events.temperature import (
     temperature_filter_lock,
     trigger_temperature_change,
 )
-from .events.trv import hand_over_trv, trigger_trv_change
+from .events.trv import (
+    end_withdrawn_mode_on_cool_report,
+    hand_over_trv,
+    note_trv_report,
+    trigger_trv_change,
+)
 from .events.window import trigger_window_change, window_queue
 from .model_fixes.model_quirks import (
     highest_applied_calibration_offset,
     initial_tweak,
+    is_plausible_trv_temperature,
     load_model_quirks,
     local_calibration_inverted,
     lowest_applied_calibration_offset,
@@ -134,16 +161,31 @@ from .model_fixes.model_quirks import (
     quirk_ignores_calibration_offset,
     trv_report_is_unreadable,
 )
-from .model_fixes.types import ExternalTemperatureQuirk
-from .switch import restored_child_lock, restored_window_detection
+from .model_fixes.types import ExternalTemperatureQuirk, OffsetResetNotSentError
+from .switch import (
+    anomaly_detection_at_startup,
+    restored_anomaly_suppression,
+    restored_child_lock,
+    restored_window_detection,
+)
 from .trv import Trv
 from .utils.advanced_flags import advanced_flag
-from .utils.calibration.pid import PIDParams, resolve_unique_id
-from .utils.calibration.state_key import StateKey, format_bucket, round_to_bucket
-from .utils.clock import SystemClock
+from .utils.anomaly_evidence import AnomalyEvidenceTracker
+from .utils.anomaly_repairs import sync_anomaly_repairs_and_actions
+from .utils.calibration.disturbance_forecast import HourlyForecastPoint
+from .utils.calibration.pid import PIDParams, build_pid_loop_key
+from .utils.clock import SystemClock, wait_for_change, wait_for_ha_timer
+from .utils.command_context import CommandContexts, call_context
 from .utils.const import (
     ATTR_STATE_ACTIVE_OVERRIDES,
+    ATTR_STATE_AIRING,
+    ATTR_STATE_AIRING_STARTED_AT,
+    ATTR_STATE_ANOMALIES,
     ATTR_STATE_BATTERIES,
+    ATTR_STATE_BOOST_ENDS_AT,
+    ATTR_STATE_BOOST_PRESET_BEFORE,
+    ATTR_STATE_BOOST_STARTED_AT,
+    ATTR_STATE_BOOST_WAS_BELOW_TARGET,
     ATTR_STATE_CALL_FOR_HEAT,
     ATTR_STATE_DEGRADED_FOR_SECONDS,
     ATTR_STATE_DEVICES_RELEASED,
@@ -155,25 +197,36 @@ from .utils.const import (
     ATTR_STATE_LEARNING_PAUSED,
     ATTR_STATE_MAIN_MODE,
     ATTR_STATE_NEXT_VALVE_MAINTENANCE,
+    ATTR_STATE_OFF_FROM_REPORTED_MINIMUM,
     ATTR_STATE_OFF_TEMPERATURE,
     ATTR_STATE_PRESET_COOL_TEMPERATURE,
     ATTR_STATE_PRESET_COOL_TEMPERATURES,
     ATTR_STATE_PRESET_HEAT_TEMPERATURES,
     ATTR_STATE_PRESET_TEMPERATURE,
+    ATTR_STATE_REGULATION_TARGET,
     ATTR_STATE_RELEASED_TRVS,
     ATTR_STATE_ROOM_TEMPERATURE_FILTERED,
+    ATTR_STATE_TARGET_OFFSET,
+    ATTR_STATE_TRV_ANOMALIES,
+    ATTR_STATE_TRV_ENTITIES,
+    ATTR_STATE_TRV_ENTITY_IDS,
     ATTR_STATE_WINDOW_DETECTION,
     ATTR_STATE_WINDOW_OPEN,
+    CONF_AIRING_TEMPERATURE_DROP,
     CONF_AVAILABILITY_GUARD,
     CONF_AVAILABILITY_GUARD_GRACE_SECONDS,
+    CONF_BOOST_DURATION_MINUTES,
     CONF_CHILD_LOCK,
     CONF_COOLER,
     CONF_DISTRIBUTE_VALVE_BY_TRV_TEMPERATURE,
     CONF_DOOR_OFF_DELAY,
     CONF_DOOR_OFF_DELAY_AFTER,
     CONF_DOOR_SENSORS,
+    CONF_FLOW_TEMPERATURE_SENSOR,
+    CONF_HEAT_AUTO_SWAPPED,
     CONF_HUMIDITY_SENSOR,
     CONF_MODEL,
+    CONF_NO_OFF_SYSTEM_MODE,
     CONF_OFF_TEMPERATURE,
     CONF_OUTDOOR_SENSOR,
     CONF_PRESETS,
@@ -193,6 +246,9 @@ from .utils.const import (
     DEFAULT_TARGET_TEMP,
     DEPRECATED_STATE_ATTRIBUTES,
     DOMAIN,
+    MAX_AIRING_TEMPERATURE_DROP_KELVIN,
+    MAX_BOOST_DURATION_MINUTES,
+    MIN_AIRING_TEMPERATURE_DROP_KELVIN,
     SUPPORT_FLAGS,
     VERSION,
     CalibrationMode,
@@ -209,6 +265,7 @@ from .utils.controlling import (
     cooler_send_cache,
     publish_kernel_verdict,
     reconcile_tick,
+    store_night_setback,
 )
 from .utils.entry_schema import (
     BtSettings,
@@ -230,7 +287,6 @@ from .utils.helpers import (
     configured_calibration_mode,
     configured_calibration_output,
     convert_to_float,
-    convert_to_float_celsius,
     device_released,
     device_setpoint_step,
     dual_role_entity_id,
@@ -242,24 +298,25 @@ from .utils.helpers import (
     get_device_model,
     get_heat_temperature_range,
     get_hvac_bt_mode,
-    is_reasonable_temperature,
     member_counts_as_off,
     mode_remap,
     normalize_hvac_mode,
     normalize_step,
     read_bound_celsius,
     read_setpoint_celsius,
+    regulation_target,
+    remote_sensing_entity,
     reported_setpoint_step_celsius,
     resolve_inbound_setpoint,
     room_mode_intent,
     round_by_step,
     state_is_live,
+    target_offset_of,
 )
 from .utils.hvac_action import (
     HvacActionResult,
     ToleranceHysteresis,
     compute_hvac_action,
-    should_heat_with_tolerance,
 )
 from .utils.migrate_v0_stores import migrate_v0_stores
 from .utils.preset_manager import PresetManager
@@ -268,14 +325,19 @@ from .utils.restore import (
     clamp_heat_loss,
     clamp_heating_power,
     mean_trv_target,
+    offset_in_trv_setpoints,
+    restore_boost,
     restore_cooling_target,
+    restore_reported_minimum,
     restore_target_temperature,
     saved_cooling_target,
     saved_heating_target,
 )
-from .utils.retry import command_cancellation_as_disconnect
+from .utils.retry import CommandCancelledError, command_cancellation_as_disconnect
 from .utils.scheduler import request_control_cycle
+from .utils.snapshot import compared_heat_target
 from .utils.state_manager import FilterState, StateManager, ThermalStats
+from .utils.target_changes import ChangeLog, attribute_changes, change_cause
 from .utils.telemetry import (
     TELEMETRY_ATTRIBUTES,
     collect_balance_attrs,
@@ -315,6 +377,7 @@ from .utils.watcher import (
     unavailable_trvs_reportable,
 )
 from .utils.weather import DampedSource, check_ambient_air_temperature, check_weather
+from .utils.write_log import RoomWriteLogs, log_quirk_write
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -345,6 +408,165 @@ def _supersede_held_reports(
         )
         if live_setpoint is not None:
             trv.remember_setpoint_confirmed(live_setpoint, trv.confirmed_write_id)
+
+
+def _measured_room_temperature(self: BetterThermostat) -> float | None:
+    """Return the room temperature while the room sensor supplies it.
+
+    ``None`` on the lower rungs of the ladder: ``room_temperature`` then
+    holds the sensor's last reading, or since the startup the internal
+    temperature of a TRV, which its radiator heats well above the room.
+
+    The value is on the grid of :func:`compared_heat_target`, so a room at
+    its target compares equal to it.
+    """
+    if self.kernel_state.control_mode.mode != ControlMode.OPTIMAL:
+        return None
+    return convert_to_float(
+        self.native_current_temperature, self.device_name, "boost room temperature"
+    )
+
+
+def _select_preset(
+    self: BetterThermostat,
+    preset_mode: str,
+    *,
+    cause: ChangeCause,
+    origin: Context | None,
+    by_user: bool,
+) -> None:
+    """Switch the room to ``preset_mode`` and to the targets it asks for.
+
+    A selected preset and the end of a boost both take this path, so the
+    targets, the saved targets and the kernel's regions agree after either.
+
+    Parameters
+    ----------
+    self : BetterThermostat
+        The thermostat whose preset changes.
+    preset_mode : str
+        The preset to switch to.
+    cause : ChangeCause
+        What the change is recorded as.
+    origin : Context | None
+        The context of the call behind the change; ``None`` for a change
+        that is the thermostat's own.
+    by_user : bool
+        Whether a call selected the preset. Only then the next writes are
+        paced as the answer to a user's change, and only then the preset can
+        switch on a room that a device without an off mode switched off by
+        reporting its minimum.
+    """
+    self.bt_update_lock = True
+    try:
+        old_preset = self.preset_mgr.mode
+        with change_cause(self, cause, origin=origin):
+            new_temperature = self.preset_mgr.activate(
+                preset_mode,
+                current_target_temperature=self.heat_target_temperature,
+                min_temp=get_heat_temperature_range(self)[0],
+                max_temp=get_heat_temperature_range(self)[1],
+            )
+        self._advance_preset_region()
+
+        if (
+            new_temperature is None
+            and preset_mode not in self.preset_mgr.available_modes
+        ):
+            _LOGGER.warning(
+                "better_thermostat %s: Unsupported preset mode %s",
+                self.device_name,
+                preset_mode,
+            )
+            return
+        if by_user:
+            self.last_user_change_monotonic = self.clock.monotonic()
+
+        # Capture the manual cooling target before a preset overwrites it, so it
+        # can be preserved and restored when returning to PRESET_NONE.
+        with change_cause(self, cause, origin=origin):
+            previous_cooltemp = self.cool_target_temperature
+            if new_temperature is not None:
+                self.heat_target_temperature = self._applied_target(new_temperature)
+                # A room that a device without an off mode switched off by
+                # reporting its minimum heats again for a preset above that
+                # minimum: on such a device the setpoint is the only way the
+                # room can be switched on, and the preset names one.
+                if (
+                    by_user
+                    and self.off_from_reported_minimum is not None
+                    and self.heat_target_temperature > self.off_from_reported_minimum
+                ):
+                    self.bt_hvac_mode = HVACMode.HEAT
+                if (
+                    self.cooler_entity_id is not None
+                    and preset_mode != PRESET_NONE
+                    and preset_mode in self._preset_cool_temperatures
+                ):
+                    self.cool_target_temperature = self._applied_target(
+                        self._preset_cool_temperatures[preset_mode], cooling=True
+                    )
+                    _LOGGER.debug(
+                        "better_thermostat %s: Applied preset %s cooling temperature: %s°C",
+                        self.device_name,
+                        preset_mode,
+                        self.cool_target_temperature,
+                    )
+
+            if (
+                old_preset == PRESET_NONE
+                and preset_mode != PRESET_NONE
+                and self.cooler_entity_id is not None
+                and self._preset_cool_temperature is None
+            ):
+                self._preset_cool_temperature = previous_cooltemp
+            elif (
+                preset_mode == PRESET_NONE
+                and self.cooler_entity_id is not None
+                and self._preset_cool_temperature is not None
+            ):
+                self.cool_target_temperature = self._bound_cool_target_to_range(
+                    self._preset_cool_temperature
+                )
+                self._preset_cool_temperature = None
+
+            # Both targets a preset change writes are re-injected rather than
+            # chosen, so the pair is ordered the moment it is stored: the HVAC
+            # mode can change without it being looked at again, and
+            # async_set_hvac_mode does not re-enforce the ordering.
+            self._enforce_cool_above_heat(regardless_of_hvac_mode=True)
+
+        boost = boost_select_preset(
+            self.kernel_state.boost,
+            before=parse_preset(old_preset),
+            after=parse_preset(preset_mode),
+            now=self.clock.utcnow(),
+        )
+        if boost is not None:
+            boost = boost_observe(
+                boost, _measured_room_temperature(self), compared_heat_target(self)
+            )
+        self.kernel_state = replace(self.kernel_state, boost=boost)
+
+        _LOGGER.debug(
+            "better_thermostat %s: After preset change %s -> %s, heat_target_temperature=%s, bt_hvac_mode=%s",
+            self.device_name,
+            old_preset,
+            preset_mode,
+            self.heat_target_temperature,
+            self.bt_hvac_mode,
+        )
+
+        if new_temperature is not None:
+            _supersede_held_reports(self, snapshot_setpoints=True)
+        self.async_write_ha_state()
+        if self.in_maintenance:
+            self._control_needed_after_maintenance = True
+            self.command_contexts.note_origin(origin)
+            return
+        request_control_cycle(self, origin=origin)
+    finally:
+        self.bt_update_lock = False
 
 
 def _maintenance_restore_confirmed(
@@ -389,6 +611,11 @@ _MODES_WITHOUT_A_HEATING_SETPOINT = frozenset(
 # without a readable offset, is driven after its third report instead of
 # being set up again on every report.
 LATE_TRV_INITIALIZATION_ATTEMPTS = 3
+
+# Longest a startup waiting for its devices goes without checking again.
+# A report of the room sensor or a TRV ends the wait at once; this bound
+# runs the critical-entity check and catches the end of the grace window.
+STARTUP_RECHECK_SECONDS = 20.0
 
 # How often the room temperature is re-sent to TRVs that mirror it into an
 # input of their own. Such a device falls back to its own sensor after a fixed
@@ -471,6 +698,19 @@ async def async_setup_entry(
     _LOGGER.debug(
         "better_thermostat %s: async_setup_entry finished creating entity",
         settings[CONF_NAME],
+    )
+
+
+def _stopped_in_an_airing(saved_state: State) -> bool:
+    """Return whether a contact was open or the room recovering at the last stop."""
+    overrides = saved_state.attributes.get(ATTR_STATE_ACTIVE_OVERRIDES)
+    return (
+        saved_state.attributes.get(ATTR_STATE_WINDOW_OPEN) is True
+        or saved_state.attributes.get(ATTR_STATE_DOOR_OPEN) is True
+        or (
+            isinstance(overrides, list)
+            and Override.LEARNING_HELD_BY_AIRING.value in overrides
+        )
     )
 
 
@@ -557,6 +797,11 @@ def _room_sensor_missing(sensor_state: State | None) -> bool:
     )
 
 
+def _manages_several_trvs(all_trvs: Iterable[TrvSettings]) -> bool:
+    """Return whether more than one TRV is configured, so no single via device fits."""
+    return sum(1 for trv in all_trvs if trv.get("trv")) > 1
+
+
 def _restored_attribute(old_state: State, name: str) -> object:
     """Return an attribute of a restored state under its current or deprecated name.
 
@@ -614,6 +859,119 @@ def _seed_maintenance_schedule(self: BetterThermostat) -> list[str]:
         maintenance=maintenance_reschedule(self.kernel_state.maintenance, first_due),
     )
     return maint_trvs
+
+
+def _last_updates(
+    hass: HomeAssistant, *entity_ids: str
+) -> tuple[tuple[str, datetime | None], ...]:
+    """Return when each entity last updated its state, None for one without.
+
+    Parameters
+    ----------
+    hass : HomeAssistant
+        The Home Assistant instance whose states are read.
+    *entity_ids : str
+        The entities to read.
+
+    Returns
+    -------
+    tuple[tuple[str, datetime | None], ...]
+        (entity id, last updated) per entity, in the order given.
+    """
+    return tuple(
+        (entity_id, None if state is None else state.last_updated)
+        for entity_id in entity_ids
+        for state in (hass.states.get(entity_id),)
+    )
+
+
+def _held_back_unchanged(self: BetterThermostat, entity_id: str) -> bool:
+    """Whether nothing a TRV was held back on has updated since.
+
+    Parameters
+    ----------
+    self : BetterThermostat
+        The thermostat the TRV belongs to.
+    entity_id : str
+        The TRV.
+
+    Returns
+    -------
+    bool
+        True when the TRV, the offset entity that held it back and the
+        TRV's remote-sensing sensor carry the states the attempt that held
+        it back saw.
+    """
+    held_back_on = self.real_trvs[entity_id].initialization_held_back_on
+    return held_back_on == _last_updates(
+        self.hass, *(watched for watched, _ in held_back_on)
+    )
+
+
+def _look_again_once_offset_returns(
+    self: BetterThermostat,
+    entity_id: str,
+    offset_entity: str,
+    remote_sensing: str | None = None,
+) -> None:
+    """Look for returned TRVs once the offset entity holding one back is available.
+
+    A TRV held back by an offset reset that could not be sent is otherwise
+    looked for again only when a TRV reports, which a TRV in a room at rest
+    may not do for a long while. The listener ends with the first state of
+    the offset entity that is not unavailable, with the next one set up for
+    the TRV, and with the thermostat. Each look counts toward the TRV's
+    bound on failed attempts as a report does.
+
+    The TRV's remote-sensing sensor is watched as well. A TRV that turns to
+    a remote sensor bound to it owes no reset any more, and neither does one
+    whose sensor no longer rules that out, so any state of that sensor ends
+    the listener with a look, an unavailable one included.
+
+    Parameters
+    ----------
+    self : BetterThermostat
+        The thermostat the TRV belongs to.
+    entity_id : str
+        The TRV held back.
+    offset_entity : str
+        The offset entity whose reset could not be sent.
+    remote_sensing : str | None
+        The TRV's remote-sensing sensor; None for a TRV without one.
+    """
+    trv = self.real_trvs[entity_id]
+    watched = (
+        [offset_entity] if remote_sensing is None else [offset_entity, remote_sensing]
+    )
+    if trv.stop_offset_return_watch is not None:
+        trv.stop_offset_return_watch()
+
+    def stop() -> None:
+        if trv.stop_offset_return_watch is stop:
+            trv.stop_offset_return_watch = None
+            unsubscribe()
+
+    @callback
+    def _on_change(event: Event[EventStateChangedData]) -> None:
+        new_state = event.data.get("new_state")
+        if (
+            trv.stop_offset_return_watch is not stop
+            or new_state is None
+            or (
+                event.data["entity_id"] == offset_entity
+                and new_state.state == STATE_UNAVAILABLE
+            )
+        ):
+            return
+        stop()
+        if trv.awaiting_initialization and not self.is_removed:
+            self._spawn_owned(
+                self._initialize_arrived_trvs(),
+                name=f"bt_initialize_arrived_trvs_{self.device_name}",
+            )
+
+    unsubscribe = async_track_state_change_event(self.hass, watched, _on_change)
+    trv.stop_offset_return_watch = stop
 
 
 async def _refresh_trv_model(self: BetterThermostat, entity_id: str) -> None:
@@ -843,6 +1201,51 @@ def _configured_tolerance(
     return tolerance
 
 
+def _configured_airing_temperature_drop(
+    value: str | float | None, device_name: str, unit: UnitOfTemperature
+) -> float:
+    """Return how far the room may cool during an airing, in kelvin.
+
+    The number stores it in the system unit. No value and one that does not
+    read as a finite number mean the default; any other is kept to the range
+    the number offers.
+    """
+    if value is None:
+        return DEFAULT_TEMPERATURE_DROP_KELVIN
+    drop = convert_to_float(value, device_name, "_configured_airing_temperature_drop()")
+    if drop is None:
+        return DEFAULT_TEMPERATURE_DROP_KELVIN
+    if unit == UnitOfTemperature.FAHRENHEIT:
+        drop = drop * 5.0 / 9.0
+    return _bound_into(
+        drop, MIN_AIRING_TEMPERATURE_DROP_KELVIN, MAX_AIRING_TEMPERATURE_DROP_KELVIN
+    )
+
+
+def _configured_boost_duration(value: str | float | None, device_name: str) -> float:
+    """Return the configured boost duration in minutes.
+
+    No value means that a boost has no end of its own, which is 0. A value
+    that does not read as a number of minutes up to a day is logged and means
+    the same.
+    """
+    if value is None:
+        return 0.0
+    try:
+        minutes = float(value)
+    except ValueError:
+        minutes = math.nan
+    if 0 <= minutes <= MAX_BOOST_DURATION_MINUTES:
+        return minutes
+    _LOGGER.warning(
+        "better_thermostat %s: invalid %s '%s', a boost lasts until it is ended",
+        device_name,
+        CONF_BOOST_DURATION_MINUTES,
+        value,
+    )
+    return 0.0
+
+
 def _configured_bt_config(settings: BtSettings, unit: UnitOfTemperature) -> BtConfig:
     """Return the static configuration of a thermostat from its settings.
 
@@ -872,10 +1275,17 @@ def _configured_bt_config(settings: BtSettings, unit: UnitOfTemperature) -> BtCo
         ),
         weather_entity_id=settings.get(CONF_WEATHER) or None,
         outdoor_sensor_entity_id=settings.get(CONF_OUTDOOR_SENSOR) or None,
+        flow_sensor_entity_id=settings.get(CONF_FLOW_TEMPERATURE_SENSOR) or None,
         off_temperature=_configured_off_temperature(
             settings.get(CONF_OFF_TEMPERATURE), name, unit
         ),
         tolerance=_configured_tolerance(settings.get(CONF_TOLERANCE), name, unit),
+        airing_temperature_drop_kelvin=_configured_airing_temperature_drop(
+            settings.get(CONF_AIRING_TEMPERATURE_DROP), name, unit
+        ),
+        boost_duration_minutes=_configured_boost_duration(
+            settings.get(CONF_BOOST_DURATION_MINUTES), name
+        ),
         availability_guard_entity_id=settings.get(CONF_AVAILABILITY_GUARD) or None,
         availability_guard_grace_seconds=_configured_availability_guard_grace(
             settings.get(CONF_AVAILABILITY_GUARD_GRACE_SECONDS), name
@@ -1027,7 +1437,11 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
     # the recorder under its deprecated name too.
     _unrecorded_attributes = (
         TELEMETRY_ATTRIBUTES
-        | {ATTR_STATE_DEGRADED_FOR_SECONDS, ATTR_STATE_ROOM_TEMPERATURE_FILTERED}
+        | {
+            ATTR_STATE_DEGRADED_FOR_SECONDS,
+            ATTR_STATE_ROOM_TEMPERATURE_FILTERED,
+            ATTR_STATE_TRV_ENTITIES,
+        }
         | {
             DEPRECATED_STATE_ATTRIBUTES[name]
             for name in (TELEMETRY_ATTRIBUTES | {ATTR_STATE_ROOM_TEMPERATURE_FILTERED})
@@ -1119,6 +1533,11 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         return self.config.outdoor_sensor_entity_id
 
     @property
+    def flow_sensor_entity_id(self) -> str | None:
+        """Return the flow temperature sensor entity id."""
+        return self.config.flow_sensor_entity_id
+
+    @property
     def off_temperature(self) -> float | None:
         """Return the outdoor threshold temperature."""
         return self.config.off_temperature
@@ -1128,14 +1547,26 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         """Return the configured tolerance in Kelvin."""
         return self.config.tolerance
 
-    def apply_live_settings(self, settings: BtSettings) -> None:
-        """Take the outdoor threshold and the tolerance from ``settings``.
+    @property
+    def airing_temperature_drop_kelvin(self) -> float:
+        """Return how far the room may cool before an airing is finished."""
+        return self.config.airing_temperature_drop_kelvin
 
-        Both are read the way setup reads them, and both take effect without
-        a reload. A changed threshold runs the outdoor check again, which
-        requests a control cycle when its decision flips; a changed tolerance
-        requests a control cycle. While the startup sequence runs, its own
-        checks and its first cycle read the new values.
+    @property
+    def boost_duration_minutes(self) -> float:
+        """Return how long a boost lasts, 0 for one without an end of its own."""
+        return self.config.boost_duration_minutes
+
+    def apply_live_settings(self, settings: BtSettings) -> None:
+        """Take the settings that need no reload from ``settings``.
+
+        Each is read the way setup reads it. A changed threshold runs the
+        outdoor check again, which requests a control cycle when its decision
+        flips; a changed tolerance requests a control cycle; a changed airing
+        temperature drop counts for the window that is open now; a changed
+        boost duration moves the end of the running boost, which the next
+        ladder tick checks. While the startup sequence runs, its own checks
+        and its first cycle read the new values.
 
         Parameters
         ----------
@@ -1150,15 +1581,27 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             tolerance=_configured_tolerance(
                 settings.get(CONF_TOLERANCE), self.device_name, self._unit
             ),
+            airing_temperature_drop_kelvin=_configured_airing_temperature_drop(
+                settings.get(CONF_AIRING_TEMPERATURE_DROP), self.device_name, self._unit
+            ),
+            boost_duration_minutes=_configured_boost_duration(
+                settings.get(CONF_BOOST_DURATION_MINUTES), self.device_name
+            ),
         )
         if config == self.config:
             return
         threshold_changed = config.off_temperature != self.config.off_temperature
         tolerance_changed = config.tolerance != self.config.tolerance
+        airing_drop_changed = (
+            config.airing_temperature_drop_kelvin
+            != self.config.airing_temperature_drop_kelvin
+        )
         self.config = config
         self.async_write_ha_state()
         if self.startup_running:
             return
+        if airing_drop_changed:
+            self.observe_airing(readings_belong_together=False)
         if threshold_changed:
             self._spawn_owned(
                 self._trigger_check_weather(self.clock.utcnow()),
@@ -1265,8 +1708,24 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
 
     @ignore_states.setter
     def ignore_states(self, value: bool) -> None:
-        """Set the control queue's reentrancy guard."""
+        """Set the control queue's reentrancy guard and wake a held loop."""
         self.runtime.ignore_states = value
+        self.control_hold_changed.set()
+
+    @property
+    def kernel_state(self) -> KernelState:
+        """Return the kernel's regions: lifecycle, maintenance, control mode."""
+        return self._kernel_state
+
+    @kernel_state.setter
+    def kernel_state(self, value: KernelState) -> None:
+        """Replace the kernel's regions and wake a held control loop.
+
+        Startup and valve maintenance hold the control loop through these
+        regions, so every replacement may have lifted a hold.
+        """
+        self._kernel_state = value
+        self.control_hold_changed.set()
 
     @property
     def in_maintenance(self) -> bool:
@@ -1345,6 +1804,19 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         self._loss_tracker.heat_loss_rate = value
 
     @property
+    def cooling_time_constant_minutes(self) -> float | None:
+        """Return how long the room takes to follow the outdoors, in minutes.
+
+        ``None`` until an idle cooling cycle with a known outdoor
+        temperature has taught it.
+        """
+        return self._loss_tracker.cooling_time_constant_minutes
+
+    @cooling_time_constant_minutes.setter
+    def cooling_time_constant_minutes(self, value: float | None) -> None:
+        self._loss_tracker.cooling_time_constant_minutes = value
+
+    @property
     def last_heat_loss_stats(self) -> deque[LossStats]:
         """Return recent heat loss statistics."""
         return self._loss_tracker.stats
@@ -1365,8 +1837,9 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             model=self.model,
             sw_version=VERSION,
         )
-        via_device_id = self._main_trv_device_id()
-        if via_device_id is not None:
+        if _manages_several_trvs(self.all_trvs):
+            info.via_device_id = None
+        elif (via_device_id := self._main_trv_device_id()) is not None:
             info.via_device_id = via_device_id
         return info
 
@@ -1447,6 +1920,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         # apply_live_settings replaces the configuration as a whole.
         self.config = config
         self.runtime = BtRuntime(heat_target_temperature=DEFAULT_TARGET_TEMP)
+        self.target_offset = 0.0
         self._unique_id = unique_id
         self._unit: UnitOfTemperature = unit
         self._device_class = device_class
@@ -1454,6 +1928,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         self._hvac_list = [HVACMode.HEAT, HVACMode.OFF]
         self.map_on_hvac_mode = HVACMode.HEAT
         self.clock: Clock = SystemClock()
+        self.control_hold_changed = asyncio.Event()
         self.kernel_state = KernelState(
             maintenance=MaintenanceIdle(
                 next_due=self.clock.now() + timedelta(hours=randint(1, 24 * 5))
@@ -1462,7 +1937,11 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         # The contact state the window and door settle workers last
         # announced, keyed by contact kind.
         self.announced_contact_open: dict[str, bool] = {}
+        self.contact_recovery = ContactRecovery()
         self.flight_recorder = FlightRecorder()
+        self.anomaly_evidence = AnomalyEvidenceTracker()
+        self._anomaly_followup_due: float | None = None
+        self._anomaly_followup_task: asyncio.Task[None] | None = None
         self._current_humidity: float | None = None
         # A configured bound overrides what the controlled entities report, so
         # it is kept apart from the resolved ``bt_min_temp`` / ``bt_max_temp``.
@@ -1495,6 +1974,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         # the room is switched into onto it; get_hvac_bt_mode() publishes it
         # and mode_remap() spells it for each device.
         self._bt_hvac_mode: HVACMode | None = None
+        # The minimum setpoint in °C a device without an off mode reported that
+        # switched the room off, while the room is off for that report alone;
+        # ``None`` otherwise. Any other change of the room's mode clears it.
+        self.off_from_reported_minimum: float | None = None
         self.call_for_heat = True
         # The user has handed the room's devices over: Better Thermostat
         # writes nothing to them, takes over nothing they report and learns
@@ -1550,8 +2033,14 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         self.weather_source = DampedSource()
         self.damped_weather_temperature: float | None = None
         self.forecast_temperature: float | None = None
+        # Hourly cloud/condition forecast, cached hourly by weather.py for
+        # the predictive disturbance horizon. ``None`` while unavailable.
+        self.hourly_forecast: tuple[HourlyForecastPoint, ...] | None = None
         self._available = False
         self.context: Context | None = None
+        self.command_contexts = CommandContexts()
+        self.target_changes = ChangeLog()
+        self.write_logs = RoomWriteLogs()
         self.attr_hvac_action: HVACAction | None = None
         self.old_attr_hvac_action: HVACAction | None = None
         self._hysteresis = ToleranceHysteresis()
@@ -1611,7 +2100,6 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         # TRVs startup went ahead without whose initialisation is running now.
         self._trvs_initializing: set[str] = set()
         self.is_removed = False
-        self._recovery_reload_scheduled = False
         # Valve maintenance control
         # If control actions are requested during valve maintenance, defer them and
         # trigger one control cycle once maintenance finishes.
@@ -1723,30 +2211,6 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         -------
         None
         """
-        if self.is_removed:
-            # Home Assistant removes an entity whose entity_id changes in the
-            # registry and adds the same object again under the new id. The
-            # removal ended the control loop, closed the task manager and the
-            # state store, and the startup already shaped the mode list, so
-            # this object cannot run a second time. Reloading the entry builds
-            # a new entity, which the registry hands the new id.
-            #
-            # The reload is started once this method has returned: Home
-            # Assistant then marks this object as added and writes its state,
-            # still holding the targets and preset, under the new id. The
-            # reload removes the object after that, which saves that state
-            # under the new id for the new entity to restore, and the new
-            # entity's state is the last one written.
-            # A second entity_id change before that reload runs adds this
-            # object once more; the reload already scheduled serves it too.
-            if self._recovery_reload_scheduled:
-                return
-            self._recovery_reload_scheduled = True
-            self.hass.loop.call_soon(
-                self.hass.config_entries.async_schedule_reload, self._config_entry_id
-            )
-            return
-
         self.task_manager.hass = self.hass
 
         # Home Assistant writes its restore cache once it has started and
@@ -1775,12 +2239,23 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 or self.devices_released
                 or bool(self.released_trvs)
             )
+            if self.has_contact_sensor and _stopped_in_an_airing(self._saved_state):
+                self.contact_recovery = recovery_after_restart(self.clock.monotonic())
         # The window detection switch is set up after the thermostat, and
         # control must not run on the default before it restores.
         if self.has_contact_sensor and (
             restored_window_detection(self.hass, self.unique_id) is False
         ):
             self.kernel_state = replace(self.kernel_state, window_detection=False)
+        self.kernel_state = replace(
+            self.kernel_state,
+            anomaly_detection=anomaly_detection_at_startup(self.hass, self.unique_id),
+        )
+        restored_suppression = restored_anomaly_suppression(self.hass, self.unique_id)
+        if restored_suppression is not None:
+            self.kernel_state = replace(
+                self.kernel_state, anomaly_suppression=restored_suppression
+            )
 
         self._control_task = self.hass.async_create_background_task(
             control_queue(self), name=f"bt_control_queue_{self.device_name}"
@@ -1805,6 +2280,14 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
 
         for trv in self.all_trvs:
             _advanced: TrvAdvanced = trv.get("advanced", {})
+            # A stored entry can enable setpoint-based OFF for a RAMSES zone.
+            # RAMSES has its own OFF command, so OFF is never simulated with HEAT.
+            # Its adapter heats in HEAT and refuses AUTO, so the two are never
+            # swapped either.
+            if trv["integration"] == "ramses_cc":
+                _advanced = _advanced.copy()
+                _advanced[CONF_NO_OFF_SYSTEM_MODE] = False
+                _advanced[CONF_HEAT_AUTO_SWAPPED] = False
             _adapter = await load_adapter(self, trv["integration"], trv["trv"])
             # The device registry names the model the quirks are loaded for;
             # the model configured for this TRV stands in when it names none.
@@ -1842,6 +2325,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 # switch, must not rewrite the settings the entry was set up
                 # with.
                 advanced=_advanced.copy(),
+                write_log=self.write_logs.log_of(trv["trv"]),
             )
             # The child lock the startup sends the TRV is the one its switch
             # restores to, so the device is not set to the option first.
@@ -1931,6 +2415,9 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 state_mgr.forget_thermostats_except([*self.entity_ids, *moved_to])
                 self.state_loaded = True
         self._hydrate_thermal_from_state()
+        self._restore_night_setback()
+        self._restore_heating_shortfall()
+        await self.write_logs.load(self.hass, self._config_entry_id)
 
         @callback
         def _async_startup(*_: object) -> None:
@@ -1941,7 +2428,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             _ :
                     All parameters are piped.
             """
-            self.context = Context()
+            self.context = self.command_contexts.open()
             self._spawn_owned(
                 self.startup(), name=f"better_thermostat_startup_{self.device_name}"
             )
@@ -1964,7 +2451,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 request_control_cycle(self)
 
     async def _availability_tick(self, event: datetime | None = None) -> None:
-        """Advance the degradation ladder and re-check the critical entities.
+        """End a boost that is over, advance the ladder, re-check the entities.
 
         Runs every ``LADDER_TICK_S`` in every configuration. The ladder
         commits a downgrade after a 120-second debounce and an upgrade after
@@ -1973,12 +2460,58 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         the case it exists for is a sensor that stopped reporting, and such a
         sensor produces no events.
 
-        It queues no control cycle and writes to no device; a committed rung
-        requests its own cycle. The recompute lives in ``_trigger_time`` and
-        stays gated on the calibration mode.
+        The boost is checked here because its time runs out without an event.
+
+        It queues no control cycle and writes to no device; the end of a boost
+        and a committed rung request their own cycle. The recompute lives in
+        ``_trigger_time`` and stays gated on the calibration mode.
+
+        An airing that ends by time or by humidity ends here too. Nothing
+        reports when the time is up, and a report of the humidity waits here
+        for the one of the temperature.
         """
+        self.end_boost_when_over()
         await check_and_update_degraded_mode(self)
         await check_critical_entities(self)
+        self.observe_airing()
+
+    def observe_airing(
+        self,
+        *,
+        window_open: bool | None = None,
+        room_report: State | None = None,
+        readings_belong_together: bool = True,
+    ) -> None:
+        """Step the airing on the readings of now and publish a change of phase.
+
+        Parameters
+        ----------
+        window_open : bool or None
+            The reading of the window contact when the contact reported, None
+            for every other observation.
+        room_report : State or None
+            The state the room sensor reported when that report is the
+            occasion, None for every other observation.
+        readings_belong_together : bool
+            False when the temperature and the humidity may be from different
+            moments.
+        """
+        if step_airing(
+            self,
+            window_open=window_open,
+            room_report=room_report,
+            readings_belong_together=readings_belong_together,
+        ):
+            self.async_write_ha_state()
+
+    def observe_airing_on_room_report(self, report: State | None) -> None:
+        """Judge the temperature drop on the reading a room sensor report carries.
+
+        A newer report may have arrived while the thermostat handled this one,
+        so the report's own reading counts and not the sensor's state of now.
+        """
+        if report is not None and is_from_this_airing(self, report):
+            self.observe_airing(room_report=report, readings_belong_together=False)
 
     async def _trigger_time(self, event: datetime | None = None) -> None:
         await check_and_update_degraded_mode(self)
@@ -2070,6 +2603,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             await check_critical_entities(self)
             self.async_set_context(event.context)
             await trigger_temperature_change(self, event)
+            self.observe_airing_on_room_report(event.data.get("new_state"))
 
     async def _external_temperature_keepalive(
         self, event: datetime | None = None
@@ -2117,12 +2651,11 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                         self.device_name,
                     )
                     return
-                else:
-                    _LOGGER.debug(
-                        "better_thermostat %s: external_temperature keepalive: %d TRV(s) found",
-                        self.device_name,
-                        len(trv_ids),
-                    )
+                _LOGGER.debug(
+                    "better_thermostat %s: external_temperature keepalive: %d TRV(s) found",
+                    self.device_name,
+                    len(trv_ids),
+                )
 
                 for entity_id in trv_ids:
                     # A write can block for a while, and the sensor can go
@@ -2141,13 +2674,18 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                         quirks: object = (
                             _mq_trv.model_quirks if _mq_trv is not None else None
                         )
-                        if isinstance(quirks, ExternalTemperatureQuirk):
-                            async with asyncio.timeout(
-                                EXTERNAL_TEMPERATURE_WRITE_TIMEOUT_S
-                            ):
-                                ok = await quirks.maybe_set_external_temperature(
+                        if _mq_trv is not None and isinstance(
+                            quirks, ExternalTemperatureQuirk
+                        ):
+                            ok = await log_quirk_write(
+                                _mq_trv.write_log,
+                                "external_temperature",
+                                cur,
+                                quirks.maybe_set_external_temperature(
                                     self, entity_id, cur
-                                )
+                                ),
+                                deadline_seconds=EXTERNAL_TEMPERATURE_WRITE_TIMEOUT_S,
+                            )
                             _LOGGER.debug(
                                 "better_thermostat %s: external_temperature keepalive sent to %s (ok=%s, value=%s)",
                                 self.device_name,
@@ -2213,10 +2751,15 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         self.async_write_ha_state()
 
     async def _trigger_trv_change(self, event: Event[EventStateChangedData]) -> None:
+        note_trv_report(self, event)
         # The TRV can be released or taken back while the report waits here,
-        # so the report carries the handover count it arrived under.
-        arrived_for = self.real_trvs.get(event.data.get("entity_id"))
+        # so the report carries the handover count it arrived under. A mode
+        # command can be withdrawn in that time as well, so a COOL report
+        # ends the withdrawn command on record now, before the wait.
+        reporting = event.data.get("entity_id")
+        arrived_for = self.real_trvs.get(reporting)
         handovers = None if arrived_for is None else arrived_for.handovers
+        end_withdrawn_mode_on_cool_report(self, reporting, event.data.get("new_state"))
         # A report from a TRV startup went ahead without is the sign it is
         # back; it is initialised before the report is read.
         await self._initialize_arrived_trvs()
@@ -2356,7 +2899,11 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 # owns the rule for when waiting turns into reporting and
                 # stays quiet for the length of the grace window.
                 await check_critical_entities(self)
-                await asyncio.sleep(20)
+                await wait_for_change(
+                    self.hass,
+                    (self.sensor_entity_id, *self.real_trvs),
+                    STARTUP_RECHECK_SECONDS,
+                )
                 if self.is_removed:
                     return
                 continue
@@ -2502,7 +3049,9 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             candidate = attr_to_celsius(
                 self, trv_state, "current_temperature", None, "startup() TRV fallback"
             )
-            if candidate is None or not is_reasonable_temperature(candidate):
+            if candidate is None or not is_plausible_trv_temperature(
+                self, entity_id, candidate
+            ):
                 _LOGGER.debug(
                     "better_thermostat %s: TRV '%s' reports implausible "
                     "current_temperature %s; trying next TRV.",
@@ -2658,11 +3207,12 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             return
         _bound_heating_channel(self, minimums, maxes)
         _warn_if_inverted(self, "heating", self.bt_min_temp, self.bt_max_temp)
-        self.heat_target_temperature = self._bound_target_to_range(
-            self.heat_target_temperature
-        )
-        if self.cool_target_temperature is not None:
-            self._enforce_cool_above_heat(regardless_of_hvac_mode=True)
+        with change_cause(self, ChangeCause.RANGE):
+            self.heat_target_temperature = self._bound_target_to_range(
+                self.heat_target_temperature
+            )
+            if self.cool_target_temperature is not None:
+                self._enforce_cool_above_heat(regardless_of_hvac_mode=True)
 
     def _initialize_sensors(self, sensor_state: State | None) -> None:
         """Set up room temperature, humidity, window and door sensors."""
@@ -2752,6 +3302,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 self, self.door_sensor_entity_id, "door"
             ),
         )
+        self.observe_airing(window_open=self.kernel_state.window.effective_open)
+        advance_contact_recovery(self, change_seen=False)
 
     async def _restore_state(self, states: list[State]) -> None:
         """Restore the state saved before the last stop or fall back to defaults."""
@@ -2770,6 +3322,13 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             and state.state not in _MODES_WITHOUT_A_HEATING_SETPOINT
             and not member_counts_as_off(self, state.entity_id, state)
         ]
+        # BT sends a released device no setpoint, so what it holds carries no
+        # target offset.
+        _released_heads = {
+            state.entity_id
+            for state in head_states
+            if device_released(self, state.entity_id)
+        }
         if old_state is not None:
             _LOGGER.debug("better_thermostat %s: restoring state...", self.device_name)
             _LOGGER.debug(
@@ -2784,6 +3343,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 self.bt_max_temp,
                 self.device_name,
                 self.hass.config.units.temperature_unit,
+                target_offset=offset_in_trv_setpoints(
+                    old_state.attributes, target_offset_of(self)
+                ),
+                unshifted=_released_heads,
             )
             self.heat_target_temperature = self._bound_target_to_range(
                 DEFAULT_TARGET_TEMP if _restored_target is None else _restored_target
@@ -2825,6 +3388,15 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 self.preset_mgr.mode = _old_preset
             else:
                 self.preset_mgr.mode = PRESET_NONE
+            if self.preset_mgr.mode == PRESET_BOOST:
+                self.kernel_state = replace(
+                    self.kernel_state,
+                    boost=restore_boost(
+                        old_state.attributes,
+                        self.preset_mgr.available_modes,
+                        self.clock.utcnow(),
+                    ),
+                )
             self._advance_preset_region()
 
             _LOGGER.debug(
@@ -2940,6 +3512,15 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                         self.device_name,
                         old_state.state,
                     )
+            # A room a device without an off mode switched off by reporting its
+            # minimum comes back knowing so, so a preset above that minimum
+            # heats it again.
+            if self.bt_hvac_mode == HVACMode.OFF:
+                self.off_from_reported_minimum = restore_reported_minimum(
+                    old_state.attributes.get(ATTR_STATE_OFF_FROM_REPORTED_MINIMUM),
+                    self.device_name,
+                    self.hass.config.units.temperature_unit,
+                )
             # call_for_heat and humidity are observations, not UI state:
             # they are rebuilt from live data within the first cycles, so
             # they are deliberately not restored from entity attributes.
@@ -2996,6 +3577,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 head_states,
                 self.device_name,
                 system_unit=self.hass.config.units.temperature_unit,
+                unshifted=_released_heads,
+                target_offset=target_offset_of(self),
             )
             self.heat_target_temperature = self._bound_target_to_range(
                 DEFAULT_TARGET_TEMP if _restored_target is None else _restored_target
@@ -3117,7 +3700,12 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
 
         A step that fails is logged and the TRV is initialised as far as the
         remaining steps go, with defaults where the failed step would have
-        read a value.
+        read a value. A tweak that cannot send the reset of an offset the
+        TRV's calibration or valve depends on, or whose device drops its
+        connection, leaves the TRV awaiting its initialisation, which its
+        next report runs. So does the next state of that offset entity that
+        is not unavailable, and the next state of the TRV's remote-sensing
+        sensor, which decides whether the reset is owed at all.
 
         The init and the tweak write to the device, so neither starts once
         the devices are released, also when the release comes in while an
@@ -3144,6 +3732,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             ]
         for entity_id in entity_ids:
             trv = self.real_trvs[entity_id]
+            trv.initialization_held_back_on = ()
             self.all_entities[entity_id] = None
             # The refresh writes nothing to the device and may yield while a
             # quirk module is imported, so it runs before the release check
@@ -3200,6 +3789,53 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 async with asyncio.timeout(INITIAL_TWEAK_BUDGET_S):
                     with command_cancellation_as_disconnect():
                         await initial_tweak(self, entity_id)
+            except OffsetResetNotSentError as exc:
+                # The TRV's offset entity went unavailable after startup
+                # waited for it, so the reset of a stale offset would be
+                # dropped. The TRV is initialised again once it reports.
+                failed.add(entity_id)
+                trv.awaiting_initialization = True
+                # A TRV that turns to a remote sensor bound to it owes no
+                # reset any more, so its remote-sensing sensor is one of
+                # the entities it waits on. The tweak read that sensor
+                # before it sent the reset, so the sensor counts as the
+                # tweak read it: a change while the reset was on its way
+                # is one since.
+                remote_sensing = remote_sensing_entity(self.hass, entity_id)
+                held_back_on = [
+                    *_last_updates(self.hass, entity_id),
+                    (exc.entity_id, exc.observed_at),
+                ]
+                if exc.remote_sensing_read is not None:
+                    held_back_on.append(exc.remote_sensing_read)
+                elif remote_sensing is not None:
+                    held_back_on += _last_updates(self.hass, remote_sensing)
+                trv.initialization_held_back_on = tuple(held_back_on)
+                _look_again_once_offset_returns(
+                    self, entity_id, exc.entity_id, remote_sensing
+                )
+                _LOGGER.info(
+                    "better_thermostat %s: calibration offset %s of TRV %s is "
+                    "unavailable; it is initialised once it reports again",
+                    self.device_name,
+                    exc,
+                    entity_id,
+                )
+            except CommandCancelledError:
+                # The device's client library dropped its connection mid-tweak,
+                # so the tweak's remaining writes, an offset reset among them,
+                # did not reach the device. The TRV is initialised again once
+                # it reports.
+                failed.add(entity_id)
+                trv.awaiting_initialization = True
+                trv.initialization_held_back_on = _last_updates(self.hass, entity_id)
+                _LOGGER.info(
+                    "better_thermostat %s: the connection to TRV %s dropped "
+                    "during its initial tweak; it is initialised once it "
+                    "reports again",
+                    self.device_name,
+                    entity_id,
+                )
             except TimeoutError:
                 failed.add(entity_id)
                 _LOGGER.error(
@@ -3353,8 +3989,11 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             )
             # Marker / garbage readings (for example AVM's 126.5 / 127 °C)
             # must not seed the cache and feed the first control cycle.
-            if _trv_current_temperature is not None and not is_reasonable_temperature(
-                _trv_current_temperature
+            if (
+                _trv_current_temperature is not None
+                and not is_plausible_trv_temperature(
+                    self, entity_id, _trv_current_temperature
+                )
             ):
                 _LOGGER.warning(
                     "better_thermostat %s: TRV %s reports implausible "
@@ -3382,7 +4021,17 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         writes to the TRV's device, and maintenance holds the devices for the
         exercise. Maintenance looks again once it has ended. Nothing is set
         up while the devices are released either, nor for a TRV released on
-        its own; taking them back looks again.
+        its own; taking them back looks again, and forgets what held a TRV
+        back, so that look tries it.
+
+        A TRV held back by an offset reset that could not be sent, or by a
+        connection dropped during its tweak, is tried only once it, that
+        offset entity or its remote-sensing sensor has updated its state
+        since: any other look would meet the same cause and use up one of
+        its attempts on it. A look skips a TRV whose attempt is under way,
+        so an update that comes in before the attempt has ended starts
+        none; the attempt then starts the next look itself once it has
+        ended, which counts toward the bound like any other.
         """
         if self.devices_released:
             return
@@ -3393,6 +4042,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 return
             if (
                 not trv.awaiting_initialization
+                or (
+                    trv.initialization_held_back_on
+                    and _held_back_unchanged(self, entity_id)
+                )
                 or entity_id in self._trvs_initializing
                 or not is_trv_available(self, entity_id)
                 or device_released(self, entity_id)
@@ -3442,6 +4095,16 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                         trv.failed_initialization_attempts,
                         LATE_TRV_INITIALIZATION_ATTEMPTS,
                     )
+                    if trv.initialization_held_back_on and not _held_back_unchanged(
+                        self, entity_id
+                    ):
+                        # What held the TRV back updated while this attempt
+                        # was under way, when a look skips the TRV, so no
+                        # report is left to start the next one.
+                        self._spawn_owned(
+                            self._initialize_arrived_trvs(),
+                            name=f"bt_initialize_arrived_trvs_{self.device_name}",
+                        )
                     continue
                 _LOGGER.warning(
                     "better_thermostat %s: initialising TRV %s failed %d "
@@ -3466,14 +4129,15 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         brought into the new range.
         """
         self._resolve_temperature_range(self._collect_trv_states())
-        self.heat_target_temperature = self._bound_target_to_range(
-            self.heat_target_temperature
-        )
-        if self.cool_target_temperature is not None:
-            self.cool_target_temperature = self._bound_cool_target_to_range(
-                self.cool_target_temperature
+        with change_cause(self, ChangeCause.RANGE):
+            self.heat_target_temperature = self._bound_target_to_range(
+                self.heat_target_temperature
             )
-            self._enforce_cool_above_heat(regardless_of_hvac_mode=True)
+            if self.cool_target_temperature is not None:
+                self.cool_target_temperature = self._bound_cool_target_to_range(
+                    self.cool_target_temperature
+                )
+                self._enforce_cool_above_heat(regardless_of_hvac_mode=True)
 
     async def _startup_control_trvs(self) -> None:
         """Write the initial mode/setpoint/calibration to every TRV.
@@ -3542,7 +4206,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         """
         remaining = (grace_until - self.clock.now()).total_seconds()
         if remaining > 0:
-            await asyncio.sleep(remaining)
+            await wait_for_ha_timer(self.hass, remaining)
         if self.is_removed:
             return
         try:
@@ -3608,6 +4272,11 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 self.kernel_state.lifecycle, grace_until=self._degraded_grace_until
             ),
         )
+        # The targets, mode and preset startup filled in are where the room
+        # starts from. From here on calls and device reports move them again,
+        # and every move is recorded.
+        self._start_recording_changes()
+        self.end_boost_when_over()
         await self._startup_control_trvs()
         # The schedule is in place before the first state goes out, so the
         # published date is the one that holds.
@@ -3629,31 +4298,23 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 await async_bind_trv_device(
                     self.hass, self._unique_id, trv_ids[0], self._config_entry_id
                 )
-            elif len(trv_ids) > 1:
-                _LOGGER.debug(
-                    "better_thermostat %s: skipping via device binding for multi-TRV setup",
-                    self.device_name,
-                )
-                # A via device link written while the setup had (or was
-                # treated as having) a single valve would keep the BT device
-                # attached to one arbitrary TRV; clear it.
-                await async_unbind_trv_device(
-                    self.hass, self._unique_id, self._config_entry_id
-                )
 
-        _LOGGER.debug("better_thermostat %s: sleeping 15s...", self.device_name)
-        await asyncio.sleep(15)
+        _LOGGER.debug("better_thermostat %s: waiting 15s...", self.device_name)
+        await wait_for_ha_timer(self.hass, 15)
         _LOGGER.debug(
             "better_thermostat %s: finding battery entities...", self.device_name
         )
 
         # The battery scan below reads all_entities, so every configured
-        # device has to be registered before it runs. The cooler and the
-        # outdoor sensor are the two that no earlier init step registers.
+        # device has to be registered before it runs. The cooler, the outdoor
+        # sensor and the flow sensor are the ones no earlier init step
+        # registers.
         if self.cooler_entity_id is not None:
             self.all_entities[self.cooler_entity_id] = None
         if self.outdoor_sensor_entity_id is not None:
             self.all_entities[self.outdoor_sensor_entity_id] = None
+        if self.flow_sensor_entity_id is not None:
+            self.all_entities[self.flow_sensor_entity_id] = None
 
         # try to find battery entities for all related entities
         for entity in self.all_entities:
@@ -3897,10 +4558,14 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             # read. It names itself rather than the startup it runs under, so a
             # conversion this read cannot complete is not attributed to the
             # earlier one.
-            if (
-                self._seed_cool_target_from_cooler("_finalize_startup()")
-                and self.bt_hvac_mode != HVACMode.OFF
+            with change_cause(
+                self,
+                ChangeCause.COOLER,
+                device_report=True,
+                entity_id=self.cooler_entity_id,
             ):
+                seeded = self._seed_cool_target_from_cooler("_finalize_startup()")
+            if seeded and self.bt_hvac_mode != HVACMode.OFF:
                 # A thermostat that is off has nothing to act on: the target is
                 # stored for the first cycle after it is switched on, and that
                 # switch requests a cycle of its own.
@@ -4144,7 +4809,13 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             return
         if not isinstance(region, MaintenanceDue):
             # Direct invocation (service call / tests): arm before starting.
-            region = MaintenanceDue(next_due=region.next_due)
+            region = MaintenanceDue(
+                next_due=region.next_due,
+                last_anomaly_run_monotonic=region.last_anomaly_run_monotonic,
+                anomaly_run_pending=(
+                    isinstance(region, MaintenanceIdle) and region.anomaly_run_pending
+                ),
+            )
         self.kernel_state = replace(
             self.kernel_state,
             maintenance=maintenance_start_run(region, self.clock.monotonic()),
@@ -4201,12 +4872,17 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             # devices or one TRV are released goes on without writing to
             # them: from then on they are the user's, the restore at the end
             # included.
+            # Every write takes the control lock. A control cycle that was
+            # writing to a TRV when maintenance started holds it for all of
+            # that TRV's writes and reads back the setpoint it sent, so an
+            # exercise command goes out only after them. A TRV still waiting
+            # for the lock then stands down, see control_trv().
             async def _set_valve(entity_id: str, percent: int) -> bool:
-                if device_released(self, entity_id):
-                    return False
                 try:
-                    ok = await adapter_set_valve(self, entity_id, percent)
-                    return ok
+                    async with self._temperature_lock:
+                        if device_released(self, entity_id):
+                            return False
+                        return await adapter_set_valve(self, entity_id, percent)
                 except Exception:
                     _LOGGER.debug(
                         "better_thermostat %s: maintenance valve set failed for %s",
@@ -4217,10 +4893,6 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                     return False
 
             async def _set_temperature(entity_id: str, temperature: float) -> None:
-                # A control cycle already running when maintenance starts
-                # still writes setpoints, and it reads the value the delegate
-                # sent back from the TRV once its call returns. Taking the
-                # control lock keeps a maintenance setpoint out of that window.
                 async with self._temperature_lock:
                     if device_released(self, entity_id):
                         return
@@ -4242,10 +4914,11 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                         last_completed_setpoint[entity_id] = trv.commanded_setpoint
 
             async def _set_mode(entity_id: str, mode: str) -> None:
-                if device_released(self, entity_id):
-                    return
-                mode_serviced.add(entity_id)
-                await write_hvac_mode(self, entity_id, mode)
+                async with self._temperature_lock:
+                    if device_released(self, entity_id):
+                        return
+                    mode_serviced.add(entity_id)
+                    await write_hvac_mode(self, entity_id, mode)
 
             # Run 2× open/close + restore
             await run_valve_maintenance(
@@ -4255,6 +4928,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 set_hvac_mode_fn=_set_mode,
                 get_state=self.hass.states.get,
                 device_name=self.device_name,
+                wait_fn=partial(wait_for_ha_timer, self.hass),
             )
             maintenance_completed = True
 
@@ -4395,6 +5069,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             self.heating_power = stored_thermal.heating_power
         if stored_thermal.heat_loss_rate is not None:
             self.heat_loss_rate = stored_thermal.heat_loss_rate
+        if stored_thermal.cooling_time_constant_minutes is not None:
+            self.cooling_time_constant_minutes = (
+                stored_thermal.cooling_time_constant_minutes
+            )
         # The filter state is as old as the downtime that followed it. The
         # EMA comes back stamped with the time it was last updated at, so
         # the first live reading is blended in over the real interval and a
@@ -4416,11 +5094,29 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         ):
             self.temperature_slope = filters.temperature_slope
 
+    def _restore_night_setback(self) -> None:
+        """Put the stored night setback into the kernel state once it is loaded."""
+        if not self.state_loaded:
+            return
+        self.kernel_state = replace(
+            self.kernel_state, night_setback=self.state_mgr.night_setback
+        )
+
+    def _restore_heating_shortfall(self) -> None:
+        """Hand the stored heating shortfall to the tracker once it is loaded."""
+        if not self.state_loaded:
+            return
+        self.anomaly_evidence.restore_heating_shortfall(
+            self.state_mgr.heating_shortfall
+        )
+
     def _record_runtime_to_state(self) -> None:
-        """Push the entity-held thermal stats and filters into the StateManager."""
+        """Push the entity-held thermal stats, filters and shortfall into the StateManager."""
         self.state_mgr.record_thermal(
             ThermalStats(
-                heating_power=self.heating_power, heat_loss_rate=self.heat_loss_rate
+                heating_power=self.heating_power,
+                heat_loss_rate=self.heat_loss_rate,
+                cooling_time_constant_minutes=self.cooling_time_constant_minutes,
             )
         )
         ema_monotonic = self._room_temperature_ema_monotonic
@@ -4434,6 +5130,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 - (self.clock.monotonic() - ema_monotonic),
             )
         )
+        self.state_mgr.record_heating_shortfall(self.anomaly_evidence.heating_shortfall)
 
     @callback
     def schedule_save_state(self, delay_seconds: float = 15.0) -> None:
@@ -4462,15 +5159,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             self.room_temperature,
             current_action,
             self.clock.utcnow(),
-            heat_target_temperature=self.heat_target_temperature,
+            heat_target_temperature=regulation_target(self),
             outdoor_temperature=outdoor_temperature,
-            learning_paused=self.learning_held,
+            learning_paused=self.lasting_learning_held,
         )
-        if self.contact_sensed_open:
-            # A cycle that heats against an open window teaches nothing about
-            # the radiator. With window detection off the heating runs on
-            # while the window is open.
-            self._heating_tracker.abort_cycle()
 
         if result.action_changed:
             self.old_attr_hvac_action = result.current_action
@@ -4492,8 +5184,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             self.room_temperature,
             current_action,
             self.clock.utcnow(),
-            window_open=self.contact_sensed_open,
-            learning_paused=self.learning_held,
+            learning_paused=self.lasting_learning_held,
+            outdoor_temperature=self._get_outdoor_temperature(),
         )
 
         if result.cycle_result is not None:
@@ -4502,25 +5194,20 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 self.schedule_save_state()
 
     def _get_outdoor_temperature(self) -> float | None:
-        """Resolve outdoor temperature from sensor entity, if configured."""
-        if self.outdoor_sensor_entity_id is None:
-            return None
+        """Resolve the outdoor temperature heating-power learning works with.
+
+        Reads it the way the calibration does: the outdoor sensor while it
+        reports a number, the weather entity's temperature otherwise.
+        """
         try:
-            outdoor_state = self.hass.states.get(self.outdoor_sensor_entity_id)
-            if outdoor_state is not None:
-                return convert_to_float_celsius(
-                    outdoor_state.state,
-                    self.device_name,
-                    "calculate_heating_power.outdoor",
-                    unit_of_measurement=outdoor_state.attributes.get(
-                        "unit_of_measurement"
-                    ),
-                )
+            return _get_current_outdoor_temperature(self)
         except AttributeError:
             _LOGGER.debug(
-                "better_thermostat %s: outdoor sensor %s could not be read",
+                "better_thermostat %s: outdoor temperature could not be read "
+                "(outdoor sensor %s, weather entity %s)",
                 self.device_name,
                 self.outdoor_sensor_entity_id,
+                self.weather_entity_id,
                 exc_info=True,
             )
         return None
@@ -4554,6 +5241,72 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         )
         self.async_write_ha_state()
 
+    @callback
+    def set_anomaly_detection(self, enabled: bool) -> None:
+        """Enable or disable sensorless anomaly detection, and publish the new state.
+
+        Parameters
+        ----------
+        enabled : bool
+            Whether sensorless anomaly detection is enabled.
+        """
+        if self.kernel_state.anomaly_detection == enabled:
+            return
+        pre_state = self.kernel_state
+        if enabled:
+            post_state = replace(pre_state, anomaly_detection=True)
+        else:
+            post_state = replace(
+                pre_state,
+                anomaly_detection=False,
+                anomaly=AnomalyState(),
+                night_setback=NightSetbackState(),
+            )
+            self.anomaly_evidence.reset()
+            store_night_setback(self, pre_state.night_setback, post_state.night_setback)
+        self.kernel_state = post_state
+        if not enabled and self._anomaly_followup_task is not None:
+            if not self._anomaly_followup_task.done():
+                self._anomaly_followup_task.cancel()
+            self._anomaly_followup_task = None
+            self._anomaly_followup_due = None
+        if not enabled:
+            sync_anomaly_repairs_and_actions(self, None, pre_state, post_state)
+        if not self.startup_running:
+            request_control_cycle(self)
+        _LOGGER.info(
+            "better_thermostat %s: anomaly detection %s",
+            self.device_name,
+            "enabled" if enabled else "disabled",
+        )
+        if self.hass is not None:
+            self.async_write_ha_state()
+            # Whether detection is on is no attribute of the thermostat, so
+            # the entities that show the detection are told of the switch.
+            announce_learned_state(self.hass, self._unique_id)
+
+    @callback
+    def set_anomaly_suppression(self, enabled: bool) -> None:
+        """Enable or disable suspected-window heating suppression.
+
+        Parameters
+        ----------
+        enabled : bool
+            Whether suspected-window suppression is enabled.
+        """
+        if self.kernel_state.anomaly_suppression == enabled:
+            return
+        self.kernel_state = replace(self.kernel_state, anomaly_suppression=enabled)
+        if not self.startup_running:
+            request_control_cycle(self)
+        _LOGGER.info(
+            "better_thermostat %s: suspected-window suppression %s",
+            self.device_name,
+            "enabled" if enabled else "disabled",
+        )
+        if self.hass is not None:
+            self.async_write_ha_state()
+
     @property
     def contact_open(self) -> bool:
         """Return True when an open window or door suppresses heating.
@@ -4569,10 +5322,46 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         """Return True when a window or door contact is confirmed open.
 
         Unlike :attr:`contact_open` it holds with window detection off as
-        well: an open window still drives the room's temperature, so
-        learning reads this one.
+        well: an open window still drives the room's temperature.
         """
         return self.window_open or self.door_open
+
+    @property
+    def airing_holds_learning(self) -> bool:
+        """Return True while a contact is open or the room recovers from it.
+
+        Like :attr:`contact_sensed_open` it holds with window detection off
+        as well. An opening that its open delay has not confirmed yet counts
+        too.
+        """
+        return self.contact_recovery.holds_learning(self.clock.monotonic())
+
+    @property
+    def lasting_learning_held(self) -> bool:
+        """Return whether the learners of lasting values hold what they learned.
+
+        They hold with :attr:`learning_held` and while
+        :attr:`airing_holds_learning`. The values PID and MPC v2 regulate
+        with (MPC v2's disturbance estimate and the error integrals) read
+        ``learning_held`` alone: they are how the heating answers the room,
+        so holding them after an airing would change the valve. MPC
+        Predictive has no such split. It plans with the gain it learned, so
+        holding that gain can change its valve until the room has recovered.
+        """
+        return self.learning_held or self.airing_holds_learning
+
+    @property
+    def learning_interval_held(self) -> bool:
+        """Return whether the time since the last control cycle teaches nothing.
+
+        For a learner that measures from one cycle to the next. The first
+        cycle after an airing still restarts its interval, because the
+        reading the interval would start from was taken in the recovery.
+        """
+        last_cycle = self.kernel_state.last_control_monotonic
+        return self.lasting_learning_held or (
+            last_cycle is not None and self.contact_recovery.holds_learning(last_cycle)
+        )
 
     @property
     def has_contact_sensor(self) -> bool:
@@ -4596,6 +5385,23 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             None if slope is None else published_temperature_slope(slope),
         )
 
+    def _start_recording_changes(self) -> None:
+        """Take the settings in force as the reference and record from now on."""
+        self.target_changes.start_tracking()
+        attribute_changes(self)
+
+    @override
+    @callback
+    def _async_write_ha_state(self) -> None:
+        """Attribute a move of the targets, mode or preset, then publish.
+
+        A path that moved one of them without declaring a cause is recorded
+        here, as the thermostat's own move, before the moved setting is
+        published.
+        """
+        attribute_changes(self)
+        super()._async_write_ha_state()
+
     @property
     @override
     def extra_state_attributes(self) -> dict[str, object]:
@@ -4606,16 +5412,54 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         dict
                 Attribute dictionary for the extra device specific state attributes.
         """
+        room_anomalies, trv_anomalies = (
+            anomaly_visible_codes(self.kernel_state.anomaly)
+            if self.kernel_state.anomaly_detection
+            else ((), {})
+        )
+        boost = self.kernel_state.boost
+        boost_end = (
+            None if boost is None else boost_ends_at(boost, self.boost_duration_minutes)
+        )
         dev_specific: dict[str, object] = {
+            ATTR_STATE_TARGET_OFFSET: round(target_offset_of(self), 2),
+            ATTR_STATE_REGULATION_TARGET: round(regulation_target(self), 2),
             ATTR_STATE_WINDOW_OPEN: self.window_open,
             ATTR_STATE_DOOR_OPEN: self.door_open,
             ATTR_STATE_CALL_FOR_HEAT: self.call_for_heat,
             ATTR_STATE_DEVICES_RELEASED: self.devices_released,
+            ATTR_STATE_TRV_ENTITY_IDS: sorted(self.real_trvs),
             ATTR_STATE_RELEASED_TRVS: sorted(self.released_trvs),
+            ATTR_STATE_TRV_ENTITIES: sorted(self.real_trvs),
             ATTR_STATE_PRESET_TEMPERATURE: self.preset_mgr.saved_temperature,
             ATTR_STATE_PRESET_COOL_TEMPERATURE: self._preset_cool_temperature,
+            ATTR_STATE_BOOST_ENDS_AT: (
+                None if boost_end is None else boost_end.isoformat()
+            ),
+            ATTR_STATE_BOOST_STARTED_AT: (
+                None if boost is None else boost.started_at.isoformat()
+            ),
+            ATTR_STATE_BOOST_PRESET_BEFORE: (
+                None if boost is None else str(boost.preset_before)
+            ),
+            ATTR_STATE_BOOST_WAS_BELOW_TARGET: (
+                None if boost is None else boost.was_below_target
+            ),
             ATTR_STATE_MAIN_MODE: self.last_main_hvac_mode,
             ATTR_STATE_OFF_TEMPERATURE: self.off_temperature,
+            # Published in the system unit and read back in it at startup.
+            ATTR_STATE_OFF_FROM_REPORTED_MINIMUM: (
+                None
+                if self.off_from_reported_minimum is None
+                else round(
+                    TemperatureConverter.convert(
+                        self.off_from_reported_minimum,
+                        UnitOfTemperature.CELSIUS,
+                        self.hass.config.units.temperature_unit,
+                    ),
+                    2,
+                )
+            ),
             CONF_TOLERANCE: self.tolerance,
             ATTR_STATE_LEARNING_PAUSED: self.learning_paused,
             ATTR_STATE_HEATING_BLOCKED_BY: (
@@ -4623,12 +5467,14 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 if self.heating_blocked_by is None
                 else str(self.heating_blocked_by)
             ),
+            ATTR_STATE_ANOMALIES: [code.value for code in room_anomalies],
             ATTR_STATE_ACTIVE_OVERRIDES: [
                 str(override)
                 for override, active in (
                     (Override.DEVICES_RELEASED, self.devices_released),
                     (Override.TRVS_RELEASED, bool(self.released_trvs)),
                     (Override.LEARNING_PAUSED, self.learning_paused),
+                    (Override.LEARNING_HELD_BY_AIRING, self.airing_holds_learning),
                     (
                         Override.WINDOW_DETECTION_OFF,
                         not self.kernel_state.window_detection,
@@ -4677,6 +5523,20 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         if self.has_contact_sensor:
             dev_specific[ATTR_STATE_WINDOW_DETECTION] = (
                 self.kernel_state.window_detection
+            )
+        if trv_anomalies:
+            dev_specific[ATTR_STATE_TRV_ANOMALIES] = {
+                entity_id: [code.value for code in codes]
+                for entity_id, codes in trv_anomalies.items()
+            }
+
+        if self.window_sensor_entity_id is not None:
+            airing = self.kernel_state.airing
+            dev_specific[ATTR_STATE_AIRING] = str(airing.phase)
+            dev_specific[ATTR_STATE_AIRING_STARTED_AT] = (
+                None
+                if isinstance(airing, AiringClosed)
+                else airing.started_at.isoformat()
             )
 
         # Optional: summarize last valve method per TRV (adapter vs override)
@@ -4825,6 +5685,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
     def bt_hvac_mode(self, value: HVACMode) -> None:
         """Set the BT-internal HVAC mode and advance the mode region."""
         self._bt_hvac_mode = value
+        self.off_from_reported_minimum = None
         self.kernel_state = replace(
             self.kernel_state, mode=mode_set_hvac_mode(self.kernel_state.mode, value)
         )
@@ -4867,14 +5728,6 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             self.attr_hvac_action = self._compute_hvac_action_pure().action
         return self.attr_hvac_action
 
-    def _should_heat_with_tolerance(
-        self, previous_action: HVACAction | None, tol: float
-    ) -> bool:
-        """Apply hysteresis so heating restarts only below target - tolerance."""
-        return should_heat_with_tolerance(
-            self.room_temperature, self.heat_target_temperature, tol, previous_action
-        )
-
     def _compute_hvac_action(self) -> HVACAction:
         """Return the current HVAC action enum value."""
         result = self._compute_hvac_action_pure()
@@ -4907,7 +5760,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         return compute_hvac_action(
             hysteresis=self._hysteresis,
             room_temperature=self.room_temperature,
-            heat_target_temperature=self.heat_target_temperature,
+            heat_target_temperature=regulation_target(self),
             cool_target_temperature=self.cool_target_temperature,
             hvac_mode=self.hvac_mode,
             bt_hvac_mode=self.bt_hvac_mode,
@@ -4969,7 +5822,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         hvac_mode_norm = normalize_hvac_mode(hvac_mode)
         if hvac_mode_norm not in (HVACMode.HEAT, HVACMode.HEAT_COOL, HVACMode.OFF):
             raise unsupported_hvac_mode_error(self, hvac_mode)
-        self.bt_hvac_mode = room_mode_intent(HVACMode(hvac_mode_norm))
+        with change_cause(self, ChangeCause.SET_HVAC_MODE, origin=call_context(self)):
+            self.bt_hvac_mode = room_mode_intent(HVACMode(hvac_mode_norm))
         self.last_user_change_monotonic = self.clock.monotonic()
         _supersede_held_reports(self, snapshot_setpoints=False)
         self.async_write_ha_state()
@@ -4977,9 +5831,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         # and must not override maintenance valve exercise.
         if self.in_maintenance:
             self._control_needed_after_maintenance = True
+            self.command_contexts.note_origin(call_context(self))
             return
 
-        request_control_cycle(self)
+        request_control_cycle(self, origin=call_context(self))
 
     def _seed_cool_target_from_cooler(self, log_source: str) -> bool:
         """Fill a cooling target that is still unknown from the cooler's state.
@@ -5576,7 +6431,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         # the thermostat unchanged instead of partially applied.
         _new_hvac_mode: HVACMode | None = None
         if ATTR_HVAC_MODE in kwargs:
-            hvac_mode_val = kwargs.get(ATTR_HVAC_MODE, None)
+            hvac_mode_val = kwargs.get(ATTR_HVAC_MODE)
             hvac_mode_norm = (
                 normalize_hvac_mode(hvac_mode_val)
                 if hvac_mode_val is not None
@@ -5597,9 +6452,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             """
             if attr not in kwargs:
                 return None
-            value = convert_to_float(
-                str(kwargs.get(attr, None)), self.device_name, context
-            )
+            value = convert_to_float(str(kwargs.get(attr)), self.device_name, context)
             if value is None:
                 raise ServiceValidationError(
                     translation_domain=DOMAIN,
@@ -5627,7 +6480,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             _new_hvac_mode is not None and _new_hvac_mode != self.bt_hvac_mode
         )
         if _new_hvac_mode is not None:
-            self.bt_hvac_mode = _new_hvac_mode
+            with change_cause(
+                self, ChangeCause.SET_TEMPERATURE, origin=call_context(self)
+            ):
+                self.bt_hvac_mode = _new_hvac_mode
 
         if (
             _new_setpoint is None
@@ -5641,8 +6497,9 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 self.async_write_ha_state()
                 if self.in_maintenance:
                     self._control_needed_after_maintenance = True
+                    self.command_contexts.note_origin(call_context(self))
                     return
-                request_control_cycle(self)
+                request_control_cycle(self, origin=call_context(self))
                 return
             _LOGGER.debug(
                 "better_thermostat %s: received a new setpoint from HA, but temperature attribute was not set, ignoring",
@@ -5662,43 +6519,48 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         if _new_setpointhigh is not None:
             _new_setpointhigh = self._applied_target(_new_setpointhigh, cooling=True)
 
-        _heating_target_before = self.heat_target_temperature
-        # Preserve explicit 0.0 values (avoid Python truthiness bug)
-        if _new_setpoint is not None:
-            self.heat_target_temperature = _new_setpoint
-        elif _new_setpointlow is not None:
-            self.heat_target_temperature = _new_setpointlow
+        with change_cause(self, ChangeCause.SET_TEMPERATURE, origin=call_context(self)):
+            _heating_target_before = self.heat_target_temperature
+            # Preserve explicit 0.0 values (avoid Python truthiness bug)
+            if _new_setpoint is not None:
+                self.heat_target_temperature = _new_setpoint
+            elif _new_setpointlow is not None:
+                self.heat_target_temperature = _new_setpointlow
 
-        if _new_setpointhigh is not None:
-            self.cool_target_temperature = _new_setpointhigh
+            if _new_setpointhigh is not None:
+                self.cool_target_temperature = _new_setpointhigh
 
-        # Enforce the ordering of the pair: the target the payload did not set
-        # is the one that yields. A payload that sets only the cooling target
-        # moves the heating target below it; any payload that sets a heating
-        # target moves the cooling target above that. With a cooler the pair is
-        # ordered whatever the mode: a switch to HEAT_COOL runs on it without
-        # looking at it again.
-        _order_in_every_mode = self.cooler_entity_id is not None
-        if _new_setpoint is None and _new_setpointlow is None:
-            self._enforce_heat_below_cool(regardless_of_hvac_mode=_order_in_every_mode)
-        else:
-            self._enforce_cool_above_heat(regardless_of_hvac_mode=_order_in_every_mode)
+            # Enforce the ordering of the pair: the target the payload did not set
+            # is the one that yields. A payload that sets only the cooling target
+            # moves the heating target below it; any payload that sets a heating
+            # target moves the cooling target above that. With a cooler the pair is
+            # ordered whatever the mode: a switch to HEAT_COOL runs on it without
+            # looking at it again.
+            _order_in_every_mode = self.cooler_entity_id is not None
+            if _new_setpoint is None and _new_setpointlow is None:
+                self._enforce_heat_below_cool(
+                    regardless_of_hvac_mode=_order_in_every_mode
+                )
+            else:
+                self._enforce_cool_above_heat(
+                    regardless_of_hvac_mode=_order_in_every_mode
+                )
 
-        # A heating target the ordering moved is a manual heating target like
-        # one the payload set: it leaves the preset and is recorded, so the
-        # value in force is the one that persists and comes back on restart.
-        _heating_target_set = (
-            _new_setpoint is not None
-            or _new_setpointlow is not None
-            or self.heat_target_temperature != _heating_target_before
-        )
+            # A heating target the ordering moved is a manual heating target like
+            # one the payload set: it leaves the preset and is recorded, so the
+            # value in force is the one that persists and comes back on restart.
+            _heating_target_set = (
+                _new_setpoint is not None
+                or _new_setpointlow is not None
+                or self.heat_target_temperature != _heating_target_before
+            )
 
-        # A heating target the payload or the ordering set and a cooling
-        # target the payload set are manual targets: they leave a preset they
-        # do not match and the heating one is recorded.
-        self._record_manual_targets(
-            heating=_heating_target_set, cooling=_new_setpointhigh is not None
-        )
+            # A heating target the payload or the ordering set and a cooling
+            # target the payload set are manual targets: they leave a preset they
+            # do not match and the heating one is recorded.
+            self._record_manual_targets(
+                heating=_heating_target_set, cooling=_new_setpointhigh is not None
+            )
 
         if _heating_target_set:
             _supersede_held_reports(self, snapshot_setpoints=True)
@@ -5721,8 +6583,9 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             # (Queue maxsize=1) and must not override maintenance.
             if self.in_maintenance:
                 self._control_needed_after_maintenance = True
+                self.command_contexts.note_origin(call_context(self))
                 return
-            request_control_cycle(self)
+            request_control_cycle(self, origin=call_context(self))
 
     @override
     async def async_turn_off(self) -> None:
@@ -5746,12 +6609,16 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
 
         The room's own mode, targets and preset stay what they were and can
         still be changed meanwhile. Taking the devices back resumes from what
-        they hold then: a TRV startup left uninitialised is initialised, the
+        they hold then: a TRV startup left uninitialised is initialised, one
+        held back by a failed attempt without waiting for its next report, the
         outage checks run again, the room temperature goes to the TRVs that
         take an external one, and one control cycle brings the devices onto
         the room's settings. That cycle still holds the learners, so none of
         them learns over the time the devices were the user's.
         """
+        # Read before the awaits below, which publish reports under
+        # other contexts.
+        origin = call_context(self)
         if released == self.devices_released:
             return
         self.devices_released = released
@@ -5777,14 +6644,21 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         else:
             for trv in self.real_trvs.values():
                 trv.forget_held_reports()
+                # The take-back asks for control again, so a TRV held back
+                # is tried once more whether or not it has reported since.
+                trv.initialization_held_back_on = ()
         await check_critical_entities(self)
         publish_kernel_verdict(self)
         self.async_write_ha_state()
         if released or self.startup_running:
             return
+        # The cycles the take-back starts answer the take-back, the one that
+        # sets up a TRV that arrived meanwhile included.
+        if origin is not None:
+            self.command_contexts.note_origin(origin)
         await self._initialize_arrived_trvs()
         await self._external_temperature_keepalive()
-        request_control_cycle(self)
+        request_control_cycle(self, origin=origin)
 
     async def async_set_trv_released(self, entity_id: str, released: bool) -> None:
         """Hand one TRV to the user, or take it back.
@@ -5799,7 +6673,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         released TRV's narrower range does not cap the others.
 
         Taking it back resumes as taking the devices back does: an
-        initialisation startup left for it is run, its outage check runs
+        initialisation startup left for it is run, also when a failed attempt
+        holds it back and it has not reported since, its outage check runs
         again, the room temperature goes to it if it takes an external one,
         and one control cycle brings it onto the room's settings. Nothing
         it held while released becomes the room's.
@@ -5811,6 +6686,9 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         released : bool
             Whether the TRV is the user's from now on
         """
+        # Read before the awaits below, which publish reports under
+        # other contexts.
+        origin = call_context(self)
         if entity_id not in self.real_trvs or released == (
             entity_id in self.released_trvs
         ):
@@ -5834,15 +6712,22 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             self.real_trvs[entity_id].forget_external_temperature_writes()
         else:
             self.real_trvs[entity_id].forget_held_reports()
+            # The take-back asks for control again, so a TRV held back is
+            # tried once more whether or not it has reported since.
+            self.real_trvs[entity_id].initialization_held_back_on = ()
         self._refresh_temperature_range()
         await check_critical_entities(self)
         publish_kernel_verdict(self)
         self.async_write_ha_state()
         if released or self.startup_running or self.devices_released:
             return
+        # The cycles the take-back starts answer the take-back, the one that
+        # sets up a TRV that arrived meanwhile included.
+        if origin is not None:
+            self.command_contexts.note_origin(origin)
         await self._initialize_arrived_trvs()
         await self._external_temperature_keepalive()
-        request_control_cycle(self)
+        request_control_cycle(self, origin=origin)
 
     def _restored_released_trvs(self) -> set[str]:
         """Return the TRVs the saved state names as released one by one.
@@ -6015,11 +6900,15 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         The preset manager holds the preset the entity publishes and the
         control cycle reads; the mode region keeps the kernel's copy, which
         the flight recorder stores with every decision. Every write to the
-        preset manager's mode is followed by this call.
+        preset manager's mode is followed by this call. A boost left for
+        another preset, whichever way, is no longer running.
         """
         self.kernel_state = replace(
             self.kernel_state,
             mode=mode_set_preset(self.kernel_state.mode, self.preset_mgr.mode),
+            boost=boost_follow_preset(
+                self.kernel_state.boost, parse_preset(self.preset_mgr.mode)
+            ),
         )
 
     @override
@@ -6032,87 +6921,65 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             would be assumed synchronous and executed via `run_in_executor`,
             raising "set_preset_mode cannot be used with run_in_executor".
         """
-        self.bt_update_lock = True
-        try:
-            old_preset = self.preset_mgr.mode
-            new_temperature = self.preset_mgr.activate(
-                preset_mode,
-                current_target_temperature=self.heat_target_temperature,
-                min_temp=get_heat_temperature_range(self)[0],
-                max_temp=get_heat_temperature_range(self)[1],
-            )
-            self._advance_preset_region()
+        _select_preset(
+            self,
+            preset_mode,
+            cause=ChangeCause.PRESET,
+            origin=call_context(self),
+            by_user=True,
+        )
 
-            if (
-                new_temperature is None
-                and preset_mode not in self.preset_mgr.available_modes
-            ):
-                _LOGGER.warning(
-                    "better_thermostat %s: Unsupported preset mode %s",
-                    self.device_name,
-                    preset_mode,
-                )
-                return
-            self.last_user_change_monotonic = self.clock.monotonic()
+    @callback
+    def end_boost_when_over(self) -> None:
+        """Return to the preset before the boost once the boost is over.
 
-            # Capture the manual cooling target before a preset overwrites it, so it
-            # can be preserved and restored when returning to PRESET_NONE.
-            previous_cooltemp = self.cool_target_temperature
-            if new_temperature is not None:
-                self.heat_target_temperature = self._applied_target(new_temperature)
-                if (
-                    self.cooler_entity_id is not None
-                    and preset_mode != PRESET_NONE
-                    and preset_mode in self._preset_cool_temperatures
-                ):
-                    self.cool_target_temperature = self._applied_target(
-                        self._preset_cool_temperatures[preset_mode], cooling=True
-                    )
-                    _LOGGER.debug(
-                        "better_thermostat %s: Applied preset %s cooling temperature: %s°C",
-                        self.device_name,
-                        preset_mode,
-                        self.cool_target_temperature,
-                    )
+        The room temperature events and the ladder tick ask this, and so does
+        the startup before its first control cycle: a boost whose end passed
+        while the thermostat was down writes its target to no device. The end
+        is the thermostat's own change: it answers no call, and it leaves a
+        room that is off switched off. A preset that is no longer offered
+        gives way to ``PRESET_NONE``.
 
-            if (
-                old_preset == PRESET_NONE
-                and preset_mode != PRESET_NONE
-                and self.cooler_entity_id is not None
-                and self._preset_cool_temperature is None
-            ):
-                self._preset_cool_temperature = previous_cooltemp
-            elif (
-                preset_mode == PRESET_NONE
-                and self.cooler_entity_id is not None
-                and self._preset_cool_temperature is not None
-            ):
-                self.cool_target_temperature = self._bound_cool_target_to_range(
-                    self._preset_cool_temperature
-                )
-                self._preset_cool_temperature = None
-
-            # Both targets a preset change writes are re-injected rather than
-            # chosen, so the pair is ordered the moment it is stored: the HVAC
-            # mode can change without it being looked at again, and
-            # async_set_hvac_mode does not re-enforce the ordering.
-            self._enforce_cool_above_heat(regardless_of_hvac_mode=True)
-
-            _LOGGER.debug(
-                "better_thermostat %s: After preset change %s -> %s, heat_target_temperature=%s, bt_hvac_mode=%s",
-                self.device_name,
-                old_preset,
-                preset_mode,
-                self.heat_target_temperature,
-                self.bt_hvac_mode,
-            )
-
-            if new_temperature is not None:
-                _supersede_held_reports(self, snapshot_setpoints=True)
+        A report a control cycle holds back can be the user's word at a TRV,
+        which outranks the end, so the boost runs on until the cycle has read
+        it. The cycle asks this again right after.
+        """
+        running = self.kernel_state.boost
+        if self.startup_running or running is None:
+            return
+        now = self.clock.utcnow()
+        room_temperature = _measured_room_temperature(self)
+        target_temperature = compared_heat_target(self)
+        boost = boost_observe(
+            boost_cap_start(running, now), room_temperature, target_temperature
+        )
+        if boost != running:
+            self.kernel_state = replace(self.kernel_state, boost=boost)
             self.async_write_ha_state()
-            request_control_cycle(self)
-        finally:
-            self.bt_update_lock = False
+        if not boost_is_over(
+            boost,
+            now=now,
+            duration_minutes=self.boost_duration_minutes,
+            room_temperature=room_temperature,
+            target_temperature=target_temperature,
+        ) or any(trv.report_unread for trv in self.real_trvs.values()):
+            return
+        _LOGGER.debug(
+            "better_thermostat %s: the boost is over, returning to preset %s",
+            self.device_name,
+            boost.preset_before,
+        )
+        _select_preset(
+            self,
+            (
+                str(boost.preset_before)
+                if boost.preset_before in self.preset_mgr.available_modes
+                else PRESET_NONE
+            ),
+            cause=ChangeCause.BOOST_ENDED,
+            origin=None,
+            by_user=False,
+        )
 
     # The synchronous half of the ClimateEntity preset API. Home Assistant core
     # calls `async_set_preset_mode`, so this entry point serves callers outside
@@ -6147,19 +7014,15 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
     ) -> None:
         """Entity service: reset learned PID state for this entity.
 
-        Clears every cached PIDState entry of this entity (all TRVs and
-        buckets) and schedules a save. With ``apply_pid_defaults`` it then
-        seeds the given gains, or the PIDParams defaults, into the bucket of
-        the current target and its ±0.5 °C neighbours on every TRV.
+        Clears every PIDState entry of this entity (all TRVs) and schedules
+        a save. With ``apply_pid_defaults`` it then sets the given gains, or
+        the PIDParams defaults, as the gains set by hand on every TRV.
 
         Raises
         ------
         HomeAssistantError
             when startup has not loaded the learned state yet, or the reset
             fails
-        ServiceValidationError
-            when defaults are asked for but the target is not finite, so it
-            picks no bucket; nothing is reset then
         """
         state_mgr = self.state_mgr
         if not self.state_loaded:
@@ -6168,18 +7031,6 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 translation_key="pid_state_not_ready",
                 translation_placeholders={"device_name": self.device_name},
             )
-        buckets: list[str] = []
-        if apply_pid_defaults:
-            target = self.heat_target_temperature
-            if not math.isfinite(target):
-                raise ServiceValidationError(
-                    translation_domain=DOMAIN,
-                    translation_key="pid_defaults_without_target",
-                    translation_placeholders={"device_name": self.device_name},
-                )
-            base = round_to_bucket(target)
-            buckets = [format_bucket(base + step) for step in (0.0, 0.5, -0.5)]
-
         try:
             prefix = f"{self._unique_id}:"
             count = state_mgr.reset_pid_states(prefix)
@@ -6195,30 +7046,28 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 kp = float(defaults_kp) if defaults_kp is not None else defaults.kp
                 ki = float(defaults_ki) if defaults_ki is not None else defaults.ki
                 kd = float(defaults_kd) if defaults_kd is not None else defaults.kd
-                uid = resolve_unique_id(self)
                 for entity_id in self.real_trvs:
-                    for bucket in buckets:
-                        key = str(StateKey(uid, entity_id, bucket))
-                        pid_state = state_mgr.get_pid(key)
-                        pid_state.pid_kp = kp
-                        pid_state.pid_ki = ki
-                        pid_state.pid_kd = kd
-                        state_mgr.set_pid(key, pid_state)
-                        seeded += 1
+                    key = build_pid_loop_key(self, entity_id)
+                    pid_state = state_mgr.get_pid(key)
+                    pid_state.pid_kp = kp
+                    pid_state.pid_ki = ki
+                    pid_state.pid_kd = kd
+                    pid_state.auto_tune = False
+                    state_mgr.set_pid(key, pid_state)
+                    seeded += 1
                 _LOGGER.info(
-                    "better_thermostat %s: applied PID defaults (kp=%.3f ki=%.3f kd=%.3f) to %d bucket state(s) across %d TRV(s)",
+                    "better_thermostat %s: applied PID defaults (kp=%.3f ki=%.3f kd=%.3f) to %d TRV(s)",
                     self.device_name,
                     kp,
                     ki,
                     kd,
                     seeded,
-                    len(self.real_trvs),
                 )
             self.schedule_save_state()
             announce_learned_state(self.hass, self._unique_id)
             if seeded:
                 # Kick the control loop so the new gains are used promptly
-                request_control_cycle(self)
+                request_control_cycle(self, origin=call_context(self))
         except Exception as err:
             _LOGGER.exception(
                 "better_thermostat %s: resetting the PID learnings failed",
@@ -6293,6 +7142,19 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 exc_info=True,
             )
 
+    @callback
+    @override
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Keep regulating under the new entity_id.
+
+        The control loop, the learned state and the listeners on the devices
+        and sensors are keyed on the config entry and on the devices' ids.
+        Only what follows the thermostat's own state has to change over, and
+        it does so before the first state is published under the new id.
+        """
+        super().async_entity_id_changed(old_entity_id)
+        announce_thermostat_renamed(self.hass, self._unique_id)
+
     @override
     async def async_will_remove_from_hass(self) -> None:
         """Run when entity will be removed from hass."""
@@ -6309,6 +7171,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         if self.plateau_timer_cancel is not None:
             self.plateau_timer_cancel()
             self.plateau_timer_cancel = None
+        # A TRV held back for its offset entity watches that entity on hass.
+        for trv in self.real_trvs.values():
+            if trv.stop_offset_return_watch is not None:
+                trv.stop_offset_return_watch()
         # The owned tasks are cancelled before anything is awaited, for the same
         # reason: several of them write to TRVs, and awaiting the workers below
         # hands the loop back long enough for a ready one to take its turn.
@@ -6348,6 +7214,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         # has no timeout of its own: Home Assistant cancels the background
         # task when it starts to stop, which ends the wait.
         await self.wait_for_final_save()
+        await self.write_logs.close()
         await super().async_will_remove_from_hass()
 
     @property

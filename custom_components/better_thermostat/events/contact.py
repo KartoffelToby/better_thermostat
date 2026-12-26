@@ -26,12 +26,17 @@ from homeassistant.helpers import issue_registry as ir
 
 from custom_components.better_thermostat import DOMAIN
 from custom_components.better_thermostat.core.decide import KernelState
+from custom_components.better_thermostat.core.fsm.contact_recovery import (
+    ContactReading,
+    step as contact_recovery_step,
+)
 from custom_components.better_thermostat.core.fsm.window import (
     WindowParams,
     WindowPhase,
     WindowState,
     step as window_step,
 )
+from custom_components.better_thermostat.utils.clock import wait_for_ha_timer
 from custom_components.better_thermostat.utils.helpers import (
     async_fire_logbook_entry,
     entry_issue_id,
@@ -183,6 +188,25 @@ def _contact_params(self: BetterThermostat, role: ContactRole) -> WindowParams:
     )
 
 
+def advance_contact_recovery(self: BetterThermostat, *, change_seen: bool) -> None:
+    """Step the room's contact recovery with what its contacts read now.
+
+    Runs after every change of the window or the door region.
+    ``change_seen`` is ``False`` when the contact did not report the change
+    itself, because it had no reading before or has none any more.
+    """
+    regions = tuple(role.region_of(self.kernel_state) for role in CONTACT_ROLES)
+    self.contact_recovery = contact_recovery_step(
+        self.contact_recovery,
+        ContactReading(
+            reported_open=any(region.reported_open for region in regions),
+            confirmed_open=any(region.effective_open for region in regions),
+            change_seen=change_seen,
+        ),
+        self.clock.monotonic(),
+    )
+
+
 async def trigger_contact_change(
     self: BetterThermostat, role: ContactRole, event: Event[EventStateChangedData]
 ) -> None:
@@ -253,6 +277,7 @@ async def trigger_contact_change(
         ir.async_create_issue(
             hass=self.hass,
             domain=DOMAIN,
+            config_entry_id=self._config_entry_id,
             issue_id=_issue_id(self, role),
             is_fixable=False,
             is_persistent=False,
@@ -267,6 +292,9 @@ async def trigger_contact_change(
     # It happens before the dedup below, because a sensor recovering to the
     # state it already had is exactly the case that leaves the issue behind.
     ir.async_delete_issue(self.hass, DOMAIN, _issue_id(self, role))
+
+    if role is WINDOW and new_state not in INACTIVE_WORDS:
+        self.observe_airing(window_open=new_contact_open)
 
     # Skip only readings that confirm the committed state while no
     # transition is pending. A flip during a pending transition must
@@ -298,6 +326,16 @@ async def trigger_contact_change(
             now=self.clock.monotonic(),
             params=_contact_params(self, role),
         ),
+    )
+    _end_airing_of_a_closed_window(self, role)
+    old_state_object = event.data.get("old_state")
+    reported_itself = new_state in CLOSED_WORDS or (
+        new_contact_open
+        and old_state_object is not None
+        and old_state_object.state in CLOSED_WORDS
+    )
+    advance_contact_recovery(
+        self, change_seen=reported_itself or _reading_unchanged(self, role, region)
     )
     try:
         role.queue_of(self).put_nowait(was_open)
@@ -339,7 +377,7 @@ async def _settle_contact_region(self: BetterThermostat, role: ContactRole) -> N
                 "opened" if region.phase == WindowPhase.OPENING else "closed",
                 remaining,
             )
-            await asyncio.sleep(remaining)
+            await wait_for_ha_timer(self.hass, remaining)
         self.kernel_state = role.with_region(
             self.kernel_state,
             window_step(
@@ -349,6 +387,44 @@ async def _settle_contact_region(self: BetterThermostat, role: ContactRole) -> N
                 params=_contact_params(self, role),
             ),
         )
+        _end_airing_of_a_closed_window(self, role)
+        advance_contact_recovery(
+            self,
+            change_seen=_sensor_reports(self, role)
+            or _reading_unchanged(self, role, region),
+        )
+
+
+def _end_airing_of_a_closed_window(self: BetterThermostat, role: ContactRole) -> None:
+    """End the airing once the window region has committed to closed.
+
+    A contact that reports the window closed has ended it before. This is the
+    end of an airing whose contact stopped answering.
+    """
+    if role is WINDOW and self.kernel_state.window.phase is WindowPhase.CLOSED:
+        self.observe_airing(window_open=False)
+
+
+def _reading_unchanged(
+    self: BetterThermostat, role: ContactRole, before: WindowState
+) -> bool:
+    """Return whether the region reads its contact as it did in ``before``."""
+    return role.region_of(self.kernel_state).reported_open == before.reported_open
+
+
+def _sensor_word(self: BetterThermostat, role: ContactRole) -> str | None:
+    """Return the state the contact sensor holds, ``None`` without a sensor."""
+    sensor_entity_id = role.entity_id_of(self)
+    sensor = (
+        self.hass.states.get(sensor_entity_id) if sensor_entity_id is not None else None
+    )
+    return None if sensor is None else sensor.state
+
+
+def _sensor_reports(self: BetterThermostat, role: ContactRole) -> bool:
+    """Return whether the contact sensor says itself that it is open or closed."""
+    word = _sensor_word(self, role)
+    return word in OPEN_WORDS or word in CLOSED_WORDS
 
 
 def _sensor_reads_open(self: BetterThermostat, role: ContactRole) -> bool:
@@ -357,11 +433,7 @@ def _sensor_reads_open(self: BetterThermostat, role: ContactRole) -> bool:
     A non-active sensor (missing / unavailable / unknown) counts as closed,
     mirroring the live event handler; so does no sensor at all.
     """
-    sensor_entity_id = role.entity_id_of(self)
-    sensor = (
-        self.hass.states.get(sensor_entity_id) if sensor_entity_id is not None else None
-    )
-    return sensor is not None and sensor.state in OPEN_WORDS
+    return _sensor_word(self, role) in OPEN_WORDS
 
 
 async def _fire_contact_logbook_entry(
@@ -424,6 +496,7 @@ async def set_window_detection(self: BetterThermostat, enabled: bool) -> None:
     for role in CONTACT_ROLES:
         if role.entity_id_of(self) is None:
             continue
+        before = role.region_of(self.kernel_state)
         region = window_step(
             WindowState(),
             sensor_open=_sensor_reads_open(self, role),
@@ -431,6 +504,12 @@ async def set_window_detection(self: BetterThermostat, enabled: bool) -> None:
             params=_contact_params(self, role),
         )
         self.kernel_state = role.with_region(self.kernel_state, region)
+        _end_airing_of_a_closed_window(self, role)
+        advance_contact_recovery(
+            self,
+            change_seen=_sensor_reports(self, role)
+            or _reading_unchanged(self, role, before),
+        )
         # The settle worker compares later commits against this state, so a
         # window that opens fully after the delay is announced.
         self.announced_contact_open[role.kind] = region.effective_open

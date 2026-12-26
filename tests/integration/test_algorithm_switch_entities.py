@@ -39,7 +39,7 @@ MPC = CalibrationMode.MPC_CALIBRATION.value
 DEFAULT = CalibrationMode.DEFAULT.value
 
 _ALGORITHM_SENSOR_SUFFIXES = {
-    PID: {"pid_output", "pid_error"},
+    PID: {"pid_output", "pid_error", "pid_i_term", "pid_d_term"},
     MPC: {"virtual_temp", "mpc_gain", "mpc_loss", "mpc_ka"},
     DEFAULT: set(),
 }
@@ -95,7 +95,9 @@ async def test_the_sensors_follow_the_chosen_algorithm(hass, first, then):
     await _choose_algorithm(hass, entry, then)
 
     assert _sensor_suffixes(hass, entry) == _ALGORITHM_SENSOR_SUFFIXES[then]
-    assert _unavailable(hass, entry, "sensor") == []
+    # GENERIC_HEAT_TRV has no battery entity, so its TRV battery sensor is
+    # expected to stay unavailable while every algorithm sensor is available.
+    assert _unavailable(hass, entry, "sensor") == ["sensor.bt_test_trv_battery"]
 
 
 async def test_a_sensor_the_user_enabled_stays_enabled_across_an_algorithm_change(hass):
@@ -164,7 +166,6 @@ _PID_CONTROLS = {
     "number.bt_test_pid_kp_proportional",
     "number.bt_test_pid_ki_integral",
     "number.bt_test_pid_kd_derivative",
-    "switch.bt_test_pid_auto_tune",
 }
 
 
@@ -253,6 +254,26 @@ async def test_a_boot_removes_controls_left_by_an_earlier_algorithm(hass):
     }
     assert left == set()
     assert _sensor_suffixes(hass, entry) == _ALGORITHM_SENSOR_SUFFIXES[MPC]
+
+
+async def test_a_pid_boot_removes_its_auto_tune_switch(hass):
+    """A PID entry has no auto-tune switch; a registered one leaves on setup."""
+    set_room_sensor(hass, 19.0)
+    profile = replace(GENERIC_HEAT_TRV, calibration_mode=PID)
+    await build_devices(hass, profile)
+    entry = make_entry(profile)
+    entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    stale = f"{entry.entry_id}_{profile.entity_id}_pid_auto_tune"
+    registry.async_get_or_create("switch", DOMAIN, stale, config_entry=entry)
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    await wait_for_startup(hass, entry)
+
+    assert registry.async_get_entity_id("switch", DOMAIN, stale) is None
+    assert _algorithm_controls(hass, entry) == _PID_CONTROLS
+    assert _unavailable(hass, entry, "switch") == []
 
 
 async def test_a_boot_removes_the_gain_sensors_the_gain_numbers_replace(hass):

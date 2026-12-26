@@ -32,6 +32,11 @@ class WindowState:
     pending_since: float | None = None
 
     @property
+    def reported_open(self) -> bool:
+        """Whether the sensor reads open, before its delay has passed as well."""
+        return self.phase in (WindowPhase.OPENING, WindowPhase.OPEN)
+
+    @property
     def effective_open(self) -> bool:
         """Whether the control law should treat the window as open."""
         return self.phase in (WindowPhase.OPEN, WindowPhase.CLOSING)

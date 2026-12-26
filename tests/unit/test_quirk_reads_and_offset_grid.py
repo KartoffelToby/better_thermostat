@@ -8,6 +8,7 @@ entity publishes.
 """
 
 import importlib
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.components.climate.const import HVACMode
@@ -25,6 +26,7 @@ from custom_components.better_thermostat.utils.const import (
     CalibrationOutput,
 )
 from custom_components.better_thermostat.utils.helpers import round_by_step
+from custom_components.better_thermostat.utils.write_log import log_quirk_write
 from tests.factories import (
     ThermostatStandIn,
     make_entity_registry,
@@ -304,6 +306,25 @@ class TestADrivenSpiritIsPutInValveModeOnce:
         assert host.hass.services.async_call.await_count == 1
 
     @pytest.mark.asyncio
+    async def test_only_the_mode_that_went_out_is_in_the_write_log(self):
+        """A mode still engaged is no write, however often it is asked for."""
+        host = _spirit_host(STATE_UNKNOWN)
+        log = host.real_trvs[ENTITY_ID].write_log
+
+        for _ in range(3):
+            await log_quirk_write(
+                log,
+                "hvac_mode",
+                "heat",
+                ZWA021.override_set_hvac_mode(host, ENTITY_ID, HVACMode.HEAT),
+            )
+
+        assert host.hass.services.async_call.await_count == 1
+        exported: Any = log.export()
+        (day,) = exported["hvac_mode"]["days"].values()
+        assert day["writes"] == 1
+
+    @pytest.mark.asyncio
     async def test_a_device_that_left_valve_mode_is_written_again(self):
         """A device reporting a standard mode is no longer in valve mode."""
         host = _spirit_host(STATE_UNKNOWN)
@@ -514,7 +535,7 @@ class TestTheForcedZeroCalibrationWaitsForItsAnswer:
         host = _host()
         host.hass = hass
 
-        with patch.object(base.asyncio, "sleep", new=AsyncMock()):
+        with patch("asyncio.sleep", new=AsyncMock()):
             await base.wait_for_calibration_entity_or_timeout(
                 host, ENTITY_ID, "number.trv_local_temperature_calibration"
             )

@@ -13,13 +13,20 @@ from collections import deque
 from collections.abc import Callable, Mapping
 from dataclasses import fields
 import json
-import math
 from pathlib import Path
 
 from homeassistant.helpers.json import prepare_save_json
 import pytest
 
-from custom_components.better_thermostat.utils import state_manager
+from custom_components.better_thermostat.utils.anomaly_evidence import HeatingShortfall
+from custom_components.better_thermostat.utils.calibration.disturbance_profile import (
+    ROUTINE_BUCKETS,
+    SOLAR_BUCKETS,
+    DisturbanceProfile,
+)
+from custom_components.better_thermostat.utils.calibration.flow_reference import (
+    FlowReference,
+)
 from custom_components.better_thermostat.utils.calibration.mpc import (
     MpcState,
     TrvProfile,
@@ -31,20 +38,19 @@ from custom_components.better_thermostat.utils.calibration.pid import PIDState
 from custom_components.better_thermostat.utils.calibration.tpi import TpiState
 from custom_components.better_thermostat.utils.state_manager import (
     _STORED_MPC_KEYS,
-    _STORED_MPC_V2_REID_KEYS,
     _STORED_PID_KEYS,
     _STORED_ROOM_TEMPERATURE_EMA,
     _STORED_TEMPERATURE_SLOPE,
     FilterState,
-    MpcV2ReidData,
     MpcV2StateData,
     RuntimeState,
     ThermalStats,
     _deserialize,
     _serialize,
     write_filters,
+    write_flow_reference,
+    write_heating_shortfall,
     write_mpc_state,
-    write_mpc_v2_reid,
     write_mpc_v2_state,
     write_pid_state,
     write_thermal,
@@ -52,8 +58,9 @@ from custom_components.better_thermostat.utils.state_manager import (
 )
 from custom_components.better_thermostat.utils.stored_state import (
     StoredFilterState,
+    StoredFlowReference,
+    StoredHeatingShortfall,
     StoredMpcState,
-    StoredMpcV2Reid,
     StoredMpcV2State,
     StoredPidState,
     StoredRuntimeState,
@@ -120,6 +127,7 @@ def _populated_snapshot() -> dict[str, object]:
         last_u=0.42,
         e_integral_K_min=1.5,
         u_history=[0.4, 0.41, 0.42],
+        u_times=[85500.0, 85800.0, 86100.0],
         rg_v=21.0,
         last_t_s=86400.0,
         next_mpc_t_s=86700.0,
@@ -150,17 +158,15 @@ def _populated_state() -> RuntimeState:
             ),
             "bt:defaults": MpcV2StateData(),
         },
-        mpc_v2_reid={
-            "bt:full": MpcV2ReidData(
-                tau_room_minutes=480.0,
-                gain_heater=0.055,
-                fitted_ts=1700000011.0,
-                rmse_prior_kelvin=0.31,
-                rmse_fit_kelvin=0.12,
-                n_segments=9,
-                flow_temperature=40.0,
+        disturbance_profile={
+            "bt:full": DisturbanceProfile(
+                routine_gain_kelvin_per_min=(0.004,) * ROUTINE_BUCKETS,
+                solar_gain_kelvin_per_min=(0.02,) * SOLAR_BUCKETS,
+                routine_samples=(3.0,) * ROUTINE_BUCKETS,
+                solar_samples=(5.0,) * SOLAR_BUCKETS,
+                last_learned_ts=1700000017.0,
             ),
-            "bt:defaults": MpcV2ReidData(),
+            "bt:defaults": DisturbanceProfile(),
         },
         pid={
             "bt:full": PIDState(
@@ -172,8 +178,6 @@ def _populated_state() -> RuntimeState:
                 pid_ki=0.012,
                 pid_kd=1800.0,
                 auto_tune=True,
-                last_tune_ts=1700000013.0,
-                last_delta_sign=-1,
                 last_error_sign=1,
                 previous_abs_error=0.8,
                 last_abs_error=0.6,
@@ -188,11 +192,21 @@ def _populated_state() -> RuntimeState:
             "bt:full": TpiState(last_percent=60.0, last_update_ts=1700000015.0),
             "bt:defaults": TpiState(),
         },
-        thermal=ThermalStats(heating_power=0.0123, heat_loss_rate=0.0045),
+        thermal=ThermalStats(
+            heating_power=0.0123,
+            heat_loss_rate=0.0045,
+            cooling_time_constant_minutes=912.5,
+        ),
         filters=FilterState(
             room_temperature_ema=20.7,
             temperature_slope=0.0021,
             room_temperature_ema_recorded_at=1700000016.0,
+        ),
+        heating_shortfall=HeatingShortfall(
+            kelvin_per_min=-0.03, heating_seconds=25200.0
+        ),
+        flow_reference=FlowReference(
+            mean=48.5, observed_seconds=259200.0, source="sensor.flow"
         ),
     )
 
@@ -210,21 +224,39 @@ def test_a_populated_state_is_written_as_the_golden_payload():
     assert _stored_bytes(_populated_state()) == GOLDEN_PATH.read_bytes().rstrip(b"\n")
 
 
-def test_the_golden_payload_reads_back_as_the_populated_state(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """Every stored key is read into its field, so nothing is left at its default.
-
-    The fixture's re-identification results sit outside the plausible band
-    the reader enforces, so the band is opened for this read.
-    """
-    unbounded = (-math.inf, math.inf)
-    monkeypatch.setattr(f"{state_manager.__name__}.TAU_ROOM_BOUNDS_MIN", unbounded)
-    monkeypatch.setattr(f"{state_manager.__name__}.GAIN_HEATER_BOUNDS", unbounded)
+def test_the_golden_payload_reads_back_as_the_populated_state():
+    """Every stored key is read into its field, so nothing is left at its default."""
     poisoned: list[str] = []
     restored = _deserialize(json.loads(GOLDEN_PATH.read_bytes()), poisoned=poisoned)
     assert poisoned == []
     assert restored == _populated_state()
+
+
+def test_a_stored_re_identification_section_is_dropped_on_load():
+    """A store from a release that kept room fits loads without them.
+
+    The section is not read, so it neither poisons the load nor reaches the
+    restored state, and the next save writes the store without it.
+    """
+    payload = json.loads(GOLDEN_PATH.read_bytes())
+    payload["mpc_v2_reid"] = {
+        "entry:reid": {
+            "tau_room_min": 900.0,
+            "gain_heater": 2.5,
+            "fitted_ts": 1700000011.0,
+            "n_segments": 9,
+            "rmse_prior_K": 0.31,
+            "rmse_fit_K": 0.12,
+            "flow_temperature": 65.0,
+        }
+    }
+    poisoned: list[str] = []
+
+    restored = _deserialize(payload, poisoned=poisoned)
+
+    assert poisoned == []
+    assert restored == _populated_state()
+    assert "mpc_v2_reid" not in _serialize(restored)
 
 
 def test_serializing_leaves_the_live_state_unshared():
@@ -251,13 +283,18 @@ _FILTER_KEYS = {
 _SECTIONS: list[tuple[type, type, Mapping[str, str]]] = [
     (MpcState, StoredMpcState, _STORED_MPC_KEYS),
     (MpcV2StateData, StoredMpcV2State, {}),
-    (MpcV2ReidData, StoredMpcV2Reid, _STORED_MPC_V2_REID_KEYS),
     (PIDState, StoredPidState, _STORED_PID_KEYS),
     (TpiState, StoredTpiState, {}),
     (ThermalStats, StoredThermalStats, {}),
     (FilterState, StoredFilterState, _FILTER_KEYS),
+    (HeatingShortfall, StoredHeatingShortfall, {}),
     (RuntimeState, StoredRuntimeState, {}),
 ]
+
+# Stored keys no field holds: they keep a format an older release reads.
+_WRITE_ONLY_KEYS: Mapping[type, frozenset[str]] = {
+    PIDState: frozenset({"last_tune_ts", "last_delta_sign"})
+}
 
 
 @pytest.mark.parametrize(
@@ -274,6 +311,7 @@ def test_every_dataclass_field_has_exactly_one_stored_key(
     substituted, and every key is required.
     """
     expected = {renamed.get(f.name, f.name) for f in fields(persisted)}
+    expected |= _WRITE_ONLY_KEYS.get(persisted, frozenset())
     assert set(renamed) <= {f.name for f in fields(persisted)}
     assert stored.__required_keys__ == expected
     assert stored.__optional_keys__ == frozenset()
@@ -282,11 +320,12 @@ def test_every_dataclass_field_has_exactly_one_stored_key(
 _WRITERS: list[tuple[Callable[[], Mapping[str, object]], type]] = [
     (lambda: write_mpc_state(MpcState()), StoredMpcState),
     (lambda: write_mpc_v2_state(MpcV2StateData()), StoredMpcV2State),
-    (lambda: write_mpc_v2_reid(MpcV2ReidData()), StoredMpcV2Reid),
     (lambda: write_pid_state(PIDState()), StoredPidState),
     (lambda: write_tpi_state(TpiState()), StoredTpiState),
     (lambda: write_thermal(ThermalStats()), StoredThermalStats),
     (lambda: write_filters(FilterState()), StoredFilterState),
+    (lambda: write_heating_shortfall(HeatingShortfall()), StoredHeatingShortfall),
+    (lambda: write_flow_reference(FlowReference()), StoredFlowReference),
     (lambda: _serialize(RuntimeState()), StoredRuntimeState),
 ]
 
@@ -299,3 +338,35 @@ def test_each_writer_emits_exactly_its_stored_keys(
 ):
     """A writer produces every key of its on-disk shape and nothing else."""
     assert set(write()) == stored.__required_keys__
+
+
+def test_the_auto_tuning_flag_is_written_as_the_entry_holds_it():
+    """A bucket entry not carried over keeps its flag."""
+    assert write_pid_state(PIDState(auto_tune=False))["auto_tune"] is False
+    assert write_pid_state(PIDState(auto_tune=True))["auto_tune"] is True
+
+
+@pytest.mark.parametrize("held", [True, None, False])
+def test_a_loop_entry_writes_the_auto_tuning_flag_off(held: bool | None):
+    """A loop entry read with the flag on goes out with it off."""
+    assert (
+        write_pid_state(PIDState(auto_tune=held), loop_entry=True)["auto_tune"] is False
+    )
+
+
+def test_a_save_writes_the_flag_off_on_loop_entries_only():
+    """A loop entry no cycle has run on yet is saved with the flag off."""
+    state = RuntimeState()
+    state.pid["uid:climate.trv"] = PIDState(auto_tune=True, pid_kp=150.0)
+    state.pid["uid:climate.trv:t21.0"] = PIDState(auto_tune=True, pid_kp=80.0)
+
+    stored = _serialize(state)["pid"]
+
+    assert stored["uid:climate.trv"]["auto_tune"] is False
+    assert stored["uid:climate.trv:t21.0"]["auto_tune"] is True
+
+
+def test_the_auto_tuning_keys_are_written_as_a_cycle_never_tuned():
+    """The two auto-tuning stamps no field holds go out at their resting values."""
+    written = write_pid_state(PIDState(pid_last_time=1700000012.0))
+    assert (written["last_tune_ts"], written["last_delta_sign"]) == (0.0, None)

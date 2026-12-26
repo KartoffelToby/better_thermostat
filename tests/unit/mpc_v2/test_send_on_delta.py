@@ -417,7 +417,7 @@ def test_the_plan_weighs_valve_moves_by_the_learned_threshold(
         )
     assert state is not None and state.controller is not None
     controller = state.controller
-    assert controller.report_band.move_suppression_factor == pytest.approx(25.0)
+    assert controller.report_band.move_suppression_factor == pytest.approx(5.0)
     seen: list[float] = []
     solve = controller.optimiser.solve
 
@@ -430,6 +430,7 @@ def test_the_plan_weighs_valve_moves_by_the_learned_threshold(
         D_hat_K_per_min: float,
         u_max: float,
         move_suppression_factor: float,
+        D_profile_K_per_min: tuple[float, ...] | None = None,
     ) -> float:
         seen.append(move_suppression_factor)
         return solve(
@@ -440,6 +441,7 @@ def test_the_plan_weighs_valve_moves_by_the_learned_threshold(
             D_hat_K_per_min=D_hat_K_per_min,
             u_max=u_max,
             move_suppression_factor=move_suppression_factor,
+            D_profile_K_per_min=D_profile_K_per_min,
         )
 
     monkeypatch.setattr(controller.optimiser, "solve", spy)
@@ -455,4 +457,4 @@ def test_the_plan_weighs_valve_moves_by_the_learned_threshold(
         now=8 * _CYCLE_S,
     )
 
-    assert seen == [pytest.approx(25.0)]
+    assert seen == [pytest.approx(5.0)]
