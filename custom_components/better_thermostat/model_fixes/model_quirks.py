@@ -28,6 +28,7 @@ from custom_components.better_thermostat.model_fixes.types import (
     QuirkLoaderHost,
     RegistryHost,
     SetpointOffsetQuirk,
+    SingleValveWriteQuirk,
     UnknownStateQuirk,
     ValveQuirk,
     ValveReading,
@@ -341,6 +342,28 @@ def valve_readings(
     if not isinstance(quirks, ValveReadingsQuirk):
         return None
     return quirks.valve_readings(self, entity_id, percent)
+
+
+def single_valve_write_readings(
+    self: ModelFixHost, entity_id: str, percent: int
+) -> Sequence[ValveReading] | None:
+    """Ask a TRV's valve quirk which entities one write of ``percent`` set.
+
+    :func:`valve_readings` answers for the position the control loop asked
+    for, this for one of the writes the quirk made of it. The two are the
+    same for a quirk that writes a position at once.
+
+    Returns
+    -------
+    Sequence[ValveReading] | None
+        The entities the quirk wrote, each with the value it holds once the
+        device took the write; None when the TRV's quirk names none
+    """
+    trv = self.real_trvs.get(entity_id)
+    quirks: object = trv.model_quirks if trv is not None else None
+    if isinstance(quirks, SingleValveWriteQuirk):
+        return quirks.single_valve_write_readings(self, entity_id, percent)
+    return valve_readings(self, entity_id, percent)
 
 
 def local_calibration_shifts_setpoint(self: ModelFixHost, entity_id: str) -> bool:

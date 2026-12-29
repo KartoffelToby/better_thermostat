@@ -19,7 +19,7 @@ the day a write counts for is the user's day.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -96,6 +96,9 @@ class LogEntry:
         left out, since it can name hosts and accounts.
     confirmed_at : datetime | None
         When the TRV first reported the value after the write.
+    last_confirmed_at : datetime | None
+        When the TRV last reported the value after a later write of the run;
+        None while the run has the one confirmation.
     sent_nothing : bool
         Whether the writer said that no command went out, see
         :meth:`TrvWriteLog.nothing_sent`.
@@ -112,6 +115,7 @@ class LogEntry:
     attempts: int = 0
     error: str | None = None
     confirmed_at: datetime | None = None
+    last_confirmed_at: datetime | None = None
     sent_nothing: bool = False
     commanded: bool = False
 
@@ -122,6 +126,32 @@ class LogEntry:
             other.event,
             other.error,
         )
+
+    def confirm(self, now: datetime) -> bool:
+        """Take a report of the value; False when it confirms nothing new.
+
+        The first report after a write confirms it. Further ones say nothing
+        new until the value is written again.
+        """
+        latest = self.last_confirmed_at or self.confirmed_at
+        if latest is not None and latest >= self.last_at:
+            return False
+        self._add_confirmation(now)
+        return True
+
+    def _add_confirmation(self, confirmed_at: datetime) -> None:
+        if self.confirmed_at is None:
+            self.confirmed_at = confirmed_at
+        else:
+            self.last_confirmed_at = confirmed_at
+
+    def take_in(self, repeat: LogEntry) -> None:
+        """Count an equal, later entry as part of this one."""
+        self.last_at = repeat.last_at
+        self.count += repeat.count
+        self.attempts += repeat.attempts
+        if repeat.confirmed_at is not None:
+            self._add_confirmation(repeat.confirmed_at)
 
     def export(self) -> dict[str, Json]:
         """Return the entry as JSON-ready values, without the empty fields."""
@@ -139,6 +169,8 @@ class LogEntry:
             exported["error"] = self.error
         if self.confirmed_at is not None:
             exported["confirmed_at"] = self.confirmed_at.isoformat()
+        if self.last_confirmed_at is not None:
+            exported["last_confirmed_at"] = self.last_confirmed_at.isoformat()
         return exported
 
 
@@ -185,11 +217,7 @@ class _Channel:
         previous, newest = self.entries[-2:]
         if not previous.same_as(newest):
             return
-        previous.last_at = newest.last_at
-        previous.count += newest.count
-        previous.attempts += newest.attempts
-        if previous.confirmed_at is None:
-            previous.confirmed_at = newest.confirmed_at
+        previous.take_in(newest)
         self.entries.pop()
 
     def trim(self) -> None:
@@ -278,12 +306,19 @@ class TrvWriteLog:
     ----------
     on_change : Callable[[], None] | None
         Called after every change of the log, for whoever stores it.
+
+    Attributes
+    ----------
+    before_write : Callable[[], None] | None
+        Called before a write is logged as under way, for whoever listens
+        for the report that answers it.
     """
 
     def __init__(self, on_change: Callable[[], None] | None = None) -> None:
         """Start with no write on any channel."""
         self._channels: dict[LoggedChannel, _Channel] = {}
         self._on_change = on_change
+        self.before_write: Callable[[], None] | None = None
 
     def _changed(self) -> None:
         if self._on_change is not None:
@@ -298,6 +333,8 @@ class TrvWriteLog:
         the value while the service call is still under way. Close it with
         :meth:`finish`, or with :meth:`discard` when nothing went out.
         """
+        if self.before_write is not None:
+            self.before_write()
         entry = LogEntry(_storable(value), WriteEvent.PENDING, now, now)
         self._channels.setdefault(channel, _Channel()).entries.append(entry)
         return entry
@@ -384,6 +421,27 @@ class TrvWriteLog:
         write = None if log is None else log.last_write()
         return None if write is None else write.value
 
+    def latest_written(self, channels: Iterable[LoggedChannel]) -> LoggedChannel | None:
+        """Return the one of ``channels`` written last, or None without a write.
+
+        Of two writes that started at the same moment, the channel named
+        later counts as the later one.
+        """
+        latest: tuple[datetime, LoggedChannel] | None = None
+        for channel in channels:
+            log = self._channels.get(channel)
+            write = None if log is None else log.last_write()
+            if write is not None and (latest is None or write.last_at >= latest[0]):
+                latest = write.last_at, channel
+        return None if latest is None else latest[1]
+
+    def confirm(self, channel: LoggedChannel, now: datetime) -> None:
+        """Log that the TRV reported the value last written on ``channel``."""
+        log = self._channels.get(channel)
+        write = None if log is None else log.last_write()
+        if write is not None and write.confirm(now):
+            self._changed()
+
     def note_report(
         self,
         channel: LoggedChannel,
@@ -417,9 +475,7 @@ class TrvWriteLog:
         if log is None or write is None:
             return
         came_back = moved and log.entries[-1].event is WriteEvent.REPORTED
-        confirms = matches and write.confirmed_at is None
-        if confirms:
-            write.confirmed_at = now
+        confirms = matches and write.confirm(now)
         if came_back or (moved and not matches):
             log.entries.append(
                 LogEntry(_storable(value), WriteEvent.REPORTED, now, now)
@@ -502,6 +558,7 @@ def _read_count(value: Json) -> int:
 def _read_entry(stored: dict[str, Json]) -> LogEntry:
     first_at = _read_time(stored.get("first_at"))
     confirmed_at = stored.get("confirmed_at")
+    last_confirmed_at = stored.get("last_confirmed_at")
     error = stored.get("error")
     return LogEntry(
         value=_read_value(stored.get("value")),
@@ -512,6 +569,9 @@ def _read_entry(stored: dict[str, Json]) -> LogEntry:
         attempts=_read_count(stored.get("attempts", 0)),
         error=None if error is None else str(error),
         confirmed_at=None if confirmed_at is None else _read_time(confirmed_at),
+        last_confirmed_at=(
+            None if last_confirmed_at is None else _read_time(last_confirmed_at)
+        ),
     )
 
 
