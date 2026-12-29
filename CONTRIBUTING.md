@@ -625,6 +625,11 @@ written in German and in English.
   build is a deployment when `BT_DEPLOY` is set, as
   `.github/workflows/pages.yaml` does, and on GitHub also when it belongs neither
   to a pull request nor to a push to `develop`.
+- `docs/contact.mdx` holds the contact form. The website cannot receive a form, so
+  it goes to `contact.js` in
+  [hacs-statistics-badge](https://github.com/KartoffelToby/hacs-statistics-badge).
+  That server reads the field names and limits of the form and leads back to
+  `/contact/#sent` or `/contact/#not-sent`: change both sides together.
 - Name a new foreign host in `docs/privacy.md`, in both languages. The build
   fails while a page loads from a host that is not named there.
 

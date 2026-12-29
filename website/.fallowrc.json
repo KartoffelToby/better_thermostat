@@ -3,6 +3,7 @@
   "minimumVersion": "4.0.1",
   "entry": [
     "src/components/Configurator.astro",
+    "src/components/ContactForm.astro",
     "src/components/PaidLink.astro",
     "src/components/PaidLinkNotice.astro",
     "src/components/WhyDiagram.astro",
