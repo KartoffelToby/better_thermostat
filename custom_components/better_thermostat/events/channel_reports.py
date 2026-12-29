@@ -60,6 +60,9 @@ class ChannelReports:
     are therefore looked up again before every write, so the report that
     answers a write is heard wherever it arrives. A TRV that is sent the value
     it already holds answers with an unchanged state, so those count too.
+
+    A changed climate entity is heard elsewhere, see :func:`note_offset_on_climate`.
+    Its unchanged reports are heard here, for a TRV that shows its offset on it.
     """
 
     def __init__(self, thermostat: BetterThermostat, trv: Trv) -> None:
@@ -68,6 +71,7 @@ class ChannelReports:
         self._trv = trv
         self._valve_entities: frozenset[str] = frozenset()
         self._offset_entity: str | None = None
+        self._offset_climate: str | None = None
         self._subscriptions: list[Callable[[], None]] = []
         trv.write_log.before_write = self.follow
 
@@ -76,21 +80,34 @@ class ChannelReports:
         """Listen to the entities the TRV reports through by now."""
         valve_entities = self._reporting_valve_entities()
         offset_entity = self._trv.local_temperature_calibration_entity
-        if (valve_entities, offset_entity) == (
+        offset_climate = (
+            self._trv.entity_id
+            if isinstance(self._trv.adapter, OffsetOnClimateAdapter)
+            else None
+        )
+        if (valve_entities, offset_entity, offset_climate) == (
             self._valve_entities,
             self._offset_entity,
+            self._offset_climate,
         ):
             return
         self._end_subscriptions()
         self._valve_entities = valve_entities
         self._offset_entity = offset_entity
+        self._offset_climate = offset_climate
+        hass = self._thermostat.hass
         watched = valve_entities | ({offset_entity} if offset_entity else set())
         if watched:
-            hass = self._thermostat.hass
             self._subscriptions = [
                 async_track_state_change_event(hass, watched, self._note_report),
                 async_track_state_report_event(hass, watched, self._note_report),
             ]
+        if offset_climate:
+            self._subscriptions.append(
+                async_track_state_report_event(
+                    hass, offset_climate, self._note_unchanged_climate
+                )
+            )
 
     @callback
     def stop(self) -> None:
@@ -141,6 +158,11 @@ class ChannelReports:
             confirm_offset(
                 self._thermostat, self._trv, state, reported_device_offset(state)
             )
+
+    @callback
+    def _note_unchanged_climate(self, event: Event[EventStateReportedData]) -> None:
+        if not device_released(self._thermostat, self._trv.entity_id):
+            note_offset_on_climate(self._thermostat, self._trv, event.data["new_state"])
 
     def _confirm_valve(self) -> None:
         log = self._trv.write_log

@@ -73,6 +73,15 @@ class WriteEvent(StrEnum):
     REPORTED = "reported"
 
 
+def _instant(moment: datetime) -> float:
+    """Return a time in a form that orders by when it happened.
+
+    Two times of the same zone compare by their clock reading, which repeats
+    an hour when summer time ends.
+    """
+    return moment.timestamp()
+
+
 @dataclass(slots=True)
 class LogEntry:
     """One write, a run of equal writes, or a report that differs from them.
@@ -134,7 +143,7 @@ class LogEntry:
         new until the value is written again.
         """
         latest = self.last_confirmed_at or self.confirmed_at
-        if latest is not None and latest >= self.last_at:
+        if latest is not None and _instant(latest) >= _instant(self.last_at):
             return False
         self._add_confirmation(now)
         return True
@@ -427,12 +436,15 @@ class TrvWriteLog:
         Of two writes that started at the same moment, the channel named
         later counts as the later one.
         """
-        latest: tuple[datetime, LoggedChannel] | None = None
+        latest: tuple[float, LoggedChannel] | None = None
         for channel in channels:
             log = self._channels.get(channel)
             write = None if log is None else log.last_write()
-            if write is not None and (latest is None or write.last_at >= latest[0]):
-                latest = write.last_at, channel
+            if write is None:
+                continue
+            written_at = _instant(write.last_at)
+            if latest is None or written_at >= latest[0]:
+                latest = written_at, channel
         return None if latest is None else latest[1]
 
     def confirm(self, channel: LoggedChannel, now: datetime) -> None:

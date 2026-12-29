@@ -189,7 +189,8 @@ class DayCount:
 class LoggedEntry:
     """One entry of the write log: a run of equal writes, or a report.
 
-    ``confirmed_at`` is the latest confirmation of the run.
+    ``confirmed_at`` is the latest confirmation of the run. The times between the
+    first and the last write, and between both confirmations, are not in the log.
     """
 
     event: WriteEvent
@@ -197,7 +198,16 @@ class LoggedEntry:
     first_at: datetime
     last_at: datetime
     count: int
+    first_confirmed_at: datetime | None
     confirmed_at: datetime | None
+
+    def answered_after(self, moment: datetime) -> bool:
+        """Return whether the TRV confirmed a write that went out after ``moment``."""
+        if self.confirmed_at is None or self.confirmed_at <= moment:
+            return False
+        return self.first_at > moment or (
+            self.last_at > moment and self.confirmed_at >= self.last_at
+        )
 
 
 @dataclass(frozen=True)
@@ -428,6 +438,7 @@ def _read_entry(value: object, place: str) -> LoggedEntry:
         first_at=first_at,
         last_at=last_at,
         count=_count(entry.get("count", 1), f"{place}.count", 1),
+        first_confirmed_at=confirmed_at,
         confirmed_at=last_confirmed_at or confirmed_at,
     )
 
@@ -647,6 +658,26 @@ def _at_home(moment: datetime, writes: Sequence[LoggedEntry]) -> datetime:
     return moment.astimezone(home)
 
 
+def _values_held_at(moment: datetime, writes: Sequence[LoggedEntry]) -> set[float]:
+    """Return each value the TRV can have held at ``moment``.
+
+    That is the one sent last and the one confirmed last. A run that goes on
+    past ``moment`` can have been sent until then, so more than one can be last.
+    """
+    surely_sent = max(
+        write.last_at if write.last_at < moment else write.first_at for write in writes
+    )
+    held = {
+        write.value for write in writes if min(write.last_at, moment) >= surely_sent
+    }
+    confirmed = [
+        (write.confirmed_at, write.value) for write in writes if write.confirmed_at
+    ]
+    if confirmed:
+        held.add(max(confirmed)[1])
+    return held
+
+
 def _recovery(
     trv: RecordedTrv, disconnection: Disconnection, first_day: date, last_day: date
 ) -> Recovery:
@@ -663,7 +694,7 @@ def _recovery(
             f" {first_day} to {last_day}",
         )
     since = [write for write in trv.writes if write.last_at > end]
-    if any(write.confirmed_at and write.confirmed_at > end for write in since):
+    if any(write.answered_after(end) for write in since):
         return Recovery(True)
     if not since:
         return Recovery(None, f"no write of the {channel} follows the disconnection")
@@ -672,9 +703,8 @@ def _recovery(
         return Recovery(
             None, "the write log no longer holds a write from before the disconnection"
         )
-    confirmed = [write for write in before if write.confirmed_at]
-    held = {write.value for write in (*before[-1:], *confirmed[-1:])}
-    if any(write.value not in held for write in since):
+    held = _values_held_at(start, before)
+    if any(write.confirmed_at is None and write.value not in held for write in since):
         return Recovery(False)
     return Recovery(
         None,
@@ -932,9 +962,9 @@ def _notes(
             " could not answer."
         )
     if any(
-        write.confirmed_at
-        and disconnection.start < write.confirmed_at < disconnection.end
+        confirmed_at and disconnection.start < confirmed_at < disconnection.end
         for write in trv.writes
+        for confirmed_at in (write.first_confirmed_at, write.confirmed_at)
     ):
         lines.append(
             "The TRV confirmed a write during the noted disconnection. Check its times"
