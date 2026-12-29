@@ -34,6 +34,14 @@ deines Browsers und in der Regel die Adresse dieser Website. Rechtsgrundlage ist
 
 Skripte, Schriften und eingebettete Seiten lädt diese Website von keinem anderen Server.
 
+### Kontaktformular
+
+Das [Kontaktformular](/contact/) sendet deine E-Mail-Adresse und deine Nachricht an `badge.t-haber.de`, einen Server
+des Anbieters. Er leitet beides per E-Mail an den Anbieter weiter, speichert nichts davon und protokolliert weder deine
+Eingaben noch deine IP-Adresse. Zweck ist allein, deine Anfrage zu beantworten. Rechtsgrundlage ist Art. 6 Abs. 1
+Buchst. f DSGVO: das berechtigte Interesse, Anfragen zu beantworten. Der Anbieter löscht die E-Mail, sobald deine
+Anfrage erledigt ist und keine gesetzliche Pflicht zur Aufbewahrung besteht.
+
 ### Speicherung in deinem Browser
 
 Diese Website setzt keine Cookies und misst keine Besuche. Sie legt Folgendes in deinem Browser ab und überträgt
@@ -100,6 +108,13 @@ sends and, as a rule, the address of this website. The legal basis is Art. 6 (1)
 - `my.home-assistant.io`: "My Home Assistant" buttons that open something in your Home Assistant, on the start page and in several guides.
 
 This website loads no scripts, fonts or embedded pages from another server.
+
+### Contact form
+
+The [contact form](/contact/) sends your email address and your message to `badge.t-haber.de`, a server of the provider.
+It passes both on to the provider by email, stores neither, and logs neither your input nor your IP address. The only
+purpose is to answer your request. The legal basis is Art. 6 (1) (f) GDPR: the legitimate interest in answering
+requests. The provider deletes the email once your request is settled and no law requires keeping it.
 
 ### Storage in your browser
 
