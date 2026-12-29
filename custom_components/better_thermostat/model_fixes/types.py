@@ -578,6 +578,20 @@ class ValveReadingsQuirk(Protocol):
 
 
 @runtime_checkable
+class SingleValveWriteQuirk(Protocol):
+    """A valve quirk that can answer for each write it splits a position into."""
+
+    def single_valve_write_readings(
+        self, host: ModelFixHost, entity_id: str, percent: int, /
+    ) -> Sequence[ValveReading]:
+        """Return the entities one write of ``percent`` set, with what each holds.
+
+        The answer holds while a further write of the same position is due.
+        """
+        ...
+
+
+@runtime_checkable
 class ExternalTemperatureQuirk(Protocol):
     """A quirk that mirrors the room temperature into its device."""
 
@@ -624,6 +638,7 @@ __all__ = [
     "QuirkLoaderHost",
     "QuirkScratchpad",
     "SetpointOffsetQuirk",
+    "SingleValveWriteQuirk",
     "UnknownStateQuirk",
     "ValveChannelQuirk",
     "ValveKeepaliveQuirk",

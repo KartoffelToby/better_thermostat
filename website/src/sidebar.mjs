@@ -61,6 +61,10 @@ export const sidebar = [
     label: "Hardware & Compatibility",
     items: [
       {
+        label: "Works with Better Thermostat",
+        link: "/working-devices/works-with/",
+      },
+      {
         label: "Supported devices & compatibility",
         link: "/working-devices/compatibility/",
       },
@@ -68,6 +72,7 @@ export const sidebar = [
         label: "Recommended TRVs & Zigbee",
         link: "/working-devices/recommended-devices/",
       },
+      { label: "Test your thermostat", link: "/working-devices/device-test/" },
     ],
   },
   {

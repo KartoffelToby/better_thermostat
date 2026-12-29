@@ -1,0 +1,20 @@
+devices:
+  - manufacturer: Acme
+    model: Cloud Head
+    model_ids: [ACME-CLOUD]
+    integrations: [mqtt]
+    tests:
+      - integration: "mqtt"
+        calibration_type: "target_temp_based"
+        firmware: "9\"2.1\\ # '- x: {y}' &a *b !!c %d gr\xf6\xdfer \U0001f600"
+        date: "2026-12-12"
+        better_thermostat_version: "2.1.0-dev"
+        home_assistant_version: "2026.12.3"
+        measured:
+          recorded_days: 8
+          confirmed_writes_percent: 93.7
+          failed_writes_percent: 1.4
+          writes_per_day: 12
+          confirmed_after_disconnection: true
+          trv_status: "ok"
+        issue: "https://github.com/KartoffelToby/better_thermostat/issues/1234"

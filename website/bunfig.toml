@@ -1,0 +1,3 @@
+[test]
+# Runs once around all test files.
+preload = ["./tests/setup.ts"]
