@@ -202,11 +202,19 @@ class LoggedEntry:
     confirmed_at: datetime | None
 
     def answered_after(self, moment: datetime) -> bool:
-        """Return whether the TRV confirmed a write that went out after ``moment``."""
-        if self.confirmed_at is None or self.confirmed_at <= moment:
+        """Return whether the TRV confirmed a write that went out after ``moment``.
+
+        The write log takes a second confirmation only after another write, so
+        there was a write between two of them.
+        """
+        if self.first_confirmed_at is None or self.confirmed_at is None:
             return False
-        return self.first_at > moment or (
-            self.last_at > moment and self.confirmed_at >= self.last_at
+        if self.confirmed_at <= moment:
+            return False
+        return (
+            self.first_at > moment
+            or moment < self.last_at <= self.confirmed_at
+            or moment < self.first_confirmed_at < self.confirmed_at
         )
 
 
