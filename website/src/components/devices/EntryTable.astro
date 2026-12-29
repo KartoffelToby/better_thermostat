@@ -1,0 +1,25 @@
+---
+interface Props {
+  id: string;
+  title: string;
+  column: string;
+}
+
+const { id, title, column } = Astro.props;
+---
+
+<h2 id={id}>{title}</h2>
+<div class="device-list not-content">
+  <table class="entries" role="table">
+    <thead role="rowgroup">
+      <tr role="row">
+        <th role="columnheader" scope="col">Device</th>
+        <th role="columnheader" scope="col">{column}</th>
+        <th role="columnheader" scope="col">Names</th>
+      </tr>
+    </thead>
+    <tbody role="rowgroup">
+      <slot />
+    </tbody>
+  </table>
+</div>

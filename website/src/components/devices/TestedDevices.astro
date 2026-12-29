@@ -1,0 +1,84 @@
+---
+import { loadDevices } from "../../devices/load";
+import { calibrationLabel, deviceName, integrationLabel, issueNumber } from "../../devices/schema";
+import { deviceEntries, testedHeadings } from "../../devices/status";
+import { paidLinkTargets } from "../../paid-links/amazon";
+import PaidLink from "../PaidLink.astro";
+import Badge from "./Badge.astro";
+import EntryRow from "./EntryRow.astro";
+import EntryTable from "./EntryTable.astro";
+import "./devices.css";
+
+const entries = deviceEntries(loadDevices());
+const working = entries.filter((entry) => entry.status === "works_with");
+const withdrawn = entries.filter((entry) => entry.status === "withdrawn");
+const rows = working.map((entry) => ({ ...entry, links: paidLinkTargets(entry.device.product_numbers) }));
+---
+
+{working.length + withdrawn.length === 0 && <p>No device has been tested yet.</p>}
+
+{
+  working.length > 0 && (
+    <EntryTable {...testedHeadings.works_with} column="Device test">
+      {rows.map(({ device, integration, tests, links }) => (
+        <EntryRow device={device}>
+          <Badge slot="badge" variant="row" />
+          <dl>
+            <dt>Integration</dt>
+            <dd>{integrationLabel(integration)}</dd>
+          </dl>
+          {tests.map((test) => (
+            <dl>
+              <dt>Calibration type</dt>
+              <dd>{calibrationLabel(test.calibration_type)}</dd>
+              <dt>Firmware</dt>
+              <dd>
+                <code>{test.firmware}</code>
+              </dd>
+              <dt>Tested</dt>
+              <dd>
+                <time datetime={test.date}>{test.date}</time>
+              </dd>
+              <dt>Evidence</dt>
+              <dd>
+                <a href={test.issue}>Issue #{issueNumber(test.issue)}</a>
+              </dd>
+            </dl>
+          ))}
+          {links.map(({ store, productNumber, shop }) => (
+            <p class="buy">
+              <PaidLink store={store} productNumber={productNumber}>
+                {deviceName(device)} on {shop}
+              </PaidLink>
+            </p>
+          ))}
+        </EntryRow>
+      ))}
+    </EntryTable>
+  )
+}
+
+{
+  withdrawn.length > 0 && (
+    <EntryTable {...testedHeadings.withdrawn} column="Withdrawal">
+      {withdrawn.map(({ device, integration, withdrawal }) => (
+        <EntryRow device={device}>
+          <dl>
+            <dt>Integration</dt>
+            <dd>{integrationLabel(integration)}</dd>
+            <dt>Withdrawn</dt>
+            <dd>
+              <time datetime={withdrawal.date}>{withdrawal.date}</time>
+            </dd>
+            <dt>Firmware</dt>
+            <dd>
+              <code>{withdrawal.firmware}</code>
+            </dd>
+            <dt class="wide">Reason</dt>
+            <dd class="wide">{withdrawal.reason}</dd>
+          </dl>
+        </EntryRow>
+      ))}
+    </EntryTable>
+  )
+}

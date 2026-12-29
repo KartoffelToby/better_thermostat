@@ -1,0 +1,20 @@
+---
+interface Props {
+  texts: string[];
+  code?: boolean;
+}
+
+const { texts, code = false } = Astro.props;
+const items = texts.map((text, index) => ({ text, comma: index < texts.length - 1 ? "," : "" }));
+---
+
+{
+  items.map(({ text, comma }) => (
+    <>
+      <span class="whole">
+        {code ? <code>{text}</code> : text}
+        {comma}
+      </span>{" "}
+    </>
+  ))
+}
