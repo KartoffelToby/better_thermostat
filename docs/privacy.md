@@ -28,7 +28,7 @@ EU-U.S. Data Privacy Framework zertifiziert zu sein. Speicherdauer und Weiteres 
 Einige Seiten laden Bilder direkt von anderen Servern. Deren Betreiber erhalten dabei deine IP-Adresse, die Angaben
 deines Browsers und in der Regel die Adresse dieser Website. Rechtsgrundlage ist Art. 6 Abs. 1 Buchst. f DSGVO.
 
-- `badge.t-haber.de`: die Zahl der aktiven Installationen auf der Startseite. Betreiber: [[PLACEHOLDER: wer badge.t-haber.de betreibt und ob Zugriffe protokolliert werden]]
+- `badge.t-haber.de`: die Zahl der aktiven Installationen auf der Startseite. Betreiber: der Anbieter dieser Website, siehe [Impressum](/imprint/). Zugriffe werden nicht protokolliert.
 - `img.shields.io`: die Zahl der GitHub-Sterne auf der Startseite (Shields.io).
 - `my.home-assistant.io`: Schaltflächen von "My Home Assistant", die etwas in deinem Home Assistant öffnen, auf der Startseite und in mehreren Anleitungen.
 
@@ -95,7 +95,7 @@ EU-U.S. Data Privacy Framework. For retention and more, see the
 Some pages load images directly from other servers. Their operators receive your IP address, the details your browser
 sends and, as a rule, the address of this website. The legal basis is Art. 6 (1) (f) GDPR.
 
-- `badge.t-haber.de`: the number of active installations on the start page. Operator as named in the German part above.
+- `badge.t-haber.de`: the number of active installations on the start page. Run by the provider of this website, see [imprint](/imprint/). Access is not logged.
 - `img.shields.io`: the number of GitHub stars on the start page (Shields.io).
 - `my.home-assistant.io`: "My Home Assistant" buttons that open something in your Home Assistant, on the start page and in several guides.
 
