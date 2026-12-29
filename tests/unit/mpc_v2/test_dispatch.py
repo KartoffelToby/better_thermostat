@@ -105,6 +105,7 @@ def _make_bt(*, real_trvs: dict[str, Trv], unique_id: str = "bt_test") -> Any:
         contact_sensed_open=False,
         kernel_state=SimpleNamespace(
             control_mode=SimpleNamespace(mode=ControlMode.OPTIMAL),
+            quiet_valve=None,
             anomaly_detection=False,
             anomaly_suppression=False,
             anomaly=AnomalyState(),

@@ -48,6 +48,7 @@ from custom_components.better_thermostat.sensor import (
     BetterThermostatPidErrorSensor,
     BetterThermostatPidITermSensor,
     BetterThermostatPidOutputSensor,
+    BetterThermostatSleepCorrectionSensor,
     BetterThermostatSustainedHeatLossDetectionSensor,
     BetterThermostatTempSlopeSensor,
     BetterThermostatVirtualTempSensor,
@@ -118,6 +119,7 @@ def _bt_climate() -> ThermostatStandIn:
             "bt_1_mpc_v2_predicted_disturbance",
         ),
         (BetterThermostatMpcV2RoomTimeConstantSensor, "bt_1_mpc_v2_room_time_constant"),
+        (BetterThermostatSleepCorrectionSensor, "bt_1_mpc_v2_sleep_correction"),
         (BetterThermostatPidOutputSensor, "bt_1_pid_output"),
         (BetterThermostatPidErrorSensor, "bt_1_pid_error"),
         (

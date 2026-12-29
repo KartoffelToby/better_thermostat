@@ -113,6 +113,7 @@ def compute_mpc_v2(
         inp.outdoor_temperature,
         inp.trv_temperature,
         inp.applied_valve_percent,
+        inp.resting_valve_percent,
         inp.flow_temperature,
     ):
         _LOGGER.warning(
@@ -163,6 +164,8 @@ def compute_mpc_v2(
     # A successful adapter write (or a device position echo) is the source of
     # truth for the preceding plant input.  In particular, do not assume that
     # the recommendation from the last call made it through a write budget.
+    if inp.resting_valve_percent is not None:
+        state.controller.set_command_u(inp.resting_valve_percent / 100.0)
     if inp.applied_valve_percent is not None:
         state.controller.set_applied_u(inp.applied_valve_percent / 100.0)
     if inp.closure_refused:
@@ -211,6 +214,9 @@ def compute_mpc_v2(
         T_rad=inp.trv_temperature,
         u_max=cap_percent / 100.0,
         learning_paused=inp.learning_paused,
+        room_airs=inp.room_airs,
+        plans_to_rest=inp.plans_to_rest,
+        command_rests=inp.resting_valve_percent is not None,
         room_reading_from_trvs=inp.room_temperature_from_trvs,
         predicted_disturbance_K_per_min=predicted,
     )

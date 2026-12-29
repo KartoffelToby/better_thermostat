@@ -64,3 +64,11 @@ reset_pid_learnings:
     entity:
       domain: climate
       integration: better_thermostat
+
+reset_sleep_learnings:
+  name: Reset Sleep learnings
+  description: Forget what past nights taught MPC v2 about the valve opening for Sleep.
+  target:
+    entity:
+      domain: climate
+      integration: better_thermostat

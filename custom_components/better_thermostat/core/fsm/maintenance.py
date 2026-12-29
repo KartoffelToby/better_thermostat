@@ -22,6 +22,10 @@ MAX_RUN_S = 3600.0
 # Minimum interval between anomaly-triggered emergency valve-maintenance runs.
 ANOMALY_MAINTENANCE_COOLDOWN_SECONDS: Final[float] = 86_400.0
 
+# How long a due run waits for the end of Sleep. A valve that rests for good is
+# the one that seizes, so a room that never leaves Sleep is exercised as well.
+MAX_WAIT_FOR_SLEEP: Final = timedelta(days=1)
+
 # Schedule of a region that has none of its own yet: earlier than any
 # clock reading, so the first scheduler tick finds it due.
 DUE_AT_FIRST_TICK: Final = datetime.min.replace(tzinfo=UTC)
@@ -32,12 +36,15 @@ class MaintenanceIdle:
     """Maintenance region waiting for ``next_due``.
 
     ``anomaly_run_pending`` marks the run it waits for as one an anomaly
-    asked for under an open window; that run starts the cooldown.
+    asked for under an open window or during Sleep; that run starts the
+    cooldown. ``waits_for_sleep_since`` is when Sleep first held back the
+    run that is due.
     """
 
     next_due: datetime
     last_anomaly_run_monotonic: float | None = None
     anomaly_run_pending: bool = False
+    waits_for_sleep_since: datetime | None = None
 
     def is_blocking(
         self, now_monotonic: float, max_run_seconds: float = MAX_RUN_S
@@ -94,6 +101,7 @@ def evaluate_tick(
     window_open: bool,
     has_enabled_trvs: bool,
     devices_released: bool = False,
+    sleep_is_quiet: bool = False,
 ) -> MaintenanceState:
     """Advance the region on a scheduler tick.
 
@@ -101,7 +109,9 @@ def evaluate_tick(
     because a window closes again. Released devices push it out an hour
     as well: the exercise writes to them, and they are taken back sooner
     or later. Without any maintenance-enabled TRV
-    the next check moves a week out. Otherwise a due schedule arms DUE.
+    the next check moves a week out. Sleep pushes a due run out an hour at a
+    time, for ``MAX_WAIT_FOR_SLEEP`` in all. Otherwise a due schedule arms
+    DUE.
 
     HVAC mode is deliberately not a postpone reason. A valve held shut
     across a heating-off summer is the one that seizes, so an off
@@ -119,6 +129,8 @@ def evaluate_tick(
         Whether any TRV has valve maintenance enabled.
     devices_released : bool
         Whether the user has the room's devices released.
+    sleep_is_quiet : bool
+        Whether the Sleep preset is selected and keeps the valve still.
 
     Returns
     -------
@@ -129,10 +141,14 @@ def evaluate_tick(
         return state
     if now < state.next_due:
         return state
+    since = (state.waits_for_sleep_since or now) if sleep_is_quiet else None
+    waiting = replace(state, waits_for_sleep_since=since)
     if window_open or devices_released:
-        return replace(state, next_due=now + timedelta(hours=1))
+        return replace(waiting, next_due=now + timedelta(hours=1))
     if not has_enabled_trvs:
-        return replace(state, next_due=now + timedelta(days=7))
+        return replace(waiting, next_due=now + timedelta(days=7))
+    if since is not None and now - since < MAX_WAIT_FOR_SLEEP:
+        return replace(waiting, next_due=now + timedelta(hours=1))
     return MaintenanceDue(
         next_due=state.next_due,
         last_anomaly_run_monotonic=state.last_anomaly_run_monotonic,
@@ -146,13 +162,15 @@ def request_now(
     now_monotonic: float,
     *,
     window_open: bool,
+    sleep_is_quiet: bool = False,
     cooldown_seconds: float = ANOMALY_MAINTENANCE_COOLDOWN_SECONDS,
 ) -> MaintenanceState:
     """Arm an immediate valve-maintenance run unless already due/running or in cooldown.
 
     An open window arms nothing: the exercise drives the valve fully open.
-    The run is handed to the schedule instead, where ``evaluate_tick``
-    postpones it hour by hour until the window has closed. No run started,
+    Neither does Sleep while it keeps the valve still: the exercise is the
+    noise it is there to spare. The run is handed to the schedule instead,
+    where ``evaluate_tick`` postpones it hour by hour. No run started,
     so the cooldown does not start either: the region marks the run as
     pending, and ``start_run`` starts the cooldown with it.
 
@@ -166,6 +184,8 @@ def request_now(
         Current monotonic timestamp used to enforce the 24-hour cooldown.
     window_open : bool
         Whether a window is currently open.
+    sleep_is_quiet : bool
+        Whether the Sleep preset is selected and keeps the valve still.
     cooldown_seconds : float, optional
         Minimum monotonic interval between anomaly-triggered maintenance runs.
 
@@ -174,8 +194,9 @@ def request_now(
     MaintenanceState
         ``MaintenanceDue`` with ``last_anomaly_run_monotonic=now_monotonic`` when
         armed from ``MaintenanceIdle`` outside cooldown with the window
-        closed; ``MaintenanceIdle`` due at once and marked pending under an
-        open window; otherwise ``state`` unchanged.
+        closed and outside Sleep; ``MaintenanceIdle`` due at once and marked
+        pending under an open window or in Sleep; otherwise ``state``
+        unchanged.
     """
     if not isinstance(state, MaintenanceIdle):
         return state
@@ -184,7 +205,7 @@ def request_now(
         and (now_monotonic - state.last_anomaly_run_monotonic) < cooldown_seconds
     ):
         return state
-    if window_open:
+    if window_open or sleep_is_quiet:
         return replace(
             state, next_due=min(state.next_due, now), anomaly_run_pending=True
         )

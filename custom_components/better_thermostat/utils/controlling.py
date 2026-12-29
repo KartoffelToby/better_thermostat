@@ -180,6 +180,7 @@ from custom_components.better_thermostat.utils.hvac_action import (
     COOLER_MODE_HYSTERESIS_K,
     should_cool_with_tolerance,
 )
+from custom_components.better_thermostat.utils.quiet_valve import rest_on_setting
 from custom_components.better_thermostat.utils.retry import (
     DeviceCallTimeoutError,
     command_cancellation_as_disconnect,
@@ -1024,10 +1025,12 @@ def compute_control_cycle(
             self.async_write_ha_state()
         # The anomaly entities also show the phase of a room-wide anomaly,
         # what the parasitic-loss detector makes of the room and the heat
-        # supply. None is an attribute of the thermostat, so a change of
+        # supply, and one entity shows the setting the valve rests on. None
+        # is an attribute of the thermostat, so a change of
         # them alone is announced.
         if self.hass is not None and (
             watch_before is not self.anomaly_evidence.parasitic_loss_watch
+            or pre_state.quiet_valve != post_state.quiet_valve
             or _shown_heat_supply(pre_state) != _shown_heat_supply(post_state)
             or pre_state.anomaly.rapid_loss.phase
             is not post_state.anomaly.rapid_loss.phase
@@ -3369,8 +3372,12 @@ async def control_trv(
                 # the lock and stall every other TRV of this cycle.
                 return False
 
-            _temperature = _remapped_states.get("temperature", None)
-            _calibration = _remapped_states.get("local_temperature_calibration", None)
+            _temperature, _calibration = rest_on_setting(
+                self,
+                entity_id,
+                _remapped_states.get("temperature", None),
+                _remapped_states.get("local_temperature_calibration", None),
+            )
 
             _advanced = self.real_trvs[entity_id].advanced
             _calibration_mode = configured_calibration_mode(_advanced)

@@ -386,6 +386,10 @@
           "description": "Ganancia derivativa que se inicializa tras restablecer (si no se indica, se usa el valor PID predeterminado integrado)."
         }
       }
+    },
+    "reset_sleep_learnings": {
+      "name": "Restablecer el aprendizaje de Durmiendo",
+      "description": "Olvida lo que MPC v2 aprendió de noches anteriores sobre la apertura de la válvula en Durmiendo."
     }
   },
   "selector": {
@@ -616,6 +620,9 @@
       },
       "valve_stuck_open": {
         "name": "Válvula atascada abierta"
+      },
+      "valve_at_rest": {
+        "name": "Válvula en reposo"
       }
     },
     "number": {
@@ -720,6 +727,9 @@
       },
       "airing_temperature_drop": {
         "name": "Descenso de temperatura al ventilar"
+      },
+      "sleep_valve_tolerance": {
+        "name": "Tolerancia de la válvula (Durmiendo)"
       }
     },
     "switch": {
@@ -820,6 +830,9 @@
       },
       "mpc_v2_predicted_disturbance": {
         "name": "Perturbación prevista MPC v2"
+      },
+      "mpc_v2_sleep_correction": {
+        "name": "Corrección MPC v2 (Durmiendo)"
       },
       "mpc_v2_room_time_constant": {
         "name": "Constante de tiempo de la habitación MPC v2"

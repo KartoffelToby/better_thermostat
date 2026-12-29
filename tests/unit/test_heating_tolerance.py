@@ -15,7 +15,7 @@ import pytest
 
 from custom_components.better_thermostat.trv import Trv
 from custom_components.better_thermostat.utils.hvac_action import ToleranceHysteresis
-from tests.factories import ThermostatStandIn
+from tests.factories import ThermostatStandIn, make_state
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -37,6 +37,7 @@ def mock_bt():
     bt.ignore_states = False
     bt.real_trvs = dict[str, Trv]()
     bt._hysteresis = ToleranceHysteresis()
+    bt.kernel_state = make_state()
     bt.device_name = "Test"
     bt._hvac_list = [HVACMode.HEAT, HVACMode.OFF]
     bt.cooler_entity_id = None

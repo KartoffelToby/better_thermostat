@@ -3,7 +3,9 @@
 The room's findings, one sensor each: a suspected open window, no heat
 delivery and a valve stuck open. They say on the device what the
 ``anomalies`` attribute of the thermostat lists, and stand with the
-device's sensors because a user acts on them. The sustained heat loss is
+device's sensors because a user acts on them. Two more show what the
+thermostat goes by: an open window or door, and a valve at rest during
+Sleep. The sustained heat loss is
 a sensor of its own on the sensor platform, which also says why its
 detector is silent.
 """
@@ -18,7 +20,8 @@ from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
     BinarySensorEntity,
 )
-from homeassistant.const import Platform
+from homeassistant.components.climate.const import PRESET_SLEEP
+from homeassistant.const import EntityCategory, Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
@@ -29,6 +32,7 @@ from .core.desired import AnomalyCode
 from .core.fsm.anomaly import FaultSlot, visible_codes as anomaly_visible_codes
 from .entity import FollowsThermostat, remove_unclaimed_registry_entries
 from .utils.helpers import async_normalize_bt_entity_ids
+from .utils.quiet_valve import resting_commands
 
 if TYPE_CHECKING:
     from .climate import BetterThermostat
@@ -44,10 +48,11 @@ async def async_setup_entry(
     entry: BetterThermostatConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up the room's findings, and its window/door state where it has one.
+    """Set up the room's findings and the states it has something to show for.
 
     Every room gets all three findings. The window/door sensor exists only
-    where a window or door sensor is configured.
+    where a window or door sensor is configured, and the one for the valve at
+    rest only where the Sleep preset is enabled.
 
     The registry entries of sensors this platform no longer builds are
     removed.
@@ -68,6 +73,8 @@ async def async_setup_entry(
     ]
     if bt_climate.has_contact_sensor:
         sensors.append(BetterThermostatWindowDoorBinarySensor(bt_climate))
+    if bt_climate.real_trvs and PRESET_SLEEP in bt_climate.preset_modes:
+        sensors.append(BetterThermostatValveAtRestBinarySensor(bt_climate))
     remove_unclaimed_registry_entries(
         er.async_get(hass),
         entry,
@@ -236,3 +243,35 @@ class BetterThermostatWindowDoorBinarySensor(_BtBinarySensor):
     def is_on(self) -> bool:
         """Return whether a window or door contact is confirmed open."""
         return self._bt_climate.contact_sensed_open
+
+
+class BetterThermostatValveAtRestBinarySensor(_BtBinarySensor):
+    """Sensor that shows whether the valve rests while Sleep heats the room.
+
+    It is off while Sleep is not selected, and in Sleep while nothing is
+    held: the tolerance is 0, a window is open, the heating is off, the room
+    sensor has failed, or no TRV of the room is calibrated.
+    """
+
+    _attr_translation_key = "valve_at_rest"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _unique_id_suffix = "valve_at_rest"
+
+    @property
+    @override
+    def available(self) -> bool:
+        """Return whether the thermostat is available."""
+        return self._bt_climate._available
+
+    @property
+    @override
+    def is_on(self) -> bool:
+        """Return whether the valve rests on a setting."""
+        return bool(resting_commands(self._bt_climate))
+
+    @property
+    @override
+    def extra_state_attributes(self) -> dict[str, str | None]:
+        """Return when a valve of the room last took a new command."""
+        given = [command.given_at for command in resting_commands(self._bt_climate)]
+        return {"set_at": max(given).isoformat() if given else None}

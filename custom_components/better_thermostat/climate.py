@@ -115,6 +115,7 @@ from .core.fsm.mode import (
     set_preset as mode_set_preset,
 )
 from .core.fsm.night_setback import NightSetbackState
+from .core.fsm.quiet_valve import DEFAULT_TOLERANCE_KELVIN
 from .core.fsm.window import WindowPhase, WindowState
 from .core.recorder import FlightRecorder
 from .core.snapshot import WorldSnapshot, parse_preset
@@ -252,6 +253,7 @@ from .utils.const import (
     CONF_PRESENCE_SENSORS,
     CONF_PRESETS,
     CONF_ROOM_DELAY_SECONDS,
+    CONF_SLEEP_VALVE_TOLERANCE,
     CONF_TARGET_TEMP_MAX,
     CONF_TARGET_TEMP_MIN,
     CONF_TARGET_TEMP_STEP,
@@ -272,6 +274,7 @@ from .utils.const import (
     DOMAIN,
     MAX_AIRING_TEMPERATURE_DROP_KELVIN,
     MAX_BOOST_DURATION_MINUTES,
+    MAX_SLEEP_VALVE_TOLERANCE_KELVIN,
     MIN_AIRING_TEMPERATURE_DROP_KELVIN,
     SUPPORT_FLAGS,
     VERSION,
@@ -344,6 +347,7 @@ from .utils.hvac_action import (
 )
 from .utils.migrate_v0_stores import migrate_v0_stores
 from .utils.preset_manager import PresetManager
+from .utils.quiet_valve import resting_valve_heats
 from .utils.renamed_entities import apply_recorded_moves, stored_state_lock
 from .utils.restore import (
     clamp_heat_loss,
@@ -1302,6 +1306,27 @@ def _configured_boost_duration(value: str | float | None, device_name: str) -> f
     return 0.0
 
 
+def _configured_sleep_valve_tolerance(
+    value: str | float | None, device_name: str, unit: UnitOfTemperature
+) -> float:
+    """Return how far the room may drift while the valve rests, in kelvin.
+
+    The number stores it in the system unit. No value and one that does not
+    read as a finite number mean the default; any other is kept to the range
+    the number offers.
+    """
+    if value is None:
+        return DEFAULT_TOLERANCE_KELVIN
+    tolerance = convert_to_float(
+        value, device_name, "_configured_sleep_valve_tolerance()"
+    )
+    if tolerance is None:
+        return DEFAULT_TOLERANCE_KELVIN
+    if unit == UnitOfTemperature.FAHRENHEIT:
+        tolerance = tolerance * 5.0 / 9.0
+    return _bound_into(tolerance, 0.0, MAX_SLEEP_VALVE_TOLERANCE_KELVIN)
+
+
 def _configured_bt_config(settings: BtSettings, unit: UnitOfTemperature) -> BtConfig:
     """Return the static configuration of a thermostat from its settings.
 
@@ -1341,6 +1366,9 @@ def _configured_bt_config(settings: BtSettings, unit: UnitOfTemperature) -> BtCo
         ),
         boost_duration_minutes=_configured_boost_duration(
             settings.get(CONF_BOOST_DURATION_MINUTES), name
+        ),
+        sleep_valve_tolerance_kelvin=_configured_sleep_valve_tolerance(
+            settings.get(CONF_SLEEP_VALVE_TOLERANCE), name, unit
         ),
         availability_guard_entity_id=settings.get(CONF_AVAILABILITY_GUARD) or None,
         availability_guard_grace_seconds=_configured_availability_guard_grace(
@@ -1627,12 +1655,30 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
         """Return how long a boost lasts, 0 for one without an end of its own."""
         return self.config.boost_duration_minutes
 
+    @property
+    def sleep_valve_tolerance_kelvin(self) -> float:
+        """Return how far the room may drift while Sleep rests the valve, 0 for off."""
+        return self.config.sleep_valve_tolerance_kelvin
+
+    @property
+    def sleep_is_quiet(self) -> bool:
+        """Return whether the Sleep preset is selected and keeps the valve still.
+
+        It says nothing about the heating: a room that sleeps with the
+        heating off or a window open is to be left in peace as well.
+        """
+        return (
+            self.preset_mgr.mode == PRESET_SLEEP
+            and self.sleep_valve_tolerance_kelvin > 0
+        )
+
     def apply_live_settings(self, settings: BtSettings) -> None:
         """Take the settings that need no reload from ``settings``.
 
         Each is read the way setup reads it. A changed threshold runs the
         outdoor check again, which requests a control cycle when its decision
-        flips; a changed tolerance requests a control cycle; a changed airing
+        flips; a changed tolerance, or sleep valve tolerance while Sleep is
+        selected, requests a control cycle; a changed airing
         temperature drop counts for the window that is open now; a changed
         boost duration moves the end of the running boost, which the next
         ladder tick checks. While the startup sequence runs, its own checks
@@ -1657,11 +1703,18 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             boost_duration_minutes=_configured_boost_duration(
                 settings.get(CONF_BOOST_DURATION_MINUTES), self.device_name
             ),
+            sleep_valve_tolerance_kelvin=_configured_sleep_valve_tolerance(
+                settings.get(CONF_SLEEP_VALVE_TOLERANCE), self.device_name, self._unit
+            ),
         )
         if config == self.config:
             return
         threshold_changed = config.off_temperature != self.config.off_temperature
-        tolerance_changed = config.tolerance != self.config.tolerance
+        tolerance_changed = config.tolerance != self.config.tolerance or (
+            config.sleep_valve_tolerance_kelvin
+            != self.config.sleep_valve_tolerance_kelvin
+            and self.preset_mgr.mode == PRESET_SLEEP
+        )
         airing_drop_changed = (
             config.airing_temperature_drop_kelvin
             != self.config.airing_temperature_drop_kelvin
@@ -4896,6 +4949,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             now,
             window_open=self.contact_open,
             has_enabled_trvs=bool(trvs_to_service),
+            sleep_is_quiet=self.sleep_is_quiet,
             devices_released=self.devices_released
             or (bool(enabled) and not trvs_to_service),
         )
@@ -5283,7 +5337,10 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             self.clock.utcnow(),
             heat_target_temperature=regulation_target(self),
             outdoor_temperature=outdoor_temperature,
-            learning_paused=self.lasting_learning_held,
+            # A valve that rests open heats the room for hours at an opening
+            # that is to hold it, which is no measure of how fast it warms up.
+            learning_paused=self.lasting_learning_held
+            or resting_valve_heats(self) is True,
         )
 
         if result.action_changed:
@@ -5891,6 +5948,7 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             window_open=self.contact_open,
             tolerance=self.tolerance,
             cool_previously_active=self._cooler_previously_active(),
+            resting_valve_heats=resting_valve_heats(self),
         )
 
     def _commit_hvac_action(self, result: HvacActionResult) -> None:
@@ -7289,6 +7347,24 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 translation_key="pid_reset_failed",
                 translation_placeholders={"device_name": self.device_name},
             ) from err
+
+    async def reset_sleep_learnings_service(self) -> None:
+        """Entity service: forget what past nights taught about the resting valve.
+
+        Raises
+        ------
+        HomeAssistantError
+            when startup has not loaded the learned state yet
+        """
+        if not self.state_loaded:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="pid_state_not_ready",
+                translation_placeholders={"device_name": self.device_name},
+            )
+        self.state_mgr.forget_rest_lessons()
+        self.schedule_save_state()
+        announce_learned_state(self.hass, self._unique_id)
 
     async def _async_update_ema_periodic(self, now: datetime | None = None) -> None:
         """Periodically update the EMA filter to ensure it converges even if sensor is silent."""

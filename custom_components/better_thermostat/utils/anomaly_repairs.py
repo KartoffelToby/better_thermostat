@@ -335,6 +335,7 @@ def _sync_trv_repairs_and_actions(
             now_mono,
             window_open=post_state.window_detection
             and (post_state.window.effective_open or post_state.door.effective_open),
+            sleep_is_quiet=self.sleep_is_quiet,
         )
         self.kernel_state = replace(self.kernel_state, maintenance=next_maint)
         if isinstance(next_maint, MaintenanceDue) and not isinstance(

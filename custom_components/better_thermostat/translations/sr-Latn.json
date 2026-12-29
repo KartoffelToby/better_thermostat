@@ -386,6 +386,10 @@
           "description": "Diferencijalno pojačanje koje se postavlja nakon resetovanja (ako nije uneto, koristi se ugrađena podrazumevana PID vrednost)."
         }
       }
+    },
+    "reset_sleep_learnings": {
+      "name": "Resetuj učenje za Spavanje",
+      "description": "Zaboravlja šta je MPC v2 naučio iz prethodnih noći o otvaranju ventila u režimu Spavanje."
     }
   },
   "selector": {
@@ -616,6 +620,9 @@
       },
       "valve_stuck_open": {
         "name": "Ventil zaglavljen otvoren"
+      },
+      "valve_at_rest": {
+        "name": "Ventil miruje"
       }
     },
     "number": {
@@ -720,6 +727,9 @@
       },
       "airing_temperature_drop": {
         "name": "Pad temperature pri provetravanju"
+      },
+      "sleep_valve_tolerance": {
+        "name": "Tolerancija ventila u režimu Spavanje"
       }
     },
     "switch": {
@@ -820,6 +830,9 @@
       },
       "mpc_v2_predicted_disturbance": {
         "name": "Predviđeni poremećaj MPC v2"
+      },
+      "mpc_v2_sleep_correction": {
+        "name": "MPC v2 korekcija za Spavanje"
       },
       "mpc_v2_room_time_constant": {
         "name": "MPC v2 vremenska konstanta prostorije"

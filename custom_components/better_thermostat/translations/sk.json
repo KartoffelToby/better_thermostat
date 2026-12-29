@@ -386,6 +386,10 @@
           "description": "Derivačné zosilnenie nastavené po vynulovaní (ak nie je zadané, použije sa vstavaná predvolená hodnota PID)."
         }
       }
+    },
+    "reset_sleep_learnings": {
+      "name": "Vynulovať naučené hodnoty režimu Spánok",
+      "description": "Zabudne, čo sa MPC v2 naučil z minulých nocí o otvorení ventilu v režime Spánok."
     }
   },
   "selector": {
@@ -616,6 +620,9 @@
       },
       "valve_stuck_open": {
         "name": "Ventil zaseknutý v otvorenej polohe"
+      },
+      "valve_at_rest": {
+        "name": "Ventil v pokoji"
       }
     },
     "number": {
@@ -720,6 +727,9 @@
       },
       "airing_temperature_drop": {
         "name": "Pokles teploty pri vetraní"
+      },
+      "sleep_valve_tolerance": {
+        "name": "Tolerancia ventilu v režime Spánok"
       }
     },
     "switch": {
@@ -820,6 +830,9 @@
       },
       "mpc_v2_predicted_disturbance": {
         "name": "MPC v2 Predpovedané rušenie"
+      },
+      "mpc_v2_sleep_correction": {
+        "name": "MPC v2 Korekcia pre Spánok"
       },
       "mpc_v2_room_time_constant": {
         "name": "Časová konštanta miestnosti MPC v2"

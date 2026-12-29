@@ -118,7 +118,11 @@ def regulation_target(self: _RegulationTargetHost) -> float:
     The shifted target stops one step below the cooling target, so the offset
     never has to move the cooling target to keep the two apart.
     """
-    base_target = self.heat_target_temperature
+    return regulation_target_for(self, self.heat_target_temperature)
+
+
+def regulation_target_for(self: _RegulationTargetHost, base_target: float) -> float:
+    """Return what :func:`regulation_target` is while ``base_target`` is selected."""
     target_offset = target_offset_of(self)
     if target_offset == 0.0:
         return base_target
@@ -2858,6 +2862,15 @@ def published_in_whole_fahrenheit(state: State | None, system_unit: str) -> bool
     ]
     present = [value for value in values if value is not None]
     return bool(present) and all(_published_grid(value) == 1.0 for value in present)
+
+
+def supports_direct_valve_control(trv: Trv) -> bool:
+    """Return whether the TRV is set to be driven by its valve and can be."""
+    return (
+        configured_calibration_output(trv.advanced)
+        == CalibrationOutput.DIRECT_VALVE_BASED
+        and trv.capabilities().supports_valve_write
+    )
 
 
 def published_setpoint_grid(

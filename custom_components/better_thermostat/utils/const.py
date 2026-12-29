@@ -118,6 +118,7 @@ CONF_AIRING_TEMPERATURE_DROP: Final = "airing_temperature_drop"
 CONF_BOOST_DURATION_MINUTES: Final = "boost_duration_minutes"
 MAX_BOOST_DURATION_MINUTES: Final = 1440
 NEW_ENTRY_BOOST_DURATION_MINUTES: Final = 120
+CONF_SLEEP_VALVE_TOLERANCE: Final = "sleep_valve_tolerance"
 CONF_DISTRIBUTE_VALVE_BY_TRV_TEMPERATURE: Final = "distribute_valve_by_trv_temperature"
 CONF_TARGET_TEMP_MIN: Final = "target_temp_min"
 CONF_TARGET_TEMP_MAX: Final = "target_temp_max"
@@ -215,6 +216,7 @@ DEPRECATED_STATE_ATTRIBUTES: Final[dict[str, str]] = {
 
 SERVICE_RESET_HEATING_POWER: Final = "reset_heating_power"
 SERVICE_RESET_PID_LEARNINGS: Final = "reset_pid_learnings"
+SERVICE_RESET_SLEEP_LEARNINGS: Final = "reset_sleep_learnings"
 SERVICE_RUN_VALVE_MAINTENANCE: Final = "run_valve_maintenance"
 
 # Optional schema for resetting PID learnings
@@ -277,6 +279,7 @@ MAX_REASONABLE_TEMPERATURE = 60.0
 
 MIN_AIRING_TEMPERATURE_DROP_KELVIN: Final = 1.0
 MAX_AIRING_TEMPERATURE_DROP_KELVIN: Final = 10.0
+MAX_SLEEP_VALVE_TOLERANCE_KELVIN: Final = 3.0
 
 # Default temperature bounds / setpoint for the BT climate entity (Celsius),
 # used until the underlying TRV reports its own min/max/target.

@@ -63,6 +63,18 @@ data:
   defaults_kp: 40
 ```
 
+### `better_thermostat.reset_sleep_learnings`
+
+Forgets what past nights taught [MPC v2](/calibration_algorithms/) about the valve opening for Sleep, at every Sleep temperature. Everything else the controller learned stays. The next night starts from what the controller works out on its own, see [Sleep keeps the valve still](/setup/presets/#sleep-keeps-the-valve-still). In the other calibration modes there is nothing to forget and the action changes nothing.
+
+This action takes no fields.
+
+```yaml
+action: better_thermostat.reset_sleep_learnings
+target:
+  entity_id: climate.living_room
+```
+
 ## Triggers
 
 These triggers take a target: one thermostat, several, or every Better Thermostat in an area, on a floor or with a label. Other climate entities in the target, such as the TRVs in the same room, are ignored. You find them in the automation editor under **Add trigger → Better Thermostat**.

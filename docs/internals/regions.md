@@ -1,14 +1,14 @@
 ---
 title: The regions
-description: Eleven orthogonal state machines around the control law; controllers compute, regions gate, and one region only informs.
+description: Twelve orthogonal state machines around the control law; controllers compute, regions gate, and one region only informs.
 sidebar:
   order: 2
 ---
 
-Eleven small, orthogonal state machines built from `core/fsm/` hold the
+Twelve small, orthogonal state machines built from `core/fsm/` hold the
 discrete concerns: is a window open, is maintenance running, which
-fail-soft rung applies, has a thermal or valve anomaly occurred, in
-which hours does the heat supply stop each night.
+fail-soft rung applies, does the valve rest, has a thermal or valve
+anomaly occurred, in which hours does the heat supply stop each night.
 Together they form the **regions** of the `KernelState`, and the door
 region is a second instance of the window machine. The
 [presence region](#presence-a-region-of-its-own) stands outside of it.
@@ -145,7 +145,11 @@ never block control permanently. `is_blocking()` stops honoring a RUNNING
 phase once it exceeds the maximum runtime (one hour), and finishing a
 run always returns to IDLE. An open window postpones the schedule by an
 hour; without any maintenance-enabled TRV the next check moves a week
-out. The HVAC mode is not a postpone reason: a valve held shut through a
+out. The Sleep preset postpones a due run by an hour as well while it keeps the valve still, whether or
+not the room is heated: `waits_for_sleep_since` remembers the first hour a
+due run was held back, and after `MAX_WAIT_FOR_SLEEP`, one day, the run
+starts anyway. A tick outside Sleep resets that hour. A run an anomaly asks for waits the
+same way. The HVAC mode is not a postpone reason: a valve held shut through a
 summer with the heating off is the one that seizes, so the exercise
 runs with the thermostat set to OFF as well.
 
@@ -221,6 +225,70 @@ the region receives them with each question and stores neither. A start
 ahead of the clock, after the clock was set back, becomes the present.
 No boost is `None`, so a running one always has a start. Any other way
 out of the Boost preset clears the region.
+
+## Quiet valve: one setting for the night
+
+```mermaid
+stateDiagram-v2
+    none --> resting: Sleep heats the room (setting)
+    resting --> resting: new target, or an hour old and outside the tolerance (new setting)
+    resting --> none: Sleep ends, or a tier above heating applies
+```
+
+While the Sleep preset heats the room, the valve takes one answer of the
+calibration, a **setting**, and rests on it. The region steps inside
+`decide()` after the cascade and says when a setting is made. A new target
+makes one at once. A room outside the tolerance makes one when the last is
+at least `SETTING_INTERVAL_SECONDS` old, and the setting then carries a
+`correction`, `open` or `close`. A setting for a new target or a new night in
+a room above the tolerance carries `shut`: the valve closes entirely,
+whatever opening the calibration plans for later in the night. Every tier above the heating rung and every
+rung of the ladder below OPTIMAL end the quiet, so heating that resumes
+starts with a setting of its own. Without a working room sensor the last
+reading would judge the room all night. Valve maintenance commits no
+decision while it runs, so the TRVs go back to the setting they had. The
+interval runs on the monotonic clock, which a clock change in the night does
+not move.
+
+The region holds no command. The shell keeps the answer per TRV
+(`utils/quiet_valve.py`, `Trv.resting_command`) and offers it to the writers
+again on every cycle, so a TRV that lost it or was offline gets it later:
+
+- A TRV driven by its valve rests on the opening. Its setpoint goes on
+  following the TRV's own reading, which keeps the TRV's regulator off the
+  valve.
+- Any other calibrated TRV rests on its setpoint and its offset. For a
+  closed valve the setpoint is no higher than the target less the
+  tolerance. The setpoint that closed it in a warm room is one the room
+  cools below within the hour, and the TRV would open by itself.
+- An answer that does not follow the correction is turned down, and the TRV
+  keeps what it holds. So does a TRV whose reading already keeps its valve
+  closed.
+
+The controllers answer a new setting for the hours to come
+(`awaits_setting()`), not for the minutes until the next cycle. MPC v2 looks
+for the one constant opening that keeps the modelled room closest to the
+target over `REST_HORIZON_S`, three hours. MPC v1 and PID answer without the
+limits that spread a move over several cycles. Otherwise a valve that stood
+wide open in the evening would rest halfway to its night position.
+
+MPC v2 learns from the nights (`mpc_v2_internals/rest_lessons.py`). How far
+the room is from its target under the resting opening becomes a disturbance
+rate, half of which corrects the opening chosen before the next night. The
+lesson is taken while the valve rests, because the controller of the Sleep
+temperature is not run by day. It is part of the controller snapshot. An
+opening chosen more than an hour into the night takes no correction and
+teaches nothing: the observer sees the night by then. An airing, a restart or
+a correction does not begin another night; four hours without a rest do. A
+fault takes the lesson of its night back.
+
+What would drift away from a resting valve rests with it:
+
+- `hvac_action` follows the resting commands (`resting_valve_heats()`):
+  heating while one of them is open, idle while all are closed.
+- PID, TPI and MPC v1 are not run. PID follows the room as in standby. MPC
+  v2 observes the room under the resting opening without planning.
+- A valve that rests open teaches no heating power.
 
 ## Control mode: the fail-soft ladder
 

@@ -40,6 +40,9 @@ from custom_components.better_thermostat.core.fsm.contact_recovery import (
     step as contact_recovery_step,
 )
 from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
+from custom_components.better_thermostat.core.fsm.quiet_valve import (
+    DEFAULT_TOLERANCE_KELVIN,
+)
 from custom_components.better_thermostat.core.recorder import FlightRecorder
 from custom_components.better_thermostat.core.snapshot import (
     HvacMode as CoreHvacMode,
@@ -434,8 +437,8 @@ STAND_IN_DEFAULTS: dict[str, Callable[[], object]] = {
     "_critical_grace_until": lambda: datetime.min.replace(tzinfo=UTC),
     # Built from config the constructor takes; these are the values of a
     # thermostat configured without a temperature step, a window sensor, an
-    # availability guard, a presence source and a boost duration, before Home
-    # Assistant assigned it a unique id.
+    # availability guard, a presence source, a boost duration and a sleep
+    # valve tolerance, before Home Assistant assigned it a unique id.
     "flight_recorder": FlightRecorder,
     "contact_recovery": ContactRecovery,
     "anomaly_evidence": AnomalyEvidenceTracker,
@@ -455,6 +458,9 @@ STAND_IN_DEFAULTS: dict[str, Callable[[], object]] = {
     # A thermostat configured without a window and without a door sensor.
     "has_contact_sensor": lambda: False,
     "boost_duration_minutes": lambda: 0.0,
+    "sleep_valve_tolerance_kelvin": lambda: DEFAULT_TOLERANCE_KELVIN,
+    # A thermostat on no preset.
+    "sleep_is_quiet": lambda: False,
     "_unique_id": lambda: None,
 }
 

@@ -386,6 +386,10 @@
           "description": "Differenzialverstärkung, die nach dem Zurücksetzen gesetzt wird (fällt auf den eingebauten PID-Standardwert zurück, wenn nicht angegeben)."
         }
       }
+    },
+    "reset_sleep_learnings": {
+      "name": "Lernwerte für Schlafen zurücksetzen",
+      "description": "Vergisst, was MPC v2 aus vergangenen Nächten über die Ventilöffnung bei Schlafen gelernt hat."
     }
   },
   "selector": {
@@ -616,6 +620,9 @@
       },
       "valve_stuck_open": {
         "name": "Ventil klemmt offen"
+      },
+      "valve_at_rest": {
+        "name": "Ventil ruht"
       }
     },
     "number": {
@@ -720,6 +727,9 @@
       },
       "airing_temperature_drop": {
         "name": "Abkühlung beim Lüften"
+      },
+      "sleep_valve_tolerance": {
+        "name": "Ventiltoleranz bei Schlafen"
       }
     },
     "switch": {
@@ -820,6 +830,9 @@
       },
       "mpc_v2_predicted_disturbance": {
         "name": "MPC v2 Vorhergesagte Störgröße"
+      },
+      "mpc_v2_sleep_correction": {
+        "name": "MPC v2 Korrektur für Schlafen"
       },
       "mpc_v2_room_time_constant": {
         "name": "MPC v2 Raumzeitkonstante"

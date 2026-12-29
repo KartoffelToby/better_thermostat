@@ -30,6 +30,8 @@ from .conftest import (
 from .device_profiles import MPC_V2_VALVE_TRV
 
 ANOMALY_SENSORS = {"suspected_open_window", "no_heat_delivery", "valve_stuck_open"}
+# An entry that names no presets offers all of them, Sleep included.
+SLEEP_SENSORS = {"valve_at_rest"}
 OBSERVER_SENSORS = {
     "sustained_heat_loss_detection",
     "insulation",
@@ -79,7 +81,7 @@ async def test_a_room_on_mpc_v2_has_the_observer_sensors_too(hass):
     await setup_entry(hass, entry)
     await wait_for_startup(hass, entry)
 
-    assert _keys(hass, entry, "binary_sensor") == ANOMALY_SENSORS
+    assert _keys(hass, entry, "binary_sensor") == ANOMALY_SENSORS | SLEEP_SENSORS
     assert _observer_sensor_keys(hass, entry) == OBSERVER_SENSORS
 
 
@@ -90,7 +92,7 @@ async def test_a_room_on_another_mode_has_the_anomaly_sensors_only(hass, fake_tr
     await setup_entry(hass, entry)
     await wait_for_startup(hass, entry)
 
-    assert _keys(hass, entry, "binary_sensor") == ANOMALY_SENSORS
+    assert _keys(hass, entry, "binary_sensor") == ANOMALY_SENSORS | SLEEP_SENSORS
     assert _observer_sensor_keys(hass, entry) == set()
 
 

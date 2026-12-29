@@ -20,6 +20,7 @@ from homeassistant.components.climate.const import HVACAction, HVACMode
 from homeassistant.core import Context, State
 
 from custom_components.better_thermostat.core.calibrator import CalibratorHealth
+from custom_components.better_thermostat.core.fsm.quiet_valve import QuietValve
 from custom_components.better_thermostat.core.offset_limit import OffsetAtLimit
 from custom_components.better_thermostat.core.write_log import TrvWriteLog
 from custom_components.better_thermostat.model_fixes.model_quirks import (
@@ -201,6 +202,38 @@ class TrvCapabilities:
     supports_offset_write: bool = False
     supports_valve_write: bool = False
     supports_off_mode: bool = True
+
+
+@dataclass(frozen=True)
+class RestingCommand:
+    """What a TRV holds while its valve rests on a setting of the Sleep preset.
+
+    Attributes
+    ----------
+    setting : QuietValve
+        The setting the command stands for.
+    given_at : datetime
+        When the TRV took the command. A later setting whose answer was
+        turned down leaves it.
+    valve_percent : float | None
+        The valve opening the calibration asked for, ``None`` for a
+        calibration that asks for none.
+    temperature : float | None
+        The setpoint in °C the calibration computed, ``None`` for a TRV driven
+        by its valve. A closed TRV is sent a lower one where the tolerance
+        asks for it.
+    calibration_offset : float | None
+        The offset, ``None`` for a TRV that is not calibrated by one.
+    closed : bool
+        Whether the command is there to keep the valve closed.
+    """
+
+    setting: QuietValve
+    given_at: datetime
+    valve_percent: float | None
+    temperature: float | None = None
+    calibration_offset: float | None = None
+    closed: bool = False
 
 
 @dataclass
@@ -457,6 +490,9 @@ class Trv:
     # release ``calibration_received``.
     calibration_write_generation: int = 0
     last_valve_percent: float | None = None
+    # What the TRV holds while its valve rests during Sleep; ``None`` while
+    # the calibration is followed on every cycle.
+    resting_command: RestingCommand | None = None
     last_valve_method: ValveMethod | None = None
     # Monotonic time at which a channel last took a valve position a control
     # cycle wrote; None before the first one did. A refused write leaves it

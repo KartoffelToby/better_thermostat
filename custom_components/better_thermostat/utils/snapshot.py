@@ -205,6 +205,7 @@ def build_snapshot(self: BetterThermostat) -> WorldSnapshot:
         preset_mode=parse_preset(self.preset_mode),
         devices_released=self.devices_released,
         tolerance=_as_float(self, self.tolerance) or 0.0,
+        sleep_valve_tolerance_kelvin=self.sleep_valve_tolerance_kelvin,
         outdoor_temperature=outdoor_temperature,
         is_day=is_day,
         solar_intensity=solar_intensity,

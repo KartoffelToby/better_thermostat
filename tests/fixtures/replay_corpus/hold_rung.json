@@ -39,6 +39,7 @@
     "preset_mode": null,
     "room_temperature": null,
     "room_temperature_filtered": null,
+    "sleep_valve_tolerance_kelvin": 0.0,
     "solar_intensity": 0.0,
     "temperature_slope": null,
     "thermal_evidence": null,
@@ -132,7 +133,8 @@
       "last_anomaly_run_monotonic": null,
       "next_due": "0001-01-01T00:00:00+00:00",
       "phase": "idle",
-      "running_since": null
+      "running_since": null,
+      "waits_for_sleep_since": null
     },
     "mode": {
       "hvac_mode": "heat",
@@ -145,6 +147,7 @@
       "explained": false,
       "window": null
     },
+    "quiet_valve": null,
     "reachability": {},
     "window": {
       "pending_since": null,

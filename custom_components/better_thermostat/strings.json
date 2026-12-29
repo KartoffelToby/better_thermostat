@@ -386,6 +386,10 @@
           "description": "Derivative gain to seed after reset (falls back to the built-in PID default if not provided)."
         }
       }
+    },
+    "reset_sleep_learnings": {
+      "name": "Reset Sleep learnings",
+      "description": "Forget what past nights taught MPC v2 about the valve opening for Sleep."
     }
   },
   "selector": {
@@ -616,6 +620,9 @@
       },
       "valve_stuck_open": {
         "name": "Valve stuck open"
+      },
+      "valve_at_rest": {
+        "name": "Valve at rest"
       }
     },
     "number": {
@@ -720,6 +727,9 @@
       },
       "airing_temperature_drop": {
         "name": "Airing Temperature Drop"
+      },
+      "sleep_valve_tolerance": {
+        "name": "Sleep valve tolerance"
       }
     },
     "switch": {
@@ -820,6 +830,9 @@
       },
       "mpc_v2_predicted_disturbance": {
         "name": "MPC v2 Predicted Disturbance"
+      },
+      "mpc_v2_sleep_correction": {
+        "name": "MPC v2 Sleep Correction"
       },
       "mpc_v2_room_time_constant": {
         "name": "MPC v2 Room Time Constant"

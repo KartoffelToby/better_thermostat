@@ -183,6 +183,9 @@ class WorldSnapshot:
     # until they are taken back.
     devices_released: bool = False
     tolerance: float = 0.0
+    # How far the room may be from its target before the valve is set again
+    # while Sleep heats it; 0 leaves Sleep controlled like any other preset.
+    sleep_valve_tolerance_kelvin: float = 0.0
     outdoor_temperature: float | None = None
     is_day: bool = True
     solar_intensity: float = 0.0

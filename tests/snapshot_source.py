@@ -79,6 +79,7 @@ class SnapshotSource:
     devices_released = False
     released_trvs: frozenset[str] = frozenset()
     tolerance = 0.0
+    sleep_valve_tolerance_kelvin = 1.0
     bt_min_temp = 5.0
     bt_max_temp = 30.0
     weather_entity_id = WEATHER
