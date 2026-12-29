@@ -1,0 +1,23 @@
+---
+import { deviceName, type Device } from "../../devices/schema";
+import NameList from "./NameList.astro";
+
+interface Props {
+  device: Device;
+}
+
+const { device } = Astro.props;
+---
+
+<tr role="row">
+  <th role="rowheader" scope="row">
+    {deviceName(device)}
+    <slot name="badge" />
+  </th>
+  <td role="cell">
+    <slot />
+  </td>
+  <td role="cell">
+    <NameList device={device} />
+  </td>
+</tr>

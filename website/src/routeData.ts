@@ -3,6 +3,8 @@ import { existsSync, realpathSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { defineRouteMiddleware, type StarlightRouteData } from '@astrojs/starlight/route-data';
 import manifest from '../../custom_components/better_thermostat/manifest.json';
+import { loadDevices } from './devices/load';
+import { deviceEntries, testedHeadings } from './devices/status';
 
 const repository = 'https://github.com/KartoffelToby/better_thermostat';
 
@@ -85,8 +87,18 @@ function structuredData(route: StarlightRouteData, url: string, home: string): o
 	];
 }
 
+function addComponentHeadingsToContents(route: StarlightRouteData): void {
+	if (route.entry.id !== 'working-devices/works-with') return;
+	const shown = new Set<string>(deviceEntries(loadDevices()).map((entry) => entry.status));
+	const items = Object.entries(testedHeadings)
+		.filter(([status]) => shown.has(status))
+		.map(([, { id, title }]) => ({ depth: 2, slug: id, text: title, children: [] }));
+	route.toc?.items.splice(1, 0, ...items);
+}
+
 export const onRequest = defineRouteMiddleware((context) => {
 	const route = context.locals.starlightRoute;
+	addComponentHeadingsToContents(route);
 	if (route.editUrl) {
 		route.editUrl = new URL(route.editUrl.href.replace('/src/content/docs/', '/docs/'));
 	}

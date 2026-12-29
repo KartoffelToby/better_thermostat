@@ -1,0 +1,145 @@
+.device-list {
+  container-type: inline-size;
+  margin-block: 1.5rem;
+
+  table {
+    inline-size: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-size: var(--sl-text-sm);
+    line-height: 1.5;
+    overflow-wrap: break-word;
+  }
+
+  th,
+  td {
+    padding: 0.625rem 1rem 0.625rem 0;
+    text-align: start;
+    vertical-align: top;
+    border-block-end: 1px solid var(--sl-color-hairline);
+  }
+
+  thead th {
+    color: var(--sl-color-gray-3);
+    font-weight: 500;
+    vertical-align: bottom;
+  }
+
+  .devices {
+    thead th:nth-child(2) {
+      inline-size: 19%;
+    }
+
+    thead th:nth-child(4) {
+      inline-size: 32%;
+    }
+  }
+
+  .entries {
+    thead th:nth-child(2) {
+      inline-size: 44%;
+    }
+
+    thead th:nth-child(3) {
+      inline-size: 27%;
+    }
+  }
+
+  tbody th {
+    color: var(--sl-color-white);
+    font-weight: 600;
+  }
+
+  td {
+    color: var(--sl-color-text);
+  }
+
+  dl {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 0.75rem;
+  }
+
+  dl + dl {
+    margin-block-start: 0.625rem;
+  }
+
+  .wide {
+    grid-column: 1 / -1;
+  }
+
+  .names {
+    display: block;
+
+    dd + dt {
+      margin-block-start: 0.625rem;
+    }
+  }
+
+  dt {
+    color: var(--sl-color-gray-3);
+  }
+
+  .buy {
+    margin-block-start: 0.625rem;
+    line-height: 1.35;
+  }
+
+  .whole {
+    display: inline-block;
+    max-inline-size: 100%;
+  }
+
+  code {
+    font-size: var(--sl-text-code-sm);
+    color: var(--sl-color-gray-2);
+  }
+
+  a {
+    color: var(--sl-color-text-accent);
+  }
+
+  @container (inline-size < 38rem) {
+    table,
+    tbody,
+    tr,
+    th,
+    td {
+      display: block;
+    }
+
+    thead,
+    .blank {
+      display: none;
+    }
+
+    tbody tr {
+      padding-block: 0.875rem;
+      border-block-end: 1px solid var(--sl-color-hairline);
+    }
+
+    tbody th,
+    td {
+      inline-size: auto;
+      padding: 0;
+      border: 0;
+    }
+
+    tbody th {
+      font-size: var(--sl-text-base);
+    }
+
+    td {
+      margin-block-start: 0.25rem;
+    }
+
+    td[data-label]::before {
+      content: attr(data-label) ": ";
+      color: var(--sl-color-gray-3);
+    }
+
+    td + td dl {
+      margin-block-start: 0.625rem;
+    }
+  }
+}
