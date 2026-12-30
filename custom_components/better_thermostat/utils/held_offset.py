@@ -25,6 +25,8 @@ from custom_components.better_thermostat.utils.helpers import (
 )
 
 if TYPE_CHECKING:
+    from homeassistant.core import State
+
     from custom_components.better_thermostat.climate import BetterThermostat
     from custom_components.better_thermostat.trv import Trv
 
@@ -89,6 +91,33 @@ def offset_match_tolerance(self: BetterThermostat, entity_id: str) -> float:
     return max(OFFSET_MATCH_TOLERANCE_K, step + 1e-6)
 
 
+def offset_holds(
+    self: BetterThermostat, entity_id: str, commanded: float, reported: float
+) -> bool:
+    """Whether a TRV that reports ``reported`` holds the offset ``commanded``.
+
+    Both are in Kelvin and in one convention, Better Thermostat's or the
+    device's.
+    """
+    return abs(commanded - reported) <= offset_match_tolerance(self, entity_id)
+
+
+def reported_device_offset(state: State | None) -> float | None:
+    """Return the offset a calibration entity reports, in the device's convention.
+
+    A reserved value is no offset; the write path reads it as 0 and so does
+    every comparison with a written offset. None when the entity reports
+    nothing readable.
+    """
+    if not state_is_live(state):
+        return None
+    try:
+        reading = published_reading(state)
+    except ValueError:
+        return None
+    return 0.0 if reading is None else reading
+
+
 def diverging_offset(self: BetterThermostat, trv: Trv) -> float | None:
     """Return the offset a TRV reports when it is not the one on record.
 
@@ -121,23 +150,13 @@ def diverging_offset(self: BetterThermostat, trv: Trv) -> float | None:
         return None
     if trv.calibration_received is not True:
         return None
-    state = self.hass.states.get(trv.local_temperature_calibration_entity)
-    if not state_is_live(state):
-        return None
-    try:
-        reading = published_reading(state)
-    except ValueError:
-        return None
-    # A reserved value is no offset; the write path reads it as 0 and so
-    # does the comparison here.
-    reported = offset_from_device(
-        self, trv.entity_id, 0.0 if reading is None else reading
+    device_offset = reported_device_offset(
+        self.hass.states.get(trv.local_temperature_calibration_entity)
     )
-    if not math.isfinite(reported):
+    if device_offset is None or not math.isfinite(device_offset):
         return None
-    if abs(trv.last_calibration - reported) <= offset_match_tolerance(
-        self, trv.entity_id
-    ):
+    reported = offset_from_device(self, trv.entity_id, device_offset)
+    if offset_holds(self, trv.entity_id, trv.last_calibration, reported):
         return None
     return reported
 

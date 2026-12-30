@@ -21,6 +21,7 @@ from custom_components.better_thermostat.model_fixes.types import (
     ModelFixHost,
     ModelFixTrv,
     ModelQuirks,
+    SingleValveWriteQuirk,
     ValveChannelQuirk,
     ValveQuirk,
     ValveReading,
@@ -658,6 +659,34 @@ def valve_readings(
     bump_task = trv_state.extra.get("_trvzb_valve_bump_task")
     if bump_task is not None and not bump_task.done():
         return []
+    return single_valve_write_readings(self, entity_id, percent)
+
+
+def single_valve_write_readings(
+    self: ModelFixHost, entity_id: str, percent: int
+) -> list[ValveReading]:
+    """Name the numbers one write of ``percent`` set, with the value of each.
+
+    Unlike :func:`valve_readings` this answers while the write that follows
+    a close bump is due or under way as well: each of the two is a write of
+    its own, and the device reports each.
+
+    Parameters
+    ----------
+    self : ModelFixHost
+        Better Thermostat host providing device state and HA access
+    entity_id : str
+        entity_id of the TRV
+    percent : int
+        the valve position the write carried, in percent
+
+    Returns
+    -------
+    list[ValveReading]
+        Each number the write went to, with its current state and the value
+        it holds once the device took the position; empty when no number
+        matched
+    """
     candidates = _valve_number_candidates(self, entity_id)
     if candidates is None:
         return []
@@ -1133,6 +1162,7 @@ class _Surface:
     override_set_valve = staticmethod(override_set_valve)
     has_valve_channel = staticmethod(has_valve_channel)
     valve_readings = staticmethod(valve_readings)
+    single_valve_write_readings = staticmethod(single_valve_write_readings)
 
 
 _MODEL_QUIRKS: ModelQuirks = _Surface()
@@ -1141,3 +1171,4 @@ _MAINTENANCE_INTERVAL_QUIRK: MaintenanceIntervalQuirk = _Surface()
 _VALVE_QUIRK: ValveQuirk = _Surface()
 _VALVE_CHANNEL_QUIRK: ValveChannelQuirk = _Surface()
 _VALVE_READINGS_QUIRK: ValveReadingsQuirk = _Surface()
+_SINGLE_VALVE_WRITE_QUIRK: SingleValveWriteQuirk = _Surface()

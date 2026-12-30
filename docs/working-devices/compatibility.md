@@ -74,33 +74,9 @@ Better Thermostat automatically detects the device model in Home Assistant's Dev
 
 Missing a quirk for your TRV model? [Open a GitHub issue](https://github.com/KartoffelToby/better_thermostat/issues) with a [Diagnostics download](/faq/debugging/).
 
-### Devices that are known to work
+### Devices with built-in support
 
-Models with dedicated built-in handling in Better Thermostat:
-
-- `014G2461` (Danfoss Ally, also Danfoss `014G2463`, Popp `701721` and Hive `UK7004240`; through ZHA `eTRV0100`, `eTRV0101`, `eTRV0103`, `eT093WRO`, `eT093WRG`, `TRV001` and `TRV003`)
-- `18437` (Aqara W600 under Matter)
-- `20480` (IKEA LILJEBAGGE under Matter)
-- `38` (Tink Basics TRV under Matter)
-- `BHT-002-GCLZB` (Zigbee2MQTT names it `BHT-002`, or `BHT-002/BHT-006`)
-- `BTH-RM` (through ZHA `RBSH-RTH0-BAT-ZB-EU`)
-- `BTH-RM230Z` (through ZHA `RBSH-RTH0-ZB-EU`)
-- `COZB0001` (Eurotronic Comet Zigbee, also when it reports `SPZB0001`)
-- `Eve Thermo` (through the HomeKit Device integration)
-- `Heater` (TermoWeb electric radiator, through the `ha-termoweb` integration)
-- `KE100` (Kasa KE100, through the Kasa hub over Matter)
-- `ME167` (Avatto)
-- `SEA801-Zigbee` / `SEA802-Zigbee` (also Nous `H1Z`)
-- `SBTR-001AEU` (Shelly BLU TRV)
-- `SHTRV-01` (Shelly TRV, Gen1)
-- `SPZB0001` (Eurotronic Spirit Zigbee)
-- `SRTS-A01` (Aqara Smart Radiator Thermostat E1, also the Aqara W600 under Zigbee2MQTT as `WT-A03E`)
-- `TRV-ZBT` (Sonoff TRV-ZBT)
-- `TRVZB` (Sonoff TRVZB)
-- `TS0601` (through ZHA: a Saswell SEA801/SEA802 head gets its handling, every other Tuya TRV passes its calibration through unchanged)
-- `TS0601_thermostat` (also Immax `07732L`, Emos `P5630S`, THALEOS `HY368`)
-- `TV02-Zigbee` (also Moes `ZTRV-ZX-TV01-MS`, `TV01-ZB` and `ZTRV-ZX-TV02`, AlecoAir `HA-08_THERMO`, GIEX `TV06`, EKF `ETT-8`)
-- `ZWA021` (Eurotronic Spirit Z / Aeotec ZWA021, Z-Wave; also ZVIDAR `Z-TRV-V01` and Eurotronic `STELLA Z`)
+[Works with Better Thermostat](/working-devices/works-with/) lists every model with dedicated handling, with its integrations and the other names it is sold as.
 
 ---
 

@@ -1,8 +1,9 @@
 name: Website
 
 # The Pages workflow builds the site only when it deploys from master. This
-# one builds it for every change to the site or its pages, and the build
-# fails on a broken internal link.
+# one checks it for every change to the site or its pages: the build fails on
+# a broken internal link, the tests read the finished site, and fallow reads
+# the code. `bun run check` in website/ runs the same three.
 on:
   push:
     branches: [develop]
@@ -10,11 +11,13 @@ on:
       - "website/**"
       - "docs/**"
       - ".github/workflows/website.yaml"
+      - ".github/workflows/pages.yaml"
   pull_request:
     paths:
       - "website/**"
       - "docs/**"
       - ".github/workflows/website.yaml"
+      - ".github/workflows/pages.yaml"
 
 permissions:
   contents: read
@@ -44,3 +47,9 @@ jobs:
       - name: Build and check internal links
         working-directory: ./website
         run: bun run build
+      - name: Test the finished website
+        working-directory: ./website
+        run: bun run test
+      - name: Check for unused code, cycles, duplication and complexity
+        working-directory: ./website
+        run: bun run fallow

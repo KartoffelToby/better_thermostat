@@ -47,12 +47,25 @@ entries for each write channel, and the diagnostics download exports it as
 - `sent`, `failed` or `cancelled` — a write with its value, its attempts and,
   for a failure, the type of the error. The message of the error is left out
   because it can name hosts and accounts. `confirmed_at` is when the TRV
-  first reported the value after the write; only the setpoint and the mode
-  are held against reports.
+  first reported the value after the write. `last_confirmed_at` is when it
+  last did so after the value was written again, and is missing until then.
 - `reported` — the TRV moved to another setpoint or mode than the one last
   written, or came back to it afterwards. This is where a late wake-up
   setpoint or a turn at the TRV shows up between two writes.
 - `pending` — the write was still under way.
+
+The TRV can confirm four things: the setpoint, the mode, the offset and the
+valve position. An external temperature is never confirmed. An offset or a
+valve position counts as confirmed when the control loop would count it as
+held, with the same tolerance. A value further off confirms nothing, and a
+change smaller than the tolerance is confirmed by the old value too. A
+position that a quirk writes into several numbers needs each of them to show
+its value within the tolerance.
+Some writes stay without a confirmation although the TRV took them: a TRV may
+not report its valve position at all, an entity with an assumed state only
+repeats what was sent to it, and an integration may pass on no report when a
+TRV repeats the value it already holds, as MQTT does. A released TRV confirms nothing. An offset or a
+valve position that differs from the written one gets no `reported` entry.
 
 Equal entries in a row share one with a `count`. A channel keeps its last 100
 entries. A loop that alternates between two values would push out its own

@@ -499,6 +499,141 @@ We use numpy type docstrings. Documentation can be found here:
 
 https://sphinxcontrib-napoleon.readthedocs.io/en/latest/example_numpy.html
 
+## Website
+
+`website/` builds the documentation site from `docs/`. Run
+`bun install --frozen-lockfile` there once, then `bun run check`: it builds the
+site into `dist/` and checks the finished pages, runs the tests on that build and
+runs [fallow](https://github.com/fallow-rs/fallow). The Website workflow runs the
+same three steps.
+
+- The tests in `website/tests/` read the finished pages through
+  `website/tests/site.ts`. `bun run test` alone reads the last build, so build
+  first after a change.
+- `website/tests/addresses.test.ts` lists every address other sites link to. A
+  page that moves keeps its old address through a redirect.
+- fallow cannot follow the link from `website/src/content/docs` to `docs/`. A
+  component that only a page in `docs/` imports is listed under `entry` in
+  `website/.fallowrc.json`.
+- `website/fallow-baselines/` holds the findings from before fallow was added.
+  Fix a new finding instead of saving the baselines again.
+
+### Device list
+
+`website/src/data/devices.yaml` is the only source of the page
+[Works with Better Thermostat](https://better-thermostat.org/working-devices/works-with/)
+and its Markdown copy. To add a thermostat, edit that file only. The proven sensors
+are the exception: they have no device test and stand as a list in
+`docs/working-devices/works-with.mdx`, by manufacturer and model. Write down at
+which change a sensor reports, from its manual or a measurement.
+
+- `model_ids` holds what Home Assistant shows as the model on the device page.
+  Quote an ID that is a number. `other_names` holds the names the same device is
+  sold as.
+- `integrations` takes the IDs in `website/src/data/device-vocabulary.json`. List
+  an integration only when the quirk is loaded through it.
+- One model ID under one integration belongs to one device. ZHA shows `TS0601` and
+  `SPZB0001` for more than one: the page explains these below the list.
+- A new quirk module or alias needs an entry. An entry needs a quirk module, an
+  alias or a device test: `tests/gates/test_device_data.py` compares both
+  directions. A model without handling lists only the integrations it has a test
+  under, because the page shows every other one as built-in support.
+- A passed device test is a record under `tests`, and a lost status is a record
+  under `withdrawals`:
+
+  ```yaml
+  tests:
+    - integration: mqtt
+      calibration_type: local_calibration_based
+      firmware: "92.1"
+      date: "2027-01-05"
+      better_thermostat_version: "2.1.0"
+      home_assistant_version: "2027.1.0"
+      measured:
+        recorded_days: 8
+        confirmed_writes_percent: 98.5
+        failed_writes_percent: 0
+        writes_per_day: 41
+        confirmed_after_disconnection: true
+        trv_status: ok
+      issue: https://github.com/KartoffelToby/better_thermostat/issues/1234
+  withdrawals:
+    - integration: mqtt
+      date: "2027-02-10"
+      firmware: "93.0"
+      reason: The valve stays shut after the update.
+  ```
+
+- The status is computed and never written down. For each integration the latest
+  record decides, and a withdrawal wins over a test of the same date. Keep old
+  records: a withdrawal needs the test it withdraws.
+- `calibration_type` is the value the diagnostics download shows. `issue` is the
+  issue of this repository that holds the download. The script under
+  [Judging a device test](#judging-a-device-test) prints the whole record.
+- `product_numbers` holds one product number per store, for the single pack:
+
+  ```yaml
+  product_numbers:
+    de: B0XXXXXXXX
+    gb: B0YYYYYYYY
+  ```
+
+  The stores are `de`, `gb`, `fr`, `it`, `es`, `nl` and `pl`. Write a number for
+  another store only when it differs from the German one, because Amazon sends
+  visitors to their own store. Before you add a number, open the product page and
+  compare name and model code. The page shows a link only for a device that works
+  with Better Thermostat, and only for a store that has a tracking ID. The file
+  takes no address and no tracking ID.
+
+### Paid links
+
+A link to Amazon is advertising. In a page of the website, write it with the two
+components and never as an address. The page must be an `.mdx` file:
+
+```mdx
+import PaidLink from '@components/PaidLink.astro';
+import PaidLinkNotice from '@components/PaidLinkNotice.astro';
+
+<PaidLinkNotice />
+
+- <PaidLink productNumber="B07D37FKGY">Aqara Temperature & Humidity Sensor</PaidLink>
+- <PaidLink searchTerm="zigbee temperatursensor">Zigbee Temperatursensor</PaidLink>
+```
+
+- `PaidLinkNotice` holds the sentence Amazon requires. It stands above the first
+  paid link of the page.
+- The product number is the ten characters after `/dp/` in the address of the
+  product page. Check that the page shows the device you name.
+- `website/src/paid-links/amazon.ts` holds the stores and their tracking IDs, and
+  is the only file that builds an Amazon address. A store gets paid links once its
+  line there has a `trackingId`.
+- `bun run build` ends with `website/checks/site.ts`. It reads the finished pages
+  and fails on an Amazon link without mark, `rel`, tracking ID or required
+  sentence, and on any Amazon address in a Markdown copy.
+- Take over no price, rating, availability or picture from Amazon.
+- The README, the blueprints and the integration hold no Amazon address, because
+  Amazon forbids partner links in software:
+  `tests/gates/test_no_amazon_address.py`.
+
+### Imprint and privacy page
+
+`docs/imprint.mdx` and `docs/privacy.md` are pages of the website and not of the
+documentation: the footer links them, and `llms.txt` leaves them out. Both are
+written in German and in English.
+
+- What the site owner still has to fill in reads `[[PLACEHOLDER: …]]`. While one
+  is left, a build only warns, and the deployment stops before it uploads. A
+  build is a deployment when `BT_DEPLOY` is set, as
+  `.github/workflows/pages.yaml` does, and on GitHub also when it belongs neither
+  to a pull request nor to a push to `develop`.
+- `docs/contact.mdx` holds the contact form. The website cannot receive a form, so
+  it goes to `contact.js` in
+  [hacs-statistics-badge](https://github.com/KartoffelToby/hacs-statistics-badge).
+  That server reads the field names and limits of the form and leads back to
+  `/contact/#sent` or `/contact/#not-sent`: change both sides together.
+- Name a new foreign host in `docs/privacy.md`, in both languages. The build
+  fails while a page loads from a host that is not named there.
+
 ## Local setup (uv)
 
 For the containerized workflow see [Development → Setup](#setup) above; this
@@ -663,6 +798,73 @@ An export holds the data of a real home. Keep it out of the repository: the
 tests in `tests/unit/test_replay_source_classification.py`,
 `tests/unit/test_replay_room_confirms_source.py` and
 `tests/unit/test_replay_time_constant.py` build small synthetic exports instead.
+
+## Judging a device test
+
+`scripts/judge_device_test.py` judges a device test from the diagnostics download
+of its room. A device gets the badge "Works with Better Thermostat" after it has
+passed one, see [Device list](#device-list). Run the script with the download and
+with what the tester typed in:
+
+```bash
+uv run python -m scripts.judge_device_test download.json \
+  --trv climate.living_room --firmware '22190930' \
+  --disconnected-from '2027-01-05 14:00' --disconnected-until '2027-01-05 14:30' \
+  --issue https://github.com/KartoffelToby/better_thermostat/issues/1234
+```
+
+Put what the tester typed in between single quotes, and refuse a text that holds
+one. In double quotes the shell would run a `$(...)` that a stranger wrote.
+
+| Argument | Meaning |
+|---|---|
+| `--trv` | Entity ID of the tested TRV. Only a room with several needs it, and the message then lists them. |
+| `--firmware` | Firmware as the tester read it. The record always takes this one, because the download can show the version of Zigbee2MQTT in its place. |
+| `--disconnected-from`, `--disconnected-until` | When the TRV was off the network. A time without an offset is a reading of the clock at the tester's home. |
+| `--issue` | Issue that holds the download. Without it the record gets a placeholder that the website refuses. |
+
+A tester hands these in with the form `.github/ISSUE_TEMPLATE/device_test.yml`,
+as [Test your thermostat](docs/working-devices/device-test.md) describes. A new
+argument, integration or calibration type needs its field or choice there;
+`tests/gates/test_device_test_form.py` fails without it.
+
+The script prints each value beside its limit:
+
+| Check | Passes when |
+|---|---|
+| Length | At least 7 calendar days lie between the first day of the regulating channel and the last recorded day, both included. |
+| Confirmed writes | Enough of the logged writes on the regulating channel were reported back by the TRV. What was sent during the disconnection does not count. |
+| Failed writes | Few enough writes failed, on all channels. The day of the disconnection does not count. |
+| Writes per day | The busiest day on the regulating channel stays within the limit. |
+| Recovery | The TRV confirmed a write that went out after the disconnection. |
+| Status | The TRV status is `ok`. |
+
+The regulating channel follows from the calibration type: setpoint, offset or
+valve. The result decides the exit code:
+
+| Result | Exit code | Meaning |
+|---|---|---|
+| `passed` | 0 | Every check passed. The script prints the record for `website/src/data/devices.yaml`. |
+| `failed` | 1 | At least one value is beyond its limit. |
+| `cannot be judged` | 3 | The download does not tell, and the output says why. It is never a pass. |
+
+Exit code 2 is a wrong argument.
+
+- `LIMITS` in the script holds the limits. While one of them is `NoLimit.NOT_SET`,
+  no download passes: the script prints all values and `cannot be judged`.
+- The write log keeps up to 100 entries per channel, and equal writes share one.
+  The share of confirmed writes counts these entries. A write that is replaced
+  before the TRV could report it stays unconfirmed without a fault of the device,
+  so the script prints how many there are. It also prints how old the oldest
+  entry is: a TRV that is written often fills the log within a day.
+- The download comes from a stranger. The script parses it once into typed values
+  and judges only these. It refuses a file above 10 MiB before it reads it, writes
+  no file and opens no address.
+- A download describes a home. Keep it out of the repository:
+  `tests/device_test_download.py` builds made-up ones.
+- `website/tests/fixtures/printed-record.yaml` is a record as the script prints it.
+  A test in `tests/unit/` holds it equal to the output, and
+  `website/tests/printed-record.test.ts` loads it with the schema of the website.
 
 ## Integration Quality Scale
 

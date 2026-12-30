@@ -7,7 +7,7 @@ onto the Tado climate services (offsets and modes).
 from __future__ import annotations
 
 import logging
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from ..model_fixes.model_quirks import offset_from_device
 from ..utils.helpers import state_is_live
@@ -23,11 +23,15 @@ __all__ = (
     "get_max_calibration_offset",
     "get_min_calibration_offset",
     "init",
+    "offset_on_climate",
     "set_calibration_offset",
     "set_hvac_mode",
     "set_temperature",
     "set_valve",
 )
+
+if TYPE_CHECKING:
+    from homeassistant.core import State
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -60,13 +64,26 @@ async def init(self: AdapterHost, entity_id: str) -> None:
     return
 
 
+def offset_on_climate(state: State) -> float | None:
+    """Return the offset in Kelvin a climate entity shows, None without one.
+
+    Raises
+    ------
+    ValueError
+        When the attribute carries no number.
+    """
+    if "offset_celsius" not in state.attributes:
+        return None
+    return float(str(state.attributes["offset_celsius"]))
+
+
 async def get_calibration_offset(self: AdapterHost, entity_id: str) -> float:
     """Get current offset."""
     state = self.hass.states.get(entity_id)
     if not state_is_live(state):
         return 0.0
     try:
-        return float(str(state.attributes.get("offset_celsius", 0)))
+        return offset_on_climate(state) or 0.0
     except ValueError, TypeError:
         _LOGGER.warning(
             "better_thermostat %s: Could not convert calibration offset '%s' to float, using 0",

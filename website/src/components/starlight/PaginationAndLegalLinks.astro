@@ -1,0 +1,39 @@
+---
+import Default from '@astrojs/starlight/components/Pagination.astro';
+import { legalPages } from '../../legal-pages';
+---
+
+<Default />
+<nav aria-label="Legal">
+  <ul role="list">
+    {legalPages.map(({ id, german, english }) => (
+      <li>
+        <a href={`/${id}/`}><span lang="de">{german}</span> / {english}</a>
+      </li>
+    ))}
+  </ul>
+</nav>
+
+<style>
+  nav {
+    border-block-start: 1px solid var(--sl-color-hairline);
+    padding-block-start: 0.75rem;
+    font-size: var(--sl-text-sm);
+  }
+  ul {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 2rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  a {
+    display: inline-block;
+    padding-block: 0.375rem;
+    color: var(--sl-color-gray-2);
+  }
+  a:hover {
+    color: var(--sl-color-white);
+  }
+</style>

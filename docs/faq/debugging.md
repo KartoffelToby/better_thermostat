@@ -30,7 +30,7 @@ file contains:
   [Entities](/setup/entities/#why-the-target-changed),
 - the **write log** of every TRV: up to 100 entries per channel (setpoint,
   mode, offset, valve, external temperature) saying what was sent, how it
-  ended and when the TRV confirmed it, plus the writes and attempts of the
+  ended and when the TRV confirmed it (not for the external temperature), plus the writes and attempts of the
   last seven days on which the channel was written. It survives a restart,
   so download the diagnostics soon after a problem and you do not need to
   have had debug logs running; see

@@ -25,6 +25,7 @@ from custom_components.better_thermostat.model_fixes.TRVZB import (
     has_valve_channel,
     maybe_set_external_temperature,
     maybe_set_sonoff_valve_percent,
+    single_valve_write_readings,
     valve_readings,
 )
 from custom_components.better_thermostat.model_fixes.types import (
@@ -32,6 +33,7 @@ from custom_components.better_thermostat.model_fixes.types import (
     InitialTweakQuirk,
     ModelFixHost,
     ModelQuirks,
+    SingleValveWriteQuirk,
     ValveChannelQuirk,
     ValveQuirk,
     ValveReadingsQuirk,
@@ -46,6 +48,7 @@ __all__ = [
     "override_set_hvac_mode",
     "override_set_temperature",
     "override_set_valve",
+    "single_valve_write_readings",
     "valve_readings",
 ]
 
@@ -75,6 +78,7 @@ class _Surface:
     override_set_valve = staticmethod(override_set_valve)
     has_valve_channel = staticmethod(has_valve_channel)
     valve_readings = staticmethod(valve_readings)
+    single_valve_write_readings = staticmethod(single_valve_write_readings)
 
 
 _MODEL_QUIRKS: ModelQuirks = _Surface()
@@ -83,3 +87,4 @@ _INITIAL_TWEAK_QUIRK: InitialTweakQuirk = _Surface()
 _VALVE_QUIRK: ValveQuirk = _Surface()
 _VALVE_CHANNEL_QUIRK: ValveChannelQuirk = _Surface()
 _VALVE_READINGS_QUIRK: ValveReadingsQuirk = _Surface()
+_SINGLE_VALVE_WRITE_QUIRK: SingleValveWriteQuirk = _Surface()
