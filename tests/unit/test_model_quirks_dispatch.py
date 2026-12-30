@@ -29,6 +29,9 @@ TS0601_THERMOSTAT = importlib.import_module(
 SHTRV_01 = importlib.import_module(
     "custom_components.better_thermostat.model_fixes.SHTRV-01"
 )
+EVE_THERMO = importlib.import_module(
+    "custom_components.better_thermostat.model_fixes.Eve_Thermo"
+)
 
 
 def _host(model_quirks_module, trv_reading=None):
@@ -121,13 +124,13 @@ class TestTheLowestSetpointShim:
         assert "lowest setpoint model fix" not in caplog.text
 
     def test_a_lifted_minimum_is_returned_and_logged(self, caplog):
-        """The Shelly TRV reads its minimum back as off, so it is lifted a step."""
+        """The Shelly TRV reads its minimum back as off, so it is lifted by 1 °C."""
         host = _host(SHTRV_01)
 
         with caplog.at_level(logging.DEBUG, logger=LOGGER):
-            assert model_quirks.lowest_setpoint(host, ENTITY_ID, 4.0) == 4.5
+            assert model_quirks.lowest_setpoint(host, ENTITY_ID, 4.0) == 5.0
 
-        assert "lowest setpoint model fix: 4.0 to 4.5" in caplog.text
+        assert "lowest setpoint model fix: 4.0 to 5.0" in caplog.text
 
     def test_a_quirk_confirming_the_minimum_is_not_logged(self, caplog):
         """An answer equal to the minimum changes nothing worth a trace."""
@@ -214,3 +217,29 @@ class TestTheWriteOverrideShims:
         host = _host(module)
 
         assert await model_quirks.override_set_temperature(host, ENTITY_ID, 21.0)
+
+
+class TestThePlausibleTemperatureShim:
+    """The shim asks the TRV's quirk module, not only the general range."""
+
+    @pytest.mark.parametrize(
+        ("integration", "reading", "plausible"),
+        [
+            ("homekit_controller", 40.0, False),
+            ("homekit_controller", 39.9, True),
+            ("homekit_controller", 40.1, True),
+            ("homekit_controller", 126.5, False),
+            ("homekit_controller", None, False),
+            ("mqtt", 40.0, True),
+        ],
+    )
+    def test_the_quirk_module_decides_within_the_general_range(
+        self, integration, reading, plausible
+    ):
+        """An Eve Thermo's 40.0 °C under HomeKit is no measurement."""
+        host = _host(EVE_THERMO)
+        host.real_trvs[ENTITY_ID].integration = integration
+
+        answer = model_quirks.is_plausible_trv_temperature(host, ENTITY_ID, reading)
+
+        assert answer is plausible

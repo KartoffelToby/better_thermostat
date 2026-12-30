@@ -54,6 +54,10 @@ class TestShouldHeatWithTolerance:
         """No start in [target-tol, target) when previously IDLE."""
         assert should_heat_with_tolerance(20.7, 21.0, 0.5, HVACAction.IDLE) is False
 
+    def test_no_start_at_threshold_when_idle(self):
+        """Exactly target - tolerance does not start heating."""
+        assert should_heat_with_tolerance(20.5, 21.0, 0.5, HVACAction.IDLE) is False
+
     def test_continues_in_band_when_heating(self):
         """Continue heating in band when already HEATING."""
         assert should_heat_with_tolerance(20.7, 21.0, 0.5, HVACAction.HEATING) is True

@@ -79,11 +79,25 @@ def mock_async_get_translations():
         yield mock_get_translations
 
 
+def pytest_addoption(parser):
+    """Add ``--run-slow``, which runs the benchmark's long simulation checks."""
+    parser.addoption(
+        "--run-slow",
+        action="store_true",
+        default=False,
+        help="also run the tests marked slow: the benchmark's long simulation checks",
+    )
+
+
 def pytest_configure(config):
-    """Register the marker that ties a test to a Quality Scale rule."""
+    """Register the markers for a Quality Scale rule and for a slow test."""
     config.addinivalue_line(
         "markers",
         "quality_rule(name): the Integration Quality Scale rule the test holds",
+    )
+    config.addinivalue_line(
+        "markers",
+        "slow: a benchmark check that runs longer than a second; runs with --run-slow",
     )
 
 

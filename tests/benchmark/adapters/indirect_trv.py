@@ -16,7 +16,12 @@ controller's ``valve_percent`` decision into:
 2. Quantised to ``setpoint_step_K``,
 3. Optionally held by a hysteresis band before it changes,
 4. Driven through a small TRV-internal P-loop using the TRV's own
-   reported temperature.
+   reported temperature,
+5. Whose opening the TRV's motor follows only once it lies
+   ``motor_deadband_percent`` away (:class:`trv_motor.TrvMotor`).
+
+The setpoint it sends is the radio command BT writes
+(``BenchmarkOutput.sent_setpoint``).
 
 The default ``"production"`` mapping follows the setpoint channel of
 ``calculate_calibration_setpoint`` in ``calibration.py`` for the
@@ -41,7 +46,14 @@ import math
 from typing import Any
 
 from ..sensor import SensorParams
-from .base import BenchmarkContext, BenchmarkOutput, ControllerAdapter, ControllerFamily
+from .base import (
+    BenchmarkContext,
+    BenchmarkOutput,
+    ControllerAdapter,
+    ControllerFamily,
+    RadioChannel,
+)
+from .trv_motor import MOTOR_DEADBAND_PERCENT, TrvMotor
 
 
 @dataclass(frozen=True)
@@ -73,6 +85,10 @@ class IndirectTrvParams:
     # With it the inner controller gets the plant's valve as the previous
     # valve; without it, its own previous command.
     reports_valve_position: bool = False
+    # How far the opening the TRV's own loop wants must move before its
+    # motor starts, in percent (``trv_motor.TrvMotor``); one value for every
+    # family.
+    motor_deadband_percent: float = MOTOR_DEADBAND_PERCENT
 
     def __post_init__(self) -> None:
         """Reject invalid mapping and non-physical numeric fields.
@@ -106,11 +122,12 @@ class IndirectTrvParams:
             self.internal_hysteresis_K < 0.0
             or self.max_calibration_headroom_K < 0.0
             or self.command_latency_steps < 0
+            or not 0.0 <= self.motor_deadband_percent < math.inf
         ):
             raise ValueError(
                 "IndirectTrvParams internal_hysteresis_K, "
-                "max_calibration_headroom_K and command_latency_steps must be "
-                ">= 0"
+                "max_calibration_headroom_K, command_latency_steps and "
+                "motor_deadband_percent must be >= 0"
             )
 
 
@@ -178,6 +195,7 @@ class IndirectTrvAdapter:
     """Wrap an inner adapter behind a TRV-internal P-loop with quantisation."""
 
     family: ControllerFamily = "valve"
+    radio_channel: RadioChannel = "setpoint"
 
     def __init__(self, inner: ControllerAdapter, params: IndirectTrvParams) -> None:
         self.inner = inner
@@ -186,6 +204,7 @@ class IndirectTrvAdapter:
         self._last_quantised_setpoint: float | None = None
         self._pending_setpoints: list[float] = []
         self._last_inner_valve_percent = 0.0
+        self._motor = TrvMotor(params.motor_deadband_percent)
 
     def reset(self, prior: dict[str, Any] | None = None) -> None:
         """Reset wrapped controller and the TRV layer.
@@ -206,6 +225,7 @@ class IndirectTrvAdapter:
         self._last_inner_valve_percent = (
             float(last_inner) if isinstance(last_inner, (int, float)) else 0.0
         )
+        self._motor.restore(prior)
 
     def _trv_reading(self, ctx: BenchmarkContext) -> float:
         """Return the temperature the TRV's own sensor reports."""
@@ -264,7 +284,10 @@ class IndirectTrvAdapter:
             # setpoint: a zero intent mapped through the TRV's own loop would
             # still heat a room below its target. The setpoint cache and the
             # latency queue stay as they were.
-            return BenchmarkOutput(valve_percent=0.0, diagnostics=inner_out.diagnostics)
+            return BenchmarkOutput(
+                valve_percent=self._motor.drive(0.0, ctx.last_valve_percent),
+                diagnostics=inner_out.diagnostics,
+            )
 
         # Map BT's "heat intent" (0-100 % valve) onto a TRV setpoint.
         #
@@ -315,6 +338,7 @@ class IndirectTrvAdapter:
         else:
             applied_setpoint = quantised
         self._last_quantised_setpoint = applied_setpoint
+        sent_setpoint = applied_setpoint
 
         # Optional FIFO latency for the command.
         if self.params.command_latency_steps > 0:
@@ -335,13 +359,21 @@ class IndirectTrvAdapter:
         u_percent = max(0.0, min(100.0, self.params.internal_p_gain * error_K))
 
         return BenchmarkOutput(
-            valve_percent=u_percent,
+            valve_percent=self._motor.drive(u_percent, ctx.last_valve_percent),
             diagnostics={
                 **inner_out.diagnostics,
                 "indirect_setpoint": applied_setpoint,
                 "indirect_quantised_diff_K": applied_setpoint - desired_setpoint,
             },
+            sent_setpoint=sent_setpoint,
         )
+
+    def adopt_holding_valve(self, valve_percent: float) -> None:
+        """Hand the holding valve on to the wrapped controller, as its last command."""
+        self._last_inner_valve_percent = valve_percent
+        adopt = getattr(self.inner, "adopt_holding_valve", None)
+        if callable(adopt):
+            adopt(valve_percent)
 
     def adopt_sensor(self, sensor: SensorParams) -> None:
         """Hand the room sensor on to the wrapped controller, if it learns it."""
@@ -356,4 +388,5 @@ class IndirectTrvAdapter:
             "last_quantised_setpoint": self._last_quantised_setpoint,
             "pending_setpoints": list(self._pending_setpoints),
             "last_inner_valve_pct": self._last_inner_valve_percent,
+            **self._motor.export_state(),
         }

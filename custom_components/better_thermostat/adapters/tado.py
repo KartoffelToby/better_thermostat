@@ -7,7 +7,7 @@ onto the Tado climate services (offsets and modes).
 from __future__ import annotations
 
 import logging
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from ..model_fixes.model_quirks import offset_from_device
 from ..utils.helpers import state_is_live
@@ -18,16 +18,20 @@ from .types import AdapterHost, AdapterProbeHost
 __all__ = (
     "CAPABILITIES",
     "get_calibration_offset",
+    "get_calibration_offset_step",
     "get_info",
     "get_max_calibration_offset",
     "get_min_calibration_offset",
-    "get_calibration_offset_step",
     "init",
-    "set_hvac_mode",
+    "offset_on_climate",
     "set_calibration_offset",
+    "set_hvac_mode",
     "set_temperature",
     "set_valve",
 )
+
+if TYPE_CHECKING:
+    from homeassistant.core import State
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -57,7 +61,20 @@ async def init(self: AdapterHost, entity_id: str) -> None:
 
     Currently, no initialization is required and the function returns None.
     """
-    return None
+    return
+
+
+def offset_on_climate(state: State) -> float | None:
+    """Return the offset in Kelvin a climate entity shows, None without one.
+
+    Raises
+    ------
+    ValueError
+        When the attribute carries no number.
+    """
+    if "offset_celsius" not in state.attributes:
+        return None
+    return float(str(state.attributes["offset_celsius"]))
 
 
 async def get_calibration_offset(self: AdapterHost, entity_id: str) -> float:
@@ -66,7 +83,7 @@ async def get_calibration_offset(self: AdapterHost, entity_id: str) -> float:
     if not state_is_live(state):
         return 0.0
     try:
-        return float(str(state.attributes.get("offset_celsius", 0)))
+        return offset_on_climate(state) or 0.0
     except ValueError, TypeError:
         _LOGGER.warning(
             "better_thermostat %s: Could not convert calibration offset '%s' to float, using 0",
@@ -117,6 +134,7 @@ async def set_calibration_offset(
     calibration_offset = max(
         await get_min_calibration_offset(self, entity_id), calibration_offset
     )
+    self.real_trvs[entity_id].write_log.went_out_as("offset", calibration_offset)
     await self.hass.services.async_call(
         "tado",
         "set_climate_temperature_offset",
@@ -132,4 +150,4 @@ async def set_calibration_offset(
 
 async def set_valve(self: AdapterHost, entity_id: str, valve: float) -> None:
     """Set new target valve."""
-    return None
+    return

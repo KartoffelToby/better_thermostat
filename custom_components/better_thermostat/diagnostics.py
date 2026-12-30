@@ -13,8 +13,10 @@ from .utils.const import (
     CONF_AVAILABILITY_GUARD,
     CONF_COOLER,
     CONF_DOOR_SENSORS,
+    CONF_FLOW_TEMPERATURE_SENSOR,
     CONF_HUMIDITY_SENSOR,
     CONF_OUTDOOR_SENSOR,
+    CONF_PERSONS,
     CONF_TEMPERATURE_SENSOR,
     CONF_THERMOSTAT,
     CONF_WEATHER,
@@ -22,14 +24,17 @@ from .utils.const import (
     VERSION,
 )
 from .utils.helpers import entry_settings, setting_str, stored_trv_configs
+from .utils.target_changes import mode_change_diagnostics, target_change_diagnostics
+from .utils.trv_status import room_trv_statuses
 from .utils.weather import summer_mode_facts
 
 if TYPE_CHECKING:
     from . import BetterThermostatConfigEntry
 
 # Attributes an integration may publish on its climate or sensor entities
-# that identify hardware or a place. The download is attached to public
-# issues, so they are redacted wherever they appear in it.
+# that identify hardware or a place, and the setting that names the persons
+# of a home. The download is attached to public issues, so they are redacted
+# wherever they appear in it.
 TO_REDACT = {
     "ieee",
     "ieee_address",
@@ -41,6 +46,7 @@ TO_REDACT = {
     "serial_number",
     "latitude",
     "longitude",
+    CONF_PERSONS,
 }
 
 # Configured entities besides the room sensor and the window sensor, which
@@ -48,6 +54,7 @@ TO_REDACT = {
 _SENSOR_KEYS = (
     CONF_HUMIDITY_SENSOR,
     CONF_OUTDOOR_SENSOR,
+    CONF_FLOW_TEMPERATURE_SENSOR,
     CONF_DOOR_SENSORS,
     CONF_COOLER,
     CONF_WEATHER,
@@ -150,6 +157,26 @@ async def async_get_config_entry_diagnostics(
         diagnostics_data["climate"] = _state(hass, bt.entity_id)
         # Flight recorder: the last decision tuples for offline replay.
         diagnostics_data["flight_recorder"] = bt.flight_recorder.export()
+        diagnostics_data["anomaly"] = bt.anomaly_evidence.export()
+        # Whether each TRV takes what the thermostat writes, and why not.
+        room_status, trv_statuses = room_trv_statuses(bt)
+        diagnostics_data["trv_status"] = {
+            "room": room_status.value,
+            "trvs": trv_statuses,
+        }
+        # What went out to each TRV, what it answered, and how often a day.
+        diagnostics_data["write_log"] = bt.write_logs.export()
+        # What moved the target lately, and who stood behind it, oldest first.
+        diagnostics_data["target_changes"] = [
+            target_change_diagnostics(change, hass)
+            for change in bt.target_changes.history
+        ]
+        # What switched the mode or the preset lately, oldest first.
+        diagnostics_data["mode_changes"] = [
+            mode_change_diagnostics(change) for change in bt.target_changes.mode_history
+        ]
+        # The samples themselves are private and stay in the store.
+        diagnostics_data["learned_absences"] = len(bt.absence.samples)
         # Why the room heats or rests: the damped outdoor temperature and
         # the threshold it was held against.
         if settings.get(CONF_OUTDOOR_SENSOR) or settings.get(CONF_WEATHER):

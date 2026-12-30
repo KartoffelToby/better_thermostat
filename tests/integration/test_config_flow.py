@@ -82,6 +82,7 @@ from .device_profiles import (
     OffsetChannel,
     ValveChannel,
 )
+from .setup_mode import open_full_user_form
 
 ENTRY_NAME = "BT Test"
 OUTDOOR_ID = "sensor.outdoor_temperature"
@@ -153,9 +154,7 @@ async def _run_create_flow(hass, user_input, advanced=None):
     the entry. Every step submits through Home Assistant, so a field the step
     did not publish is rejected here rather than silently stored.
     """
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": "user"}
-    )
+    result = await open_full_user_form(hass)
     assert result["step_id"] == "user"
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], user_input
@@ -731,9 +730,7 @@ async def test_a_minimum_above_the_maximum_is_sent_back_to_the_user(
     )
 
     if flow == "create":
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": "user"}
-        )
+        result = await open_full_user_form(hass)
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], inverted
         )
@@ -769,9 +766,7 @@ async def test_a_submission_without_a_thermostat_is_sent_back_to_the_user(
     without_a_thermostat = _user_step_input(TRV_ID) | {CONF_THERMOSTAT: []}
 
     if flow == "create":
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": "user"}
-        )
+        result = await open_full_user_form(hass)
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], without_a_thermostat
         )
@@ -820,9 +815,7 @@ async def test_a_registered_thermostat_that_has_not_reported_yet_is_accepted(has
         "climate", "generic_thermostat", "late_trv", suggested_object_id="late_trv"
     )
 
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": "user"}
-    )
+    result = await open_full_user_form(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], _user_step_input("climate.late_trv")
     )
@@ -866,9 +859,7 @@ async def test_the_climate_selectors_leave_out_every_better_thermostat(hass):
     await wait_for_startup(hass, entry)
     own_climate = _bt_climate(hass, entry)
 
-    create_form = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": "user"}
-    )
+    create_form = await open_full_user_form(hass)
     options_form = await hass.config_entries.options.async_init(entry.entry_id)
 
     for form in (create_form, options_form):
@@ -900,9 +891,7 @@ async def test_the_flow_refuses_a_better_thermostat_set_up_while_its_form_was_op
     """
     await build_devices(hass, GENERIC_HEAT_TRV, SPARE_HEAT_TRV)
     set_room_sensor(hass, 19.0)
-    open_form = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": "user"}
-    )
+    open_form = await open_full_user_form(hass)
     await _run_create_flow(hass, _user_step_input(TRV_ID))
     bt_climate = _bt_climate(hass, _only_entry(hass))
     submission = (
@@ -1007,9 +996,7 @@ async def test_the_flow_refuses_a_climate_that_takes_no_target_temperature(
         else _user_step_input(TRV_ID, **{CONF_COOLER: FAN_ONLY_ID})
     )
 
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": "user"}
-    )
+    result = await open_full_user_form(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], submission
     )
@@ -1072,9 +1059,7 @@ async def test_a_climate_with_either_setpoint_feature_is_accepted(hass, fake_trv
     """A single setpoint and a range both carry the target Better Thermostat sends."""
     set_room_sensor(hass, 19.0)
 
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": "user"}
-    )
+    result = await open_full_user_form(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], _user_step_input(fake_trv.entity_id)
     )
@@ -1089,9 +1074,7 @@ async def test_a_cooler_that_takes_a_band_is_accepted(hass):
     await build_devices(hass, GENERIC_HEAT_TRV, RANGED_AC_COOLER)
     set_room_sensor(hass, 19.0)
 
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": "user"}
-    )
+    result = await open_full_user_form(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], _user_step_input(TRV_ID, **{CONF_COOLER: COOLER_ID})
     )
@@ -1106,9 +1089,7 @@ async def test_an_unavailable_climate_is_not_judged_by_its_features(hass, fake_t
     set_room_sensor(hass, 19.0)
     hass.states.async_set(FAN_ONLY_ID, STATE_UNAVAILABLE, {"supported_features": 0})
 
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": "user"}
-    )
+    result = await open_full_user_form(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], _user_step_input(TRV_ID, **{CONF_COOLER: FAN_ONLY_ID})
     )
@@ -1158,9 +1139,7 @@ async def test_the_settings_flow_stores_what_it_changes_as_options(hass, fake_tr
 async def test_a_submission_without_a_name_is_sent_back_to_the_user(hass, fake_trv):
     set_room_sensor(hass, 19.0)
 
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": "user"}
-    )
+    result = await open_full_user_form(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], _user_step_input(TRV_ID, name="")
     )
@@ -1171,9 +1150,7 @@ async def test_a_submission_without_a_name_is_sent_back_to_the_user(hass, fake_t
 
 async def _advance_to_confirm(hass, user_input, advanced_steps=1):
     """Run the user and the advanced steps and return the confirm form."""
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": "user"}
-    )
+    result = await open_full_user_form(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], user_input
     )
@@ -1229,3 +1206,105 @@ async def test_each_thermostat_of_a_room_gets_its_own_advanced_step(hass):
         TRV_ID,
         SPARE_TRV_ID,
     ]
+
+
+@pytest.mark.quality_rule("test-before-configure")
+@pytest.mark.parametrize("flow_kind", ["create", "options"])
+async def test_ramses_non_zone_entity_rejected_in_configuration(
+    hass, fake_trv, flow_kind
+):
+    """An Evohome system controller must not be selected as a room thermostat."""
+    controller_id = "climate.ramses_system_controller"
+    set_room_sensor(hass, 19.0)
+    registry_entry = er.async_get(hass).async_get_or_create(
+        "climate",
+        "ramses_cc",
+        "system_controller",
+        suggested_object_id="ramses_system_controller",
+    )
+    assert registry_entry.entity_id == controller_id
+    # Advertise TARGET_TEMPERATURE deliberately: the RAMSES-specific check
+    # must reject non-zones even if generic feature checks would accept them.
+    hass.states.async_set(
+        controller_id,
+        HVACMode.HEAT,
+        {
+            "system_mode": "auto",
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+        },
+    )
+
+    if flow_kind == "create":
+        form = await open_full_user_form(hass)
+        result = await hass.config_entries.flow.async_configure(
+            form["flow_id"], _user_step_input(controller_id)
+        )
+    else:
+        await _run_create_flow(hass, _user_step_input(TRV_ID))
+        entry = _only_entry(hass)
+        await wait_for_startup(hass, entry)
+        form = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(
+            form["flow_id"],
+            _user_step_input(TRV_ID) | {CONF_THERMOSTAT: [TRV_ID, controller_id]},
+        )
+        assert [item["trv"] for item in entry.options[CONF_THERMOSTAT]] == [TRV_ID]
+
+    assert result["type"] is FlowResultType.FORM, result
+    assert result["step_id"] == "user", result
+    assert result["errors"] == {CONF_THERMOSTAT: "ramses_requires_heating_zone"}
+    assert result["description_placeholders"]["trv"] == controller_id
+
+
+@pytest.mark.quality_rule("test-before-configure")
+@pytest.mark.parametrize("index_attribute", ["zone_index", "zone_idx"])
+async def test_ramses_heating_zone_is_accepted_in_configuration(hass, index_attribute):
+    """The same integration is supported when a real zone index is present."""
+    zone_id = "climate.ramses_heating_zone"
+    set_room_sensor(hass, 19.0)
+    registry_entry = er.async_get(hass).async_get_or_create(
+        "climate",
+        "ramses_cc",
+        "heating_zone",
+        suggested_object_id="ramses_heating_zone",
+    )
+    assert registry_entry.entity_id == zone_id
+    hass.states.async_set(
+        zone_id,
+        HVACMode.HEAT,
+        {
+            index_attribute: "00",
+            "config": {"min_temp": 5, "max_temp": 35},
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+            "hvac_modes": [HVACMode.HEAT, HVACMode.OFF],
+            "temperature": 18.0,
+            "current_temperature": 17.0,
+        },
+    )
+    form = await open_full_user_form(hass)
+    result = await hass.config_entries.flow.async_configure(
+        form["flow_id"], _user_step_input(zone_id)
+    )
+    assert result["type"] is FlowResultType.FORM, result
+    assert result["step_id"] == "advanced", result
+
+
+@pytest.mark.quality_rule("test-before-configure")
+async def test_unavailable_ramses_zone_is_not_mistaken_for_controller(hass):
+    """Missing live attributes at startup must not prove an entity unsupported."""
+    zone_id = "climate.ramses_unavailable_zone"
+    set_room_sensor(hass, 19.0)
+    registry_entry = er.async_get(hass).async_get_or_create(
+        "climate",
+        "ramses_cc",
+        "unavailable_zone",
+        suggested_object_id="ramses_unavailable_zone",
+    )
+    assert registry_entry.entity_id == zone_id
+    hass.states.async_set(zone_id, STATE_UNAVAILABLE)
+    form = await open_full_user_form(hass)
+    result = await hass.config_entries.flow.async_configure(
+        form["flow_id"], _user_step_input(zone_id)
+    )
+    assert result["type"] is FlowResultType.FORM, result
+    assert result["step_id"] == "advanced", result

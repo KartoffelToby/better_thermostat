@@ -62,7 +62,7 @@ a returning room sensor lifts HOLD straight to OPTIMAL.
   only valve write on HOLD is the overheat-safe close: an OFF intent
   (room switched off, open window, no heat demand) closes the valve to
   0 % on a direct-valve TRV whose valve BT drives, by a calibration mode
-  that writes the valve or by boost.
+  that writes the valve.
   A room switched off turns its devices off on HOLD as on every other
   rung: the last known target is not locked in, and a TRV without an OFF
   mode receives its minimum setpoint.
@@ -106,7 +106,7 @@ else is annunciation only:
 | Pathology | Reaction | Threshold anchor |
 |---|---|---|
 | Non-finite values in learned state | Discard state, relearn from live data | none needed (NaN/Inf) |
-| Runaway auto-tuned gains (PID) | Reset gains to defaults | configured gain ranges |
+| Stored gains out of range (PID) | Reset gains to defaults | configured gain ranges |
 | Wound-up integrator (PID) | Reset integrator | actuator-derived integrator limits |
 | Oscillating output | **Annunciate only** | ≥4 reversals between ≥20-point swings in the last 10 outputs |
 

@@ -20,14 +20,19 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, fields
 
+from .fsm.airing import DEFAULT_TEMPERATURE_DROP_KELVIN
+from .fsm.quiet_valve import DEFAULT_TOLERANCE_KELVIN
+
 
 @dataclass(frozen=True)
 class BtConfig:
     """Static configuration: set at setup, frozen.
 
-    The outdoor threshold and the tolerance apply without a reload, so a
-    change of either replaces the whole container; no field is written in
-    place. The room temperature sensor is required, so it has no default.
+    The outdoor threshold, the tolerance, the airing temperature drop, the
+    boost duration and the sleep valve tolerance apply without a reload, so a
+    change of any replaces the whole container; no field is written in place. The room temperature
+    sensor is required, so
+    it has no default.
     """
 
     sensor_entity_id: str = field(kw_only=True)
@@ -43,11 +48,19 @@ class BtConfig:
     door_close_delay_seconds: float = 0.0
     weather_entity_id: str | None = None
     outdoor_sensor_entity_id: str | None = None
+    flow_sensor_entity_id: str | None = None
     off_temperature: float | None = None
     tolerance: float = 0.0
+    airing_temperature_drop_kelvin: float = DEFAULT_TEMPERATURE_DROP_KELVIN
+    boost_duration_minutes: float = 0.0
+    sleep_valve_tolerance_kelvin: float = DEFAULT_TOLERANCE_KELVIN
     availability_guard_entity_id: str | None = None
     availability_guard_grace_seconds: float = 0.0
     distribute_valve_by_trv_temperature: bool = False
+    person_entity_ids: tuple[str, ...] = ()
+    presence_sensor_entity_ids: tuple[str, ...] = ()
+    person_delay_seconds: float = 0.0
+    room_delay_seconds: float = 0.0
 
 
 @dataclass

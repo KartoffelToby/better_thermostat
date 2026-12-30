@@ -10,9 +10,9 @@ operation.
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import replace
 from datetime import datetime, timedelta
+from functools import partial
 import logging
 import math
 from typing import TYPE_CHECKING, Final, TypedDict
@@ -44,9 +44,11 @@ from custom_components.better_thermostat.core.offset_limit import (
     limit_held_by,
 )
 from custom_components.better_thermostat.model_fixes.model_quirks import (
+    is_plausible_trv_temperature,
     local_calibration_shifts_setpoint,
     trv_state_unknown_as_available,
 )
+from custom_components.better_thermostat.utils.clock import wait_for_ha_timer
 from custom_components.better_thermostat.utils.helpers import (
     async_fire_logbook_entry,
     attr_to_celsius,
@@ -247,7 +249,7 @@ def reachable_trv_temperature(self: BetterThermostat, entity_id: str) -> float |
         None,
         "reachable_trv_temperature()",
     )
-    if not is_reasonable_temperature(reported):
+    if not is_plausible_trv_temperature(self, entity_id, reported):
         return None
     return float(value)
 
@@ -385,6 +387,8 @@ def get_optional_sensors(self: BetterThermostat) -> list[str]:
         optional.append(self.humidity_sensor_entity_id)
     if self.outdoor_sensor_entity_id:
         optional.append(self.outdoor_sensor_entity_id)
+    if self.flow_sensor_entity_id:
+        optional.append(self.flow_sensor_entity_id)
     if self.weather_entity_id:
         optional.append(self.weather_entity_id)
     # An actuator rather than a sensor, watched on the same terms because
@@ -538,6 +542,7 @@ async def check_critical_entities(self: BetterThermostat) -> None:
                 ir.async_create_issue(
                     hass=self.hass,
                     domain=DOMAIN,
+                    config_entry_id=self._config_entry_id,
                     issue_id=entry_issue_id(
                         self._config_entry_id, "missing_entity", entity
                     ),
@@ -660,6 +665,7 @@ def report_invalid_valve_calibration(self: BetterThermostat, entity_id: str) -> 
     ir.async_create_issue(
         hass=self.hass,
         domain=DOMAIN,
+        config_entry_id=self._config_entry_id,
         issue_id=entry_issue_id(
             self._config_entry_id, "invalid_valve_calibration", entity_id
         ),
@@ -722,6 +728,7 @@ def report_unapplied_setpoint(
     ir.async_create_issue(
         hass=self.hass,
         domain=DOMAIN,
+        config_entry_id=self._config_entry_id,
         issue_id=entry_issue_id(
             self._config_entry_id, "setpoint_not_applied", entity_id
         ),
@@ -890,6 +897,7 @@ def report_calibration_offset_at_limit(
     ir.async_create_issue(
         hass=self.hass,
         domain=DOMAIN,
+        config_entry_id=self._config_entry_id,
         issue_id=entry_issue_id(
             self._config_entry_id, "calibration_offset_at_limit", entity_id
         ),
@@ -966,7 +974,7 @@ async def await_optional_sensors(
         Defaults to ``DEFAULT_OPTIONAL_SENSOR_DELAYS`` (3/5/10/15/25 s).
     _sleep :
         Injectable sleep coroutine for testing.  Defaults to
-        ``asyncio.sleep``.
+        ``wait_for_ha_timer`` on the thermostat's Home Assistant.
 
     Returns
     -------
@@ -975,8 +983,14 @@ async def await_optional_sensors(
         all retries have been exhausted (empty if all came online).
     """
     if _sleep is None:
-        _sleep = asyncio.sleep
+        _sleep = partial(wait_for_ha_timer, self.hass)
 
+    # The window and door listeners are registered after this wait. The room
+    # is controlled without the flow sensor just as well, so it holds them up
+    # for nothing.
+    awaited = [
+        eid for eid in get_optional_sensors(self) if eid != self.flow_sensor_entity_id
+    ]
     elapsed = 0
     pending: list[str] = []
 
@@ -986,11 +1000,7 @@ async def await_optional_sensors(
         # being-removed instance.
         if self.is_removed:
             return pending
-        pending = [
-            eid
-            for eid in get_optional_sensors(self)
-            if not is_entity_available(self.hass, eid)
-        ]
+        pending = [eid for eid in awaited if not is_entity_available(self.hass, eid)]
         if not pending:
             _LOGGER.debug(
                 "better_thermostat %s: all optional sensors available (after %d s)",
@@ -1013,11 +1023,7 @@ async def await_optional_sensors(
             return pending
 
     # Final check after the last sleep
-    pending = [
-        eid
-        for eid in get_optional_sensors(self)
-        if not is_entity_available(self.hass, eid)
-    ]
+    pending = [eid for eid in awaited if not is_entity_available(self.hass, eid)]
     if not pending:
         _LOGGER.debug(
             "better_thermostat %s: all optional sensors available (after %d s)",
@@ -1058,7 +1064,7 @@ async def await_critical_entities(
         Defaults to ``DEFAULT_CRITICAL_ENTITY_DELAYS`` (3/5/10/15/25/30 s).
     _sleep :
         Injectable sleep coroutine for testing.  Defaults to
-        ``asyncio.sleep``.
+        ``wait_for_ha_timer`` on the thermostat's Home Assistant.
 
     Returns
     -------
@@ -1067,7 +1073,7 @@ async def await_critical_entities(
         retries have been exhausted (empty if all came online).
     """
     if _sleep is None:
-        _sleep = asyncio.sleep
+        _sleep = partial(wait_for_ha_timer, self.hass)
 
     elapsed = 0
     pending: list[str] = []
@@ -1245,6 +1251,7 @@ async def check_and_update_degraded_mode(
         ir.async_create_issue(
             hass=self.hass,
             domain=DOMAIN,
+            config_entry_id=self._config_entry_id,
             issue_id=entry_issue_id(self._config_entry_id, "degraded_mode"),
             is_fixable=False,
             is_persistent=False,

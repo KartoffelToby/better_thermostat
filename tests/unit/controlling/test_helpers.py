@@ -13,10 +13,11 @@ applied in control_trv (see test_control_trv.py).
 """
 
 import asyncio
+import contextlib
 from dataclasses import replace
 import logging
 import traceback
-from unittest.mock import AsyncMock, MagicMock, Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from homeassistant.components.climate.const import (
     ClimateEntityFeature,
@@ -30,21 +31,25 @@ import pytest
 from custom_components.better_thermostat.core.snapshot import HvacMode, Preset
 from custom_components.better_thermostat.model_fixes import ZWA021
 from custom_components.better_thermostat.trv import PendingSetpoint
+from custom_components.better_thermostat.utils import controlling as controlling_module
+from custom_components.better_thermostat.utils.clock import HaDeadline
 from custom_components.better_thermostat.utils.const import (
     CalibrationMode,
     CalibrationOutput,
 )
 from custom_components.better_thermostat.utils.controlling import (
-    OFFSET_MATCH_TOLERANCE_K,
     RECONCILE_TOLERANCE_K,
     WRITE_CONFIRM_TIMEOUT_S,
-    _calibration_match_tolerance,
     _get_valve_control,
     _reconcile_tolerance,
     advance_hvac_action,
     check_calibration,
     check_system_mode,
     check_target_temperature,
+)
+from custom_components.better_thermostat.utils.held_offset import (
+    OFFSET_MATCH_TOLERANCE_K,
+    offset_match_tolerance,
 )
 from custom_components.better_thermostat.utils.telemetry import HeatingPowerBalance
 from tests.factories import ThermostatStandIn, make_snapshot, trv_record
@@ -196,9 +201,8 @@ class TestCheckSystemMode:
             await original_sleep(0.001)  # Actually sleep very briefly
 
         # Patch asyncio.sleep
-        import custom_components.better_thermostat.utils.controlling as controlling_module
 
-        with patch.object(controlling_module.asyncio, "sleep", mock_sleep):
+        with _waits_as_sleeps(mock_sleep):
             result = await check_system_mode(mock_self, "climate.trv1")
 
             assert result is True
@@ -253,9 +257,7 @@ class TestCheckSystemMode:
             slept.append(duration)
             await original_sleep(0)
 
-        import custom_components.better_thermostat.utils.controlling as controlling_module
-
-        with patch.object(controlling_module.asyncio, "sleep", mock_sleep):
+        with _waits_as_sleeps(mock_sleep):
             with caplog.at_level(logging.WARNING):
                 result = await check_system_mode(mock_self, "climate.trv1")
 
@@ -310,14 +312,14 @@ class TestCheckSystemMode:
                 observations.append((trv.system_mode_received, trv.last_hvac_mode_sent))
                 mock_state.state = HVACMode.HEAT
 
-        with patch("asyncio.sleep", new=AsyncMock(side_effect=_fake_sleep)):
+        with _waits_as_sleeps(_fake_sleep):
             result = await check_system_mode(mock_self, "climate.trv1")
 
         assert result is True
         assert match_checks == 2
         assert (False, HVACMode.HEAT) in observations
         assert trv.system_mode_received is True
-        assert trv.last_hvac_mode_sent is None
+        assert mock_self.real_trvs["climate.trv1"].last_hvac_mode_sent is None
 
 
 # ---------------------------------------------------------------------------
@@ -438,9 +440,7 @@ class TestCheckTargetTemperature:
                 mock_state.attributes = {"temperature": 21.0}
             await original_sleep(0)
 
-        import custom_components.better_thermostat.utils.controlling as controlling_module
-
-        with patch.object(controlling_module.asyncio, "sleep", mock_sleep):
+        with _waits_as_sleeps(mock_sleep):
             result = await _watch_last_write(mock_self, "climate.trv1")
 
         assert result is True
@@ -603,9 +603,7 @@ class TestCheckTargetTemperature:
                     return
             await original_sleep(0.001)
 
-        import custom_components.better_thermostat.utils.controlling as controlling_module
-
-        with patch.object(controlling_module.asyncio, "sleep", mock_sleep):
+        with _waits_as_sleeps(mock_sleep):
             result = await _watch_last_write(mock_self, "climate.trv1")
 
             assert result is True
@@ -726,10 +724,7 @@ class TestCheckTargetTemperature:
             if len(durations) == 1:
                 trv.remember_setpoint_written(24.0)
 
-        with (
-            patch("asyncio.sleep", new=AsyncMock(side_effect=_sleep)),
-            patch(f"{_CTRL}._LOGGER") as logger,
-        ):
+        with _waits_as_sleeps(_sleep), patch(f"{_CTRL}._LOGGER") as logger:
             result = await check_target_temperature(
                 mock_self, "climate.trv1", watched, 23.0
             )
@@ -1000,7 +995,7 @@ class TestCheckTargetTemperature:
                 )
                 reported = State("climate.trv1", HVACMode.HEAT, {"temperature": 17.5})
 
-        with patch("asyncio.sleep", new=AsyncMock(side_effect=_fake_sleep)):
+        with _waits_as_sleeps(_fake_sleep):
             result = await check_target_temperature(
                 mock_self, "climate.trv1", watched, 17.5
             )
@@ -1034,7 +1029,7 @@ class TestCheckTargetTemperature:
             reported = State("climate.trv1", HVACMode.HEAT, {"temperature": setpoint})
 
         with (
-            patch("asyncio.sleep", new=AsyncMock(side_effect=_fake_sleep)),
+            _waits_as_sleeps(_fake_sleep),
             patch(f"{_CTRL}.WRITE_CONFIRM_TIMEOUT_S", 6),
             caplog.at_level(logging.WARNING),
         ):
@@ -1076,12 +1071,12 @@ class TestCheckTargetTemperature:
                 recorded = True
                 trv.remember_setpoint_echo(30.0)
 
-        with patch("asyncio.sleep", new=AsyncMock(side_effect=_fake_sleep)):
+        with _waits_as_sleeps(_fake_sleep):
             result = await check_target_temperature(
                 mock_self, "climate.trv1", watched, 21.0
             )
 
-        assert recorded is True
+        assert recorded
         assert result is True
         assert trv.last_setpoint_write_id == watched
         assert trv.target_temperature_received is True
@@ -1122,6 +1117,34 @@ class TestGetValveControlBoostCalibrationOutput:
         )
         assert source == "boost_mode"
         assert bal == {"valve_percent": 100, "apply_valve": True}
+
+    @pytest.mark.parametrize(
+        "calibration_mode",
+        [
+            CalibrationMode.DEFAULT,
+            CalibrationMode.AGGRESSIVE_CALIBRATION,
+            CalibrationMode.NO_CALIBRATION,
+            None,
+        ],
+    )
+    def test_boost_leaves_a_valve_bt_never_writes_alone(self, calibration_mode):
+        """Under a mode that only sends setpoints, boost heats by setpoint.
+
+        Nothing writes this valve once boost ends, so a boost opening would
+        stay for good: a Sonoff TRVZB at opening 100 / closing 0 no longer
+        closes while it idles and overheats the room.
+        """
+        mock_self = self._mock_in_boost()
+        bal, source = _get_valve_control(
+            mock_self,
+            _boost_snapshot(),
+            "climate.trv1",
+            calibration_mode,
+            CalibrationOutput.DIRECT_VALVE_BASED,
+            hvac_mode=HvacMode.HEAT,
+        )
+        assert bal is None
+        assert source is None
 
     def test_boost_local_based_returns_none(self):
         """LOCAL_BASED (offset) + boost → no valve override (None, None)."""
@@ -1344,19 +1367,34 @@ class TestGetValveControlOffIntent:
         assert bal is None
         assert source is None
 
-    def test_off_intent_closes_the_boost_valve_under_any_mode(self):
-        """Boost opens the valve under every mode, so the close follows it."""
+    @pytest.mark.parametrize(
+        "calibration_mode",
+        [
+            CalibrationMode.DEFAULT,
+            CalibrationMode.AGGRESSIVE_CALIBRATION,
+            CalibrationMode.NO_CALIBRATION,
+        ],
+    )
+    def test_off_intent_during_boost_leaves_a_valve_bt_never_writes_alone(
+        self, calibration_mode
+    ):
+        """Boost does not open this valve either, so nothing needs closing.
+
+        A 0 % written here would be the last valve write once boost ends: a
+        Sonoff TRVZB keeps it as the opening limit while it heats and leaves
+        the room cold.
+        """
         mock_self = self._mock_with_balance()
         bal, source = _get_valve_control(
             mock_self,
             _boost_snapshot(),
             "climate.trv1",
-            CalibrationMode.DEFAULT,
+            calibration_mode,
             CalibrationOutput.DIRECT_VALVE_BASED,
             hvac_mode=HvacMode.OFF,
         )
-        assert source == "hvac_off"
-        assert bal == {"valve_percent": 0, "apply_valve": True}
+        assert bal is None
+        assert source is None
 
     def test_heat_intent_follows_the_calibration_balance(self):
         """Switched back on, the controller's balance drives the valve again."""
@@ -1495,14 +1533,45 @@ class TestAdvanceHvacAction:
 # ---------------------------------------------------------------------------
 
 
-def _sleep_recorder():
-    """Patch asyncio.sleep to a no-op that records requested durations."""
-    durations = []
+@contextlib.contextmanager
+def _waits_as_sleeps(sleep):
+    """Hand every watchdog wait to ``sleep`` the way the old polls slept.
 
-    async def _sleep(duration):
+    A wait on a watch's shared deadline stands for one second of polling:
+    ``sleep(1)`` runs and the wait reports a change, until the window's
+    seconds are spent, when it reports the deadline. The window is read
+    from ``controlling`` at each wait, so a test patching the timeout
+    shortens it. A settle window or a
+    timer runs ``sleep`` with its length and passes without a report.
+    """
+    polls: dict[int, int] = {}
+
+    async def _wait_for_change(_hass, _entity_ids, until, **_kwargs):
+        if isinstance(until, HaDeadline):
+            await sleep(1)
+            polls[id(until)] = polls.get(id(until), 0) + 1
+            return polls[id(until)] <= controlling_module.WRITE_CONFIRM_TIMEOUT_S
+        await sleep(until)
+        return False
+
+    async def _timer(_hass, seconds):
+        await sleep(seconds)
+
+    with (
+        patch(f"{_CTRL}.wait_for_change", new=_wait_for_change),
+        patch(f"{_CTRL}.wait_for_ha_timer", new=_timer),
+    ):
+        yield
+
+
+def _sleep_recorder():
+    """Patch the watchdog waits to a poll emulation that records each wait."""
+    durations: list[float] = []
+
+    async def _record(duration):
         durations.append(duration)
 
-    return durations, patch("asyncio.sleep", new=AsyncMock(side_effect=_sleep))
+    return durations, _waits_as_sleeps(_record)
 
 
 class TestCheckCalibration:
@@ -1840,7 +1909,7 @@ class TestCheckCalibrationGeneration:
 
 
 class TestCalibrationMatchTolerance:
-    """Tests for _calibration_match_tolerance()."""
+    """Tests for offset_match_tolerance()."""
 
     @staticmethod
     def _mock_self(step):
@@ -1856,17 +1925,17 @@ class TestCalibrationMatchTolerance:
     @pytest.mark.parametrize("step", [0.1, 0.5, 1.0])
     def test_step_yields_a_full_step(self, step):
         """A truncated offset count sits one step nearer zero than the command."""
-        tolerance = _calibration_match_tolerance(self._mock_self(step), "climate.trv1")
+        tolerance = offset_match_tolerance(self._mock_self(step), "climate.trv1")
         assert tolerance == pytest.approx(step, abs=1e-5)
 
     def test_unusable_step_falls_back_to_the_floor(self):
         """Without a usable step there is no grid to derive a tolerance from."""
-        tolerance = _calibration_match_tolerance(self._mock_self(0), "climate.trv1")
+        tolerance = offset_match_tolerance(self._mock_self(0), "climate.trv1")
         assert tolerance == OFFSET_MATCH_TOLERANCE_K
 
     def test_step_below_the_floor_does_not_narrow_it(self):
         """A declared step finer than the reported grid does not narrow it."""
-        tolerance = _calibration_match_tolerance(self._mock_self(0.01), "climate.trv1")
+        tolerance = offset_match_tolerance(self._mock_self(0.01), "climate.trv1")
         assert tolerance == OFFSET_MATCH_TOLERANCE_K
 
     def test_the_floor_is_the_offset_channel_s_own(self):
@@ -1948,3 +2017,65 @@ class TestWriteConfirmTimeout:
             await check_calibration(mock_self, "climate.trv1")
 
         assert durations.count(1) == WRITE_CONFIRM_TIMEOUT_S + 1
+
+
+def _ramses_zone_awaiting_heat(mode_setpoint):
+    """Return a stand-in driving a RAMSES zone off with a heating write unconfirmed."""
+    mock_state = Mock()
+    mock_state.state = HVACMode.OFF
+    mock_state.attributes = {
+        "temperature": 22.0,
+        "mode": {"mode": "permanent_override", "setpoint": mode_setpoint},
+        "config": {"min_temp": 5.0, "max_temp": 35.0},
+    }
+    mock_hass = Mock()
+    mock_hass.states.get.return_value = mock_state
+
+    mock_self = ThermostatStandIn()
+    mock_self.device_name = "test_thermostat"
+    mock_self.hass = mock_hass
+    trv = _trv_awaiting_writes(22.0, 22.0)
+    trv.integration = "ramses_cc"
+    trv.unapplied_setpoint_writes = 2
+    mock_self.real_trvs = {"climate.trv1": trv}
+    return mock_self, mock_state
+
+
+class TestCheckTargetTemperatureRamses:
+    """A RAMSES zone takes a heating setpoint once its mode leaves OFF."""
+
+    @pytest.mark.asyncio
+    async def test_a_zone_whose_mode_stays_at_the_off_threshold_is_not_confirmed(self):
+        mock_self, _state = _ramses_zone_awaiting_heat(mode_setpoint=5.0)
+
+        async def _sleep(_duration):
+            await asyncio.sleep(0)
+
+        with (
+            patch.object(controlling_module, "WRITE_CONFIRM_TIMEOUT_S", 3),
+            _waits_as_sleeps(_sleep),
+        ):
+            await _watch_last_write(mock_self, "climate.trv1")
+
+        trv = mock_self.real_trvs["climate.trv1"]
+        assert trv.unapplied_setpoint_writes == 2
+
+    @pytest.mark.asyncio
+    async def test_a_zone_is_confirmed_once_its_mode_takes_the_setpoint(self):
+        mock_self, mock_state = _ramses_zone_awaiting_heat(mode_setpoint=5.0)
+
+        async def _sleep(duration):
+            if duration == 1:
+                mock_state.state = HVACMode.HEAT
+                mock_state.attributes = {
+                    **mock_state.attributes,
+                    "mode": {"mode": "permanent_override", "setpoint": 22.0},
+                }
+            await asyncio.sleep(0)
+
+        with _waits_as_sleeps(_sleep):
+            await _watch_last_write(mock_self, "climate.trv1")
+
+        trv = mock_self.real_trvs["climate.trv1"]
+        assert trv.unapplied_setpoint_writes == 0
+        assert trv.target_temperature_received is True

@@ -2,7 +2,7 @@
 PID controller for Better Thermostat calibration.
 
 Goals:
-- Provide a classic PID controller with conservative auto-tuning for temperature control.
+- Provide a classic PID controller with fixed gains for temperature control.
 - Compute valve opening percentage based on temperature error and trends.
 
 Notes
@@ -24,7 +24,9 @@ from typing import TYPE_CHECKING, Final, Literal, Protocol, TypedDict
 
 from ...core.calibrator import CalibratorHealth
 from ...core.watchdog import CONTROL_TICK_S
-from .state_key import StateKey, bucket_tag_of, round_to_bucket
+from ..helpers import regulation_target
+from .send_on_delta import MIN_WRITE_DELTA_PERCENT, is_held_by_delta
+from .state_key import StateKey, bucket_tag_of
 
 if TYPE_CHECKING:
     from ...climate import BetterThermostat
@@ -61,7 +63,7 @@ class PIDDebugInfo(TypedDict, total=False):
     ki: float | None
     kd: float | None
     anti_windup_blocked: bool
-    i_relief: bool
+    held_by_delta: bool
     slope_in: float | None
     slope_ema: float | None
     meas_current_used: float | None
@@ -79,13 +81,16 @@ class PIDDebugInfo(TypedDict, total=False):
 class PIDState:
     """State of the PID controller of one TRV.
 
-    The store keeps two kinds of entries. The loop entry of a TRV, keyed by
-    :func:`build_pid_loop_key`, carries the integral, the measurement chain,
-    the timestamps and the last output across target changes, together with
-    what the user set: ``auto_tune`` and the gains set by hand. A bucket
-    entry, keyed by :func:`build_pid_key` per 0.5 °C target, carries the
-    gains learned at that target. A cycle runs on the loop entry with the
-    gains :func:`pid_cycle_params` resolves from both.
+    The loop entry of a TRV, keyed by :func:`build_pid_loop_key`, carries
+    the integral, the measurement chain, the timestamps and the last output
+    across target changes, together with the gains set by hand. A gain not
+    set by hand is ``None`` and the default applies.
+
+    A store written by an older release may also hold bucket entries, one
+    per 0.5 °C target (``{loop key}:t<bucket>``), with the gains its
+    auto-tuning learned there and an ``auto_tune`` flag.
+    :func:`pid_loop_state` reads them once to carry the gains set by hand
+    over, and the caller then drops them.
     """
 
     # PID-State
@@ -96,10 +101,12 @@ class PIDState:
     pid_kp: float | None = None
     pid_ki: float | None = None
     pid_kd: float | None = None
+    # The auto-tuning flag an older release stored. Its bucket entries are
+    # read for it (see :func:`pid_loop_state`); a loop entry this release
+    # writes carries it off, so an older release keeps the gains set by hand.
     auto_tune: bool | None = None
-    # Auto-Tuning State
-    last_tune_ts: float = 0.0
-    last_delta_sign: int | None = None
+    # Written every cycle and stored, so the stored format other releases
+    # read keeps its key; no calculation reads it.
     last_error_sign: int | None = None
     previous_abs_error: float | None = None
     last_abs_error: float | None = None
@@ -116,20 +123,34 @@ class PIDState:
 
 DEFAULT_PID_KP = 60.0
 DEFAULT_PID_KI = 0.01
+# Kd is in %·s/K and acts on the smoothed room temperature, so its
+# derivative time is Td = Kd / Kp = 33 s at the defaults. Against a 300 s
+# control cycle and a room that moves about 1 K/h, the D term adds well
+# under 1 % of opening, and the controller behaves as a PI controller.
+# PI is the usual choice for room temperature control. A D term that acted
+# would need Td of several minutes (Kd above 10 000 at Kp 60); then every
+# 0.1 K step of the room sensor would kick the valve by several percent.
+# The default keeps D small on purpose; Kd stays settable for a room that
+# wants damping.
 DEFAULT_PID_KD = 2000.0
-DEFAULT_PID_AUTO_TUNE = True
+# Smallest change of opening, in percentage points, that is sent to the TRV.
+# Every write is a radio message and, on a battery TRV, a motor start; in the
+# benchmark's measured rooms 3 points halve the writes against 1 point while
+# the comfort score stays within 0.002. Fully closed and the maximum opening
+# are not held by the delta; a new target and a change past
+# big_change_threshold_percent pass the hold time as well.
+DEFAULT_PID_MIN_WRITE_DELTA_PERCENT = MIN_WRITE_DELTA_PERCENT
 
 type PidGain = Literal["kp", "ki", "kd"]
 # The range a gain may hold, set by hand through its number or loaded from the
 # store. A gain outside it is a poisoned state and goes back to its default.
-# Auto-tuning keeps to the narrower ranges in ``PIDParams``.
 PID_GAIN_LIMITS: Final[Mapping[PidGain, tuple[float, float]]] = MappingProxyType(
     {"kp": (0.0, 1000.0), "ki": (0.0, 100.0), "kd": (0.0, 10000.0)}
 )
 
 
 def pid_gain(state: PIDState, gain: PidGain) -> float | None:
-    """Return the learned or user-set value of one PID gain.
+    """Return the value of one PID gain set by hand.
 
     Parameters
     ----------
@@ -189,33 +210,40 @@ class PIDParams:
     # Weight of a new reading in the D channel's smoothed measurement after
     # D_SMOOTHING_INTERVAL_S; shorter intervals give it proportionally less.
     d_smoothing_alpha: float = 0.5
-    # Auto-Tuning
-    auto_tune: bool = DEFAULT_PID_AUTO_TUNE
-    tune_min_interval_s: float = 300.0
-    overshoot_threshold_K: float = 0.2
-    kp_min: float = 10.0
-    kp_max: float = 500.0
-    kp_step_mul: float = 0.9
-    kp_step_mul_up: float = 1.1
-    kd_min: float = 100.0
-    kd_max: float = 10000.0
-    kd_step_mul: float = 1.1
-    # Inside the steady-state band Kd falls back toward kd_relax_target by
-    # this factor per tune, undoing the damping overshoots added.
-    kd_relax_mul: float = 0.99
-    kd_relax_target: float = DEFAULT_PID_KD
-    ki_min: float = 0.001
-    ki_max: float = 2.0
-    ki_step_mul_up: float = 1.2
-    ki_step_mul_down: float = 0.8
-    sluggish_slope_threshold_K_min: float = 0.005
-    steady_state_band_K: float = 0.1
     # Hold-time
     min_hold_time_s: float = 300.0
     big_change_threshold_percent: float = 33.0
+    # Send-on-delta: once the hold time has passed, a new opening is sent
+    # only when it differs from the one last sent by at least this many
+    # percentage points. The integral keeps integrating while a change is
+    # held, so a lasting error still reaches the delta.
+    min_write_delta_percent: float = DEFAULT_PID_MIN_WRITE_DELTA_PERCENT
 
 
 # --- Helper Functions -----------------------------------------------
+
+
+def _held_by_delta(
+    params: PIDParams,
+    state: PIDState,
+    percent: float,
+    max_opening: float,
+    *,
+    forced: bool,
+) -> bool:
+    """Return whether a new opening stays unsent because its change is small.
+
+    A forced change and the first cycle are sent; :func:`is_held_by_delta`
+    decides on every other one.
+    """
+    if forced or state.last_output_change_ts == 0:
+        return False
+    return is_held_by_delta(
+        round(max(0.0, min(100.0, percent))),
+        round(state.last_percent),
+        round(max_opening),
+        params.min_write_delta_percent,
+    )
 
 
 def _r(value: float | None, decimals: int = 2) -> float | None:
@@ -275,20 +303,18 @@ def _forget_stamps_from_a_previous_uptime(state: PIDState, now: float) -> None:
     The stamps are read from the monotonic clock, which counts from the
     host's boot and survives a restart of Home Assistant alone. After a
     host reboot the stored stamps lie ahead of it, and every interval
-    measured against them comes out negative: the hold time and the tuning
-    interval would not elapse until the new uptime passes the old one.
+    measured against them comes out negative: the hold time would not
+    elapse until the new uptime passes the old one.
     How long the host was down is unknown, so the stamps and the
     measurements they belong to restart as on a first cycle, the error
-    and its sign that auto-tune and the integrator relief compare between
-    consecutive cycles among them. The integral
-    and the learned gains are kept.
+    and its sign from the last cycle among them. The integral
+    and the gains are kept.
     """
-    latest = max(state.pid_last_time, state.last_output_change_ts, state.last_tune_ts)
+    latest = max(state.pid_last_time, state.last_output_change_ts)
     if latest <= now:
         return
     state.pid_last_time = 0.0
     state.last_output_change_ts = 0.0
-    state.last_tune_ts = 0.0
     state.pid_last_meas = None
     state.pid_last_error = None
     state.last_abs_error = None
@@ -310,10 +336,7 @@ def observe_standby(
     and ``pid_last_time`` keep following the room. The first cycle after
     control resumes then sees a fresh measurement and a small ``dt`` —
     no derivative kick and no one-step integral jump computed from an
-    hours-old timestamp. The integral itself stays frozen. Auto-tuning
-    starts over as it does after a learning pause: the side of the target
-    it compares against is dropped and its minimum interval restarts, so no
-    tuning step compares a reading from before the standby with one after.
+    hours-old timestamp. The integral itself stays frozen.
     """
     room_temperature = inp_room_temperature
     if inp_room_temperature_filtered is not None:
@@ -327,8 +350,6 @@ def observe_standby(
     else:
         state.pid_last_meas = room_temperature
     state.pid_last_time = now
-    state.last_delta_sign = None
-    state.last_tune_ts = now
     return state
 
 
@@ -377,10 +398,7 @@ def compute_pid(
     learning_paused:
         Whether learning is paused. The integral is held as it is, neither
         growing nor relieved, because the error of a paused room is not the
-        valve's doing, and auto-tuning starts over: the side of the target
-        it compares against is dropped and its minimum interval restarts,
-        so no tuning step compares a reading from before the pause with
-        one after it. P and D keep acting on the held gains.
+        valve's doing. P and D keep acting.
 
     Returns
     -------
@@ -469,7 +487,6 @@ def compute_pid(
 
     # Conditional anti-windup: only integrate when not saturated
     aw_blocked = False
-    i_relief = False
     i_prev = st.pid_integral
     # Proposed integrator update (tentative)
     i_prop = i_prev + ki * e * dt
@@ -489,29 +506,12 @@ def compute_pid(
     else:
         i_term = i_prop
 
-    # Integrator relief near setpoint: when the error changes sign and we are
-    # within the near band, reduce the integrator slightly so the valve opens
-    # or closes earlier.
-    cur_sign = 1 if e > 0 else (-1 if e < 0 else 0)
-    if (
-        not learning_paused
-        and st.last_error_sign is not None
-        and st.last_error_sign != 0
-        and cur_sign not in (0, st.last_error_sign)
-        and abs(delta_kelvin) <= params.steady_state_band_K
-    ):
-        decay = 0.8  # 20% relief
-        i_term *= decay
-        i_relief = True
-
-    # Final control output
+    # Final control output. Crossing the target leaves the integral to the
+    # integration: in steady state it carries the heat the room needs to hold
+    # its target.
     u = p_term + i_term + d_term  # PID
     # Commit the integrator state when integration was not anti-windup blocked.
-    # Integrator relief only moves the value toward zero (de-saturating), so a
-    # relief adjustment must still be persisted even when anti-windup blocked
-    # this cycle's growth; otherwise the relief is applied to the output but
-    # silently forgotten for the next cycle.
-    if not aw_blocked or i_relief:
+    if not aw_blocked:
         st.pid_integral = i_term
 
     # --- Slew-Rate & Hold-Time Logic ---
@@ -530,10 +530,6 @@ def compute_pid(
     ):
         target_changed = True
     st.last_target_temperature = inp_target_temperature
-    if target_changed:
-        # The side of the target the room was on belongs to the old target;
-        # against the new one it would read as a crossing.
-        st.last_delta_sign = None
 
     # 4. Hold-Time Check
     time_since_change = now - st.last_output_change_ts
@@ -547,15 +543,23 @@ def compute_pid(
     ):
         blocked_by_hold = True
 
+    # 5. Send-on-delta
+    held_by_delta = not blocked_by_hold and _held_by_delta(
+        params,
+        st,
+        percent_unlimited,
+        max_opening,
+        forced=target_changed or is_big_change,
+    )
+
     percent: float
-    if blocked_by_hold:
+    if blocked_by_hold or held_by_delta:
         percent = st.last_percent
     else:
-        # 5. No Slew Rate - apply calculated value directly
+        # No slew rate - apply calculated value directly
         percent = percent_unlimited
-
-        # Update timestamp if value changed significantly or it's the first run
-        if abs(percent - st.last_percent) >= 0.1 or st.last_output_change_ts == 0:
+        # The hold time counts from the last whole-percent change sent.
+        if round(percent) != round(st.last_percent) or st.last_output_change_ts == 0:
             st.last_output_change_ts = now
 
     # Clamp final result
@@ -581,20 +585,6 @@ def compute_pid(
     # Remember the error sign for the next cycle
     st.last_error_sign = 1 if e > 0 else (-1 if e < 0 else 0)
 
-    # Optional auto-tuning (conservative)
-    if learning_paused:
-        st.last_delta_sign = None
-        st.last_tune_ts = now
-    elif params.auto_tune:
-        _auto_tune_pid(
-            params,
-            st,
-            percent,
-            delta_kelvin,
-            inp_temperature_slope_K_per_min or 0.0,
-            now,
-        )
-
     # Store debug values
     try:
         # Basic debug info (also for graphs)
@@ -611,7 +601,7 @@ def compute_pid(
             "kd": st.pid_kd,
             # Anti-windup indicator
             "anti_windup_blocked": aw_blocked,
-            "i_relief": i_relief,
+            "held_by_delta": held_by_delta,
             # Slope (input and EMA)
             "slope_in": _r(inp_temperature_slope_K_per_min, 3),
             "slope_ema": _r(st.ema_slope, 3),
@@ -641,86 +631,6 @@ def compute_pid(
     )
 
     return percent, pid_dbg, st
-
-
-def _auto_tune_pid(
-    params: PIDParams,
-    st: PIDState,
-    percent: float,
-    delta_kelvin: float,
-    slope: float,
-    now_ts: float,
-) -> None:
-    """Very conservative auto-tuning based on simple heuristics.
-
-    Goals:
-    - On overshoot (the room crosses the target and ends up more than
-      overshoot_threshold_K beyond it): lower kp and ki a bit, raise kd a bit.
-    - On sluggishness (ΔT > band_near and slope very small): raise ki a bit (moderately).
-    - In quasi-steady state (|ΔT| < steady_state_band and small percent): lower ki a bit to avoid drift.
-    - Inside the steady-state band: let kd fall back toward kd_relax_target.
-    - Minimum interval between adjustments (tune_min_interval_s), clamp the gains within limits.
-
-    ``last_delta_sign`` holds the side of the target the room was last
-    found on beyond ``overshoot_threshold_K``: +1 below it, -1 above it.
-    An overshoot is the room turning up beyond the threshold on the other
-    side. An approach that enters the steady-state band without crossing
-    the target is not one.
-
-    The side is observed on every call. Inside the minimum interval a first
-    side is recorded, and a crossing to the other side is left pending: the
-    recorded side stays until the interval has passed, so the crossing
-    still counts on the first call that may tune.
-    """
-    threshold = params.overshoot_threshold_K
-    side = 1 if delta_kelvin > threshold else (-1 if delta_kelvin < -threshold else 0)
-    if (now_ts - st.last_tune_ts) < params.tune_min_interval_s:
-        if st.last_delta_sign is None and side != 0:
-            st.last_delta_sign = side
-        return
-    overshoot = side != 0 and st.last_delta_sign == -side
-    if side != 0:
-        st.last_delta_sign = side
-
-    tuned = False
-    kp = params.kp if st.pid_kp is None else float(st.pid_kp)
-    ki = params.ki if st.pid_ki is None else float(st.pid_ki)
-    kd = params.kd if st.pid_kd is None else float(st.pid_kd)
-
-    # 1) Overshoot: kp slightly down, kd slightly up, ki slightly down
-    if overshoot:
-        kp = max(params.kp_min, kp * params.kp_step_mul)
-        kd = min(params.kd_max, kd * params.kd_step_mul)
-        ki = max(params.ki_min, ki * params.ki_step_mul_down)
-        tuned = True
-
-    # 2) Sluggishness: ΔT clearly > band_near, but slope very small -> Ki up, Kp up
-    # Use EMA slope if available for more stable tuning
-    check_slope = st.ema_slope if st.ema_slope is not None else slope
-    if (
-        delta_kelvin > params.steady_state_band_K
-        and abs(check_slope) < params.sluggish_slope_threshold_K_min
-        and percent < 95.0
-    ):
-        ki = min(params.ki_max, max(params.ki_min, ki * params.ki_step_mul_up))
-        kp = min(params.kp_max, max(params.kp_min, kp * params.kp_step_mul_up))
-        tuned = True
-
-    # 3) Quasi-steady state: |ΔT| < steady_state_band and small control output -> Ki slightly down
-    if abs(delta_kelvin) < params.steady_state_band_K and percent < 20.0:
-        ki = max(params.ki_min, min(params.ki_max, ki * params.ki_step_mul_down))
-        tuned = True
-
-    # 4) Inside the band: Kd relaxes toward its target, never below it
-    if abs(delta_kelvin) < params.steady_state_band_K and kd > params.kd_relax_target:
-        kd = max(params.kd_relax_target, kd * params.kd_relax_mul)
-        tuned = True
-
-    if tuned:
-        st.pid_kp = kp
-        st.pid_ki = ki
-        st.pid_kd = kd
-        st.last_tune_ts = now_ts
 
 
 def sanitize_pid_state(
@@ -821,9 +731,7 @@ def build_bucket_key(bt: BetterThermostat, segment: str) -> str:
         The stored form of the key.
     """
     return str(
-        StateKey(
-            resolve_unique_id(bt), segment, bucket_tag_of(bt.heat_target_temperature)
-        )
+        StateKey(resolve_unique_id(bt), segment, bucket_tag_of(regulation_target(bt)))
     )
 
 
@@ -844,13 +752,18 @@ def build_pid_key(self: BetterThermostat, entity_id: str) -> str:
     return build_bucket_key(self, entity_id)
 
 
-# --- Loop and bucket entries -----------------------------------------------
+# --- Loop entry -----------------------------------------------
 
 _DEFAULT_PID_GAINS: dict[PidGain, float] = {
     "kp": DEFAULT_PID_KP,
     "ki": DEFAULT_PID_KI,
     "kd": DEFAULT_PID_KD,
 }
+
+
+def pid_bucket_prefix(loop_key: str) -> str:
+    """Return the key prefix of a TRV's bucket entries from an older release."""
+    return f"{loop_key}:"
 
 
 def pid_loop_state(
@@ -866,16 +779,16 @@ def pid_loop_state(
     thermostat, so it is the one the controller ran at before. Otherwise
     it is the bucket with the latest ``pid_last_time``, a reading of the
     monotonic clock that a host reboot restarts, so the order is a best
-    guess there. The entry's ``auto_tune`` is the flag the switch wrote to
-    the buckets. With auto-tuning off, the gains of a bucket that holds the
-    flag become the gains set by hand, picked by the same rule; a bucket
-    created after the switch was turned off ran with defaults and does not
-    count. The caller stores the returned entry.
+    guess there.
+
+    Gains carry over only where they were set by hand: a bucket whose
+    ``auto_tune`` flag is off, picked by the same rule. The gains auto-tuning learned are dropped, and the
+    defaults apply. The caller stores the returned entry.
     """
     held = states.get(loop_key)
     if held is not None:
         return held
-    prefix = f"{loop_key}:"
+    prefix = pid_bucket_prefix(loop_key)
     buckets = {key: state for key, state in states.items() if key.startswith(prefix)}
     if not buckets:
         return PIDState()
@@ -887,15 +800,12 @@ def pid_loop_state(
         return max(candidates.values(), key=lambda state: state.pid_last_time)
 
     latest = ran_last(buckets)
-    flagged = {
-        key: state for key, state in buckets.items() if state.auto_tune is not None
+    set_by_hand = {
+        key: state for key, state in buckets.items() if state.auto_tune is False
     }
-    if not flagged:
-        return replace(latest, pid_kp=None, pid_ki=None, pid_kd=None)
-    auto_tune = next(iter(flagged.values())).auto_tune
-    if auto_tune:
-        return replace(latest, pid_kp=None, pid_ki=None, pid_kd=None, auto_tune=True)
-    fixed = ran_last(flagged)
+    if not set_by_hand:
+        return replace(latest, pid_kp=None, pid_ki=None, pid_kd=None, auto_tune=False)
+    fixed = ran_last(set_by_hand)
     return replace(
         latest,
         pid_kp=fixed.pid_kp,
@@ -905,104 +815,36 @@ def pid_loop_state(
     )
 
 
-def pid_auto_tune(loop: PIDState | None, bucket: PIDState | None) -> bool:
-    """Return whether auto-tuning runs for a TRV.
-
-    The switch sets the flag on the loop entry. A bucket's own flag is
-    read only while the loop entry has none.
-    """
-    for state in (loop, bucket):
-        if state is not None and state.auto_tune is not None:
-            return state.auto_tune
-    return DEFAULT_PID_AUTO_TUNE
-
-
-def effective_pid_gain(
-    loop: PIDState | None, bucket: PIDState | None, gain: PidGain
-) -> float:
-    """Return the gain the controller uses at the bucket's target.
-
-    With auto-tuning off, a gain set by hand (on the loop entry) applies at
-    every target. With it on, the gain learned at the target (on the bucket
-    entry) comes first, and a gain set by hand is where a target not tuned
-    yet starts from. Without either, the default applies.
-    """
+def pid_gain_in_use(loop: PIDState | None, gain: PidGain) -> float:
+    """Return the gain the controller uses: the one set by hand, else the default."""
     manual = pid_gain(loop, gain) if loop is not None else None
-    learned = pid_gain(bucket, gain) if bucket is not None else None
-    if pid_auto_tune(loop, bucket):
-        candidates = (learned, manual)
-    else:
-        candidates = (manual, learned)
-    for value in candidates:
-        if value is not None:
-            return value
-    return _DEFAULT_PID_GAINS[gain]
+    return manual if manual is not None else _DEFAULT_PID_GAINS[gain]
 
 
-def freeze_pid_gains(loop: PIDState, bucket: PIDState | None) -> None:
-    """Turn auto-tuning off on ``loop`` with the gains in use at the bucket.
-
-    The gains the controller runs with at the bucket's target become the
-    gains set by hand, so every target keeps running with them. A gain set
-    by hand earlier as a starting point for auto-tuning does not come back.
-    Called while auto-tuning is on; with it already off the gains in use
-    are the ones set by hand and nothing changes.
-    """
-    if pid_auto_tune(loop, bucket):
-        loop.pid_kp = effective_pid_gain(loop, bucket, "kp")
-        loop.pid_ki = effective_pid_gain(loop, bucket, "ki")
-        loop.pid_kd = effective_pid_gain(loop, bucket, "kd")
-    loop.auto_tune = False
-
-
-def pid_cycle_params(loop: PIDState, bucket: PIDState | None) -> PIDParams:
-    """Return the parameters one cycle runs with: the gains and auto-tuning in use."""
+def pid_cycle_params(loop: PIDState) -> PIDParams:
+    """Return the parameters one cycle runs with: the gains in use."""
     return PIDParams(
-        kp=effective_pid_gain(loop, bucket, "kp"),
-        ki=effective_pid_gain(loop, bucket, "ki"),
-        kd=effective_pid_gain(loop, bucket, "kd"),
-        auto_tune=pid_auto_tune(loop, bucket),
+        kp=pid_gain_in_use(loop, "kp"),
+        ki=pid_gain_in_use(loop, "ki"),
+        kd=pid_gain_in_use(loop, "kd"),
     )
 
 
-def pid_cycle_state(
-    loop: PIDState, params: PIDParams, inp_target_temperature: float
-) -> PIDState:
-    """Return the state one cycle runs on: the loop entry with the gains in use.
+def pid_cycle_state(loop: PIDState, params: PIDParams) -> PIDState:
+    """Return the state one cycle runs on: the loop entry with the gains in use."""
+    return replace(loop, pid_kp=params.kp, pid_ki=params.ki, pid_kd=params.kd)
 
-    Auto-tuning compares the error of a cycle with the errors before it.
-    When the target moved to another bucket since the last cycle, those
-    errors were measured against the old target, so the cycle starts
-    without them; the tuning interval keeps running.
+
+def settle_pid_cycle(loop: PIDState, cycle: PIDState) -> PIDState:
+    """Return the new loop entry: everything the cycle moved, with the gains set by hand kept.
+
+    A gain the cycle ran with at its default stays unset, so a later change
+    of the default reaches the TRV.
     """
-    cycle = replace(loop, pid_kp=params.kp, pid_ki=params.ki, pid_kd=params.kd)
-    last_target = loop.last_target_temperature
-    if last_target is not None and round_to_bucket(last_target) != round_to_bucket(
-        inp_target_temperature
-    ):
-        cycle.last_abs_error = None
-        cycle.previous_abs_error = None
-        cycle.last_delta_sign = None
-    return cycle
-
-
-def settle_pid_cycle(
-    loop: PIDState, bucket: PIDState, cycle: PIDState, params: PIDParams
-) -> PIDState:
-    """Split a finished cycle's state back into the two entries.
-
-    Returns the new loop entry: everything the cycle moved, with the gains
-    set by hand kept. With auto-tuning on, ``bucket`` takes the gains the
-    cycle ran with and tuned; with it off, the bucket keeps its own.
-    """
-    if params.auto_tune:
-        bucket.pid_kp = cycle.pid_kp
-        bucket.pid_ki = cycle.pid_ki
-        bucket.pid_kd = cycle.pid_kd
     return replace(
         cycle,
         pid_kp=loop.pid_kp,
         pid_ki=loop.pid_ki,
         pid_kd=loop.pid_kd,
-        auto_tune=loop.auto_tune,
+        auto_tune=False,
     )

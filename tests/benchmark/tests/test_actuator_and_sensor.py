@@ -216,6 +216,12 @@ def test_actuator_params_reject_out_of_range_percent_fields():
         ActuatorParams(dead_zone_percent=150.0)
 
 
+def test_actuator_params_reject_a_dead_zone_that_leaves_no_flow_between():
+    """A threshold valve opening only at 100 % has no flow between none and full."""
+    with pytest.raises(ValueError, match="dead_zone_percent"):
+        ActuatorParams(profile=ActuatorProfile.THRESHOLD, dead_zone_percent=100.0)
+
+
 def test_actuator_params_reject_exponent_below_one():
     """An equal-percentage exponent below 1 fails at construction."""
     with pytest.raises(ValueError):

@@ -16,6 +16,11 @@ concurrency:
 
 jobs:
   validate:
+    # A fork inherits the schedule, where the nightly run would only repeat the
+    # one of the main repository.
+    if: >-
+      github.event_name != 'schedule'
+      || github.repository == 'KartoffelToby/better_thermostat'
     runs-on: "ubuntu-latest"
     # Worst-case pre-pull budget: 3 attempts * 2 min + 2 * 15 s wait = ~6.5 min,
     # leaving ~8.5 min for hassfest itself.

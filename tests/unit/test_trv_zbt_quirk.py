@@ -229,6 +229,20 @@ class TestValveWrite:
 
         assert _number_writes(mock_self) == [(HEATING_VALVE, 0), (IDLE_VALVE, 0)]
 
+    @pytest.mark.asyncio
+    async def test_a_close_from_a_reported_opening_leads_with_the_idle_opening(
+        self, monkeypatch
+    ):
+        """The idle opening governs a TRV that idles in a room warm enough."""
+        mock_self = _make_self()
+        mock_self.real_trvs[ENTITY].last_valve_percent = 60
+        mock_self.hass.states.get = {HEATING_VALVE: State(HEATING_VALVE, "60")}.get
+        monkeypatch.setattr(trvzb.er, "async_get", lambda hass: mock_self._registry)
+
+        assert await trv_zbt.override_set_valve(mock_self, ENTITY, 0) is True
+
+        assert _number_writes(mock_self) == [(IDLE_VALVE, 0), (HEATING_VALVE, 0)]
+
     def test_the_readings_name_both_numbers(self, monkeypatch):
         """Both numbers are compared against the position that was written."""
         mock_self = _make_self()

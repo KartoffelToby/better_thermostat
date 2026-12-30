@@ -19,6 +19,11 @@ permissions:
 
 jobs:
   smoke:
+    # A fork inherits the schedule but not the branches and repository settings
+    # the job relies on, so the nightly run belongs to the main repository.
+    if: >-
+      github.event_name != 'schedule'
+      || github.repository == 'KartoffelToby/better_thermostat'
     name: ${{ matrix.line }} on Home Assistant ${{ matrix.tag }}
     runs-on: ubuntu-latest
     # Room for a run plus one docker call that hangs until its limit: the
@@ -50,7 +55,7 @@ jobs:
           path: under-test
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e  # v10.4.1
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           python-version: "3.14"
 

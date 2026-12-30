@@ -18,6 +18,7 @@ from custom_components.better_thermostat.calibration import (
 from custom_components.better_thermostat.core.clock import FakeClock
 from custom_components.better_thermostat.utils.const import CalibrationMode
 from custom_components.better_thermostat.utils.state_manager import StateManager
+from custom_components.better_thermostat.utils.weather import DampedSource
 from tests.factories import ThermostatStandIn, make_state, trv_record
 
 ENTITY_ID = "climate.trv"
@@ -46,7 +47,11 @@ def build_bt(
     bt.heat_target_temperature = heat_target_temperature
     bt.bt_hvac_mode = HVACMode.HEAT
     bt.outdoor_sensor_entity_id = None
+    bt.flow_sensor_entity_id = None
     bt.weather_entity_id = None
+    bt.outdoor_source = DampedSource()
+    bt.off_temperature = 20.0
+    bt.weather_source = DampedSource()
     bt.window_open = False
     bt.contact_open = False
     bt.call_for_heat = True

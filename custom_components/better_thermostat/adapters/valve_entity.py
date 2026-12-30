@@ -1,6 +1,6 @@
 """The valve channel a device exposes as a number entity of its own.
 
-Zigbee2MQTT, ZHA and Z-Wave JS publish the valve opening as a separate
+Zigbee2MQTT, ZHA, Z-Wave JS and ESPHome publish the valve opening as a separate
 number entity next to the climate entity, so these ecosystems reach the
 valve the same way: a lookup stores the entity and whether it accepts
 writes, and a write scales Better Thermostat's percentage onto the grid
@@ -9,12 +9,14 @@ that entity itself publishes.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import logging
 from typing import NamedTuple
 
 from homeassistant.components.number.const import SERVICE_SET_VALUE
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import State
+from homeassistant.helpers import entity_registry as er
 
 from ..utils.helpers import find_local_calibration_entity, find_valve_entity
 from .base import DeviceChannels
@@ -102,7 +104,10 @@ def valve_entity_value(valve_range: ValveEntityRange, valve_percent: float) -> f
 
 
 async def find_entity_channels(
-    self: AdapterProbeHost, entity_id: str
+    self: AdapterProbeHost,
+    entity_id: str,
+    *,
+    accepts: Callable[[er.RegistryEntry], bool] | None = None,
 ) -> DeviceChannels:
     """Report the channels a TRV offers through entities of its own.
 
@@ -116,6 +121,9 @@ async def find_entity_channels(
         Host providing Home Assistant access and the name to log under.
     entity_id : str
         Entity ID of the TRV to look up.
+    accepts : Callable or None
+        Predicate a registry entry has to pass to be considered as the valve
+        entity; None considers every entity of the device.
 
     Returns
     -------
@@ -123,7 +131,7 @@ async def find_entity_channels(
         The offset and valve channels the discovered entities provide.
     """
     calibration_entity_id = await find_local_calibration_entity(self, entity_id)
-    valve = await find_valve_entity(self, entity_id)
+    valve = await find_valve_entity(self, entity_id, accepts=accepts)
     return DeviceChannels(
         offset_write=calibration_entity_id is not None,
         valve_write=bool(
@@ -132,7 +140,12 @@ async def find_entity_channels(
     )
 
 
-async def discover_valve_entity(self: AdapterHost, entity_id: str) -> None:
+async def discover_valve_entity(
+    self: AdapterHost,
+    entity_id: str,
+    *,
+    accepts: Callable[[er.RegistryEntry], bool] | None = None,
+) -> None:
     """Adopt the TRV's valve number entity and its writability.
 
     The lookup walks the entity and device registries, so it is best
@@ -146,10 +159,13 @@ async def discover_valve_entity(self: AdapterHost, entity_id: str) -> None:
         Host providing Home Assistant access and the per-TRV records.
     entity_id : str
         Entity ID of the TRV to run the lookup for.
+    accepts : Callable or None
+        Predicate a registry entry has to pass to be considered as the valve
+        entity; None considers every entity of the device.
     """
     try:
         valve = await find_valve_entity(
-            self, entity_id, trv=self.real_trvs.get(entity_id)
+            self, entity_id, trv=self.real_trvs.get(entity_id), accepts=accepts
         )
     except Exception:
         _LOGGER.exception(

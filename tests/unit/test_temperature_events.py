@@ -1536,6 +1536,7 @@ def _make_thermostat_checkable(mock_bt):
     mock_bt.cooler_entity_id = None
     mock_bt.humidity_sensor_entity_id = None
     mock_bt.outdoor_sensor_entity_id = None
+    mock_bt.flow_sensor_entity_id = None
     mock_bt.weather_entity_id = None
     mock_bt.devices_errors = list[str]()
     mock_bt.devices_states = dict[str, dict[str, str | None]]()

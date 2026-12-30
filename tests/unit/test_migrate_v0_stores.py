@@ -143,7 +143,7 @@ class TestImportLegacyData:
                 "pid_integral": 1.5,
                 "pid_kp": 2.0,
                 "auto_tune": True,
-                "last_delta_sign": -1,
+                "last_error_sign": -1,
             }
         }
 
@@ -154,7 +154,7 @@ class TestImportLegacyData:
         assert pid.pid_integral == pytest.approx(1.5)
         assert pid.pid_kp == pytest.approx(2.0)
         assert pid.auto_tune is True
-        assert pid.last_delta_sign == -1
+        assert pid.last_error_sign == -1
 
     def test_import_tpi_data(self) -> None:
         """TPI data is deserialized and stored via set_tpi."""

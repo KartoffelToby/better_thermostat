@@ -31,8 +31,10 @@ from custom_components.better_thermostat.utils.const import (
     CalibrationMode,
     CalibrationOutput,
 )
+from custom_components.better_thermostat.utils.write_log import log_quirk_write
 from tests.factories import (
     ThermostatStandIn,
+    logged_writes,
     make_entity_registry,
     make_registry_entry,
     trv_record,
@@ -212,6 +214,29 @@ class TestZWA021ExternalTemperature:
         assert [call.args[2]["parameters"] for call in send.await_args_list] == [
             [1, 0, 21.0],
             [1, 0, 21.0],
+        ]
+
+    @pytest.mark.asyncio
+    async def test_the_write_log_holds_what_was_commanded_and_refused(self):
+        """The outcome is kept, with the temperature as the TRV is given it."""
+        mock_self = _make_external_temperature_self()
+        mock_self.hass.services.async_call.side_effect = [
+            HomeAssistantError("out of reach"),
+            None,
+        ]
+        trv = mock_self.real_trvs["climate.trv1"]
+
+        for _ in range(2):
+            await log_quirk_write(
+                trv.write_log,
+                "external_temperature",
+                21.236,
+                quirk.maybe_set_external_temperature(mock_self, "climate.trv1", 21.236),
+            )
+
+        assert logged_writes(trv, "external_temperature") == [
+            ("failed", 21.24),
+            ("sent", 21.24),
         ]
 
     @pytest.mark.asyncio

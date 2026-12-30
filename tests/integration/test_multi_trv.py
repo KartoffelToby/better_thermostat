@@ -21,6 +21,7 @@ from unittest.mock import MagicMock, patch
 from homeassistant.components.climate import (
     DOMAIN as CLIMATE_DOMAIN,
     SERVICE_SET_HVAC_MODE,
+    SERVICE_SET_TEMPERATURE,
     HVACAction,
     HVACMode,
 )
@@ -52,7 +53,12 @@ from custom_components.better_thermostat.model_fixes import (
     ZWA021,
     default as default_quirks,
 )
-from custom_components.better_thermostat.utils.controlling import reconcile_tick
+from custom_components.better_thermostat.utils import controlling
+from custom_components.better_thermostat.utils.const import CONF_COOLER
+from custom_components.better_thermostat.utils.controlling import (
+    reconcile_tick,
+    write_hvac_mode,
+)
 from custom_components.better_thermostat.utils.helpers import entry_issue_id
 from custom_components.better_thermostat.utils.scheduler import request_control_cycle
 from custom_components.better_thermostat.utils.watcher import (
@@ -85,6 +91,8 @@ from .conftest import (
 )
 from .device_profiles import (
     COOLER_ID,
+    DUAL_ROLE_AC,
+    GENERIC_HEAT_TRV,
     GROUP_OF_THREE,
     GROUP_SCENARIOS,
     MIXED_GRID_GROUP,
@@ -176,6 +184,108 @@ async def test_the_room_switches_off_once_every_head_reports_off(hass, trv_group
 
     assert await wait_for(hass, lambda: bt.bt_hvac_mode == HVACMode.OFF)
     assert hass.states.get(BT_ENTITY).state == HVACMode.OFF
+
+
+async def _start_radiator_and_heating_air_conditioner(
+    hass,
+) -> tuple[BetterThermostat, SimulatedClimate, SimulatedClimate]:
+    """Start a cold room with a radiator and an air conditioner that heats and cools."""
+    radiator_profile = replace(
+        GENERIC_HEAT_TRV,
+        entity_id="climate.radiator",
+        entity_name="radiator",
+        configured_target_temperature_step="0.5",
+    )
+    ac_profile = replace(DUAL_ROLE_AC, configured_target_temperature_step="0.5")
+    radiator, ac = await build_devices(hass, radiator_profile, ac_profile)
+    set_room_sensor(hass, 19.0)
+    template = make_entry(
+        GroupScenario(name="radiator_and_ac", profiles=(radiator_profile, ac_profile))
+    )
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title=template.title,
+        version=template.version,
+        data={**template.data, CONF_COOLER: ac.entity_id},
+        options=(
+            {**template.options, CONF_COOLER: ac.entity_id} if template.options else {}
+        ),
+    )
+    await setup_entry(hass, entry)
+    bt = await wait_for_startup(hass, entry)
+    await hass.services.async_call(
+        CLIMATE_DOMAIN,
+        SERVICE_SET_TEMPERATURE,
+        {"entity_id": BT_ENTITY, "target_temp_low": 20.0, "target_temp_high": 24.0},
+        blocking=True,
+    )
+    assert await wait_for(hass, lambda: ac.hvac_mode == HVACMode.HEAT)
+    return bt, radiator, ac
+
+
+async def test_a_radiator_going_off_leaves_a_room_with_a_rested_air_conditioner_on(
+    hass,
+):
+    """A head going off beside an air conditioner at rest does not end the room.
+
+    The heating channel switches a device carrying both roles off while the
+    room needs no heat. That OFF is Better Thermostat's own command, so the
+    radiator reporting ``off`` is still one head speaking for itself, and the
+    room goes on to cool when it gets warm.
+    """
+    with patch(WRITE_BUDGET, 0.0):
+        bt, radiator, ac = await _start_radiator_and_heating_air_conditioner(hass)
+
+        bt.last_external_sensor_change = dt_util.now() - timedelta(hours=1)
+        set_room_sensor(hass, 22.0)
+        assert await wait_for(hass, lambda: ac.hvac_mode == HVACMode.OFF)
+        assert await wait_for(
+            hass, lambda: bt.real_trvs[ac.entity_id].system_mode_received
+        )
+
+        await report_mode(hass, [radiator], HVACMode.OFF)
+
+        assert await wait_for(hass, lambda: radiator.hvac_mode == HVACMode.HEAT)
+        assert bt.bt_hvac_mode == HVACMode.HEAT
+
+        bt.last_external_sensor_change = dt_util.now() - timedelta(hours=1)
+        set_room_sensor(hass, 28.0)
+        assert await wait_for(hass, lambda: ac.hvac_mode == HVACMode.COOL)
+
+
+async def test_a_refused_switch_on_leaves_both_devices_to_switch_the_room_off(hass):
+    """An air conditioner that refuses to heat again counts as switched off by hand.
+
+    The room wants it to heat, so its OFF is not Better Thermostat's own, and
+    a radiator switched off after it ends the room.
+    """
+
+    async def refuse_the_air_conditioner(bt, entity_id, hvac_mode):
+        if entity_id == ac.entity_id:
+            refused.set()
+            return False
+        return await write_hvac_mode(bt, entity_id, hvac_mode)
+
+    refused = asyncio.Event()
+    with patch(WRITE_BUDGET, 0.0):
+        bt, radiator, ac = await _start_radiator_and_heating_air_conditioner(hass)
+        assert await wait_for(
+            hass, lambda: bt.real_trvs[ac.entity_id].system_mode_received
+        )
+        with patch.object(
+            controlling,
+            "write_hvac_mode",
+            autospec=True,
+            side_effect=refuse_the_air_conditioner,
+        ):
+            await report_mode(hass, [ac], HVACMode.OFF)
+            assert await wait_for(hass, refused.is_set)
+            assert await wait_for(hass, lambda: not bt.ignore_states)
+            assert bt.bt_hvac_mode == HVACMode.HEAT
+
+            await report_mode(hass, [radiator], HVACMode.OFF)
+
+            assert await wait_for(hass, lambda: bt.bt_hvac_mode == HVACMode.OFF)
 
 
 @pytest.mark.parametrize("trv_group", [GROUP_OF_THREE], indirect=True, ids=profile_id)
@@ -1337,7 +1447,7 @@ The lowest setpoint is read when a head is initialised, so it shows whether
 the initialisation ran on the quirks of the model or on the ones before.
 """
 
-SHTRV_01_LOWEST_SETPOINT_STEP = 0.5
+SHTRV_01_LOWEST_SETPOINT_MARGIN = 1.0
 """How far above the published minimum the SHTRV-01 quirk puts the lowest one."""
 
 
@@ -1403,7 +1513,7 @@ async def test_a_head_the_registry_names_after_the_room_started_gets_its_quirks(
     assert late.model == "SHTRV-01"
     assert late.model_quirks is SHTRV_01
     assert late.min_temp == pytest.approx(
-        absent.profile.min_temp + SHTRV_01_LOWEST_SETPOINT_STEP
+        absent.profile.min_temp + SHTRV_01_LOWEST_SETPOINT_MARGIN
     )
     assert model_refreshes(caplog) == [
         f"better_thermostat {bt.device_name}: device registry now names model "
@@ -1443,7 +1553,7 @@ async def test_a_head_the_registry_names_while_the_room_waits_gets_its_quirks(
     assert late.model == "SHTRV-01"
     assert late.model_quirks is SHTRV_01
     assert late.min_temp == pytest.approx(
-        absent.profile.min_temp + SHTRV_01_LOWEST_SETPOINT_STEP
+        absent.profile.min_temp + SHTRV_01_LOWEST_SETPOINT_MARGIN
     )
     assert len(model_refreshes(caplog)) == 1
 

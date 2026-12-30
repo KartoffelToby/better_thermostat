@@ -5,20 +5,32 @@
   "scripts": {
     "dev": "astro dev",
     "start": "astro dev",
-    "build": "astro build",
+    "build": "astro build && bun checks/site.ts",
+    "test": "bun test --timeout 120000",
+    "fallow": "fallow --format compact --quiet",
+    "check": "bun run build && bun run test && bun run fallow",
     "preview": "astro preview",
     "astro": "astro"
   },
   "dependencies": {
-    "@astrojs/sitemap": "^3.7.7",
-    "@astrojs/starlight": "^0.43.2",
-    "astro": "^7.4.14",
-    "astro-mermaid": "^2.2.1",
+    "@astrojs/sitemap": "^3.7.8",
+    "@astrojs/starlight": "^0.43.4",
+    "astro": "^7.5.3",
+    "astro-mermaid": "^2.2.2",
     "astro-vtbot": "^3.1.0",
     "gsap": "^3.15.1",
     "lit": "^3.3.3",
     "mermaid": "^12.4.1",
-    "starlight-links-validator": "^0.27.1",
-    "starlight-theme-flexoki": "^0.3.0"
+    "starlight-links-validator": "^0.27.2",
+    "starlight-theme-flexoki": "^0.3.0",
+    "yaml": "^2.9.1"
+  },
+  "overrides": {
+    "css-select": "^7.0.0",
+    "css-what": "^8.1.0"
+  },
+  "devDependencies": {
+    "fallow": "4.0.1",
+    "parse5": "8.1.1"
   }
 }

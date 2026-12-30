@@ -198,14 +198,7 @@ def _group_entry(scenario=GROUP_OF_THREE):
     )
 
 
-_PER_HEAD_SUFFIXES = (
-    "pid_kp",
-    "pid_ki",
-    "pid_kd",
-    "valve_max_opening",
-    "pid_auto_tune",
-    "child_lock",
-)
+_PER_HEAD_SUFFIXES = ("pid_kp", "pid_ki", "pid_kd", "valve_max_opening", "child_lock")
 
 
 @_ORDERS
@@ -231,7 +224,7 @@ async def test_per_head_entity_is_named_after_its_trv(hass, trv_group, suffix, o
     else:
         bt = await _set_up(hass, entry, order)
 
-    platform = "switch" if suffix in ("pid_auto_tune", "child_lock") else "number"
+    platform = "switch" if suffix == "child_lock" else "number"
     entity_id = er.async_get(hass).async_get_entity_id(
         platform, DOMAIN, f"{bt.unique_id}_{head.entity_id}_{suffix}"
     )
@@ -267,7 +260,7 @@ async def test_new_per_head_entity_id_is_derived_from_its_trv_name(
     else:
         bt = await _set_up(hass, entry, order)
 
-    platform = "switch" if suffix in ("pid_auto_tune", "child_lock") else "number"
+    platform = "switch" if suffix == "child_lock" else "number"
     entity_id = er.async_get(hass).async_get_entity_id(
         platform, DOMAIN, f"{bt.unique_id}_{head.entity_id}_{suffix}"
     )

@@ -112,3 +112,23 @@ async def test_a_failed_removal_does_not_block_the_entry_removal(
     assert result == {"require_restart": False}
     assert hass.config_entries.async_get_entry(entry.entry_id) is None
     assert "failed to remove state store" in caplog.text
+
+
+async def test_a_write_log_that_cannot_be_removed_does_not_stop_the_removal(
+    hass, hass_storage, fake_trv, caplog
+):
+    """A storage error while deleting the write log is logged; the entry still goes."""
+    entry = make_entry(GENERIC_HEAT_TRV)
+    await _started_with_a_saved_value(hass, hass_storage, entry)
+
+    with patch(
+        "custom_components.better_thermostat.utils.write_log"
+        ".RoomWriteLogs.async_remove_store",
+        side_effect=OSError("read-only file system"),
+    ):
+        result = await hass.config_entries.async_remove(entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert result == {"require_restart": False}
+    assert hass.config_entries.async_get_entry(entry.entry_id) is None
+    assert "failed to remove write log" in caplog.text

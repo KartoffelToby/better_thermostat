@@ -11,9 +11,17 @@ from homeassistant.core import Event, EventStateChangedData, State
 from homeassistant.exceptions import HomeAssistantError
 import pytest
 
+from custom_components.better_thermostat import entity as entity_module
 from custom_components.better_thermostat.core.fsm.control_mode import (
     ControlMode,
     ControlModeState,
+)
+from custom_components.better_thermostat.model_fixes.types import (
+    OffsetResetNotSentError,
+)
+from custom_components.better_thermostat.utils.helpers import (
+    external_temperature_input_celsius,
+    external_temperature_input_value,
 )
 from tests.factories import (
     ThermostatStandIn,
@@ -71,6 +79,7 @@ def _make_self(
     mock_self.released_trvs = set()
     mock_self.real_trvs = {TRV: make_trv(TRV)}
     mock_self.entity_id = BT
+    mock_self.unique_id = "bt_unique_id"
     mock_self.room_temperature = room
     mock_self.sensor_entity_id = room_sensor
     mock_self.kernel_state = make_state(control_mode=ControlModeState(mode=mode))
@@ -121,7 +130,19 @@ def _make_self(
         listeners.append(listener)
         return MagicMock(side_effect=lambda: unsubscribed.append(listener))
 
-    monkeypatch.setattr(quirk, "async_track_state_change_event", _track)
+    monkeypatch.setattr(entity_module, "async_track_state_change_event", _track)
+
+    rename_listeners: list[Callable[[], None]] = []
+    mock_self.rename_listeners = rename_listeners
+
+    def _connect(hass, signal, listener):
+        assert signal == entity_module.THERMOSTAT_RENAMED_SIGNAL.format(
+            mock_self.unique_id
+        )
+        rename_listeners.append(listener)
+        return MagicMock()
+
+    monkeypatch.setattr(entity_module, "async_dispatcher_connect", _connect)
 
     timers: list[tuple[float, Callable[[datetime], None]]] = []
     mock_self.timers = timers
@@ -203,6 +224,16 @@ def _no_watch_outlives_its_test():
     quirk._PENDING_SWITCHES.clear()
 
 
+@pytest.mark.parametrize(
+    ("unit", "value", "celsius"), [("°C", 21.4, 21.4), ("°F", 70.52, 21.4)]
+)
+def test_the_value_of_an_input_reads_back_in_celsius(unit, value, celsius):
+    """The write log holds Celsius whatever unit the input publishes."""
+    state = State(INPUT, "20", {"unit_of_measurement": unit})
+    assert external_temperature_input_value(state, celsius, 0, 55) == value
+    assert external_temperature_input_celsius(state, value) == celsius
+
+
 class TestMaybeSetExternalTemperature:
     """The room temperature reaches the input the device regulates on."""
 
@@ -226,6 +257,9 @@ class TestMaybeSetExternalTemperature:
         await _settle()
 
         assert _payloads(mock_self) == [_to_external(), _write(21.4), _write(21.4)]
+        # The caller logs its own write; this one has no caller.
+        log = mock_self.real_trvs[TRV].write_log
+        assert log.last_written("external_temperature") == 21.4
 
     async def test_a_selector_already_on_external_is_left_alone(self, monkeypatch):
         """Only the input is written while the device already reads it."""
@@ -317,6 +351,20 @@ class TestSelectorKeeping:
         quirk._watch_selector(mock_self, TRV)
 
         assert mock_self.watched == [[BT, SELECTOR]]
+
+    async def test_a_renamed_thermostat_is_watched_under_its_new_id(self, monkeypatch):
+        """The selector stays in line when the user renames the thermostat."""
+        mock_self = _make_self(monkeypatch, selected="external")
+        quirk._watch_selector(mock_self, TRV)
+        (first,) = mock_self.listeners
+
+        mock_self.entity_id = "climate.renamed"
+        (follow_rename,) = mock_self.rename_listeners
+        follow_rename()
+
+        assert mock_self.watched[-1] == ["climate.renamed", SELECTOR]
+        assert len(mock_self.watched) == 2
+        assert mock_self.unsubscribed == [first]
 
     async def test_the_watch_is_registered_once_per_thermostat(self, monkeypatch):
         """The initial tweak and every write share one listener."""
@@ -745,6 +793,29 @@ class TestSelectorKeeping:
         await quirk.initial_tweak(mock_self, TRV)
 
         default_tweak.assert_awaited_once_with(mock_self, TRV)
+        assert _payloads(mock_self) == [_to_internal()]
+        assert TRV in quirk._SELECTOR_WATCHES
+
+    async def test_an_unsent_offset_reset_still_brings_the_selector_in_line(
+        self, monkeypatch
+    ):
+        """The selector is kept and watched before the unsent reset is raised.
+
+        On ``SENSOR_FALLBACK`` no later write registers the watch, so the
+        initial tweak is the one place it is set up.
+        """
+        mock_self = _make_self(
+            monkeypatch, selected="external", mode=ControlMode.SENSOR_FALLBACK
+        )
+        monkeypatch.setattr(
+            quirk,
+            "default_initial_tweak",
+            AsyncMock(side_effect=OffsetResetNotSentError("number.trv1_offset")),
+        )
+
+        with pytest.raises(OffsetResetNotSentError, match="number.trv1_offset"):
+            await quirk.initial_tweak(mock_self, TRV)
+
         assert _payloads(mock_self) == [_to_internal()]
         assert TRV in quirk._SELECTOR_WATCHES
 

@@ -125,14 +125,14 @@ def test_steps_all_above_the_ceiling_give_the_ceiling() -> None:
     [
         pytest.param([], 1.0, id="no-steps"),
         pytest.param([0.1] * 5, 1.0, id="fine-sensor"),
-        pytest.param([0.5] * 5, 25.0, id="half-kelvin"),
-        pytest.param([1.0] * 5, 100.0, id="one-kelvin"),
+        pytest.param([0.5] * 5, 5.0, id="half-kelvin"),
+        pytest.param([1.0] * 5, 10.0, id="one-kelvin"),
     ],
 )
-def test_move_suppression_grows_with_the_square_of_the_threshold(
+def test_move_suppression_grows_with_the_threshold(
     steps: list[float], factor: float
 ) -> None:
-    """The finest sensor plans with the plain weight; a coarser one with ``r²``."""
+    """The finest sensor plans with the plain weight; a coarser one with ``r``."""
     band = ReportBand()
 
     band.restore(None, steps)

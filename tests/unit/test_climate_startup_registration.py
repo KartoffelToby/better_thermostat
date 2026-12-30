@@ -51,6 +51,7 @@ _BARE = {
     "door_sensor_entity_id": None,
     "cooler_entity_id": None,
     "outdoor_sensor_entity_id": None,
+    "flow_sensor_entity_id": None,
 }
 
 
@@ -141,7 +142,8 @@ async def _run_finalize_startup(bt, *, shared_cooler=False):
         patch(f"{_CLIMATE}.async_track_time_interval", track_interval),
         patch(f"{_CLIMATE}.async_track_state_change_event", track_state),
         patch(f"{_CLIMATE}.async_track_time_change", track_time),
-        patch(f"{_CLIMATE}.asyncio.sleep", AsyncMock()),
+        patch(f"{_CLIMATE}.wait_for_ha_timer", AsyncMock()),
+        patch(f"{_CLIMATE}.wait_for_change", AsyncMock(return_value=False)),
     ):
         await BetterThermostat._finalize_startup(bt)
     return _Registrations(track_interval, track_state, track_time)

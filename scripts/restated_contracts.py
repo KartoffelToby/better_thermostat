@@ -88,13 +88,19 @@ MARKERS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("shouted quantifier", re.compile(r"\b(?:ANY|ALL|EVERY|ALWAYS|NEVER)\b")),
     (
         "quantified condition",
-        re.compile(r"\bif (?:any|all|either|neither|none)\b", re.I),
+        re.compile(r"\bif (?:any|all|either|neither|none)\b", re.IGNORECASE),
     ),
-    ("regardless", re.compile(r"\bregardless\b|\bno matter\b|\birrespective\b", re.I)),
-    ("even when", re.compile(r"\beven (?:when|if|though|after|while)\b", re.I)),
-    ("unconditional", re.compile(r"\bunconditional(?:ly)?\b", re.I)),
-    ("in every case", re.compile(r"\bin (?:every|all|either) cases?\b", re.I)),
-    ("always or never", re.compile(r"\b(?:always|never)\b", re.I)),
+    (
+        "regardless",
+        re.compile(r"\bregardless\b|\bno matter\b|\birrespective\b", re.IGNORECASE),
+    ),
+    (
+        "even when",
+        re.compile(r"\beven (?:when|if|though|after|while)\b", re.IGNORECASE),
+    ),
+    ("unconditional", re.compile(r"\bunconditional(?:ly)?\b", re.IGNORECASE)),
+    ("in every case", re.compile(r"\bin (?:every|all|either) cases?\b", re.IGNORECASE)),
+    ("always or never", re.compile(r"\b(?:always|never)\b", re.IGNORECASE)),
     ("copied interval", re.compile(_INTERVAL)),
 )
 

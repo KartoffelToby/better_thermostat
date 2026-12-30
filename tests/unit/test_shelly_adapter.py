@@ -1,8 +1,9 @@
 """Tests for the Shelly adapter.
 
 The adapter offers a valve channel through the valve number a Shelly BLU TRV
-publishes while its own thermostat is switched off. Its thermostat settings
-remain independent of Better Thermostat's valve controller.
+publishes while its own thermostat is switched off, and through the valve
+number of a Shelly TRV (Gen1). Their thermostat settings remain independent of
+Better Thermostat's valve controller.
 """
 
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -24,6 +25,7 @@ ENTITY_ID = "climate.blu_trv"
 VALVE_ENTITY = "number.blu_trv_valve_position"
 BLU_TRV_VALVE_UID = "aabbccddeeff-blutrv:200-valve_position"
 GEN1_VALVE_UID = "aabbccddeeff-device_0-valvePos"
+OTHER_NUMBER_UID = "aabbccddeeff-device_0-targetTemp"
 
 
 def _registry(valve_uid=BLU_TRV_VALVE_UID, valve_entity=VALVE_ENTITY):
@@ -69,12 +71,17 @@ def _registry_patch(registry):
 
 
 class TestValveCapability:
-    """The valve is offered for a BLU TRV valve number and nothing else."""
+    """The valve is offered for a BLU TRV or Gen1 valve number and nothing else."""
 
     @pytest.mark.asyncio
-    async def test_a_blu_trv_valve_number_is_offered(self):
-        """A writable BLU TRV valve number makes the TRV valve capable."""
-        with _registry_patch(_registry()):
+    @pytest.mark.parametrize(
+        "valve_uid",
+        [BLU_TRV_VALVE_UID, GEN1_VALVE_UID, "AABBCCDDEEFF-device_1-valvepos"],
+        ids=["blu-trv", "gen1-trv", "gen1-trv-other-spelling"],
+    )
+    async def test_a_trv_valve_number_is_offered(self, valve_uid):
+        """A writable BLU TRV or Gen1 valve number makes the TRV valve capable."""
+        with _registry_patch(_registry(valve_uid)):
             info = await shelly.get_info(_thermostat(), ENTITY_ID)
 
         assert info.valve_write is True
@@ -83,24 +90,37 @@ class TestValveCapability:
     @pytest.mark.parametrize(
         ("valve_uid", "valve_entity"),
         [
-            (GEN1_VALVE_UID, VALVE_ENTITY),
+            (OTHER_NUMBER_UID, VALVE_ENTITY),
+            ("aabbccddeeff-sensor_0-valvePos", VALVE_ENTITY),
+            ("valvePos", VALVE_ENTITY),
             (None, VALVE_ENTITY),
             (BLU_TRV_VALVE_UID, "sensor.blu_trv_valve_position"),
+            (GEN1_VALVE_UID, "sensor.blu_trv_valve_position"),
         ],
-        ids=["gen1-trv", "no-valve-entity", "read-only"],
+        ids=[
+            "other-gen1-number",
+            "other-gen1-block",
+            "bare-attribute",
+            "no-valve-entity",
+            "read-only-blu",
+            "read-only-gen1",
+        ],
     )
     async def test_no_other_valve_entity_is_offered(self, valve_uid, valve_entity):
-        """A Gen1 valve, a missing one and a read-only one offer nothing."""
+        """Another number, a missing valve and a read-only one offer nothing."""
         with _registry_patch(_registry(valve_uid, valve_entity)):
             info = await shelly.get_info(_thermostat(), ENTITY_ID)
 
         assert info.valve_write is False
 
     @pytest.mark.asyncio
-    async def test_init_adopts_a_blu_trv_valve(self):
-        """The BLU TRV valve number becomes the TRV's valve channel."""
+    @pytest.mark.parametrize(
+        "valve_uid", [BLU_TRV_VALVE_UID, GEN1_VALVE_UID], ids=["blu-trv", "gen1-trv"]
+    )
+    async def test_init_adopts_a_trv_valve(self, valve_uid):
+        """The BLU TRV or Gen1 valve number becomes the TRV's valve channel."""
         bt = _thermostat()
-        with _registry_patch(_registry()):
+        with _registry_patch(_registry(valve_uid)):
             await shelly.init(bt, ENTITY_ID)
 
         trv = bt.real_trvs[ENTITY_ID]
@@ -108,10 +128,10 @@ class TestValveCapability:
         assert trv.valve_position_writable is True
 
     @pytest.mark.asyncio
-    async def test_init_lets_a_gen1_valve_go(self):
-        """A Gen1 valve number found by discovery is not kept."""
+    async def test_init_lets_another_number_go(self):
+        """A number discovery finds that is no TRV valve is not kept."""
         bt = _thermostat()
-        with _registry_patch(_registry(GEN1_VALVE_UID)):
+        with _registry_patch(_registry(OTHER_NUMBER_UID)):
             await shelly.init(bt, ENTITY_ID)
 
         trv = bt.real_trvs[ENTITY_ID]
@@ -175,9 +195,20 @@ class TestSetpoint:
         bt.hass.services.async_call.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_gen1_keeps_its_thermostat_commands(self):
-        """A Gen1 valve number must not select the BLU thermostat policy."""
+    async def test_gen1_valve_control_leaves_its_thermostat_untouched(self):
+        """A setpoint would switch the Gen1's automatic control back on."""
         bt = _thermostat(calibration=CalibrationOutput.DIRECT_VALVE_BASED)
+        with _registry_patch(_registry(GEN1_VALVE_UID)):
+            await shelly.init(bt, ENTITY_ID)
+        await shelly.set_temperature(bt, ENTITY_ID, 21.0)
+        await shelly.set_hvac_mode(bt, ENTITY_ID, "heat")
+        bt.hass.services.async_call.assert_not_called()
+        assert bt.real_trvs[ENTITY_ID].uses_valve_only_control is True
+
+    @pytest.mark.asyncio
+    async def test_gen1_keeps_its_thermostat_commands_off_the_valve(self):
+        """Without Direct Valve Based the Gen1 keeps its setpoint commands."""
+        bt = _thermostat(calibration=CalibrationOutput.TARGET_TEMP_BASED)
         with _registry_patch(_registry(GEN1_VALVE_UID)):
             await shelly.init(bt, ENTITY_ID)
         await shelly.set_hvac_mode(bt, ENTITY_ID, "heat")
@@ -186,7 +217,7 @@ class TestSetpoint:
 
 
 class TestValveWrite:
-    """A valve position lands on the BLU TRV's valve number."""
+    """A valve position lands on the TRV's valve number."""
 
     @pytest.mark.asyncio
     async def test_the_position_goes_to_the_valve_number(self):

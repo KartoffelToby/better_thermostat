@@ -1,5 +1,6 @@
 """Tests for the Config/Runtime/Learned containers and their entity bridges."""
 
+import asyncio
 from dataclasses import FrozenInstanceError, replace
 
 import pytest
@@ -19,6 +20,7 @@ def _bare_entity() -> BetterThermostat:
         sensor_entity_id="sensor.room_temperature", device_name="Test BT", tolerance=0.3
     )
     bare.runtime = BtRuntime(heat_target_temperature=21.0)
+    bare.control_hold_changed = asyncio.Event()
     return bare
 
 

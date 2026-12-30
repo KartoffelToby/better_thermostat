@@ -39,6 +39,7 @@ def bt():
     mock.window_sensor_entity_id = None
     mock.door_sensor_entity_id = None
     mock.outdoor_sensor_entity_id = None
+    mock.flow_sensor_entity_id = None
     mock.weather_entity_id = None
     mock.cooler_entity_id = None
     mock.unavailable_sensors = list[str]()

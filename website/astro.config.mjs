@@ -1,5 +1,6 @@
 // @ts-check
 import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { defineConfig } from "astro/config";
 import sitemap from "@astrojs/sitemap";
 import starlight from "@astrojs/starlight";
@@ -8,9 +9,12 @@ import starlightThemeFlexoki from "starlight-theme-flexoki";
 import starlightLinksValidator from "starlight-links-validator";
 import { sidebar } from "./src/sidebar.mjs";
 
+const outDir = resolve(process.env.BT_WEBSITE_OUT_DIR ?? "dist");
+
 // https://astro.build/config
 export default defineConfig({
   site: "https://better-thermostat.org",
+  outDir,
   // The component styles rely on the zero specificity of :where() scoping
   // to stay below Starlight's own rules.
   scopedStyleStrategy: "where",
@@ -44,7 +48,7 @@ export default defineConfig({
     // each <lastmod> is read from the date src/routeData.ts put in the page.
     sitemap({
       serialize(item) {
-        const page = `dist${new URL(item.url).pathname}index.html`;
+        const page = join(outDir, new URL(item.url).pathname, "index.html");
         if (!existsSync(page)) return item;
         const lastmod =
           /property="article:modified_time" content="([^"]+)"/.exec(
@@ -108,6 +112,7 @@ export default defineConfig({
       plugins: [starlightThemeFlexoki(), starlightLinksValidator()],
       components: {
         Head: "./src/components/starlight/Head.astro",
+        Pagination: "./src/components/starlight/PaginationAndLegalLinks.astro",
       },
     }),
   ],

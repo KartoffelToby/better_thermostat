@@ -431,8 +431,6 @@ class TestTelemetryAttributes:
                         "tau_room_min",
                         "coupling_rad_room",
                         "group_valve_pct",
-                        "reid_tau_room",
-                        "reid_gain",
                     ),
                     1.0,
                 ),
@@ -463,8 +461,6 @@ class TestCollectMpcV2DebugAttrs:
                 "tau_room_min": 180.5,
                 "coupling_rad_room": 0.75,
                 "group_valve_pct": 42.5,
-                "reid_tau_room": 200.5,
-                "reid_gain": 3.25,
             },
         )
 
@@ -475,6 +471,4 @@ class TestCollectMpcV2DebugAttrs:
             "mpc_v2_tau_room_minutes": 180.5,
             "mpc_v2_radiator_room_coupling": 0.75,
             "mpc_v2_group_valve_percent": 42.5,
-            "mpc_v2_reid_tau_room_minutes": 200.5,
-            "mpc_v2_reid_gain": 3.25,
         }

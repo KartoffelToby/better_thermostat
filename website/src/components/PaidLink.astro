@@ -1,0 +1,22 @@
+---
+import { amazonLink, type PaidLinkTarget, type Store } from "../paid-links/amazon";
+
+type Props = Omit<PaidLinkTarget, "store"> & { store?: Store };
+
+const { store = "de", productNumber, searchTerm } = Astro.props;
+const address = amazonLink({ store, productNumber, searchTerm });
+if (!Astro.slots.has("default")) {
+  throw new Error(`The paid link to ${address} has no text. Write the name of the product or of the search between the tags.`);
+}
+---
+
+<a href={address} rel="sponsored nofollow noopener"><slot /></a>{" "}<small class="paid-link-mark"><span lang="de">Anzeige</span> / paid link</small>
+
+<style>
+  .paid-link-mark {
+    color: var(--sl-color-gray-2);
+    font-size: var(--sl-text-xs);
+    font-weight: 400;
+    white-space: nowrap;
+  }
+</style>

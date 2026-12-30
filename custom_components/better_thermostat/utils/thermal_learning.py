@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import logging
 import math
-from typing import NamedTuple, TypedDict
+from typing import Final, NamedTuple, TypedDict
 
 from homeassistant.components.climate.const import HVACAction
 
@@ -30,6 +30,8 @@ _ALPHA_MAX: float = 0.25
 # leaves the unit and the sensor catches up; ten minutes covers that tail
 # plus one report interval of a sensor that reports every five minutes.
 _COOLER_SETTLE_MIN: float = 10.0
+_MIN_OUTDOOR_DELTA_KELVIN: float = 5.0
+COOLING_TIME_CONSTANT_BOUNDS_MINUTES: Final = (60.0, 2000.0)
 
 # Telemetry deque sizes
 _STATS_MAXLEN: int = 10
@@ -415,8 +417,11 @@ class HeatLossTracker:
     """
 
     heat_loss_rate: float = 0.01
+    cooling_time_constant_minutes: float | None = None
     start: Reading | None = None
     end: Reading | None = None  # lowest observed temperature
+    _start_outdoor_temperature: float | None = None
+    _end_outdoor_temperature: float | None = None
     _prev_action: HVACAction | None = None
     _settle_until: datetime | None = None
     stats: deque[LossStats] = field(default_factory=lambda: deque(maxlen=_STATS_MAXLEN))
@@ -432,14 +437,16 @@ class HeatLossTracker:
         current_action: HVACAction,
         now: datetime,
         *,
-        window_open: bool = False,
         learning_paused: bool = False,
+        outdoor_temperature: float | None = None,
     ) -> HeatLossUpdate:
         """Process one temperature reading and return what changed.
 
-        While ``learning_paused`` is set the idle stretch in progress is
-        dropped as it is for an open window, so a stretch that straddles
-        the pause is never evaluated.
+        While ``learning_paused`` is set, as during and after an airing, the
+        idle stretch in progress is dropped, so a stretch that straddles the
+        pause is never evaluated. ``outdoor_temperature`` is the one
+        the reading was taken at, in °C; a stretch that knows it at both
+        ends also teaches ``cooling_time_constant_minutes``.
         """
         # The first reading without cooling is the cycle that switches the
         # cooler off, so the settle window starts there.
@@ -449,9 +456,9 @@ class HeatLossTracker:
         ):
             self._settle_until = now + timedelta(minutes=_COOLER_SETTLE_MIN)
 
-        # An open window or a running cooler drives the drop, so the stretch
-        # it covers says nothing about passive heat loss: reset tracking.
-        if window_open or learning_paused or current_action == HVACAction.COOLING:
+        # A running cooler drives the drop, so the stretch it covers says
+        # nothing about passive heat loss: reset tracking.
+        if learning_paused or current_action == HVACAction.COOLING:
             self.start = None
             self.end = None
             self._prev_action = current_action
@@ -467,8 +474,11 @@ class HeatLossTracker:
             if self.start is None:
                 self.start = Reading(room_temperature, now)
                 self.end = self.start
+                self._start_outdoor_temperature = outdoor_temperature
+                self._end_outdoor_temperature = outdoor_temperature
             elif self.end is None or room_temperature < self.end.temperature:
                 self.end = Reading(room_temperature, now)
+                self._end_outdoor_temperature = outdoor_temperature
 
         # Finalize when heating restarts
         cycle_result: CycleResult | None = None
@@ -527,6 +537,9 @@ class HeatLossTracker:
 
             self.heat_loss_rate = new_loss
             loss_changed = self.heat_loss_rate != old_loss
+            loss_changed |= self._learn_cooling_time_constant(
+                (start.temperature + end.temperature) / 2.0, loss_rate, alpha
+            )
 
             self.stats.append(
                 {
@@ -549,3 +562,30 @@ class HeatLossTracker:
             )
 
         return CycleResult(loss_changed=loss_changed)
+
+    def _learn_cooling_time_constant(
+        self, room_temperature: float, loss_rate: float, alpha: float
+    ) -> bool:
+        """Blend the cycle's time constant into the learned one.
+
+        The time constant is the difference between room and outdoor
+        temperature divided by the rate the room fell at, in minutes. A
+        cycle teaches it only when the outdoor temperature is known at its
+        start and at its end and the room stood at least
+        ``_MIN_OUTDOOR_DELTA_KELVIN`` above it. A sample is taken no further
+        than ``COOLING_TIME_CONSTANT_BOUNDS_MINUTES``. Returns whether the
+        learned value changed.
+        """
+        start_outdoor = self._start_outdoor_temperature
+        end_outdoor = self._end_outdoor_temperature
+        if start_outdoor is None or end_outdoor is None:
+            return False
+        delta_kelvin = room_temperature - (start_outdoor + end_outdoor) / 2.0
+        if delta_kelvin < _MIN_OUTDOOR_DELTA_KELVIN:
+            return False
+        sample = clamp(delta_kelvin / loss_rate, *COOLING_TIME_CONSTANT_BOUNDS_MINUTES)
+        learned = self.cooling_time_constant_minutes
+        self.cooling_time_constant_minutes = (
+            sample if learned is None else ema_smooth(learned, sample, alpha)
+        )
+        return self.cooling_time_constant_minutes != learned

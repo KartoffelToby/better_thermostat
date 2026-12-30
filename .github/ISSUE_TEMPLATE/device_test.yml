@@ -1,0 +1,128 @@
+---
+name: Device test
+description: Hand in a seven-day device test for the list "Works with Better Thermostat".
+title: "Device test: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do the test first, as
+        [Test your thermostat](https://better-thermostat.org/working-devices/device-test/)
+        describes it, then hand it in here. The maintainer judges the download and decides.
+
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      description: Manufacturer, name and the model ID Home Assistant shows on the device page.
+      placeholder: Eurotronic Spirit Zigbee (SPZB0001)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: integration
+    attributes:
+      label: Integration
+      description: The Home Assistant integration the thermostat is connected through.
+      options:
+        - Zigbee2MQTT
+        - ZHA
+        - Z-Wave JS
+        - Matter
+        - Shelly
+        - HomeKit Device
+        - deCONZ
+        - tado°
+        - Homematic(IP) Local for OpenCCU
+        - HomematicIP Cloud
+        - ESPHome
+        - RAMSES RF
+        - TermoWeb
+    validations:
+      required: true
+
+  - type: dropdown
+    id: calibration_type
+    attributes:
+      label: Calibration type
+      description: The one you kept for the whole test.
+      options:
+        - Target Temperature Based
+        - Offset Based
+        - Direct Valve Based
+    validations:
+      required: true
+
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware
+      description: >-
+        As the thermostat's own system shows it, see "Where to read the firmware" in the guide.
+        Home Assistant can show the version of Zigbee2MQTT instead.
+    validations:
+      required: true
+
+  - type: input
+    id: trv
+    attributes:
+      label: Entity ID of the tested thermostat
+      description: Only needed when the room has several thermostats.
+      placeholder: climate.living_room
+    validations:
+      required: false
+
+  - type: input
+    id: disconnected_from
+    attributes:
+      label: Disconnected from
+      description: >-
+        Day and time on the clock at your home, written as year-month-day hour:minute,
+        for example 2026-12-27 14:00
+      placeholder: "2026-12-27 14:00"
+    validations:
+      required: true
+
+  - type: input
+    id: disconnected_until
+    attributes:
+      label: Disconnected until
+      description: >-
+        When the thermostat was back, written the same way, for example 2026-12-27 14:30
+      placeholder: "2026-12-27 14:30"
+    validations:
+      required: true
+
+  - type: markdown
+    attributes:
+      value: |
+        ## Read this before you add the download
+
+        **This issue is public.** Everyone can read it and open the file, without a GitHub account.
+
+        The download shows **entity and room names** and **the times of target changes** and
+        of preset changes such as Away. Together they tell **when somebody was at home**.
+        It also shows your time zone and the custom integrations you have installed.
+
+        GitHub uploads the file as soon as you add it to the field below, also when you never
+        send the form. So look into the file before you add it: it is text, and any editor
+        opens it. If you do not want to publish it, do not add it.
+
+  - type: checkboxes
+    id: published
+    attributes:
+      label: What you publish
+      options:
+        - label: >-
+            I have read that this public download shows entity and room names, and when somebody
+            was at home.
+          required: true
+
+  - type: upload
+    id: download
+    attributes:
+      label: Diagnostics download
+      description: The .json file Home Assistant handed you, unchanged.
+    validations:
+      required: true
+      accept: ".json"

@@ -166,9 +166,9 @@ class TestFindBatteryEntity:
         def mock_states_get(entity_id):
             if entity_id == "binary_sensor.window_group":
                 return mock_group_state
-            elif entity_id == "sensor.window1_battery":
+            if entity_id == "sensor.window1_battery":
                 return mock_battery1_state
-            elif entity_id == "sensor.window2_battery":
+            if entity_id == "sensor.window2_battery":
                 return mock_battery2_state
             return None
 

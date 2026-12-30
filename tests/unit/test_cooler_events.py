@@ -5,7 +5,7 @@ range and cross-channel clamping, and control-queue triggering.
 """
 
 import logging
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from homeassistant.components.climate.const import HVACMode
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfTemperature
@@ -189,6 +189,20 @@ class TestCoolerSetpointAdoption:
 
         assert mock_bt.cool_target_temperature == 27.0
         mock_bt.control_queue_task.put_nowait.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_a_new_setpoint_names_the_report_as_the_cycles_cause(self, mock_bt):
+        """The cycle a turn at the cooler asks for answers the cooler's report."""
+        old_state = _make_state(attributes={"temperature": 25.0})
+        new_state = _make_state(attributes={"temperature": 27.0})
+        event = _make_event(mock_bt, new_state=new_state, old_state=old_state)
+
+        with patch(
+            "custom_components.better_thermostat.events.cooler.request_control_cycle"
+        ) as request:
+            await trigger_cooler_change(mock_bt, event)
+
+        request.assert_called_once_with(mock_bt, origin=event.context)
 
     @pytest.mark.asyncio
     async def test_setpoint_not_adopted_when_off(self, mock_bt):

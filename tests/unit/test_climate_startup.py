@@ -7,7 +7,7 @@ _restore_state, _validate_hvac_mode.
 
 import asyncio
 import contextlib
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 import importlib
 import json
 import logging
@@ -31,6 +31,7 @@ from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant.common import async_fire_time_changed
 
+from custom_components.better_thermostat import climate as climate_module
 from custom_components.better_thermostat.adapters.delegate import (
     set_temperature as delegate_set_temperature,
 )
@@ -40,11 +41,15 @@ from custom_components.better_thermostat.climate import (
 )
 from custom_components.better_thermostat.core.clock import FakeClock
 from custom_components.better_thermostat.core.decide import KernelState
+from custom_components.better_thermostat.core.target_change import ChangeCause
 from custom_components.better_thermostat.events.temperature import (
     PLATEAU_ACCEPT_WINDOW,
     trigger_temperature_change,
 )
 from custom_components.better_thermostat.model_fixes import default as default_quirk
+from custom_components.better_thermostat.model_fixes.types import (
+    OffsetResetNotSentError,
+)
 from custom_components.better_thermostat.utils.const import (
     ATTR_STATE_CALL_FOR_HEAT,
     ATTR_STATE_HEAT_LOSS,
@@ -62,13 +67,22 @@ from custom_components.better_thermostat.utils.const import (
 )
 from custom_components.better_thermostat.utils.entry_schema import TrvSettings
 from custom_components.better_thermostat.utils.helpers import resolve_inbound_setpoint
+from custom_components.better_thermostat.utils.preset_manager import PresetManager
+from custom_components.better_thermostat.utils.retry import CommandCancelledError
 from custom_components.better_thermostat.utils.state_manager import (
     FilterState,
     StateManager,
     ThermalStats,
 )
+from custom_components.better_thermostat.utils.target_changes import attribute_changes
 from custom_components.better_thermostat.utils.watcher import BatteryReading
-from tests.factories import ThermostatStandIn, make_trv, trv_record
+from tests.factories import (
+    ThermostatStandIn,
+    make_entity_registry,
+    make_registry_entry,
+    make_trv,
+    trv_record,
+)
 
 IGNORED_OFFSET_QUIRK = importlib.import_module(
     "custom_components.better_thermostat.model_fixes.20480"
@@ -131,6 +145,7 @@ def bt():
     }
     mock.cooler_entity_id = None
     mock.outdoor_sensor_entity_id = None
+    mock.flow_sensor_entity_id = None
     mock.humidity_sensor_entity_id = None
     mock.window_sensor_entity_id = None
     mock.door_sensor_entity_id = None
@@ -332,8 +347,9 @@ class TestStartupUnloadBailout:
         bt.startup_running = True
         bt._check_entities_ready.return_value = False
 
-        async def fake_sleep(_seconds):
+        async def fake_wait(_hass, _entity_ids, _seconds):
             bt.is_removed = True
+            return False
 
         with (
             # Each pass of the wait branch reports on the critical entities;
@@ -344,8 +360,8 @@ class TestStartupUnloadBailout:
                 new_callable=AsyncMock,
             ),
             patch(
-                "custom_components.better_thermostat.climate.asyncio.sleep",
-                side_effect=fake_sleep,
+                "custom_components.better_thermostat.climate.wait_for_change",
+                side_effect=fake_wait,
             ) as mock_sleep,
         ):
             await asyncio.wait_for(BetterThermostat.startup(bt), timeout=1)
@@ -387,6 +403,26 @@ class TestStartupUnloadBailout:
         await BetterThermostat.async_will_remove_from_hass(bt)
 
         assert bt.kernel_state.lifecycle.startup_running is False
+
+    @pytest.mark.asyncio
+    async def test_will_remove_from_hass_stops_the_offset_return_watch(self, bt):
+        """A TRV held back for its offset entity stops watching it on unload."""
+        bt._control_task = None
+        bt._window_task = None
+        bt._door_task = None
+        bt.plateau_timer_cancel = None
+        bt._owned_tasks = set()
+        bt._final_flush_task = None
+        stop = MagicMock()
+        bt.real_trvs = {
+            "climate.held": trv_record(
+                entity_id="climate.held", stop_offset_return_watch=stop
+            )
+        }
+
+        await BetterThermostat.async_will_remove_from_hass(bt)
+
+        stop.assert_called_once_with()
 
 
 # ---------------------------------------------------------------------------
@@ -2930,6 +2966,60 @@ class TestRestoreState:
         assert bt.heat_target_temperature == 22.0
 
     @pytest.mark.asyncio
+    async def test_trv_mean_fallback_removes_the_offset_the_setpoints_carry(self, bt):
+        """The TRV mean is not taken as the target when the offset shifted it."""
+        old = MagicMock()
+        old.state = "heat"
+        old.attributes = {"target_offset": 1.0}
+        bt._saved_state = old
+        bt.preset_mgr.temperatures = dict[str, float]()
+
+        states = [
+            _make_trv_state(attrs={ATTR_TEMPERATURE: 20.0}),
+            _make_trv_state(attrs={ATTR_TEMPERATURE: 24.0}),
+        ]
+        await BetterThermostat._restore_state(bt, states)
+
+        assert bt.heat_target_temperature == 21.0
+
+    @pytest.mark.asyncio
+    async def test_trv_mean_without_a_saved_state_removes_the_restored_offset(self, bt):
+        """With no saved state the offset restored so far is taken off the TRV mean."""
+        bt._saved_state = None
+        bt.target_offset = 1.0
+        bt.preset_mgr.temperatures = dict[str, float]()
+
+        await BetterThermostat._restore_state(
+            bt, [_make_trv_state(attrs={ATTR_TEMPERATURE: 22.0})]
+        )
+
+        assert bt.heat_target_temperature == 21.0
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("devices_released", "released_trvs"),
+        [(True, set()), (False, {TRV_ID})],
+        ids=["devices_released", "trv_released"],
+    )
+    async def test_trv_mean_fallback_keeps_the_setpoint_of_a_released_device(
+        self, bt, devices_released, released_trvs
+    ):
+        """A device BT sent no setpoint holds no offset, so none is taken off it."""
+        old = MagicMock()
+        old.state = "heat"
+        old.attributes = {"target_offset": 1.0}
+        bt._saved_state = old
+        bt.devices_released = devices_released
+        bt.released_trvs = released_trvs
+        bt.preset_mgr.temperatures = dict[str, float]()
+
+        await BetterThermostat._restore_state(
+            bt, [_make_trv_state(attrs={ATTR_TEMPERATURE: 22.0})]
+        )
+
+        assert bt.heat_target_temperature == 22.0
+
+    @pytest.mark.asyncio
     async def test_restored_mode_is_parsed_to_enum(self, bt):
         """A valid restored state string becomes an HVACMode enum."""
         old = MagicMock()
@@ -3067,7 +3157,8 @@ class TestStartupControlSync:
         with (
             patch(f"{_CLIMATE}.await_critical_entities", AsyncMock()),
             patch(f"{_CLIMATE}.check_critical_entities", AsyncMock()),
-            patch(f"{_CLIMATE}.asyncio.sleep", AsyncMock()),
+            patch(f"{_CLIMATE}.wait_for_ha_timer", AsyncMock()),
+            patch(f"{_CLIMATE}.wait_for_change", AsyncMock(return_value=False)),
         ):
             await BetterThermostat._finalize_startup(bt)
 
@@ -3166,7 +3257,8 @@ async def _run_finalize_startup(bt):
         patch(f"{_CLIMATE}.async_track_state_change_event", MagicMock()),
         patch(f"{_CLIMATE}.async_track_time_interval", MagicMock()),
         patch(f"{_CLIMATE}.async_track_time_change", MagicMock()),
-        patch(f"{_CLIMATE}.asyncio.sleep", AsyncMock()),
+        patch(f"{_CLIMATE}.wait_for_ha_timer", AsyncMock()),
+        patch(f"{_CLIMATE}.wait_for_change", AsyncMock(return_value=False)),
     ):
         await BetterThermostat._finalize_startup(bt)
 
@@ -3210,7 +3302,8 @@ class TestStartupStopsOnceTheEntityIsGone:
             patch(f"{_CLIMATE}.async_track_state_change_event", MagicMock()),
             patch(f"{_CLIMATE}.async_track_time_interval", MagicMock()),
             patch(f"{_CLIMATE}.async_track_time_change", MagicMock()),
-            patch(f"{_CLIMATE}.asyncio.sleep", AsyncMock()),
+            patch(f"{_CLIMATE}.wait_for_ha_timer", AsyncMock()),
+            patch(f"{_CLIMATE}.wait_for_change", AsyncMock(return_value=False)),
         ):
             await BetterThermostat._finalize_startup(bt)
 
@@ -3589,6 +3682,7 @@ class TestFinalizeStartupBatteryScan:
         """A configured outdoor sensor is asked for its battery entity."""
         bt.cooler_entity_id = None
         bt.outdoor_sensor_entity_id = OUTDOOR_ID
+        bt.flow_sensor_entity_id = None
         bt.devices_states = dict[str, dict[str, str | None]]()
 
         scanned = await self._scan(bt)
@@ -3603,6 +3697,7 @@ class TestFinalizeStartupBatteryScan:
         """Nothing is registered for a cooler or outdoor sensor that is absent."""
         bt.cooler_entity_id = None
         bt.outdoor_sensor_entity_id = None
+        bt.flow_sensor_entity_id = None
         bt.devices_states = dict[str, dict[str, str | None]]()
 
         scanned = await self._scan(bt)
@@ -3615,6 +3710,7 @@ class TestFinalizeStartupBatteryScan:
         """One sensor configured for two roles is asked for its battery once."""
         bt.cooler_entity_id = None
         bt.outdoor_sensor_entity_id = OUTDOOR_ID
+        bt.flow_sensor_entity_id = None
         bt.all_entities = dict.fromkeys([OUTDOOR_ID])
         bt.devices_states = dict[str, BatteryReading]()
 
@@ -3826,6 +3922,7 @@ class TestFinalizeStartupOnADualRoleEntity:
         bt.all_trvs = None
         bt.entity_ids = [TRV_ID]
         bt.outdoor_sensor_entity_id = None
+        bt.flow_sensor_entity_id = None
         bt._async_unsub_state_changed = None
         bt._post_grace_recheck = MagicMock()
         bt._external_temperature_keepalive = MagicMock()
@@ -3836,7 +3933,8 @@ class TestFinalizeStartupOnADualRoleEntity:
             patch(f"{_CLIMATE}.await_optional_sensors", AsyncMock()),
             patch(f"{_CLIMATE}.check_and_update_degraded_mode", AsyncMock()),
             patch(f"{_CLIMATE}.async_track_time_interval", MagicMock()),
-            patch(f"{_CLIMATE}.asyncio.sleep", AsyncMock()),
+            patch(f"{_CLIMATE}.wait_for_ha_timer", AsyncMock()),
+            patch(f"{_CLIMATE}.wait_for_change", AsyncMock(return_value=False)),
             patch(f"{_CLIMATE}.async_track_state_change_event") as track,
         ):
             await BetterThermostat._finalize_startup(bt)
@@ -3991,6 +4089,305 @@ class TestStartupWithoutAnUnavailableTrv:
         assert list(bt.all_entities) == [TRV_ID, TRV_ID_2]
 
 
+class TestAnOffsetResetThatCannotBeSent:
+    """A TRV whose stale offset cannot be reset waits for its next report."""
+
+    @pytest.mark.asyncio
+    async def test_startup_leaves_the_trv_awaiting_its_initialisation(self, bt):
+        """The offset entity went unavailable after startup waited for it.
+
+        Home Assistant would drop the reset, so the TRV is initialised again
+        once it reports, as a TRV that was unavailable at startup is.
+        """
+        bt.real_trvs = {
+            TRV_ID: trv_record(entity_id=TRV_ID, calibration=None),
+            TRV_ID_2: trv_record(entity_id=TRV_ID_2, calibration=None),
+        }
+        bt.hass.states.get.side_effect = lambda entity_id: _make_trv_state(
+            entity_id=entity_id
+        )
+
+        async def tweak(_bt, entity_id):
+            if entity_id == TRV_ID_2:
+                raise OffsetResetNotSentError("number.trv_2_temperature_offset")
+
+        with (
+            patch(f"{_CLIMATE}.init", autospec=True),
+            patch(f"{_CLIMATE}.initial_tweak", autospec=True, side_effect=tweak),
+        ):
+            failed = await BetterThermostat._initialize_trvs(bt)
+
+        assert failed == {TRV_ID_2}
+        assert bt.real_trvs[TRV_ID].awaiting_initialization is False
+        assert bt.real_trvs[TRV_ID_2].awaiting_initialization is True
+
+    @pytest.mark.asyncio
+    async def test_a_tweak_whose_connection_drops_leaves_the_trv_awaiting(self, bt):
+        """A dropped connection may have cut off an unsent offset reset.
+
+        The device's client library cancels the command in flight, which
+        reaches startup as a lost connection; the TRV is initialised again
+        once it reports.
+        """
+        bt.real_trvs = {TRV_ID: trv_record(entity_id=TRV_ID, calibration=None)}
+        bt.hass.states.get.side_effect = lambda entity_id: _make_trv_state(
+            entity_id=entity_id
+        )
+
+        with (
+            patch(f"{_CLIMATE}.init", autospec=True),
+            patch(
+                f"{_CLIMATE}.initial_tweak",
+                autospec=True,
+                side_effect=asyncio.CancelledError,
+            ),
+        ):
+            failed = await BetterThermostat._initialize_trvs(bt)
+
+        assert failed == {TRV_ID}
+        assert bt.real_trvs[TRV_ID].awaiting_initialization is True
+
+    @pytest.mark.asyncio
+    async def test_a_cancelled_startup_is_not_taken_for_a_dropped_connection(self, bt):
+        """Cancelling the startup task itself still ends it."""
+        bt.real_trvs = {TRV_ID: trv_record(entity_id=TRV_ID, calibration=None)}
+        bt.hass.states.get.side_effect = lambda entity_id: _make_trv_state(
+            entity_id=entity_id
+        )
+        tweak_started = asyncio.Event()
+
+        async def tweak(_bt, _entity_id):
+            tweak_started.set()
+            await asyncio.Event().wait()
+
+        with (
+            patch(f"{_CLIMATE}.init", autospec=True),
+            patch(f"{_CLIMATE}.initial_tweak", autospec=True, side_effect=tweak),
+        ):
+            task = asyncio.ensure_future(BetterThermostat._initialize_trvs(bt))
+            await tweak_started.wait()
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+        assert bt.real_trvs[TRV_ID].awaiting_initialization is False
+
+    @pytest.mark.parametrize(
+        ("offset_ignored", "held_back"),
+        [(False, False), (True, True)],
+        ids=["offset_unused", "offset_ignored"],
+    )
+    @pytest.mark.asyncio
+    async def test_the_default_tweak_holds_back_only_a_trv_its_offset_counts_for(
+        self, bt, offset_ignored, held_back
+    ):
+        """An unavailable offset holds back a TRV only where the offset counts.
+
+        A TRV on target temperature calibration is driven without its
+        offset, so an orphaned offset entity restored as unavailable leaves
+        it in the room. One whose quirk says it ignores the offset still
+        takes a stale one on its valve, and waits for the reset.
+        """
+        calibration_offset = "number.test_trv_temperature_offset"
+        bt.real_trvs = {
+            TRV_ID: trv_record(
+                entity_id=TRV_ID,
+                calibration=CalibrationOutput.TARGET_TEMP_BASED,
+                local_temperature_calibration_entity=calibration_offset,
+            )
+        }
+        registry = make_entity_registry(
+            make_registry_entry(TRV_ID, device_id="trv-device"),
+            make_registry_entry(calibration_offset, device_id="trv-device"),
+        )
+
+        def state(entity_id):
+            if entity_id == calibration_offset:
+                return State(calibration_offset, STATE_UNAVAILABLE)
+            return _make_trv_state(entity_id=entity_id)
+
+        bt.hass.states.get.side_effect = state
+        bt.hass.services.async_call = AsyncMock()
+
+        with (
+            patch(f"{_CLIMATE}.init", autospec=True),
+            patch(
+                f"{_CLIMATE}.quirk_ignores_calibration_offset",
+                return_value=offset_ignored,
+            ),
+            patch.object(default_quirk.er, "async_get", return_value=registry),
+        ):
+            failed = await BetterThermostat._initialize_trvs(bt)
+
+        assert failed == ({TRV_ID} if held_back else set())
+        assert bt.real_trvs[TRV_ID].awaiting_initialization is held_back
+        bt.hass.services.async_call.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_the_trv_and_offset_states_it_was_held_back_on_are_kept(self, bt):
+        """What a later look compares against, and a watch on the offset.
+
+        The offset's entry is the unavailable state the tweak saw. An
+        offset that has come back by the time the tweak's failure is
+        handled then no longer matches it, so the next look tries the TRV.
+        """
+        calibration_offset = "number.test_trv_temperature_offset"
+        bt.real_trvs = {TRV_ID: trv_record(entity_id=TRV_ID, calibration=None)}
+        trv_state = _make_trv_state(entity_id=TRV_ID)
+        seen_unavailable_at = datetime(2026, 12, 12, 8, 0, tzinfo=UTC)
+        returned_state = State(calibration_offset, "0.0")
+        states = {TRV_ID: trv_state, calibration_offset: returned_state}
+        bt.hass.states.get.side_effect = states.get
+
+        with (
+            patch(f"{_CLIMATE}.init", autospec=True),
+            patch(
+                f"{_CLIMATE}.initial_tweak",
+                autospec=True,
+                side_effect=OffsetResetNotSentError(
+                    calibration_offset, seen_unavailable_at
+                ),
+            ),
+            patch(f"{_CLIMATE}.async_track_state_change_event") as track,
+        ):
+            await BetterThermostat._initialize_trvs(bt)
+
+        trv = bt.real_trvs[TRV_ID]
+        assert trv.initialization_held_back_on == (
+            (TRV_ID, trv_state.last_updated),
+            (calibration_offset, seen_unavailable_at),
+        )
+        assert not climate_module._held_back_unchanged(bt, TRV_ID)
+        assert track.call_args.args[1] == [calibration_offset]
+        assert trv.stop_offset_return_watch is not None
+
+    @pytest.mark.asyncio
+    async def test_an_attempt_that_is_not_held_back_forgets_the_last_one(self, bt):
+        """Only the latest attempt decides what the TRV waits for."""
+        bt.real_trvs = {
+            TRV_ID: trv_record(
+                entity_id=TRV_ID,
+                calibration=None,
+                initialization_held_back_on=((TRV_ID, None),),
+            )
+        }
+        bt.hass.states.get.side_effect = lambda entity_id: _make_trv_state(
+            entity_id=entity_id
+        )
+
+        with (
+            patch(f"{_CLIMATE}.init", autospec=True),
+            patch(f"{_CLIMATE}.initial_tweak", autospec=True),
+        ):
+            await BetterThermostat._initialize_trvs(bt)
+
+        assert bt.real_trvs[TRV_ID].initialization_held_back_on == ()
+
+
+class TestTheOffsetThatHeldATrvBackReturns:
+    """An offset entity that becomes available looks for the TRV again."""
+
+    _OFFSET = "number.test_trv_temperature_offset"
+
+    def _watch(self, bt):
+        """Start the watch for TRV_ID; return the listener and its unsubscribe."""
+        bt.is_removed = False
+        bt.real_trvs = {
+            TRV_ID: trv_record(entity_id=TRV_ID, awaiting_initialization=True)
+        }
+        unsubscribe = MagicMock()
+        with patch(
+            f"{_CLIMATE}.async_track_state_change_event", return_value=unsubscribe
+        ) as track:
+            climate_module._look_again_once_offset_returns(bt, TRV_ID, self._OFFSET)
+        listener = track.call_args.args[2]
+        return listener, unsubscribe
+
+    def _event(self, state):
+        """A state change of the offset entity to ``state``."""
+        return MagicMock(
+            data={
+                "entity_id": self._OFFSET,
+                "new_state": None if state is None else State(self._OFFSET, state),
+            }
+        )
+
+    def test_an_offset_still_unavailable_changes_nothing(self, bt):
+        listener, unsubscribe = self._watch(bt)
+
+        listener(self._event(STATE_UNAVAILABLE))
+        listener(self._event(None))
+
+        bt._spawn_owned.assert_not_called()
+        unsubscribe.assert_not_called()
+
+    def test_an_available_offset_looks_for_the_trv_once(self, bt):
+        """The look counts toward the TRV's bound as a report's does."""
+        listener, unsubscribe = self._watch(bt)
+
+        listener(self._event("0.0"))
+        listener(self._event("0.5"))
+
+        bt._spawn_owned.assert_called_once()
+        assert bt._spawn_owned.call_args.kwargs["name"] == (
+            f"bt_initialize_arrived_trvs_{bt.device_name}"
+        )
+        unsubscribe.assert_called_once()
+        assert bt.real_trvs[TRV_ID].stop_offset_return_watch is None
+
+    def test_a_trv_initialised_meanwhile_is_left_alone(self, bt):
+        listener, unsubscribe = self._watch(bt)
+        bt.real_trvs[TRV_ID].awaiting_initialization = False
+
+        listener(self._event("0.0"))
+
+        bt._spawn_owned.assert_not_called()
+        unsubscribe.assert_called_once()
+
+    def test_a_new_watch_and_the_removal_end_the_old_one(self, bt):
+        _, first_unsubscribe = self._watch(bt)
+        trv = bt.real_trvs[TRV_ID]
+        stop_first = trv.stop_offset_return_watch
+        second_unsubscribe = MagicMock()
+        with patch(
+            f"{_CLIMATE}.async_track_state_change_event",
+            return_value=second_unsubscribe,
+        ):
+            climate_module._look_again_once_offset_returns(bt, TRV_ID, self._OFFSET)
+
+        first_unsubscribe.assert_called_once()
+        assert stop_first is not None
+        stop_first()
+        first_unsubscribe.assert_called_once()
+        removal = trv.stop_offset_return_watch
+        assert removal is not None
+        removal()
+        removal()
+        second_unsubscribe.assert_called_once()
+        bt.async_on_remove.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_another_failing_tweak_still_lets_startup_drive_the_trv(self, bt):
+        """Only an unsent offset reset holds the TRV back."""
+        bt.real_trvs = {TRV_ID: trv_record(entity_id=TRV_ID, calibration=None)}
+        bt.hass.states.get.side_effect = lambda entity_id: _make_trv_state(
+            entity_id=entity_id
+        )
+
+        with (
+            patch(f"{_CLIMATE}.init", autospec=True),
+            patch(
+                f"{_CLIMATE}.initial_tweak",
+                autospec=True,
+                side_effect=RuntimeError("quirk"),
+            ),
+        ):
+            failed = await BetterThermostat._initialize_trvs(bt)
+
+        assert failed == {TRV_ID}
+        assert bt.real_trvs[TRV_ID].awaiting_initialization is False
+
+
 def _room_with_a_trv_left_behind(bt, *, available: bool):
     """Give ``bt`` a TRV startup went ahead without, and its state."""
     bt.is_removed = False
@@ -4012,11 +4409,23 @@ def _room_with_a_trv_left_behind(bt, *, available: bool):
 # setup step is accepted the way startup accepts it.
 LATE_SETUP_ATTEMPTS = 3
 
-_FAILING_STEPS = ["init_raises", "init_times_out", "tweak_raises", "offset_read_raises"]
+_FAILING_STEPS = [
+    "init_raises",
+    "init_times_out",
+    "tweak_raises",
+    "offset_reset_unsent",
+    "tweak_connection_dropped",
+    "offset_read_raises",
+]
 _STEP_FAILURES = {
     "init_raises": ("init", RuntimeError("adapter")),
     "init_times_out": ("init", TimeoutError()),
     "tweak_raises": ("initial_tweak", RuntimeError("quirk")),
+    "offset_reset_unsent": (
+        "initial_tweak",
+        OffsetResetNotSentError("number.trv_2_temperature_offset"),
+    ),
+    "tweak_connection_dropped": ("initial_tweak", CommandCancelledError("dropped")),
     "offset_read_raises": ("get_calibration_offset", RuntimeError("offset")),
 }
 
@@ -4123,6 +4532,69 @@ class TestATrvThatArrivesAfterStartup:
         bt._initialize_trvs.assert_not_awaited()
         assert bt.real_trvs[TRV_ID_2].awaiting_initialization is True
 
+    _HELD_BACK_AT = datetime(2026, 12, 12, 8, 0, tzinfo=UTC)
+    _OFFSET_2 = "number.test_trv_2_temperature_offset"
+
+    def _held_back(self, bt, *, updated: set[str]) -> None:
+        """Hold TRV_ID_2 back on its offset; ``updated`` have reported since."""
+        _room_with_a_trv_left_behind(bt, available=True)
+        bt.real_trvs[TRV_ID_2].initialization_held_back_on = (
+            (TRV_ID_2, self._HELD_BACK_AT),
+            (self._OFFSET_2, self._HELD_BACK_AT),
+        )
+        later = self._HELD_BACK_AT + timedelta(seconds=5)
+        states = {
+            TRV_ID: _make_trv_state(entity_id=TRV_ID),
+            TRV_ID_2: State(
+                TRV_ID_2,
+                "heat",
+                _make_trv_state(entity_id=TRV_ID_2).attributes,
+                last_updated=later if TRV_ID_2 in updated else self._HELD_BACK_AT,
+            ),
+            self._OFFSET_2: State(
+                self._OFFSET_2,
+                "0.0" if self._OFFSET_2 in updated else STATE_UNAVAILABLE,
+                last_updated=later if self._OFFSET_2 in updated else self._HELD_BACK_AT,
+            ),
+        }
+        bt.hass.states.get.side_effect = states.get
+
+    @pytest.mark.asyncio
+    async def test_a_held_back_trv_is_not_tried_while_nothing_of_it_changed(self, bt):
+        """Looks started by other TRVs do not use up its attempts.
+
+        Another TRV's report, or another TRV's offset coming back, starts a
+        look across the room. A TRV whose own state and blocking offset are
+        as its failed attempt saw them would meet the same cause again, so
+        it keeps all its attempts for when one of them changes.
+        """
+        self._held_back(bt, updated=set())
+
+        with patch(f"{_CLIMATE}.request_control_cycle") as request:
+            for _ in range(LATE_SETUP_ATTEMPTS + 1):
+                await BetterThermostat._initialize_arrived_trvs(bt)
+
+        bt._initialize_trvs.assert_not_awaited()
+        assert bt.real_trvs[TRV_ID_2].awaiting_initialization is True
+        assert bt.real_trvs[TRV_ID_2].failed_initialization_attempts == 0
+        request.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "updated", [{TRV_ID_2}, {_OFFSET_2}], ids=["trv_reported", "offset_returned"]
+    )
+    @pytest.mark.asyncio
+    async def test_a_held_back_trv_is_tried_once_it_or_its_offset_changed(
+        self, bt, updated
+    ):
+        """A report of its own, or its offset coming back, tries it again."""
+        self._held_back(bt, updated=updated)
+
+        with patch(f"{_CLIMATE}.request_control_cycle"):
+            await BetterThermostat._initialize_arrived_trvs(bt)
+
+        bt._initialize_trvs.assert_awaited_once_with([TRV_ID_2])
+        assert bt.real_trvs[TRV_ID_2].awaiting_initialization is False
+
     @pytest.mark.asyncio
     async def test_it_is_initialised_and_joins_the_room(self, bt):
         """Once initialised it is part of the control cycles, and one is asked for."""
@@ -4163,6 +4635,30 @@ class TestATrvThatArrivesAfterStartup:
         assert read_with == [[TRV_ID, TRV_ID_2, COOLER_ID]]
         assert bt.heat_target_temperature == 26.0
         assert bt.cool_target_temperature == 26.0
+
+    @pytest.mark.asyncio
+    async def test_a_target_the_narrower_range_bounds_names_the_range(self, bt):
+        """The move of a target into the range the new TRV narrowed is the range's."""
+        _room_with_a_trv_left_behind(bt, available=True)
+        bt.heat_target_temperature = 27.0
+        bt.hvac_mode = HVACMode.HEAT
+        bt.preset_mgr = PresetManager()
+        bt.target_changes.start_tracking()
+        attribute_changes(bt)
+
+        def narrow(states):
+            bt.bt_max_temp = 26.0
+
+        bt._resolve_temperature_range.side_effect = narrow
+        bt._collect_trv_states = lambda: BetterThermostat._collect_trv_states(bt)
+
+        with patch(f"{_CLIMATE}.request_control_cycle"):
+            await BetterThermostat._initialize_arrived_trvs(bt)
+
+        change = bt.target_changes.latest
+        assert change is not None
+        assert change.cause is ChangeCause.RANGE
+        assert (change.heat_before, change.heat_after) == (27.0, 26.0)
 
     @pytest.mark.asyncio
     async def test_it_is_left_alone_while_it_is_still_unavailable(self, bt):

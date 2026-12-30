@@ -38,7 +38,6 @@ class PidNumberRef:
 class SwitchKind(StrEnum):
     """Which per-TRV switch a tracked switch entity is."""
 
-    PID_AUTO_TUNE = "pid_auto_tune"
     CHILD_LOCK = "child_lock"
     RELEASE_TRV = "release_trv"
 

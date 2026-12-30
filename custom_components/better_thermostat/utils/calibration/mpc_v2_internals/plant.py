@@ -20,15 +20,6 @@ import numpy as np
 from ..plant_preset import DEFAULT_FLOW_TEMPERATURE
 from ._types import FloatArray
 
-# Plausible band for the two identifiable prior components, as
-# ``(lower, upper)`` and inclusive at both ends. ``tau_room_min`` divides the
-# room dynamics below and ``gain_heater`` scales the radiator drive, so a
-# value outside these bands drives the commanded valve to one rail. Every
-# producer and consumer of a prior — the offline fit, the heat-loss
-# derivation, the restore gate — refers to these two tuples.
-TAU_ROOM_BOUNDS_MIN = (60.0, 2000.0)
-GAIN_HEATER_BOUNDS = (0.5, 5.0)
-
 # The slowest mode of the RC2 dynamics never exceeds
 # ``tau_room + (1 + coupling)·tau_rad``. After this many of them any state has
 # settled to within e^-20 of its fixed point, so a longer interval is
@@ -103,11 +94,41 @@ class PlantModelRC2:
         shifts the room by at most ``disturbance_rate·τ_room`` rather than
         growing with the interval.
         """
-        n_steps, dt_min = self._substeps(dt_s)
-        step = self._affine_step(u, outdoor_temperature, dt_min, disturbance_rate)
-        transition = np.linalg.matrix_power(step, n_steps)
+        transition = self._transition(u, outdoor_temperature, dt_s, disturbance_rate)
         n = self.state_dim
         return transition[:n, :n] @ np.asarray(x, dtype=float)[:n] + transition[:n, n]
+
+    def room_course(
+        self,
+        x: FloatArray,
+        u: float,
+        outdoor_temperature: float,
+        *,
+        step_s: float,
+        steps: int,
+        disturbance_rate: float = 0.0,
+    ) -> list[float]:
+        """Return the room temperature after each of ``steps`` under one ``u``.
+
+        The same as calling :meth:`propagate` step by step, with the one
+        transition all steps share composed once.
+        """
+        transition = self._transition(u, outdoor_temperature, step_s, disturbance_rate)
+        n = self.state_dim
+        state = np.append(np.asarray(x, dtype=float)[:n], 1.0)
+        course = []
+        for _ in range(steps):
+            state = transition @ state
+            course.append(float(state[0]))
+        return course
+
+    def _transition(
+        self, u: float, outdoor_temperature: float, dt_s: float, disturbance_rate: float
+    ) -> FloatArray:
+        """Return the augmented affine matrix that advances a state by ``dt_s``."""
+        n_steps, dt_min = self._substeps(dt_s)
+        step = self._affine_step(u, outdoor_temperature, dt_min, disturbance_rate)
+        return np.linalg.matrix_power(step, n_steps)
 
     def _euler_step(
         self,

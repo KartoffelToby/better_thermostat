@@ -1083,3 +1083,20 @@ async def test_a_humidity_reading_published_during_startup_is_taken(hass, fake_t
         hass,
         lambda: hass.states.get(BT_ENTITY).attributes.get("current_humidity") == 55.0,
     )
+
+
+@pytest.mark.parametrize("fake_trv", [GENERIC_HEAT_TRV], indirect=True, ids=profile_id)
+async def test_a_ramses_zone_starts_without_the_stored_mode_options(hass, fake_trv):
+    """A stored swap of heat and auto does not reach a RAMSES RF zone.
+
+    Its adapter refuses ``auto``, so an entry that stored the option while the
+    zone ran on another adapter would have every heat command refused.
+    """
+    set_room_sensor(hass, 19.0)
+    entry = make_entry(
+        replace(fake_trv.profile, integration="ramses_cc"), heat_auto_swapped=True
+    )
+    await setup_entry(hass, entry)
+    bt = await wait_for_startup(hass, entry)
+
+    assert bt.real_trvs[TRV_ID].advanced["heat_auto_swapped"] is False

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import argparse
 from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass, replace
 from itertools import product
@@ -35,7 +35,7 @@ from . import schedules
 from .actuator import Actuator, ActuatorParams
 from .adapters.base import ControllerAdapter
 from .adapters.mpc_adapter import MpcAdapter
-from .adapters.mpc_v2_adapter import MpcV2Adapter
+from .adapters.mpc_v2_production_adapter import MpcV2ProductionAdapter
 from .multi_zone_plant import MultiZonePlant, MultiZonePlantParams, settled_state_at
 from .runner import _drive_adapter
 from .scenarios import (
@@ -76,11 +76,11 @@ SCENARIOS: dict[str, ScenarioConfig] = {
         S15_DAILY_CYCLE,
     )
 }
-# Production passes MPC v2 no applied valve for a room with several TRVs, so
-# the controller here gets none either.
+# MPC v2 runs as production runs it for a room with several TRVs: no applied
+# valve.
 CONTROLLER_FACTORIES: dict[str, Callable[[], ControllerAdapter]] = {
     "mpc": MpcAdapter,
-    "mpc_v2": lambda: MpcV2Adapter(applied_valve_known=False),
+    "mpc_v2": MpcV2ProductionAdapter.for_a_group,
 }
 CONTROLLERS = tuple(CONTROLLER_FACTORIES)
 
@@ -278,6 +278,11 @@ class _MultiZoneFacade:
     def heat_to_room_K_per_min(self) -> float:
         return self._plant.heat_to_room_K_per_min
 
+    @property
+    def actuators(self) -> tuple[Actuator, ...]:
+        """The simulated valves, one per zone."""
+        return tuple(self._actuators)
+
     def trv_readings(self) -> dict[str, float]:
         """Return what each TRV last reported, keyed by zone index.
 
@@ -316,12 +321,20 @@ class _MultiZoneFacade:
         Q_K_per_min: float,
         flow_temperature: float | None,
         heat_delivered: bool,
+        valve_percent_per_trv: Sequence[float] | None = None,
     ) -> None:
+        commands = (
+            self.valve_percents(valve_percent)
+            if valve_percent_per_trv is None
+            else list(valve_percent_per_trv)
+        )
+        if len(commands) != len(self._actuators):
+            raise ValueError(
+                f"{len(commands)} commands for {len(self._actuators)} TRVs"
+            )
         openings = [
             actuator.apply(percent)
-            for actuator, percent in zip(
-                self._actuators, self.valve_percents(valve_percent), strict=True
-            )
+            for actuator, percent in zip(self._actuators, commands, strict=True)
         ]
         self.zone_samples.append(list(self._plant.state.T_zones))
         self.valve_samples.append([opening * 100.0 for opening in openings])
@@ -741,10 +754,19 @@ def _grouped(
     return dict(sorted(groups.items()))
 
 
+#: What the sweep's report reminds its reader of first.
+ASSUMED_ROOMS_NOTE = (
+    "Rooms: synthetic two-zone rooms, assumed and fitted to no measured room. "
+    "The sweep compares the split with the even command in them and ranks "
+    "no controller."
+)
+
+
 def print_report(effects: list[RoomEffect]) -> None:
     """Print how the split's effect depends on the room."""
     unbiased = [e for e in effects if reading_class(e.case) == UNBIASED_LABEL]
     cohort = f"cold TRV {UNBIASED_LABEL}"
+    print(ASSUMED_ROOMS_NOTE)
     _print_table("All rooms, steady, 0.5 K band", {"all": effects})
     _print_table(f"By zone spread, {cohort}", by_spread(unbiased))
     _print_table("By zone spread, any cold TRV bias", by_spread(effects))

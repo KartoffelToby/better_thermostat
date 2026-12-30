@@ -409,6 +409,7 @@ async def maybe_set_external_temperature(
             )
             return False
 
+        trv.write_log.went_out_as("external_temperature", round(written_celsius, 2))
         await self.hass.services.async_call(
             "number",
             "set_value",

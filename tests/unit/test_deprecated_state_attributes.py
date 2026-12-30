@@ -93,7 +93,6 @@ _MPC_V2_DEBUG = {
     "D_hat_K_per_min": 0.002,
     "tau_room_min": 180.0,
     "group_valve_pct": 42.0,
-    "reid_tau_room": 200.0,
 }
 
 

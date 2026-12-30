@@ -820,7 +820,12 @@ async def test_a_value_trigger_on_a_missing_value_stays_quiet(
         hass.states.async_set(BT_ENTITY, state.state, {**attributes, "step": step})
         await hass.async_block_till_done()
 
-    noise = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+    # asyncio's own warning about a slow step says nothing about the trigger.
+    noise = [
+        r.getMessage()
+        for r in caplog.records
+        if r.levelno >= logging.WARNING and r.name != "asyncio"
+    ]
     assert noise == []
     assert not calls
 

@@ -11,8 +11,9 @@ through one of three **channels** depending on what the device supports:
 
 - **Direct valve** — when `Calibration type` is `DIRECT_VALVE_BASED`, the
   device exposes a writable valve channel, and the configured mode is in
-  `VALVE_CALIBRATION_MODES` (or `Boost` is active), Better Thermostat writes
-  the `0–100 %` valve opening (capped by `Valve Max Opening`) directly.
+  `VALVE_CALIBRATION_MODES`, Better Thermostat writes the `0–100 %` valve
+  opening (capped by `Valve Max Opening`) directly; `Boost` holds it at that
+  cap.
 - **Local offset** — the device exposes a calibration entity; Better
   Thermostat writes an offset so the TRV's internal reading matches the
   room sensor.
@@ -23,6 +24,16 @@ through one of three **channels** depending on what the device supports:
 The offset and setpoint channels share one cascade (base value, controller
 contribution, per-mode adjustments, direction-aware rounding) and differ only
 in direction and reference values.
+
+A local offset is computed from the TRV's reading and the offset that
+reading contains. That is the offset on record, unless the calibration
+entity reports another one while no write is in flight. This happens when
+the startup's reset to zero is echoed only after the offset was read, or when
+the device drops its offset; the reported offset is then the base
+(`utils/held_offset.py`). Offset and reading can arrive in separate
+reports, so no new offset is computed until a reading follows the change,
+for at most six minutes. While the debounce holds a newer reading back, the
+wait lasts until that reading is taken, which can be longer.
 
 ## The traits table
 
@@ -44,7 +55,8 @@ adjustment hook that serves both channels through a `ChannelAdjustment`
 Within the tolerance band (room between target − tolerance and target)
 the calibration holds its last value, but a controller keeps its valve
 data fresh, so leaving the band resumes from a current model instead of
-a stale one.
+a stale one. A TRV that reports another offset than the one on record does not
+have the value to hold, so its offset is computed anew inside the band as well.
 
 ## The controllers
 
@@ -102,26 +114,53 @@ input dataclasses, PID as a `compute_pid()` argument. Unlike standby, a
 paused controller keeps actuating on the values it holds:
 
 - the trackers abort the cycle in progress and start none,
-- PID holds its integral and gains and restarts the auto-tune context,
+- PID holds its integral,
 - MPC skips adaptation, forced loss calibration and dead-zone, profile
   and performance-curve evidence, and restarts its learning interval
   every cycle,
-- MPC v2 holds the disturbance estimate and the error integral, records
-  one paused sample per pause that cuts the re-identification buffer,
-  starts no fit and discards one that completes during the pause.
+- MPC v2 holds the disturbance estimate and the error integral.
 
 State estimates (the EMA, the slope, the MPC virtual temperature, the
 MPC v2 observer, the PID measurement chain) keep tracking the room, so
 learning resumes from fresh estimates and no interval spans the pause.
 
-The *Release devices* switch holds the learners through the same flag.
-`learning_held` is on while learning is paused, the devices are released
-or any TRV is released on its own, and turns off at the end of the first
+The *Release devices* switch and the anomaly region hold the learners
+through the same flag. `learning_held` is on while learning is paused,
+the devices are released, any TRV is released on its own, or an active
+anomaly is gating learning (`anomaly.gating_codes` non-empty while
+`anomaly_detection` is enabled), and turns off at the end of the first
 control cycle after all of them have ended. For a release that is the cycle the take-back requests, the
 one that writes the devices once, so neither PID, MPC nor MPC v2 learns
-over the released time and the re-identification buffer is cut there.
-`learning_paused` stays the pause switch's own state; a release does not
-set it.
+over the released time.
+When `compute_control_cycle` commits an anomaly transition into a gating
+phase (`ACTIVE` or `RECOVERING`), it sets `learning_held` immediately so
+the learners hold on the onset cycle itself.
+`learning_paused` stays the pause switch's own state; neither a release
+nor an anomaly sets it.
+
+### After an airing
+
+An airing holds learning too, but not through `learning_held`. The
+contact recovery (`core/fsm/contact_recovery.py`) owns the answer to
+"is a contact open, or does the room still recover from it", and the
+entity publishes it as `airing_holds_learning`. The learners of lasting
+values read `lasting_learning_held`, which is `learning_held` or that
+answer: the two trackers, MPC, the disturbance profile, and the anomaly
+evidence tracker's baseline, heating shortfall and residual statistics.
+MPC measures from one cycle to the next, so it reads
+`learning_interval_held`, which also covers the first cycle after the
+recovery.
+
+MPC v2's disturbance estimate and the error integrals of PID and MPC v2
+read `learning_held` alone. They are not knowledge about the room but the
+controller's answer to it. In the closed loop, holding them for the
+recovery after an 81-minute airing moved the MPC v2 valve by up to 50
+percentage points and the PID valve by up to 20.
+
+MPC has no such split: the gain it learns is an input of its plan. Holding
+it can change the valve until the room has recovered, and the forced closure
+that samples the heat loss does not run. The hold stays, because a gain
+learned from warm walls would steer the room long after the recovery.
 
 There is **no external readiness gate** in front of actuation:
 closed-loop learners bootstrap *through* actuation, and an external
@@ -133,7 +172,7 @@ warmup bootstrapping), and capability/health reporting is annunciation.
 
 Calibration is the most behavior-sensitive code in the project. Two
 nets pin it: the per-mode unit suites, and the seeded calibration
-benchmark, a pure thermal simulation across all controllers and ~37
+benchmark, a pure thermal simulation across all controllers and 38
 scenarios whose output is deterministic and therefore diffable. A
 refactoring of this code is proven by a byte-identical benchmark before
 and after.

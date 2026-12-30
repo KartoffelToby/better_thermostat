@@ -1,7 +1,7 @@
 """Guards on what the integration root drags into a Home Assistant process.
 
-``config_flow`` and the three device-automation modules import the package
-only for ``DOMAIN``. Home Assistant loads them whenever a user opens the
+``config_flow`` and the modules behind the automation editor need nothing of
+the package but its constants and small helpers. Home Assistant loads them whenever a user opens the
 add-integration dialog or the automation editor, on installs that may have
 no Better Thermostat entry at all. Anything reachable from the package's
 module-level imports is paid for on those paths, and the persistence stack
@@ -25,14 +25,16 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = "custom_components.better_thermostat"
 
-#: The integration root and modules that import it for ``DOMAIN`` alone.
+#: The integration root and the modules loaded without a thermostat.
 DOMAIN_ONLY_CONSUMERS = (
     PACKAGE,
+    f"{PACKAGE}.condition",
     f"{PACKAGE}.config_flow",
     f"{PACKAGE}.device_action",
     f"{PACKAGE}.device_binding",
     f"{PACKAGE}.device_condition",
     f"{PACKAGE}.device_trigger",
+    f"{PACKAGE}.trigger",
 )
 
 #: Must stay off the module-level import graph of everything above.

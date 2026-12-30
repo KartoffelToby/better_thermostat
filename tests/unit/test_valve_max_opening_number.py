@@ -175,6 +175,7 @@ async def test_a_head_without_advanced_options_gets_no_cap() -> None:
     bt_climate.all_trvs = [TrvSettings(trv=_TRV_ID, integration="generic")]
     bt_climate.cooler_entity_id = None
     bt_climate.outdoor_sensor_entity_id = None
+    bt_climate.flow_sensor_entity_id = None
     bt_climate.weather_entity_id = None
     entry = MagicMock()
     entry.runtime_data = BetterThermostatData(climate=bt_climate)

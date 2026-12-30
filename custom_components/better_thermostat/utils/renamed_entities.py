@@ -26,8 +26,11 @@ from .const import (
     CONF_AVAILABILITY_GUARD,
     CONF_COOLER,
     CONF_DOOR_SENSORS,
+    CONF_FLOW_TEMPERATURE_SENSOR,
     CONF_HUMIDITY_SENSOR,
     CONF_OUTDOOR_SENSOR,
+    CONF_PERSONS,
+    CONF_PRESENCE_SENSORS,
     CONF_TEMPERATURE_SENSOR,
     CONF_THERMOSTAT,
     CONF_WEATHER,
@@ -49,9 +52,13 @@ ENTITY_SETTINGS: Final = (
     CONF_WINDOW_SENSORS,
     CONF_DOOR_SENSORS,
     CONF_OUTDOOR_SENSOR,
+    CONF_FLOW_TEMPERATURE_SENSOR,
     CONF_WEATHER,
     CONF_AVAILABILITY_GUARD,
 )
+
+# The settings that each hold a list of entity ids.
+ENTITY_LIST_SETTINGS: Final = (CONF_PERSONS, CONF_PRESENCE_SENSORS)
 
 
 def settings_with_entity_renamed(
@@ -59,9 +66,9 @@ def settings_with_entity_renamed(
 ) -> dict[str, object] | None:
     """Return ``settings`` with every mention of ``old_entity_id`` replaced.
 
-    The thermostat list and the single-entity settings are rewritten; every
-    other setting, a thermostat's advanced options included, is kept as it
-    is. ``settings`` itself is not changed.
+    The thermostat list, the single-entity settings and the presence sources
+    are rewritten; every other setting, a thermostat's advanced options
+    included, is kept as it is. ``settings`` itself is not changed.
 
     Parameters
     ----------
@@ -83,6 +90,14 @@ def settings_with_entity_renamed(
     for key in ENTITY_SETTINGS:
         if renamed.get(key) == old_entity_id:
             renamed[key] = new_entity_id
+            found = True
+    for key in ENTITY_LIST_SETTINGS:
+        entity_ids = renamed.get(key)
+        if isinstance(entity_ids, list) and old_entity_id in entity_ids:
+            renamed[key] = [
+                new_entity_id if entity_id == old_entity_id else entity_id
+                for entity_id in entity_ids
+            ]
             found = True
     heaters = renamed.get(CONF_THERMOSTAT)
     if isinstance(heaters, list):

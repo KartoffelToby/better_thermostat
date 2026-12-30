@@ -26,6 +26,7 @@ def test_record_runtime_pushes_thermal_and_filters():
     bt.state_mgr = MagicMock()
     bt.heating_power = 0.02
     bt.heat_loss_rate = 0.01
+    bt.cooling_time_constant_minutes = None
     bt.room_temperature_ema = 20.5
     bt.temperature_slope = 0.0012
     bt.clock = FakeClock(now_value=_NOW, monotonic_value=1000.0)
@@ -51,6 +52,7 @@ def test_a_filter_never_updated_is_saved_without_a_time():
     bt.state_mgr = MagicMock()
     bt.heating_power = 0.02
     bt.heat_loss_rate = 0.01
+    bt.cooling_time_constant_minutes = None
     bt.room_temperature_ema = None
     bt.temperature_slope = None
     bt.clock = FakeClock(now_value=_NOW, monotonic_value=1000.0)

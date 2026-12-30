@@ -1,9 +1,9 @@
 """Device binding for Better Thermostat.
 
 Links a Better Thermostat device to the TRV device it controls in the Home
-Assistant device registry, and clears that link again when it no longer
-applies. The link is single-valued, so a BT instance carries it only while
-it manages exactly one TRV.
+Assistant device registry. The link is single-valued, so a BT instance
+carries it only while it manages exactly one TRV; for several TRVs the
+thermostat's ``device_info`` clears it.
 """
 
 from __future__ import annotations
@@ -98,34 +98,5 @@ async def async_bind_trv_device(
         bt_unique_id,
         trv_entity_id,
         trv_device.name_by_user or trv_device.name,
-    )
-    return True
-
-
-async def async_unbind_trv_device(
-    hass: HomeAssistant, bt_unique_id: str, bt_entry_id: str
-) -> bool:
-    """Clear a stale ``via_device_id`` link on the BT device.
-
-    Multi-TRV setups carry no via device link (it is single-valued), but
-    a BT device that was once bound to a single valve keeps that link in the
-    device registry until it is cleared explicitly. Passing ``None`` for
-    ``via_device_id`` removes the link; the registry treats the omitted
-    (UNDEFINED) value as "leave unchanged".
-
-    Returns True when a link was cleared, False otherwise.
-    """
-    dr_reg = dr.async_get(hass)
-    bt_device = dr_reg.async_get_device_by_identifier(
-        (DOMAIN, bt_unique_id), bt_entry_id
-    )
-    if bt_device is None or bt_device.via_device_id is None:
-        return False
-
-    dr_reg.async_update_device(bt_device.id, via_device_id=None)
-    _LOGGER.debug(
-        "better_thermostat %s: cleared stale via device link on device %s",
-        bt_unique_id,
-        bt_device.id,
     )
     return True

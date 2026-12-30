@@ -1,0 +1,172 @@
+devices:
+  - manufacturer: Aqara
+    model: Radiator Thermostat W600
+    model_ids: [WT-A03E, "18437"]
+    integrations: [mqtt, matter]
+
+  - manufacturer: Aqara
+    model: Smart Radiator Thermostat E1
+    model_ids: [SRTS-A01, lumi.airrtc.agl001]
+    integrations: [mqtt, zha]
+
+  - manufacturer: Avatto
+    model: ME167
+    model_ids: [ME167]
+    integrations: [mqtt]
+
+  - manufacturer: Bosch
+    model: Radiator Thermostat II
+    model_ids: [BTH-RA, Radiator thermostat II, RBSH-TRV0-ZB-EU, RBSH-TRV1-ZB-EU]
+    integrations: [mqtt, zha]
+
+  - manufacturer: Bosch
+    model: Room Thermostat II
+    model_ids: [BTH-RM, RBSH-RTH0-BAT-ZB-EU]
+    integrations: [mqtt, zha]
+
+  - manufacturer: Bosch
+    model: Room Thermostat II 230V
+    model_ids: [BTH-RM230Z, RBSH-RTH0-ZB-EU]
+    integrations: [mqtt, zha]
+
+  - manufacturer: Danfoss
+    model: Ally
+    model_ids:
+      - 014G2461
+      - 014G2463
+      - "701721"
+      - UK7004240
+      - eTRV0100
+      - eTRV0101
+      - eTRV0103
+      - eT093WRO
+      - eT093WRG
+      - TRV001
+      - TRV003
+    other_names: [Popp 701721, Hive UK7004240]
+    integrations: [mqtt, zha]
+
+  - manufacturer: Eurotronic
+    model: Comet Zigbee
+    model_ids: [COZB0001]
+    integrations: [mqtt, zha]
+
+  - manufacturer: Eurotronic
+    model: Spirit Z
+    model_ids: [ZWA021, Spirit, Z-TRV-V01]
+    other_names: [Aeotec ZWA021, ZVIDAR Z-TRV-V01]
+    integrations: [zwave_js]
+
+  - manufacturer: Eurotronic
+    model: Spirit Zigbee
+    model_ids: [SPZB0001]
+    integrations: [mqtt, zha]
+
+  - manufacturer: Eurotronic
+    model: STELLA Z
+    model_ids: [STELLA Z]
+    integrations: [zwave_js]
+
+  - manufacturer: Eve
+    model: Thermo
+    model_ids: [Eve Thermo]
+    integrations: [homekit_controller]
+
+  - manufacturer: IKEA
+    model: LILJEBAGGE
+    model_ids: ["20480"]
+    integrations: [matter]
+
+  - manufacturer: Kasa
+    model: KE100
+    model_ids: [KE100]
+    integrations: [matter]
+
+  - manufacturer: Moes
+    model: BHT-002
+    model_ids: [BHT-002, BHT-002/BHT-006, BHT-002-GCLZB]
+    integrations: [mqtt]
+
+  - manufacturer: Nous
+    model: H1Z
+    model_ids: [H1Z]
+    integrations: [mqtt, zha]
+    product_numbers:
+      de: B0HFNBRJQC
+
+  - manufacturer: Saswell
+    model: SEA801 / SEA802
+    model_ids: [SEA801-Zigbee/SEA802-Zigbee]
+    other_names:
+      - Hama 00176592
+      - HiHome WZB-TRVL
+      - Maginon WT-1
+      - Royal Thermo RTE 77.001B
+      - RTX ZB-RT1
+      - SETTI+ TRV001
+    integrations: [mqtt, zha]
+
+  - manufacturer: Shelly
+    model: BLU TRV
+    model_ids: [SBTR-001AEU, Shelly BLU TRV]
+    integrations: [shelly]
+
+  - manufacturer: Shelly
+    model: TRV (Gen1)
+    model_ids: [SHTRV-01]
+    integrations: [shelly]
+
+  - manufacturer: Sonoff
+    model: TRV-ZBT
+    model_ids: [TRV-ZBT]
+    integrations: [mqtt, zha]
+
+  - manufacturer: Sonoff
+    model: TRVZB
+    model_ids: [TRVZB]
+    integrations: [mqtt, zha]
+
+  - manufacturer: TermoWeb
+    model: Electric radiator
+    model_ids: [Heater]
+    integrations: [termoweb]
+
+  - manufacturer: Tink
+    model: Basics TRV
+    model_ids: ["38"]
+    integrations: [matter]
+
+  - manufacturer: Tuya
+    model: TS0601
+    model_ids: [TS0601]
+    integrations: [zha]
+
+  - manufacturer: Tuya
+    model: TS0601_thermostat
+    model_ids: [TS0601_thermostat, 07732L, P5630S, HY368]
+    other_names:
+      - Emos P5630S
+      - Evolveo Heat M30
+      - Immax 07732B
+      - Immax 07732L
+      - Moes HY368
+      - Moes HY369RT
+      - SHOJZJ 378RT
+      - Silvercrest TVR01
+      - THALEOS HY368
+    integrations: [mqtt]
+
+  - manufacturer: Tuya
+    model: TV02-Zigbee
+    model_ids: [TV02-Zigbee, ZTRV-ZX-TV01-MS, TV01-ZB, ZTRV-ZX-TV02, HA-08_THERMO, TV06, ETT-8]
+    other_names:
+      - AlecoAir HA-08_THERMO
+      - Avatto TRV06-1
+      - EKF ETT-8
+      - GIEX TV06
+      - Moes TV01-ZB
+      - Moes ZTRV-ZX-TV01-MS
+      - Moes ZTRV-ZX-TV02
+      - Tesla Smart TSL-TRV-TV01ZG
+      - Tesla Smart TSL-TRV-TV05ZG
+    integrations: [mqtt]

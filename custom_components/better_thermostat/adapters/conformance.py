@@ -13,15 +13,22 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Final
 
-from . import deconz, generic, mqtt, shelly, tado, zha, zwave_js
-from .types import TrvAdapter
+from . import deconz, esphome, generic, mqtt, ramses_cc, shelly, tado, zha, zwave_js
+from .types import OffsetOnClimateAdapter, TrvAdapter
 
 ECOSYSTEM_ADAPTERS: Final[Mapping[str, TrvAdapter]] = {
     "deconz": deconz,
+    "esphome": esphome,
     "generic": generic,
     "mqtt": mqtt,
+    "ramses_cc": ramses_cc,
     "shelly": shelly,
     "tado": tado,
     "zha": zha,
     "zwave_js": zwave_js,
+}
+
+OFFSET_ON_CLIMATE_ADAPTERS: Final[Mapping[str, OffsetOnClimateAdapter]] = {
+    "deconz": deconz,
+    "tado": tado,
 }

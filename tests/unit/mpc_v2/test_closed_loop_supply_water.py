@@ -63,6 +63,22 @@ def _run(
     return room, valve_sum / cycles
 
 
+def _shut_valve_room(
+    plant: PlantParams, outdoor_temperature: float, start_temperature: float
+) -> float:
+    """Return the room temperature after the run with the valve kept shut."""
+    room = radiator = start_temperature
+    h_min = ROOM_STEP_S / 60.0
+    for _ in range(int(HOURS * 3600.0 / ROOM_STEP_S)):
+        radiator_rate = -(radiator - room) / plant.tau_rad_min
+        room_rate = (
+            plant.coupling_rad_room * (radiator - room) - (room - outdoor_temperature)
+        ) / plant.tau_room_min
+        radiator += radiator_rate * h_min
+        room += room_rate * h_min
+    return room
+
+
 def _warmest_holdable_room(plant: PlantParams, outdoor_temperature: float) -> float:
     """Return the room temperature a fully open valve settles the room at."""
     g = plant.gain_heater
@@ -105,8 +121,11 @@ def test_setpoint_above_the_supply_water_does_not_shut_the_valve() -> None:
 
     No radiator gets warmer than 24 °C water, so the 26 °C setpoint is out of
     reach. The room cools from the setpoint until the water can warm it; the
-    valve must stay open over that stretch, not close because the model reads
-    an opening as cooling.
+    valve has to open over that stretch, not stay shut because the model reads
+    an opening as cooling. The water warms the room little per unit of
+    opening, so the weight against valve moves lets the valve open only
+    gradually; a room that ends 6 K above where a shut valve leaves it was
+    heated over the day.
     """
     plant = PlantParams(
         tau_room_min=480.0,
@@ -118,8 +137,8 @@ def test_setpoint_above_the_supply_water_does_not_shut_the_valve() -> None:
 
     final_room, mean_valve = _run(plant, 5.0, 26.0, setpoint=26.0)
 
-    assert mean_valve > 0.3
-    assert final_room > 16.0
+    assert mean_valve > 0.1
+    assert final_room > _shut_valve_room(plant, 5.0, 26.0) + 6.0
 
 
 # Final room temperature and mean valve fraction with 65 °C supply water, for
@@ -128,30 +147,30 @@ def test_setpoint_above_the_supply_water_does_not_shut_the_valve() -> None:
 # reference governor; the values pin that the supply-water handling leaves
 # that path untouched.
 _SUPPLY_65_ROWS = [
-    (2.0, 0.0, 17.0, 21.000076485367504, 0.521109431180736),
-    (2.0, 0.0, 21.0, 21.00002372350442, 0.46138810758593135),
-    (2.0, -5.0, 17.0, 21.00009253931455, 0.7845831244810463),
-    (2.0, -5.0, 21.0, 21.000040496226713, 0.7309489339926051),
-    (2.0, -10.0, 17.0, 19.97584786066472, 0.9977430555555554),
-    (2.0, -10.0, 21.0, 20.00355637556266, 0.9977430555555555),
+    (2.0, 0.0, 17.0, 21.00029516695728, 0.5204263388520787),
+    (2.0, 0.0, 21.0, 21.000098419674206, 0.46140148996105734),
+    (2.0, -5.0, 17.0, 21.000591431354476, 0.7847893667853133),
+    (2.0, -5.0, 21.0, 21.00022293134812, 0.7311256971311341),
+    (2.0, -10.0, 17.0, 19.97584786066472, 0.9977430555555555),
+    (2.0, -10.0, 21.0, 20.003556375562663, 0.9977430555555555),
     (2.0, -15.0, 17.0, 16.99640452996068, 0.9977430555555555),
     (2.0, -15.0, 21.0, 17.02411304485869, 0.9977430555555555),
-    (1.0, 0.0, 17.0, 21.00013940000751, 0.950363988229908),
-    (1.0, 0.0, 21.0, 21.000047702295007, 0.9212713855219181),
-    (1.0, -5.0, 17.0, 18.284972008750938, 0.9965839643132979),
-    (1.0, -5.0, 21.0, 18.35838701100129, 0.9977430555555554),
+    (1.0, 0.0, 17.0, 21.00063569155983, 0.9504436071559677),
+    (1.0, 0.0, 21.0, 21.000210338482308, 0.9213321045981618),
+    (1.0, -5.0, 17.0, 18.285087835464804, 0.9965872221625842),
+    (1.0, -5.0, 21.0, 18.35838701100129, 0.9977430555555555),
     (1.0, -10.0, 17.0, 15.01687312580338, 0.9977430555555555),
-    (1.0, -10.0, 21.0, 15.063400260394051, 0.9977430555555554),
-    (1.0, -15.0, 17.0, 11.721886375196114, 0.9977430555555555),
-    (1.0, -15.0, 21.0, 11.76841350978681, 0.9977430555555555),
-    (0.5, 0.0, 17.0, 16.255928945044474, 0.9977430555555555),
-    (0.5, 0.0, 21.0, 16.334085861443732, 0.9977430555555555),
+    (1.0, -10.0, 21.0, 15.06340026039406, 0.9977430555555555),
+    (1.0, -15.0, 17.0, 11.72188637519611, 0.9977430555555555),
+    (1.0, -15.0, 21.0, 11.768413509786832, 0.9977430555555555),
+    (0.5, 0.0, 17.0, 16.255851538183002, 0.9976532551893385),
+    (0.5, 0.0, 21.0, 16.334085861443743, 0.9977430555555555),
     (0.5, -5.0, 17.0, 12.578529863647248, 0.9977430555555555),
-    (0.5, -5.0, 21.0, 12.656686780046547, 0.9977430555555555),
-    (0.5, -10.0, 17.0, 8.901130782250053, 0.9977430555555555),
-    (0.5, -10.0, 21.0, 8.979287698649305, 0.9977430555555554),
-    (0.5, -15.0, 17.0, 5.223731700852794, 0.9977430555555555),
-    (0.5, -15.0, 21.0, 5.301888617252061, 0.9977430555555555),
+    (0.5, -5.0, 21.0, 12.656686780046561, 0.9977430555555555),
+    (0.5, -10.0, 17.0, 8.901130782250059, 0.9977430555555555),
+    (0.5, -10.0, 21.0, 8.979287698649332, 0.9977430555555555),
+    (0.5, -15.0, 17.0, 5.223731700852798, 0.9977430555555555),
+    (0.5, -15.0, 21.0, 5.3018886172521045, 0.9977430555555555),
 ]
 
 

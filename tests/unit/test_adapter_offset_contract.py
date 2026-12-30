@@ -334,10 +334,7 @@ class TestForcedZeroAddressesTheEntitysOwnDomain:
             calibration_entity, "unavailable", {"options": list(SELECT_OPTIONS)}
         )
 
-        with patch(
-            "custom_components.better_thermostat.adapters.base.asyncio.sleep",
-            AsyncMock(),
-        ):
+        with patch("asyncio.sleep", AsyncMock()):
             await base.wait_for_calibration_entity_or_timeout(
                 mock_self, ENTITY_ID, calibration_entity
             )
@@ -351,10 +348,7 @@ class TestForcedZeroAddressesTheEntitysOwnDomain:
         mock_self = _mock_self_with_select()
         mock_self.hass.states.get = lambda requested: None
 
-        with patch(
-            "custom_components.better_thermostat.adapters.base.asyncio.sleep",
-            AsyncMock(),
-        ):
+        with patch("asyncio.sleep", AsyncMock()):
             await base.wait_for_calibration_entity_or_timeout(
                 mock_self, ENTITY_ID, SELECT_CALIBRATION_ENTITY
             )
@@ -369,10 +363,7 @@ class TestForcedZeroAddressesTheEntitysOwnDomain:
             SELECT_CALIBRATION_ENTITY, "unavailable", {"options": ["-3k", "0k", "3k"]}
         )
 
-        with patch(
-            "custom_components.better_thermostat.adapters.base.asyncio.sleep",
-            AsyncMock(),
-        ):
+        with patch("asyncio.sleep", AsyncMock()):
             await base.wait_for_calibration_entity_or_timeout(
                 mock_self, ENTITY_ID, SELECT_CALIBRATION_ENTITY
             )
@@ -393,10 +384,7 @@ class TestForcedZeroAddressesTheEntitysOwnDomain:
             {"unit_of_measurement": "°F", "device_class": "temperature"},
         )
 
-        with patch(
-            "custom_components.better_thermostat.adapters.base.asyncio.sleep",
-            AsyncMock(),
-        ):
+        with patch("asyncio.sleep", AsyncMock()):
             await base.wait_for_calibration_entity_or_timeout(
                 mock_self, ENTITY_ID, CALIBRATION_ENTITY
             )
@@ -431,8 +419,7 @@ class TestNoZeroForReleasedDevices:
                 release_device(mock_self, ENTITY_ID, scope)
 
         with patch(
-            "custom_components.better_thermostat.adapters.base.asyncio.sleep",
-            AsyncMock(side_effect=released_during_the_third_wait),
+            "asyncio.sleep", AsyncMock(side_effect=released_during_the_third_wait)
         ):
             await base.wait_for_calibration_entity_or_timeout(
                 mock_self, ENTITY_ID, CALIBRATION_ENTITY
@@ -499,7 +486,7 @@ class TestModeAfterAnOffsetWrite:
         """Only the offset goes out to a head that kept its mode."""
         mock_self = _mock_self_reporting("heat_cool", last_hvac_mode="heat_cool")
         with (
-            patch.object(delegate.asyncio, "sleep", AsyncMock()),
+            patch.object(delegate, "wait_for_ha_timer", AsyncMock()),
             patch.object(
                 delegate, "write_hvac_mode", autospec=True, return_value=True
             ) as mode_write,
@@ -515,7 +502,7 @@ class TestModeAfterAnOffsetWrite:
         """The last mode sent goes out again to a head that reports another."""
         mock_self = _mock_self_reporting("auto", last_hvac_mode="heat")
         with (
-            patch.object(delegate.asyncio, "sleep", AsyncMock()),
+            patch.object(delegate, "wait_for_ha_timer", AsyncMock()),
             patch.object(
                 delegate, "write_hvac_mode", autospec=True, return_value=True
             ) as mode_write,
@@ -541,7 +528,7 @@ class TestModeAfterAnOffsetWrite:
         )
 
         with (
-            patch.object(delegate.asyncio, "sleep", AsyncMock()),
+            patch.object(delegate, "wait_for_ha_timer", AsyncMock()),
             patch.object(
                 delegate, "set_hvac_mode", autospec=True, return_value=True
             ) as adapter_mode_write,
@@ -559,7 +546,7 @@ class TestModeAfterAnOffsetWrite:
         mock_self = _mock_self_reporting("auto", last_hvac_mode="heat")
 
         with (
-            patch.object(delegate.asyncio, "sleep", AsyncMock()),
+            patch.object(delegate, "wait_for_ha_timer", AsyncMock()),
             patch.object(
                 delegate, "set_hvac_mode", autospec=True, return_value=True
             ) as adapter_mode_write,
@@ -593,7 +580,7 @@ class TestModeAfterAnOffsetWrite:
         )
 
         with (
-            patch.object(delegate.asyncio, "sleep", AsyncMock()),
+            patch.object(delegate, "wait_for_ha_timer", AsyncMock()),
             caplog.at_level(logging.WARNING),
         ):
             result = await _write_offset_through_the_delegate(mock_self, adapter)

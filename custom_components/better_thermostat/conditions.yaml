@@ -1,0 +1,42 @@
+.condition_common: &condition_common
+  target: &thermostat_target
+    entity:
+      domain: climate
+      integration: better_thermostat
+  fields:
+    behavior: &condition_behavior
+      required: true
+      default: any
+      selector:
+        automation_behavior:
+          mode: condition
+    for: &condition_for
+      required: true
+      default: "00:00:00"
+      selector:
+        duration:
+
+has_device_error: *condition_common
+is_airing_finished: *condition_common
+is_degraded: *condition_common
+is_target_temperature_reached: *condition_common
+
+is_heating_blocked:
+  target: *thermostat_target
+  fields:
+    behavior: *condition_behavior
+    for: *condition_for
+    reason:
+      required: false
+      selector:
+        select:
+          multiple: true
+          translation_key: heating_block_reason
+          options:
+            - devices_released
+            - valve_maintenance
+            - hvac_off
+            - window
+            - door
+            - suspected_window
+            - no_call_for_heat

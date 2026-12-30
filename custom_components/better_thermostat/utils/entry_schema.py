@@ -44,8 +44,10 @@ from homeassistant.const import CONF_NAME
 
 from .advanced_flags import as_bool
 from .const import (
+    CONF_AIRING_TEMPERATURE_DROP,
     CONF_AVAILABILITY_GUARD,
     CONF_AVAILABILITY_GUARD_GRACE_SECONDS,
+    CONF_BOOST_DURATION_MINUTES,
     CONF_CALIBRATION,
     CONF_CALIBRATION_MODE,
     CONF_CHILD_LOCK,
@@ -54,6 +56,7 @@ from .const import (
     CONF_DOOR_OFF_DELAY,
     CONF_DOOR_OFF_DELAY_AFTER,
     CONF_DOOR_SENSORS,
+    CONF_FLOW_TEMPERATURE_SENSOR,
     CONF_HEAT_AUTO_SWAPPED,
     CONF_HOMEMATICIP,
     CONF_HUMIDITY_SENSOR,
@@ -64,8 +67,14 @@ from .const import (
     CONF_NO_OFF_SYSTEM_MODE,
     CONF_OFF_TEMPERATURE,
     CONF_OUTDOOR_SENSOR,
+    CONF_PERSON_DELAY_SECONDS,
+    CONF_PERSONS,
+    CONF_PREDICTIVE_DISTURBANCE,
+    CONF_PRESENCE_SENSORS,
     CONF_PRESETS,
     CONF_PROTECT_OVERHEATING,
+    CONF_ROOM_DELAY_SECONDS,
+    CONF_SLEEP_VALVE_TOLERANCE,
     CONF_TARGET_TEMP_MAX,
     CONF_TARGET_TEMP_MIN,
     CONF_TARGET_TEMP_STEP,
@@ -105,6 +114,7 @@ TrvAdvanced = TypedDict(  # noqa: UP013
         "child_lock": bool,
         "homematicip": bool,
         "keep_sensor_selection": bool,
+        "predictive_disturbance": bool,
         "balance_mode": StoredChoice,
     },
     total=False,
@@ -139,15 +149,23 @@ BtSettings = TypedDict(  # noqa: UP013
         "window_sensors": NotRequired[str | None],
         "door_sensors": NotRequired[str | None],
         "outdoor_sensor": NotRequired[str | None],
+        "flow_temperature_sensor": NotRequired[str | None],
         "weather": NotRequired[str | None],
         "availability_guard": NotRequired[str | None],
         "availability_guard_grace_seconds": NotRequired[str | float | None],
+        "persons": NotRequired[list[str] | None],
+        "presence_sensors": NotRequired[list[str] | None],
+        "person_delay_seconds": NotRequired[str | float | None],
+        "room_delay_seconds": NotRequired[str | float | None],
         "window_off_delay": NotRequired[str | float | None],
         "window_off_delay_after": NotRequired[str | float | None],
         "door_off_delay": NotRequired[str | float | None],
         "door_off_delay_after": NotRequired[str | float | None],
         "off_temperature": NotRequired[str | float | None],
         "tolerance": NotRequired[str | float | None],
+        "airing_temperature_drop": NotRequired[str | float | None],
+        "boost_duration_minutes": NotRequired[str | float | None],
+        "sleep_valve_tolerance": NotRequired[str | float | None],
         "target_temp_min": NotRequired[str | float | None],
         "target_temp_max": NotRequired[str | float | None],
         "target_temp_step": NotRequired[str | float | None],
@@ -163,17 +181,24 @@ type _TextKey = Literal[
     "window_sensors",
     "door_sensors",
     "outdoor_sensor",
+    "flow_temperature_sensor",
     "weather",
     "availability_guard",
 ]
+type _TextListKey = Literal["persons", "presence_sensors", "presets"]
 type _NumberOrTextKey = Literal[
     "availability_guard_grace_seconds",
+    "person_delay_seconds",
+    "room_delay_seconds",
     "window_off_delay",
     "window_off_delay_after",
     "door_off_delay",
     "door_off_delay_after",
     "off_temperature",
     "tolerance",
+    "airing_temperature_drop",
+    "boost_duration_minutes",
+    "sleep_valve_tolerance",
     "target_temp_min",
     "target_temp_max",
     "target_temp_step",
@@ -189,6 +214,7 @@ type _FlagKey = Literal[
     "child_lock",
     "homematicip",
     "keep_sensor_selection",
+    "predictive_disturbance",
 ]
 
 _TEXT_KEYS: Final[tuple[_TextKey, ...]] = (
@@ -198,17 +224,28 @@ _TEXT_KEYS: Final[tuple[_TextKey, ...]] = (
     CONF_WINDOW_SENSORS,
     CONF_DOOR_SENSORS,
     CONF_OUTDOOR_SENSOR,
+    CONF_FLOW_TEMPERATURE_SENSOR,
     CONF_WEATHER,
     CONF_AVAILABILITY_GUARD,
 )
+_TEXT_LIST_KEYS: Final[tuple[_TextListKey, ...]] = (
+    CONF_PERSONS,
+    CONF_PRESENCE_SENSORS,
+    CONF_PRESETS,
+)
 _NUMBER_OR_TEXT_KEYS: Final[tuple[_NumberOrTextKey, ...]] = (
     CONF_AVAILABILITY_GUARD_GRACE_SECONDS,
+    CONF_PERSON_DELAY_SECONDS,
+    CONF_ROOM_DELAY_SECONDS,
     CONF_WINDOW_OFF_DELAY,
     CONF_WINDOW_OFF_DELAY_AFTER,
     CONF_DOOR_OFF_DELAY,
     CONF_DOOR_OFF_DELAY_AFTER,
     CONF_OFF_TEMPERATURE,
     CONF_TOLERANCE,
+    CONF_AIRING_TEMPERATURE_DROP,
+    CONF_BOOST_DURATION_MINUTES,
+    CONF_SLEEP_VALVE_TOLERANCE,
     CONF_TARGET_TEMP_MIN,
     CONF_TARGET_TEMP_MAX,
     CONF_TARGET_TEMP_STEP,
@@ -227,6 +264,7 @@ _FLAG_KEYS: Final[tuple[_FlagKey, ...]] = (
     CONF_CHILD_LOCK,
     CONF_HOMEMATICIP,
     CONF_KEEP_SENSOR_SELECTION,
+    CONF_PREDICTIVE_DISTURBANCE,
 )
 
 
@@ -349,12 +387,12 @@ def _parse_room_sensor(raw: Mapping[str, object]) -> str:
     return sensor
 
 
-def _parse_presets(value: object) -> list[str] | None:
-    """Return the enabled presets as a new list of names, or ``None``."""
+def _texts_or_none(value: object, key: str) -> list[str] | None:
+    """Return a stored list of strings as a new list, or ``None``."""
     if value is None:
         return None
-    items = _items(value, CONF_PRESETS)
-    return [_text(item, f"{CONF_PRESETS}[{index}]") for index, item in enumerate(items)]
+    items = _items(value, key)
+    return [_text(item, f"{key}[{index}]") for index, item in enumerate(items)]
 
 
 def parse_settings(raw: Mapping[str, object]) -> BtSettings:
@@ -393,8 +431,9 @@ def parse_settings(raw: Mapping[str, object]) -> BtSettings:
             settings[number_or_text_key] = _number_or_text(
                 raw[number_or_text_key], number_or_text_key
             )
-    if CONF_PRESETS in raw:
-        settings["presets"] = _parse_presets(raw[CONF_PRESETS])
+    for text_list_key in _TEXT_LIST_KEYS:
+        if text_list_key in raw:
+            settings[text_list_key] = _texts_or_none(raw[text_list_key], text_list_key)
     distribute = raw.get(CONF_DISTRIBUTE_VALVE_BY_TRV_TEMPERATURE)
     if distribute is not None:
         settings["distribute_valve_by_trv_temperature"] = as_bool(distribute)

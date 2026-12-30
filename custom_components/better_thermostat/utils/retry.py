@@ -86,6 +86,23 @@ class DeviceCallTimeoutError(TimeoutError):
     """A device call that did not return within ``DEVICE_CALL_TIMEOUT_S``."""
 
 
+async def pause(seconds: float) -> None:
+    """Wait a fixed time the integration chose on purpose.
+
+    Every deliberate delay goes through here: the settle time after a TRV
+    write, retry backoff, debounce windows and the polls that give a device
+    time to report. ``python-no-sleep`` excepts this module only, so a new
+    delay elsewhere fails the guardrails check. The call looks up
+    ``asyncio.sleep`` each time, so tests that patch it drive every delay.
+
+    Parameters
+    ----------
+    seconds : float
+        Length of the delay; zero yields to the event loop once.
+    """
+    await asyncio.sleep(seconds)
+
+
 class WriteWithheldError(Exception):
     """A device write not sent because the device is the user's.
 
@@ -237,7 +254,7 @@ def async_retry(
                         exc_info=_LOGGER.isEnabledFor(logging.DEBUG),
                     )
 
-                    await asyncio.sleep(actual_delay)
+                    await pause(actual_delay)
                     attempt += 1
 
         return wrapper

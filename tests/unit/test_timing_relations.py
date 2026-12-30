@@ -29,6 +29,7 @@ from custom_components.better_thermostat.core.watchdog import (
     CONTROL_TICK_S,
     WATCHDOG_MAX_AGE_S,
 )
+from custom_components.better_thermostat.core.write_log import TrvWriteLog
 from custom_components.better_thermostat.utils.calibration.mpc_v2_internals.dob import (
     DobParams,
 )
@@ -240,7 +241,11 @@ async def _worst_case_write_ladder_seconds():
         device_name="Test BT",
         devices_released=False,
         released_trvs=set(),
-        real_trvs={"climate.trv": SimpleNamespace(unreachable_write_channels={})},
+        real_trvs={
+            "climate.trv": SimpleNamespace(
+                unreachable_write_channels={}, write_log=TrvWriteLog()
+            )
+        },
     )
     write = AsyncMock(side_effect=HomeAssistantError("device unreachable"))
     sleeps = []

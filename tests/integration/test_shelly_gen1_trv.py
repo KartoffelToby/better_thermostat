@@ -1,9 +1,9 @@
 """A Shelly TRV (Gen1) closed by Better Thermostat stays switched on.
 
 Home Assistant's Shelly integration reports this TRV as off whenever its
-setpoint sits at the minimum of 4 °C. The simulated device here does the
-same, so a setpoint written at the minimum reads back as the TRV being
-switched off at the device.
+setpoint sits at the minimum of 4 °C, and the TRV takes a setpoint of 4.5 °C
+as that minimum. The simulated device here does the same, so a setpoint
+written below 5 °C reads back as the TRV being switched off at the device.
 """
 
 from unittest.mock import patch
@@ -43,6 +43,7 @@ SHELLY_GEN1_TRV = DeviceProfile(
 def _report_off_at_the_minimum(trv) -> None:
     """Make the simulated device derive its mode from its setpoint.
 
+    A setpoint less than 1 °C above the minimum lands on the minimum.
     Switching it off writes the minimum and switching it back on restores
     the setpoint it had before, as Home Assistant's Shelly integration does.
     """
@@ -56,7 +57,11 @@ def _report_off_at_the_minimum(trv) -> None:
         temperature = kwargs.get(ATTR_TEMPERATURE)
         if temperature is None:
             return
-        trv._attr_hvac_mode = HVACMode.OFF if temperature <= minimum else HVACMode.HEAT
+        if temperature < minimum + 1.0:
+            trv._attr_native_target_temperature = minimum
+            trv._attr_hvac_mode = HVACMode.OFF
+        else:
+            trv._attr_hvac_mode = HVACMode.HEAT
         trv.async_write_ha_state()
 
     async def _set_hvac_mode(hvac_mode) -> None:
@@ -74,18 +79,18 @@ def _report_off_at_the_minimum(trv) -> None:
 
 @pytest.mark.parametrize("fake_trv", [SHELLY_GEN1_TRV], indirect=True)
 async def test_closing_the_valve_does_not_switch_the_room_off(hass, fake_trv):
-    """The lowest setpoint written sits one step above the minimum.
+    """The lowest setpoint written is the lowest one the TRV holds.
 
     The room is far above a target at the bottom of the range, so the
-    calibration asks for the lowest setpoint the TRV takes. Written at the
-    minimum, it would switch the TRV off.
+    calibration asks for the lowest setpoint the TRV takes. Written below
+    5 °C, it would switch the TRV off.
     """
     _report_off_at_the_minimum(fake_trv)
     set_room_sensor(hass, 23.0)
     entry = make_entry(fake_trv.profile)
     await setup_entry(hass, entry)
     bt = await wait_for_startup(hass, entry)
-    assert bt.real_trvs[fake_trv.entity_id].min_temp == pytest.approx(4.5)
+    assert bt.real_trvs[fake_trv.entity_id].min_temp == pytest.approx(5.0)
 
     with patch(WRITE_BUDGET, 0.0):
         baseline = len(fake_trv.set_temperature_calls)
@@ -100,7 +105,7 @@ async def test_closing_the_valve_does_not_switch_the_room_off(hass, fake_trv):
         )
         await hass.async_block_till_done()
 
-    assert fake_trv.set_temperature_calls[-1] == pytest.approx(4.5)
+    assert fake_trv.set_temperature_calls[-1] == pytest.approx(5.0)
     assert fake_trv.hvac_mode == HVACMode.HEAT
     assert bt.hvac_mode == HVACMode.HEAT
 
@@ -143,4 +148,4 @@ async def test_switching_the_room_off_still_switches_the_trv_off(hass, fake_trv)
         await hass.async_block_till_done()
 
     assert bt.hvac_mode == HVACMode.HEAT
-    assert fake_trv.native_target_temperature >= 4.5
+    assert fake_trv.native_target_temperature >= 5.0

@@ -76,6 +76,7 @@ from .device_profiles import (
     published_temperature,
     published_unit,
 )
+from .setup_mode import open_full_user_form
 
 TRANSLATIONS = (
     Path(__file__).parents[2]
@@ -175,9 +176,7 @@ async def _run_create_flow(hass, user_input, advanced=None):
 
     Returns the entry it created.
     """
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": "user"}
-    )
+    result = await open_full_user_form(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], user_input
     )
@@ -829,9 +828,7 @@ async def test_the_flow_suggests_an_off_temperature_of_20_celsius(
     temperature everywhere, so on a Fahrenheit system it has to be 68.
     """
     hass.config.units = unit_system
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": "user"}
-    )
+    result = await open_full_user_form(hass)
 
     assert form_default(result, CONF_OFF_TEMPERATURE) == suggested
 

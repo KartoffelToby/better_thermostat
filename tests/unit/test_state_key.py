@@ -102,7 +102,7 @@ class TestBuckets:
     @pytest.mark.parametrize(
         ("part", "expected"),
         [("t21.0", True), ("t-0.5", True), (UNKNOWN_BUCKET_TAG, True)]
-        + [("reid", False), ("climate.trv", False), ("t", False)],
+        + [("shared", False), ("climate.trv", False), ("t", False)],
     )
     def test_is_bucket_tag(self, part, expected):
         """The unknown tag and ``t`` with a number are bucket tags."""
@@ -145,10 +145,10 @@ class TestParse:
         assert parsed == StateKey("with:colons", "climate.trv", "t21.0")
 
     @pytest.mark.parametrize(
-        "key", ["entry_1:reid", "entry_1:group", "entry_1:t21.0", "climate.trv"]
+        "key", ["entry_1:shared", "entry_1:group", "entry_1:t21.0", "climate.trv"]
     )
     def test_keys_that_name_no_thermostat(self, key):
-        """The shared re-ID key and malformed keys parse to None."""
+        """A shared key and malformed keys parse to None."""
         assert StateKey.parse(key) is None
 
 

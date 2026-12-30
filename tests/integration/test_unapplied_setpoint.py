@@ -23,6 +23,7 @@ from custom_components.better_thermostat.utils.controlling import (
     MIN_WRITE_INTERVAL_S,
     SETPOINT_RETRY_BACKOFF_MAX_S,
     SETPOINT_UNAPPLIED_WRITES_LIMIT,
+    WRITE_BUDGET_TOLERANCE_S,
 )
 from custom_components.better_thermostat.utils.helpers import entry_issue_id
 
@@ -30,6 +31,7 @@ from .conftest import (
     BT_ENTITY,
     DOMAIN,
     WRITE_BUDGET,
+    advance_on_timers,
     make_entry,
     profile_id,
     set_room_sensor,
@@ -156,6 +158,7 @@ async def _virtual_room(hass, fake_trv):
 
     with (
         patch("asyncio.sleep", new=virtual_sleep),
+        advance_on_timers(clock),
         patch.object(type(fake_trv), "async_set_temperature", receive),
     ):
         bt.clock = clock
@@ -223,7 +226,13 @@ async def test_a_head_that_ignores_the_setpoint_is_written_at_a_growing_distance
         min(MIN_WRITE_INTERVAL_S * 2**i, SETPOINT_RETRY_BACKOFF_MAX_S)
         for i in range(len(gaps))
     ]
-    assert all(gap >= wait for gap, wait in zip(gaps, expected, strict=True)), gaps
+    # A gap is a difference of two readings of a float clock, so it can come
+    # out a rounding error short of the wait the write budget kept. The
+    # budget itself opens that far short of its interval.
+    assert all(
+        gap >= wait - WRITE_BUDGET_TOLERANCE_S
+        for gap, wait in zip(gaps, expected, strict=True)
+    ), gaps
     assert expected[-1] == SETPOINT_RETRY_BACKOFF_MAX_S
 
 
@@ -316,13 +325,16 @@ async def test_a_user_change_reaches_a_backed_off_head_at_the_normal_pace(
     the head's own reports in between may stretch that, but by minutes, not
     by the hour the run would wait.
     """
-    _bt, _entry, head = stubborn_room
+    bt, _entry, head = stubborn_room
     ticks = _ReconcileTicks(hass)
 
     await _set_target(hass, _NEW_TARGET)
     await _write_until(hass, head, ticks, SETPOINT_UNAPPLIED_WRITES_LIMIT + 2)
 
     writes = len(head.writes)
+    # The user turns the target a moment after the last write; on virtual
+    # time nothing else moves the clock while the write's watchdog waits.
+    bt.clock.t += 1.0
     await _set_target(hass, _NEW_TARGET - 1.0)
     assert await wait_for(hass, lambda: len(head.writes) > writes)
     gap = head.writes[writes][0] - head.writes[writes - 1][0]

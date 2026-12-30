@@ -16,7 +16,7 @@ import pytest
 from custom_components.better_thermostat.utils.calibration.mpc import MpcInput
 from custom_components.better_thermostat.utils.calibration.mpc_v2 import MpcV2Input
 from custom_components.better_thermostat.utils.calibration.pid import compute_pid
-from tests.benchmark.adapters import mpc_adapter, mpc_v2_adapter, pid_adapter
+from tests.benchmark.adapters import mpc_adapter, mpc_v2_production_adapter, pid_adapter
 from tests.benchmark.adapters.base import (
     BenchmarkContext,
     BenchmarkOutput,
@@ -57,7 +57,7 @@ _CASES = [
         id="mpc",
     ),
     pytest.param(
-        mpc_v2_adapter.MpcV2Adapter,
+        mpc_v2_production_adapter.MpcV2ProductionAdapter,
         "MpcV2Input",
         partial(MpcV2Input, max_opening_percent=100.0),
         id="mpc_v2",
@@ -72,11 +72,12 @@ _CASES = [
 
 _MODULES = {
     "MpcInput": mpc_adapter,
-    "MpcV2Input": mpc_v2_adapter,
+    "MpcV2Input": mpc_v2_production_adapter,
     "compute_pid": pid_adapter,
 }
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("scenario", [S02_SETPOINT_STEP_LARGE, S03_FROST_TO_COMFORT])
 @pytest.mark.parametrize(("adapter_cls", "name", "capped"), _CASES)
 def test_full_cap_matches_the_default_cap(

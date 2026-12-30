@@ -24,14 +24,17 @@ from custom_components.better_thermostat.model_fixes.types import (
     ModelQuirks,
     OffsetConventionHost,
     OffsetRangeQuirk,
+    PlausibleTemperatureQuirk,
     QuirkLoaderHost,
     RegistryHost,
     SetpointOffsetQuirk,
+    SingleValveWriteQuirk,
     UnknownStateQuirk,
     ValveQuirk,
     ValveReading,
     ValveReadingsQuirk,
 )
+from custom_components.better_thermostat.utils.helpers import is_reasonable_temperature
 from custom_components.better_thermostat.utils.retry import device_call_deadline
 
 _LOGGER = logging.getLogger(__name__)
@@ -341,6 +344,28 @@ def valve_readings(
     return quirks.valve_readings(self, entity_id, percent)
 
 
+def single_valve_write_readings(
+    self: ModelFixHost, entity_id: str, percent: int
+) -> Sequence[ValveReading] | None:
+    """Ask a TRV's valve quirk which entities one write of ``percent`` set.
+
+    :func:`valve_readings` answers for the position the control loop asked
+    for, this for one of the writes the quirk made of it. The two are the
+    same for a quirk that writes a position at once.
+
+    Returns
+    -------
+    Sequence[ValveReading] | None
+        The entities the quirk wrote, each with the value it holds once the
+        device took the write; None when the TRV's quirk names none
+    """
+    trv = self.real_trvs.get(entity_id)
+    quirks: object = trv.model_quirks if trv is not None else None
+    if isinstance(quirks, SingleValveWriteQuirk):
+        return quirks.single_valve_write_readings(self, entity_id, percent)
+    return valve_readings(self, entity_id, percent)
+
+
 def local_calibration_shifts_setpoint(self: ModelFixHost, entity_id: str) -> bool:
     """Answer whether a TRV applies its calibration offset to the setpoint.
 
@@ -520,6 +545,38 @@ def trv_report_is_unreadable(
             and not trv_state_unknown_as_available(self, entity_id)
         )
     )
+
+
+def is_plausible_trv_temperature(
+    self: ModelFixHost, entity_id: str, reading: float | None
+) -> bool:
+    """Answer whether a TRV's current temperature can be a measurement.
+
+    A reading outside the range of plausible temperatures is none, and a
+    model can report a value inside that range in place of a measurement.
+    Only the model's own quirk module knows such a value.
+
+    Parameters
+    ----------
+    self :
+        self instance of better_thermostat
+    entity_id : str
+        Entity id of the TRV that reports the temperature
+    reading : float | None
+        The current temperature it reports, in Celsius
+
+    Returns
+    -------
+    bool
+        True when the reading is to be used
+    """
+    if reading is None or not is_reasonable_temperature(reading):
+        return False
+    trv = self.real_trvs.get(entity_id)
+    quirks: object = trv.model_quirks if trv is not None else None
+    if not isinstance(quirks, PlausibleTemperatureQuirk):
+        return True
+    return quirks.is_plausible_trv_temperature(self, entity_id, reading)
 
 
 def fix_local_calibration(

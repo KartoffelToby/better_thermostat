@@ -2,7 +2,7 @@
 
 The calibration matches a stored mode name regardless of case. A hand-edited
 entry that stores ``PID_Calibration`` therefore runs PID, and it gets the PID
-numbers, switch and sensors an entry storing ``pid_calibration`` gets.
+numbers and sensors an entry storing ``pid_calibration`` gets.
 """
 
 from dataclasses import replace
@@ -23,7 +23,6 @@ _PID_ENTITY_SUFFIXES = {
     ("number", "_pid_kp"),
     ("number", "_pid_ki"),
     ("number", "_pid_kd"),
-    ("switch", "_pid_auto_tune"),
     ("sensor", "_pid_output"),
 }
 

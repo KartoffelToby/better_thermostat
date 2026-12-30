@@ -15,7 +15,7 @@ flattened by accident.
 import asyncio
 import contextlib
 from dataclasses import dataclass
-from typing import TypedDict, override
+from typing import Protocol, TypedDict, override
 from unittest.mock import PropertyMock, patch
 
 import probatio as vol
@@ -53,7 +53,7 @@ from homeassistant.components.number import (
 from homeassistant.components.select import DOMAIN as SELECT_DOMAIN, SelectEntity
 from homeassistant.config_entries import ConfigFlow
 from homeassistant.const import ATTR_TEMPERATURE, EVENT_CALL_SERVICE, UnitOfTemperature
-from homeassistant.core import Context
+from homeassistant.core import Context, callback
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.setup import async_setup_component
@@ -63,6 +63,7 @@ from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 
 from custom_components.better_thermostat import BetterThermostatConfigEntry
 from custom_components.better_thermostat.climate import BetterThermostat
+from custom_components.better_thermostat.utils import clock as clock_module
 from custom_components.better_thermostat.utils.const import (
     DEFAULT_AVAILABILITY_GUARD_GRACE_SECONDS,
 )
@@ -84,6 +85,7 @@ from .device_profiles import (
     published_temperature,
     published_unit,
     sensor_selector_id,
+    valve_degree_id,
     valve_number_id,
 )
 
@@ -179,14 +181,22 @@ def _cancel_pending_setpoint_copies():
     _PENDING_SETPOINT_COPIES.clear()
 
 
+# Wall-clock seconds per second of a wait on Home Assistant's timer.
+TIMER_SCALE = 0.001
+_REAL_CALL_LATER = clock_module.async_call_later
+
+
 @pytest.fixture(autouse=True)
 def _compressed_sleeps():
-    """Compress asyncio sleeps so the entity runs in test time.
+    """Compress sleeps and waits so the entity runs in test time.
 
-    The integration sleeps real intervals (startup settle, write
-    propagation, poll loops). The replacement keeps the scheduling
-    semantics — it always yields to the event loop — without the wall
-    time.
+    The integration waits real intervals (startup settle, write
+    propagation, confirmation windows), through ``asyncio.sleep`` in the
+    retry ladder and through Home Assistant's timer everywhere else. A
+    sleep returns after a few milliseconds and keeps yielding to the loop.
+    A timer wait fires after a thousandth of its delay, so waits of
+    different lengths keep their order and a deadline a test raises out of
+    reach stays out of reach.
     """
     real_sleep = asyncio.sleep
 
@@ -194,7 +204,46 @@ def _compressed_sleeps():
         await real_sleep(0.005 if delay and delay > 0 else 0)
         return result
 
-    with patch("asyncio.sleep", new=fast):
+    def fast_call_later(hass, delay, action):
+        return _REAL_CALL_LATER(hass, max(delay, 0) * TIMER_SCALE, action)
+
+    with (
+        patch("asyncio.sleep", new=fast),
+        patch.object(clock_module, "async_call_later", new=fast_call_later),
+    ):
+        yield
+
+
+class VirtualClock(Protocol):
+    """A test clock whose ``t`` counts the seconds of device time passed."""
+
+    t: float
+
+
+@contextlib.contextmanager
+def advance_on_timers(clock: VirtualClock):
+    """Advance ``clock`` to the deadline of every Home Assistant timer wait as it fires.
+
+    A test running the entity on virtual time advances the clock by each
+    ``asyncio.sleep``. A wait on Home Assistant's timer fires compressed,
+    so the clock moves on to the wait's deadline when the wait fires: the
+    time it was started at plus its full delay. Waits that overlap, such as
+    a cycle's settle inside a write watchdog's window, are counted once that
+    way, and a clock already past the deadline stays where it is.
+    """
+    compressed_call_later = clock_module.async_call_later
+
+    def virtual_call_later(hass, delay, action):
+        due = clock.t + max(delay or 0, 0)
+
+        @callback
+        def _fire(now):
+            clock.t = max(clock.t, due)
+            action(now)
+
+        return compressed_call_later(hass, delay, _fire)
+
+    with patch.object(clock_module, "async_call_later", new=virtual_call_later):
         yield
 
 
@@ -234,6 +283,8 @@ class SimulatedClimate(ClimateEntity):
             None
         )
         self.valve_number: SimulatedValveNumber | None = None
+        self.valve_opening_degree: SimulatedValveDegree | None = None
+        self.valve_closing_degree: SimulatedValveDegree | None = None
         self.sensor_selector: SimulatedSensorSelector | None = None
         # The heads that take on this head's setpoint whenever it changes.
         self.setpoint_followers: list[SimulatedClimate] = []
@@ -258,6 +309,7 @@ class SimulatedClimate(ClimateEntity):
                 identifiers=_device_identifiers(profile),
                 model=profile.model,
                 model_id=profile.model_id,
+                sw_version=profile.sw_version,
             )
         if profile.offset_channel is OffsetChannel.ECOSYSTEM_SERVICE:
             # The ecosystem adapter reads the current offset off the climate
@@ -390,6 +442,7 @@ class _SimulatedNumber(NumberEntity):
             identifiers=_device_identifiers(profile),
             model=profile.model,
             model_id=profile.model_id,
+            sw_version=profile.sw_version,
         )
         self.set_value_calls: list[float] = []
         self.drop_next_write = False
@@ -520,7 +573,25 @@ class SimulatedValveNumber(_SimulatedNumber):
         super().__init__(profile, "valve_position")
         if profile.valve_unique_id is not None:
             self._attr_unique_id = profile.valve_unique_id
+        if profile.valve_name is not None:
+            self._attr_name = profile.valve_name
         self._attr_native_value = 0.0
+
+
+class SimulatedValveDegree(_SimulatedNumber):
+    """One of the two valve degree numbers of a Sonoff TRVZB under ZHA."""
+
+    _attr_native_min_value = 0.0
+    _attr_native_max_value = 100.0
+    _attr_native_step = 1.0
+
+    def __init__(self, profile: DeviceProfile, degree: str, value: float):
+        """Name the number for its ``degree`` and start it on ``value``."""
+        key = f"valve_{degree}_degree"
+        super().__init__(profile, key)
+        self._attr_name = f"valve {degree} degree"
+        self._attr_translation_key = key
+        self._attr_native_value = value
 
 
 class SimulatedSensorSelector(SelectEntity):
@@ -543,6 +614,7 @@ class SimulatedSensorSelector(SelectEntity):
             identifiers=_device_identifiers(profile),
             model=profile.model,
             model_id=profile.model_id,
+            sw_version=profile.sw_version,
         )
         self._attr_current_option = profile.external_sensor_selection
         self.select_option_calls: list[str] = []
@@ -627,7 +699,7 @@ async def build_devices(hass, *profiles: DeviceProfile) -> list[SimulatedClimate
     # would build a device whose channel is silently absent.
     if not with_device and any(
         p.offset_channel is OffsetChannel.NUMBER_ENTITY
-        or p.valve_channel is ValveChannel.NUMBER_ENTITY
+        or p.valve_channel in (ValveChannel.NUMBER_ENTITY, ValveChannel.DEGREE_PAIR)
         or p.external_temperature_input
         or p.blu_trv_external_temperature
         or p.danfoss_ally_external_sensor
@@ -681,6 +753,15 @@ async def build_devices(hass, *profiles: DeviceProfile) -> list[SimulatedClimate
             valve.entity_id = valve_number_id(profile)
             entity.valve_number = valve
             numbers.append(valve)
+        if profile.valve_channel is ValveChannel.DEGREE_PAIR:
+            # A closed valve: no opening while heating, fully shut while idle.
+            opening = SimulatedValveDegree(profile, "opening", 0.0)
+            opening.entity_id = valve_degree_id(profile, "opening")
+            closing = SimulatedValveDegree(profile, "closing", 100.0)
+            closing.entity_id = valve_degree_id(profile, "closing")
+            entity.valve_opening_degree = opening
+            entity.valve_closing_degree = closing
+            numbers.extend((opening, closing))
         if profile.external_temperature_input:
             selector = SimulatedSensorSelector(profile)
             selector.entity_id = sensor_selector_id(profile)
@@ -921,6 +1002,27 @@ async def wait_for(hass, predicate, timeout_seconds=10.0) -> bool:
         await asyncio.sleep(0)
         await hass.async_block_till_done()
     return predicate()
+
+
+async def writes_confirmed(hass, bt: BetterThermostat) -> bool:
+    """Wait until the room is at rest and every TRV has confirmed its writes.
+
+    A setpoint or mode a device reports before then counts as Better
+    Thermostat's own write coming back, not as a turn at the device. The
+    confirmation ends a settle window after the device's report, which a
+    slow runner can still find open once the control cycle has ended, so a
+    test that lets a device report a turn waits for this first.
+    """
+    return await wait_for(
+        hass,
+        lambda: (
+            not bt.ignore_states
+            and all(
+                trv.system_mode_received and trv.target_temperature_received
+                for trv in bt.real_trvs.values()
+            )
+        ),
+    )
 
 
 async def wait_for_startup(

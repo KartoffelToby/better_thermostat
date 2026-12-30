@@ -5,8 +5,9 @@ reports the TRV as off whenever the setpoint sits at the minimum of 4 °C,
 and switching the TRV off writes that minimum. A setpoint Better Thermostat
 writes at the minimum to close the valve therefore reads back as the TRV
 being switched off, and Better Thermostat would adopt that as the user
-turning the room off. The lowest setpoint written is one step of the
-device's 0.5 °C grid above the minimum, which still closes the valve.
+turning the room off. The TRV also takes a setpoint of 4.5 °C as 4 °C and
+reads back as off, so the lowest setpoint written is 1 °C above the minimum:
+the TRV holds 5 °C, stays on and still closes the valve.
 
 Everything else stays as the default quirks have it.
 """
@@ -27,8 +28,10 @@ from custom_components.better_thermostat.model_fixes.types import (
     ModelQuirks,
 )
 
-# The setpoint grid Home Assistant's Shelly integration publishes for the TRV.
-_SETPOINT_STEP = 0.5
+# How far above its minimum the TRV holds a setpoint instead of falling back to
+# the minimum, in Kelvin. Firmware 20240619-130912/v2.2.4 reports 4.0 °C and off
+# for a setpoint of 4.5 °C, and holds 5.0 °C.
+_LOWEST_HELD_MARGIN_KELVIN = 1.0
 
 __all__ = [
     "fix_local_calibration",
@@ -55,9 +58,9 @@ def lowest_setpoint(self: ModelFixHost, entity_id: str, min_temp: float) -> floa
     Returns
     -------
     float
-        One grid step above ``min_temp``
+        1 °C above ``min_temp``
     """
-    return min_temp + _SETPOINT_STEP
+    return min_temp + _LOWEST_HELD_MARGIN_KELVIN
 
 
 class _Surface:

@@ -29,6 +29,7 @@ from custom_components.better_thermostat import __file__ as _component_file
 from custom_components.better_thermostat.utils.const import (
     SERVICE_RESET_HEATING_POWER,
     SERVICE_RESET_PID_LEARNINGS,
+    SERVICE_RESET_SLEEP_LEARNINGS,
     SERVICE_RUN_VALVE_MAINTENANCE,
 )
 
@@ -48,6 +49,7 @@ from .device_profiles import GENERIC_HEAT_TRV
 _EXPECTED_SERVICES = {
     SERVICE_RESET_HEATING_POWER: "reset_heating_power",
     SERVICE_RESET_PID_LEARNINGS: "reset_pid_learnings_service",
+    SERVICE_RESET_SLEEP_LEARNINGS: "reset_sleep_learnings_service",
     SERVICE_RUN_VALVE_MAINTENANCE: "run_valve_maintenance_service",
 }
 

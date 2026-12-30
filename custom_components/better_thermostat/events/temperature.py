@@ -38,6 +38,7 @@ from custom_components.better_thermostat.utils.watcher import (
     room_sensor_reading,
     room_sensor_unit,
 )
+from custom_components.better_thermostat.utils.write_log import log_quirk_write
 
 if TYPE_CHECKING:
     from homeassistant.core import Event, EventStateChangedData
@@ -195,6 +196,7 @@ async def _commit_temperature_update(
         self.plateau_timer_cancel()
         self.plateau_timer_cancel = None
     self.async_write_ha_state()
+    self.end_boost_when_over()
     if _ema is not None:
         _LOGGER.debug(
             "better_thermostat %s: external_temperature filtered (ema_tau_s=%s) raw=%.2f ema=%.2f",
@@ -228,17 +230,22 @@ async def _commit_temperature_update(
                 continue
             quirks: object = _trv.model_quirks if _trv is not None else None
             room_temperature = self.room_temperature
-            if not isinstance(quirks, ExternalTemperatureQuirk):
+            if _trv is None or not isinstance(quirks, ExternalTemperatureQuirk):
                 _LOGGER.debug(
                     "better_thermostat %s: no quirks with maybe_set_external_temperature for %s",
                     self.device_name,
                     entity_id,
                 )
             else:
-                async with asyncio.timeout(EXTERNAL_TEMPERATURE_WRITE_TIMEOUT_S):
-                    await quirks.maybe_set_external_temperature(
+                await log_quirk_write(
+                    _trv.write_log,
+                    "external_temperature",
+                    room_temperature,
+                    quirks.maybe_set_external_temperature(
                         self, entity_id, room_temperature
-                    )
+                    ),
+                    deadline_seconds=EXTERNAL_TEMPERATURE_WRITE_TIMEOUT_S,
+                )
         except (
             HomeAssistantError,
             OSError,
@@ -407,6 +414,7 @@ async def trigger_temperature_change(
         ir.async_create_issue(
             hass=self.hass,
             domain=DOMAIN,
+            config_entry_id=self._config_entry_id,
             issue_id=entry_issue_id(
                 self._config_entry_id, "invalid_external_temperature"
             ),

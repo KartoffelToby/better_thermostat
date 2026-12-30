@@ -1,5 +1,8 @@
 from unittest.mock import MagicMock, patch
 
+from homeassistant.helpers import device_registry as dr
+import pytest
+
 from custom_components.better_thermostat.utils.helpers import (
     find_local_calibration_entity,
     find_valve_entity,
@@ -622,3 +625,57 @@ async def test_find_local_calibration_entity_accepts_select_domain():
         result = await find_local_calibration_entity(bt_instance, "climate.my_trv")
 
         assert result == "select.trv_temperature_offset"
+
+
+@pytest.mark.parametrize(
+    ("model_id", "model", "writable"),
+    [
+        (None, "TRVZB", False),
+        ("TRVZB", "Zigbee thermostatic radiator valve", False),
+        (None, "Zigbee thermostatic radiator valve (TRVZB)", True),
+        (None, "TRVZB (Thermostatic radiator valve)", False),
+        (None, "SNZB-02D", True),
+    ],
+    ids=["zha", "zigbee2mqtt", "zigbee2mqtt_model_last", "model_first", "other"],
+)
+async def test_a_trvzb_opening_degree_is_read_back_but_not_written(
+    model_id, model, writable
+):
+    """The TRVZB's quirk writes its opening and closing degree together.
+
+    The adapter's channel would write the opening degree alone and leave
+    the closing degree at its old value, so on a TRVZB the opening degree
+    is offered as the valve to read back, never as one to write. A model
+    named only in trailing parentheses loads no TRVZB quirk, so there the
+    adapter keeps the opening degree as the valve it writes.
+    """
+    bt_instance = _make_bt_instance()
+    device_id = "device_123"
+    opening = _make_entity(
+        eid="number.trv_valve_opening_degree",
+        uid="0x01_valve_opening_degree",
+        device_id=device_id,
+        translation_key="valve_opening_degree",
+    )
+    device = dr.DeviceEntry(
+        config_entry_id="config_123",
+        model_id=model_id,
+        model=model,
+        identifiers={("zha", device_id)},
+    )
+
+    with (
+        patch(
+            "custom_components.better_thermostat.utils.helpers.er.async_get",
+            return_value=make_entity_registry(_make_trv_entry(device_id), opening),
+        ),
+        patch(
+            "custom_components.better_thermostat.utils.helpers.dr.async_get"
+        ) as mock_dr_get,
+    ):
+        mock_dr_get.return_value.async_get.return_value = device
+        result = await find_valve_entity(bt_instance, "climate.my_trv")
+
+    assert result is not None
+    assert result["entity_id"] == "number.trv_valve_opening_degree"
+    assert result["writable"] is writable

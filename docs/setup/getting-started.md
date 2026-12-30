@@ -22,7 +22,7 @@ Every algorithm is only as good as the temperature it reads:
 - Place the sensor at **sitting or chest height (1.2–1.5 m)** on an interior wall or shelf.
 - Keep it **away from radiator heat plumes, direct sunlight, drafty window frames, and warm electronics** (TVs, routers, PCs).
 - Pick a sensor that reports changes of **`0.1–0.2 °C`** promptly (sensors that only send updates on `0.5–1.0 °C` jumps make smooth control much harder).
-- Once a learning algorithm has adapted to the room, avoid moving the sensor to a new spot without resetting learned data ([Actions and conditions](/setup/actions-and-conditions/)).
+- Once a learning algorithm has adapted to the room, avoid moving the sensor to a new spot without resetting learned data ([Actions, triggers and conditions](/setup/actions-and-conditions/)).
 :::
 
 :::tip[Prepare your physical TRVs once before wrapping them]
@@ -45,7 +45,14 @@ Go to **Settings → Devices & Services → Integrations → Add Integration** a
 
 <a href="https://my.home-assistant.io/redirect/config_flow_start/?domain=better_thermostat" target="_blank"><img src="https://my.home-assistant.io/badges/config_flow_start.svg" alt="Start Better Thermostat configuration flow"/></a>
 
-Setup has **two screens** (see the full [Setup dialog walkthrough](/setup/configuration-walkthrough/) or try the [Interactive Configurator](/setup/configurator/)):
+The first dialog asks you to choose between **`Easy (recommended)`** and **`Advanced`**.
+
+- **`Easy`** asks one form: name, thermostats, room temperature sensor, optional cooler, optional sensors, `Room type` and `Room size`. Better Thermostat chooses calibration, tolerance, delays and summer cutoff from your answers and from what each thermostat can do. A confirm step shows the result. Pick `Easy` when unsure. The [Easy setup](/setup/configuration-walkthrough/#easy-setup) section lists every value `Easy` chooses.
+- **`Advanced`** asks for every setting on two screens, as described below.
+
+After an `Easy` setup, click **Configure** on the room to change any value. A new room starts with the outdoor sensor and weather entity your existing Better Thermostat rooms use, in both modes.
+
+The `Advanced` setup has **two screens** (see the full [Setup dialog walkthrough](/setup/configuration-walkthrough/) or try the [Interactive Configurator](/setup/configurator/)):
 
 ### Screen 1 — Room, sensors & comfort band
 

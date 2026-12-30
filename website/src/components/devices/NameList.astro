@@ -1,0 +1,27 @@
+---
+import type { Device } from "../../devices/schema";
+import CommaList from "./CommaList.astro";
+
+interface Props {
+  device: Device;
+}
+
+const { device } = Astro.props;
+---
+
+<dl class="names">
+  {
+    device.other_names.length > 0 && (
+      <>
+        <dt>Also sold as</dt>
+        <dd>
+          <CommaList texts={device.other_names} />
+        </dd>
+      </>
+    )
+  }
+  <dt>Model ID in Home Assistant</dt>
+  <dd>
+    <CommaList texts={device.model_ids} code />
+  </dd>
+</dl>
