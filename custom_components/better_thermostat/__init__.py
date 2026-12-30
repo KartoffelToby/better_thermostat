@@ -34,6 +34,7 @@ from .utils.const import (
     CONF_OFF_TEMPERATURE,
     CONF_OUTDOOR_SENSOR,
     CONF_PERSONS,
+    CONF_SLEEP_VALVE_TOLERANCE,
     CONF_THERMOSTAT,
     CONF_TOLERANCE,
     CONF_WEATHER,
@@ -45,6 +46,7 @@ from .utils.const import (
     NORMALIZED_ID_NAMES,
     SERVICE_RESET_HEATING_POWER,
     SERVICE_RESET_PID_LEARNINGS,
+    SERVICE_RESET_SLEEP_LEARNINGS,
     SERVICE_RUN_VALVE_MAINTENANCE,
     CalibrationMode,
 )
@@ -87,7 +89,11 @@ RELOAD_LOCKS = f"{DOMAIN}_reload_locks"
 
 # The settings a running thermostat takes without a reload.
 type LiveSetting = Literal[
-    "off_temperature", "tolerance", "airing_temperature_drop", "boost_duration_minutes"
+    "off_temperature",
+    "tolerance",
+    "airing_temperature_drop",
+    "boost_duration_minutes",
+    "sleep_valve_tolerance",
 ]
 LIVE_SETTINGS: Final[frozenset[LiveSetting]] = frozenset(
     {
@@ -95,6 +101,7 @@ LIVE_SETTINGS: Final[frozenset[LiveSetting]] = frozenset(
         CONF_TOLERANCE,
         CONF_AIRING_TEMPERATURE_DROP,
         CONF_BOOST_DURATION_MINUTES,
+        CONF_SLEEP_VALVE_TOLERANCE,
     }
 )
 
@@ -128,6 +135,7 @@ _ENTITY_SERVICES: tuple[tuple[str, str, VolDictType | VolSchemaType], ...] = (
         "reset_pid_learnings_service",
         BETTERTHERMOSTAT_RESET_PID_SCHEMA,
     ),
+    (SERVICE_RESET_SLEEP_LEARNINGS, "reset_sleep_learnings_service", {}),
 )
 
 

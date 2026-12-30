@@ -25,7 +25,7 @@ from custom_components.better_thermostat.utils.hvac_action import (
     compute_hvac_action,
     should_cool_with_tolerance,
 )
-from tests.factories import ThermostatStandIn, make_snapshot
+from tests.factories import ThermostatStandIn, make_snapshot, make_state
 
 COOLER_ID = "climate.air_conditioner"
 
@@ -52,6 +52,7 @@ def build_bt(
     bt.ignore_states = False
     bt.real_trvs = dict[str, Trv]()
     bt._hysteresis = ToleranceHysteresis()
+    bt.kernel_state = make_state()
     bt.device_name = "Test"
     bt.cooler_entity_id = cooler_entity_id
     cooler_last_sent = CoolerSendCache()

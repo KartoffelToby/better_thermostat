@@ -62,11 +62,12 @@ from .fsm.anomaly import (
     visible_codes as anomaly_visible_codes,
 )
 from .fsm.boost import RunningBoost
-from .fsm.control_mode import ControlModeState
+from .fsm.control_mode import ControlMode, ControlModeState
 from .fsm.lifecycle import LifecyclePhase, LifecycleState, tick as lifecycle_tick
 from .fsm.maintenance import DUE_AT_FIRST_TICK, MaintenanceIdle, MaintenanceState
 from .fsm.mode import ModeState
 from .fsm.night_setback import NightSetbackState, step as night_setback_step
+from .fsm.quiet_valve import QuietValve, step as quiet_valve_step
 from .fsm.reachability import ReachabilityState, step as reachability_step
 from .fsm.window import WindowState
 from .snapshot import HvacMode, Preset, WorldSnapshot
@@ -105,6 +106,10 @@ class KernelState:
 
     ``airing`` tells the user when an open window has done its work.
     ``decide()`` does not read it.
+
+    ``quiet_valve`` is the setting the valve rests on while Sleep heats the
+    room. ``decide()`` steps it and the shell reads it, as it reads the
+    ladder rung: the intent stays the heating intent either way.
     """
 
     window: WindowState = field(default_factory=WindowState)
@@ -120,6 +125,7 @@ class KernelState:
     airing: AiringState = field(default_factory=AiringClosed)
     anomaly: AnomalyState = field(default_factory=AnomalyState)
     night_setback: NightSetbackState = field(default_factory=NightSetbackState)
+    quiet_valve: QuietValve | None = None
     window_detection: bool = True
     anomaly_detection: bool = False
     anomaly_suppression: bool = False
@@ -411,6 +417,22 @@ def decide(
     )
     state = replace(state, anomaly=anomaly, night_setback=night_setback)
     desired = _cascade_desired(snapshot, state, addressed)
+    state = replace(
+        state,
+        quiet_valve=quiet_valve_step(
+            state.quiet_valve,
+            sleep_heats=(
+                snapshot.preset_mode == Preset.SLEEP
+                and desired.heating_blocked_by is None
+                and state.control_mode.mode == ControlMode.OPTIMAL
+            ),
+            tolerance_kelvin=snapshot.sleep_valve_tolerance_kelvin,
+            room_temperature=snapshot.room_temperature,
+            target_temperature=snapshot.heat_target_temperature,
+            now=snapshot.now,
+            now_monotonic=snapshot.now_monotonic,
+        ),
+    )
     anomalies, trv_anomalies = anomaly_visible_codes(anomaly)
     if anomalies or trv_anomalies:
         desired = replace(desired, anomalies=anomalies, trv_anomalies=trv_anomalies)

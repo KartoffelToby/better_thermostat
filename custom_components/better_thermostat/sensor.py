@@ -47,6 +47,7 @@ from .core.target_change import ChangeCause, ModeChange, TargetChange
 from .core.trv_status import TrvStatus
 from .entity import (
     CYCLE_DONE_SIGNAL,
+    LEARNED_STATE_SIGNAL,
     FollowsThermostat,
     TrvNamedEntity,
     async_track_thermostat_state,
@@ -79,6 +80,7 @@ from .utils.helpers import (
     convert_to_float,
 )
 from .utils.hvac_action import parse_hvac_action
+from .utils.quiet_valve import learned_sleep_correction
 from .utils.target_changes import (
     MODE_CHANGE_ATTRIBUTES,
     TARGET_CHANGE_ATTRIBUTES,
@@ -252,6 +254,7 @@ async def _setup_algorithm_sensors(
                 BetterThermostatMpcV2DisturbanceSensor(bt_climate),
                 BetterThermostatMpcV2PredictedDisturbanceSensor(bt_climate),
                 BetterThermostatMpcV2RoomTimeConstantSensor(bt_climate),
+                BetterThermostatSleepCorrectionSensor(bt_climate),
                 BetterThermostatSustainedHeatLossDetectionSensor(bt_climate),
                 BetterThermostatInsulationSensor(bt_climate),
                 BetterThermostatAdditionalHeatSourceSensor(bt_climate),
@@ -1147,6 +1150,31 @@ class BetterThermostatMpcV2PredictedDisturbanceSensor(_BtMpcV2SensorBase):
     _v2_debug_key = "predicted_disturbance_kelvin_per_min"
     _unique_id_suffix = "mpc_v2_predicted_disturbance"
     _shared_unique_id_suffix = "mpc_v2_predicted_disturbance"
+
+
+class BetterThermostatSleepCorrectionSensor(_FollowsCycleEnd, _BtMpcSensorBase):
+    """What past nights taught MPC v2 about the opening for Sleep."""
+
+    _attr_translation_key = "mpc_v2_sleep_correction"
+    _attr_native_unit_of_measurement = "K/min"
+    _unique_id_suffix = "mpc_v2_sleep_correction"
+
+    @override
+    async def _async_prepare(self) -> None:
+        """Follow a reset as well, which waits for no control cycle."""
+        await super()._async_prepare()
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass,
+                LEARNED_STATE_SIGNAL.format(self._bt_climate.unique_id),
+                self._on_cycle_done,
+            )
+        )
+
+    @override
+    def _debug_value(self) -> float | None:
+        """Return the correction the controller of the Sleep temperature holds."""
+        return learned_sleep_correction(self._bt_climate)
 
 
 class BetterThermostatMpcV2RoomTimeConstantSensor(_BtMpcV2SensorBase):

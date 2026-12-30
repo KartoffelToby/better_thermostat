@@ -283,6 +283,7 @@ class _ProductionThermostat:
             current_temperature=None,
             valve_max_opening=100.0,
             calibration_balance=None,
+            resting_command=None,
         )
         self.real_trvs = {entity_id: self.trv}
         self.hass = SimpleNamespace(
@@ -296,6 +297,7 @@ class _ProductionThermostat:
         )
         self.kernel_state = SimpleNamespace(
             control_mode=SimpleNamespace(mode=ControlMode.OPTIMAL),
+            quiet_valve=None,
             anomaly_detection=False,
             anomaly_suppression=False,
             anomaly=AnomalyState(),

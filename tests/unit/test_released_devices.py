@@ -20,7 +20,7 @@ from custom_components.better_thermostat.utils.thermal_learning import (
     HeatingPowerTracker,
     HeatLossTracker,
 )
-from tests.factories import ThermostatStandIn, trv_record
+from tests.factories import ThermostatStandIn, make_state, trv_record
 
 _CLIMATE = "custom_components.better_thermostat.climate"
 
@@ -50,6 +50,7 @@ def _releasable_room() -> ThermostatStandIn:
     bt._external_temperature_keepalive = AsyncMock()
     bt.control_queue_task = MagicMock()
     bt.real_trvs = dict[str, Trv]()
+    bt.kernel_state = make_state()
     bt.hass = MagicMock()
     bt.hass.states.get.return_value = None
     return bt

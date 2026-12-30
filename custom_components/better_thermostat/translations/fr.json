@@ -386,6 +386,10 @@
           "description": "Gain dérivé appliqué après la réinitialisation (utilise la valeur PID par défaut intégrée si non renseigné)."
         }
       }
+    },
+    "reset_sleep_learnings": {
+      "name": "Réinitialiser l'apprentissage de Sommeil",
+      "description": "Oublie ce que MPC v2 a appris des nuits passées sur l'ouverture de la vanne en mode Sommeil."
     }
   },
   "selector": {
@@ -616,6 +620,9 @@
       },
       "valve_stuck_open": {
         "name": "Vanne bloquée ouverte"
+      },
+      "valve_at_rest": {
+        "name": "Vanne au repos"
       }
     },
     "number": {
@@ -720,6 +727,9 @@
       },
       "airing_temperature_drop": {
         "name": "Baisse de température à l'aération"
+      },
+      "sleep_valve_tolerance": {
+        "name": "Tolérance de la vanne en mode Sommeil"
       }
     },
     "switch": {
@@ -820,6 +830,9 @@
       },
       "mpc_v2_predicted_disturbance": {
         "name": "MPC v2 Perturbation prévue"
+      },
+      "mpc_v2_sleep_correction": {
+        "name": "MPC v2 Correction pour Sommeil"
       },
       "mpc_v2_room_time_constant": {
         "name": "Constante de temps de la pièce MPC v2"

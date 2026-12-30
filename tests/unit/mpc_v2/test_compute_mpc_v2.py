@@ -118,6 +118,9 @@ def _step_returning(fraction: float):
         T_rad: float | None = None,
         u_max: float = 1.0,
         learning_paused: bool = False,
+        room_airs: bool = False,
+        plans_to_rest: bool = False,
+        command_rests: bool = False,
         room_reading_from_trvs: bool = False,
         predicted_disturbance_K_per_min: tuple[float, ...] = (),
     ) -> tuple[float, MpcV2Diagnostics]:
@@ -130,6 +133,9 @@ def _step_returning(fraction: float):
             T_rad=T_rad,
             u_max=u_max,
             learning_paused=learning_paused,
+            room_airs=room_airs,
+            plans_to_rest=plans_to_rest,
+            command_rests=command_rests,
             room_reading_from_trvs=room_reading_from_trvs,
             predicted_disturbance_K_per_min=predicted_disturbance_K_per_min,
         )

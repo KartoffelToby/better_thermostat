@@ -42,10 +42,20 @@ class MpcV2Input:
     # While set, the disturbance estimate and the error integral are held and
     # the controller plans on them; the observer keeps tracking the room.
     learning_paused: bool = False
+    # Set while a window or a door is open or the room recovers from it, also
+    # where the heating does not react to it.
+    room_airs: bool = False
     # Set while the room sensor has failed and ``room_temperature`` is the
     # mean of the TRVs' own readings. Their steps say nothing about the room
     # sensor's reporting threshold, so each such reading counts as fresh.
     room_temperature_from_trvs: bool = False
+    # Set when the valve is to rest on this cycle's answer for hours. The
+    # answer is then the one opening that suits that time, not the first move
+    # of a plan the next cycles would carry on.
+    plans_to_rest: bool = False
+    # The opening the valve rests on, in percent. The controller observes the
+    # room under it, repeats it and plans nothing.
+    resting_valve_percent: float | None = None
     # The flow temperature to model from this cycle on, in °C. ``None`` keeps
     # the one of the plant prior.
     flow_temperature: float | None = None

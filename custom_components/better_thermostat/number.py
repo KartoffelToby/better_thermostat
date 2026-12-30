@@ -58,10 +58,13 @@ from .utils.const import (
     CONF_AIRING_TEMPERATURE_DROP,
     CONF_BOOST_DURATION_MINUTES,
     CONF_OFF_TEMPERATURE,
+    CONF_SLEEP_VALVE_TOLERANCE,
     CONF_TOLERANCE,
     MAX_AIRING_TEMPERATURE_DROP_KELVIN,
     MAX_BOOST_DURATION_MINUTES,
+    MAX_SLEEP_VALVE_TOLERANCE_KELVIN,
     MIN_AIRING_TEMPERATURE_DROP_KELVIN,
+    MIN_SLEEP_VALVE_TOLERANCE_KELVIN,
     CalibrationMode,
     CalibrationOutput,
 )
@@ -250,6 +253,10 @@ async def async_setup_entry(
         )
     if PRESET_BOOST in bt_climate.preset_modes:
         numbers.append(BetterThermostatBoostDurationNumber(bt_climate, entry))
+    if has_heater and PRESET_SLEEP in bt_climate.preset_modes:
+        numbers.append(
+            BetterThermostatSleepValveToleranceNumber(bt_climate, entry, unit)
+        )
     if has_heater:
         numbers.append(BetterThermostatTargetOffsetNumber(bt_climate, unit))
 
@@ -1055,6 +1062,39 @@ class BetterThermostatAiringTemperatureDropNumber(_TemperatureDifferenceNumber):
     def _in_kelvin(self) -> float:
         """Return the drop the thermostat runs on."""
         return self._bt_climate.airing_temperature_drop_kelvin
+
+
+class BetterThermostatSleepValveToleranceNumber(_TemperatureDifferenceNumber):
+    """How far the room may drift during Sleep before the valve is set again.
+
+    A tolerance of 0 leaves Sleep controlled like any other preset. The step
+    is the smallest tolerance a valve rests by, so nothing lies between the two.
+    """
+
+    _attr_translation_key = "sleep_valve_tolerance"
+    _attr_native_min_value = 0.0
+    _setting = CONF_SLEEP_VALVE_TOLERANCE
+    _setting_name = "sleep valve tolerance"
+
+    def __init__(
+        self,
+        bt_climate: BetterThermostat,
+        entry: BetterThermostatConfigEntry,
+        unit: UnitOfTemperature,
+    ) -> None:
+        """Initialize the number with its range and step in the system unit."""
+        super().__init__(bt_climate, entry, unit)
+        self._attr_native_step = round(
+            MIN_SLEEP_VALVE_TOLERANCE_KELVIN * self._per_kelvin, 1
+        )
+        self._attr_native_max_value = round(
+            MAX_SLEEP_VALVE_TOLERANCE_KELVIN * self._per_kelvin, 1
+        )
+
+    @override
+    def _in_kelvin(self) -> float:
+        """Return the tolerance the thermostat runs on."""
+        return self._bt_climate.sleep_valve_tolerance_kelvin
 
 
 class BetterThermostatBoostDurationNumber(FollowsThermostat, NumberEntity):

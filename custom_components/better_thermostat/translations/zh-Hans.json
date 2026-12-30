@@ -386,6 +386,10 @@
           "description": "重置后用于初始化的微分增益（如果未提供，则回退到内置 PID 默认值）。"
         }
       }
+    },
+    "reset_sleep_learnings": {
+      "name": "重置睡眠学习数据",
+      "description": "清除 MPC v2 从以往夜晚学到的睡眠模式阀门开度。"
     }
   },
   "selector": {
@@ -616,6 +620,9 @@
       },
       "valve_stuck_open": {
         "name": "阀门卡在打开位置"
+      },
+      "valve_at_rest": {
+        "name": "阀门静止"
       }
     },
     "number": {
@@ -720,6 +727,9 @@
       },
       "airing_temperature_drop": {
         "name": "通风时的温度下降"
+      },
+      "sleep_valve_tolerance": {
+        "name": "睡眠模式阀门容差"
       }
     },
     "switch": {
@@ -820,6 +830,9 @@
       },
       "mpc_v2_predicted_disturbance": {
         "name": "MPC v2 预测扰动"
+      },
+      "mpc_v2_sleep_correction": {
+        "name": "MPC v2 睡眠修正"
       },
       "mpc_v2_room_time_constant": {
         "name": "MPC v2 房间时间常数"

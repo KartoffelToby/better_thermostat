@@ -90,7 +90,8 @@ decide(snapshot, state) -> (desired, state')
   (debounced open/closed; instantiated twice, as the window and the door
   region), `maintenance` (valve exercise with a liveness
   bound), `lifecycle` (startup/running/stopped), `mode`, `boost` (when a
-  running boost ends by itself), `control_mode`
+  running boost ends by itself), `quiet_valve` (when the valve is set
+  while Sleep keeps it still), `control_mode`
   (the fail-soft ladder OPTIMAL → SENSOR_FALLBACK → HOLD), `reachability`
   (per-TRV online/offline with retry backoff). `presence` (present, away,
   warming up) lives there too, but outside the `KernelState`, because the

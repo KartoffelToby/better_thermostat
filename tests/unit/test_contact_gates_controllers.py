@@ -158,6 +158,7 @@ def _bt(
         schedule_save_state=lambda: None,
         kernel_state=SimpleNamespace(
             control_mode=SimpleNamespace(mode=ControlMode.OPTIMAL),
+            quiet_valve=None,
             anomaly_detection=False,
             anomaly_suppression=False,
             anomaly=AnomalyState(),

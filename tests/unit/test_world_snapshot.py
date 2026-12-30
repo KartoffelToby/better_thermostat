@@ -58,6 +58,7 @@ def _make_bt() -> MagicMock:
     bt.call_for_heat = True
     bt.devices_released = True
     bt.preset_mode = "eco"
+    bt.sleep_valve_tolerance_kelvin = 0.7
     bt.tolerance = 0.3
     bt.outdoor_sensor_entity_id = None
     bt.flow_sensor_entity_id = None
@@ -95,6 +96,7 @@ COMPLETENESS_TABLE = [
     ("devices_released", "devices_released", True),
     ("preset_mode", "preset_mode", "eco"),
     ("tolerance", "tolerance", 0.3),
+    ("sleep_valve_tolerance_kelvin", "sleep_valve_tolerance_kelvin", 0.7),
     ("bt_min_temp", "min_temp", 5.0),
     ("bt_max_temp", "max_temp", 30.0),
 ]

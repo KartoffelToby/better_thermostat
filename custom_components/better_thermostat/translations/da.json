@@ -386,6 +386,10 @@
           "description": "Differentialforstærkning, der sættes efter nulstilling (falder tilbage til den indbyggede PID-standardværdi, hvis ikke angivet)."
         }
       }
+    },
+    "reset_sleep_learnings": {
+      "name": "Nulstil læring for Søvn",
+      "description": "Glemmer, hvad MPC v2 har lært af tidligere nætter om ventilåbningen ved Søvn."
     }
   },
   "selector": {
@@ -616,6 +620,9 @@
       },
       "valve_stuck_open": {
         "name": "Ventil sidder fast åben"
+      },
+      "valve_at_rest": {
+        "name": "Ventilen hviler"
       }
     },
     "number": {
@@ -720,6 +727,9 @@
       },
       "airing_temperature_drop": {
         "name": "Temperaturfald ved udluftning"
+      },
+      "sleep_valve_tolerance": {
+        "name": "Ventiltolerance ved Søvn"
       }
     },
     "switch": {
@@ -829,6 +839,9 @@
       },
       "mpc_v2_predicted_disturbance": {
         "name": "MPC v2-forudsagt forstyrrelse"
+      },
+      "mpc_v2_sleep_correction": {
+        "name": "MPC v2-korrektion for Søvn"
       },
       "sustained_heat_loss_detection": {
         "name": "Vedvarende varmetab",

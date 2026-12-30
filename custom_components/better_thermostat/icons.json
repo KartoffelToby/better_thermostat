@@ -34,6 +34,9 @@
       "mpc_v2_predicted_disturbance": {
         "default": "mdi:chart-line"
       },
+      "mpc_v2_sleep_correction": {
+        "default": "mdi:weather-night"
+      },
       "mpc_v2_room_time_constant": {
         "default": "mdi:home-clock-outline"
       },
@@ -172,6 +175,12 @@
           "on": "mdi:pipe-leak",
           "off": "mdi:pipe-valve"
         }
+      },
+      "valve_at_rest": {
+        "default": "mdi:valve",
+        "state": {
+          "on": "mdi:sleep"
+        }
       }
     },
     "switch": {
@@ -237,6 +246,9 @@
       "service": "mdi:restore"
     },
     "reset_pid_learnings": {
+      "service": "mdi:restore"
+    },
+    "reset_sleep_learnings": {
       "service": "mdi:restore"
     },
     "run_valve_maintenance": {

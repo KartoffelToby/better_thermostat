@@ -4,6 +4,7 @@ from dataclasses import FrozenInstanceError, replace
 from datetime import UTC, datetime, time
 import json
 import math
+from typing import Any
 
 import pytest
 
@@ -711,6 +712,10 @@ class TestRoundtripCompleteness:
             SetbackWindow,
             SupplyEpisode,
         )
+        from custom_components.better_thermostat.core.fsm.quiet_valve import (
+            QuietValve,
+            ValveCorrection,
+        )
         from custom_components.better_thermostat.core.fsm.reachability import (
             ReachabilityState,
         )
@@ -762,7 +767,7 @@ class TestRoundtripCompleteness:
         }
         assert set(thermal_evidence_kwargs) == {f.name for f in fields(ThermalEvidence)}
 
-        snapshot_kwargs = {
+        snapshot_kwargs: dict[str, Any] = {
             "now": datetime(2026, 1, 10, 7, 0, tzinfo=UTC),
             "now_monotonic": 1000.0,
             "heat_target_temperature": 21.0,
@@ -776,6 +781,7 @@ class TestRoundtripCompleteness:
             "preset_mode": Preset.ECO,
             "devices_released": True,
             "tolerance": 0.3,
+            "sleep_valve_tolerance_kelvin": 0.8,
             "outdoor_temperature": 5.5,
             "is_day": False,
             "solar_intensity": 0.4,
@@ -853,6 +859,12 @@ class TestRoundtripCompleteness:
                 explained=True,
                 change=SetbackChange.LEARNED,
             ),
+            "quiet_valve": QuietValve(
+                target_temperature=21.0,
+                set_at=datetime(2026, 1, 10, 6, 30, tzinfo=UTC),
+                set_at_monotonic=940.0,
+                correction=ValveCorrection.CLOSE,
+            ),
             "window_detection": False,
             "anomaly_detection": True,
             "anomaly_suppression": True,
@@ -898,6 +910,7 @@ class TestRoundtripCompleteness:
             "running_since": 950.0,
             "last_anomaly_run_monotonic": None,
             "anomaly_run_pending": False,
+            "waits_for_sleep_since": None,
         }
 
 

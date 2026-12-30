@@ -386,6 +386,10 @@
           "description": "المعامل التفاضلي الذي يُملأ بعد إعادة الضبط (تُستخدم قيمة PID الافتراضية المدمجة إن لم يُحدَّد)."
         }
       }
+    },
+    "reset_sleep_learnings": {
+      "name": "إعادة ضبط ما تم تعلّمه للنوم",
+      "description": "ينسى ما تعلّمه MPC v2 من الليالي السابقة عن فتحة الصمام أثناء النوم."
     }
   },
   "selector": {
@@ -616,6 +620,9 @@
       },
       "valve_stuck_open": {
         "name": "صمام عالق مفتوحًا"
+      },
+      "valve_at_rest": {
+        "name": "الصمام ساكن"
       }
     },
     "number": {
@@ -720,6 +727,9 @@
       },
       "airing_temperature_drop": {
         "name": "انخفاض درجة الحرارة أثناء التهوية"
+      },
+      "sleep_valve_tolerance": {
+        "name": "تفاوت الصمام أثناء النوم"
       }
     },
     "switch": {
@@ -820,6 +830,9 @@
       },
       "mpc_v2_predicted_disturbance": {
         "name": "الاضطراب المتوقع في MPC v2"
+      },
+      "mpc_v2_sleep_correction": {
+        "name": "تصحيح النوم في MPC v2"
       },
       "mpc_v2_room_time_constant": {
         "name": "الثابت الزمني للغرفة في MPC v2"

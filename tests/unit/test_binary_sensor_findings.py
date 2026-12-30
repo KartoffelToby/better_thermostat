@@ -44,6 +44,7 @@ def _climate(*modes: CalibrationMode | None) -> ThermostatStandIn:
     }
     bt.device_info = dict[str, str]()
     bt._available = True
+    bt.preset_modes = ["none", "eco"]
     bt.clock = MagicMock(monotonic=lambda: 1000.0)
     return bt
 

@@ -126,6 +126,10 @@ actions:
 
 The number keeps the new value for later boosts.
 
+### Sleep valve tolerance
+
+**Sleep valve tolerance** exists while the Sleep preset is enabled. It sets how far the room may drift from its target during Sleep before the valve is set again, in steps of 0.5 °C (0.9 °F) up to 3 °C (5.4 °F). It is a temperature difference in your system's temperature unit and starts at 1 °C. With `0` Sleep controls the valve like any other preset. A change takes effect at once. See [Sleep keeps the valve still](/setup/presets/#sleep-keeps-the-valve-still).
+
 ### PID gains
 
 **PID Kp (Proportional)**, **PID Ki (Integral)** and **PID Kd (Derivative)** exist for each TRV that uses the PID Controller calibration mode. They show the gains the controller currently uses and let you set them. A value you set applies to the TRV at every target temperature. Switching the TRV to another calibration mode removes them. See [Tuning](/calibration_algorithms/#tuning).
@@ -394,6 +398,10 @@ Both sensors carry the attribute `reading`:
 
 **Window/door** exists only for a device with a window or a door sensor. It stands on the **Sensors** card and shows *Open* while Better Thermostat counts a window or a door of the room as open, and *Closed* otherwise. The state follows the contact sensors after the delays you configured, so it changes when the thermostat reacts and not at the moment the contact opens. It holds also while the **Window Detection** switch is off: the thermostat then keeps heating, but the sensor still shows the open window.
 
+### Valve at rest
+
+**Valve at rest** exists while the Sleep preset is enabled. It is a diagnostic sensor and shows *On* while Better Thermostat leaves the valve where it is during Sleep, and *Off* otherwise: outside Sleep, while a window is open or the heating is off, while the room sensor has failed, and while **Sleep valve tolerance** is `0`. A room whose TRVs all run on *No Calibration* never shows *On*. Its attribute `set_at` holds the time at which a valve last got a new command, so a new time during the night means a correction. See [Sleep keeps the valve still](/setup/presets/#sleep-keeps-the-valve-still).
+
 ### Anomalies
 
 These sensors show what [anomaly detection](/faq/anomaly-detection/) found, one sensor for each anomaly; the sustained heat loss is the [Sustained heat loss](#sustained-heat-loss) sensor. They stand on the **Sensors** card. A sensor is on while the thermostat lists its anomaly in the `anomalies` attribute. While the **Anomaly Detection** switch is off nothing watches the room and the sensors are unavailable: off would read as a room without a problem.
@@ -433,6 +441,7 @@ On new installations these sensors start disabled. Enable the ones you want to w
 | MPC v2 Coupling | none | How strongly the radiator heats the room, relative to how strongly the room loses heat to the outside. The room model starts at 1. |
 | MPC v2 Disturbance | K/min | Heat the room model does not explain, such as sun, people or cooking. Positive values mean extra heat, negative values extra loss. |
 | MPC v2 Predicted Disturbance | K/min | The gain the learned disturbance profile expects for the current step, including the solar part from the weather forecast. Empty while *Predictive disturbance learning* is off. |
+| MPC v2 Sleep Correction | K/min | What past nights taught about the valve opening for Sleep. A negative value means the nights ended too cold, so the valve opens further; a positive one that they ended too warm. `0` means nothing learned yet. It belongs to the current Sleep temperature and also shows during the day. Empty without the Sleep preset and before the first night. See [Sleep keeps the valve still](/setup/presets/#sleep-keeps-the-valve-still). |
 | MPC v2 Room Time Constant | min | How slowly the room follows a change in heating. A larger room, or one that holds its heat better, has a longer time constant. The *MPC v2 room size* option sets it, `Auto` to the `Medium` value; it stays fixed. |
 
 ### PID Controller

@@ -68,6 +68,7 @@ from .calibration.mpc_v2 import (
     export_mpc_v2_state,
     import_mpc_v2_state,
 )
+from .calibration.mpc_v2.controller import STORED_REST_CORRECTION
 from .calibration.mpc_v2.state import MpcV2Payload
 from .calibration.pid import PIDState
 from .calibration.state_key import GROUP_KEY_SEGMENT, StateKey
@@ -1524,6 +1525,36 @@ class StateManager:
     def set_mpc_v2_live(self, key: str, state: MpcV2State) -> None:
         """Store the live MPC v2 controller state for a key and mark dirty."""
         self._mpc_v2_live[key] = state
+        self._dirty = True
+
+    def rest_correction(self, key: str) -> float | None:
+        """Return what the nights taught the MPC v2 controller of a key, in K/min.
+
+        ``None`` for a key without a controller, or with one stored before
+        nights were learned from.
+        """
+        live = self._mpc_v2_live.get(key)
+        if live is not None and live.controller is not None:
+            return live.controller.rest_lessons.correction_K_per_min
+        stored = self._state.mpc_v2.get(key)
+        if stored is None:
+            return None
+        return finite_or_none(stored.snapshot.get(STORED_REST_CORRECTION))
+
+    def forget_rest_lessons(self) -> None:
+        """Drop what the nights taught every MPC v2 controller; mark dirty.
+
+        The rest of what a controller learned stays.
+        """
+        for live in self._mpc_v2_live.values():
+            if live.controller is not None:
+                live.controller.rest_lessons.forget()
+        for stored in self._state.mpc_v2.values():
+            stored.snapshot = {
+                name: value
+                for name, value in stored.snapshot.items()
+                if name != STORED_REST_CORRECTION
+            }
         self._dirty = True
 
     def _sync_mpc_v2_live(self) -> None:

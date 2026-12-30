@@ -386,6 +386,10 @@
           "description": "Wzmocnienie różniczkujące ustawiane po resecie (jeśli nie podano, używana jest wbudowana domyślna wartość PID)."
         }
       }
+    },
+    "reset_sleep_learnings": {
+      "name": "Zresetuj nauczone wartości trybu Sen",
+      "description": "Usuwa to, czego MPC v2 nauczył się z poprzednich nocy o otwarciu zaworu w trybie Sen."
     }
   },
   "selector": {
@@ -616,6 +620,9 @@
       },
       "valve_stuck_open": {
         "name": "Zawór zablokowany w pozycji otwartej"
+      },
+      "valve_at_rest": {
+        "name": "Zawór w spoczynku"
       }
     },
     "number": {
@@ -720,6 +727,9 @@
       },
       "airing_temperature_drop": {
         "name": "Spadek temperatury przy wietrzeniu"
+      },
+      "sleep_valve_tolerance": {
+        "name": "Tolerancja zaworu w trybie Sen"
       }
     },
     "switch": {
@@ -820,6 +830,9 @@
       },
       "mpc_v2_predicted_disturbance": {
         "name": "MPC v2 Przewidywane zakłócenie"
+      },
+      "mpc_v2_sleep_correction": {
+        "name": "MPC v2 Korekta trybu Sen"
       },
       "mpc_v2_room_time_constant": {
         "name": "Stała czasowa pomieszczenia MPC v2"

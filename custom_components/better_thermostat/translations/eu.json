@@ -386,6 +386,10 @@
           "description": "Berrezarri ondoren hasieratu beharreko irabazi deribatua (adierazten ez bada, PIDaren barneko balio lehenetsia erabiltzen da)."
         }
       }
+    },
+    "reset_sleep_learnings": {
+      "name": "Berrezarri Lotan ikaskuntza",
+      "description": "MPC v2-k aurreko gauetan Lotan moduko balbularen irekieraz ikasitakoa ahazten du."
     }
   },
   "selector": {
@@ -616,6 +620,9 @@
       },
       "valve_stuck_open": {
         "name": "Balbula irekita trabatua"
+      },
+      "valve_at_rest": {
+        "name": "Balbula geldirik"
       }
     },
     "number": {
@@ -720,6 +727,9 @@
       },
       "airing_temperature_drop": {
         "name": "Tenperatura-jaitsiera aireztatzean"
+      },
+      "sleep_valve_tolerance": {
+        "name": "Balbularen tolerantzia (Lotan)"
       }
     },
     "switch": {
@@ -820,6 +830,9 @@
       },
       "mpc_v2_predicted_disturbance": {
         "name": "MPC v2 aurreikusitako perturbazioa"
+      },
+      "mpc_v2_sleep_correction": {
+        "name": "MPC v2 zuzenketa (Lotan)"
       },
       "mpc_v2_room_time_constant": {
         "name": "MPC v2 gelaren denbora-konstantea"

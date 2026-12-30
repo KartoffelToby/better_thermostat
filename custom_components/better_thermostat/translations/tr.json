@@ -386,6 +386,10 @@
           "description": "Sıfırlamadan sonra ayarlanacak türev kazancı (belirtilmezse yerleşik PID varsayılanı kullanılır)."
         }
       }
+    },
+    "reset_sleep_learnings": {
+      "name": "Uyku öğrenmelerini sıfırla",
+      "description": "MPC v2'nin geçmiş gecelerden Uyku modundaki vana açıklığı hakkında öğrendiklerini unutur."
     }
   },
   "selector": {
@@ -616,6 +620,9 @@
       },
       "valve_stuck_open": {
         "name": "Vana açık konumda sıkışmış"
+      },
+      "valve_at_rest": {
+        "name": "Vana hareketsiz"
       }
     },
     "number": {
@@ -720,6 +727,9 @@
       },
       "airing_temperature_drop": {
         "name": "Havalandırmada sıcaklık düşüşü"
+      },
+      "sleep_valve_tolerance": {
+        "name": "Uyku modunda vana toleransı"
       }
     },
     "switch": {
@@ -820,6 +830,9 @@
       },
       "mpc_v2_predicted_disturbance": {
         "name": "MPC v2 Öngörülen bozucu etki"
+      },
+      "mpc_v2_sleep_correction": {
+        "name": "MPC v2 Uyku düzeltmesi"
       },
       "mpc_v2_room_time_constant": {
         "name": "MPC v2 oda zaman sabiti"

@@ -45,6 +45,7 @@ from .fsm.night_setback import (
     SetbackWindow,
     SupplyEpisode,
 )
+from .fsm.quiet_valve import QuietValve, ValveCorrection
 from .fsm.reachability import ReachabilityState
 from .fsm.window import WindowPhase, WindowState
 from .snapshot import (
@@ -201,7 +202,8 @@ def _maintenance_asdict(state: MaintenanceState) -> dict[str, _Recordable]:
 
     The phase class is written as a ``phase`` tag. ``running_since`` and
     ``anomaly_run_pending`` are present for every phase: ``None`` outside
-    RUNNING the one, ``False`` in it the other.
+    RUNNING the one, ``False`` in it the other. So is
+    ``waits_for_sleep_since``, ``None`` outside IDLE.
 
     Parameters
     ----------
@@ -212,7 +214,8 @@ def _maintenance_asdict(state: MaintenanceState) -> dict[str, _Recordable]:
     -------
     dict
         Mapping with the keys ``phase``, ``next_due``, ``running_since``,
-        ``last_anomaly_run_monotonic`` and ``anomaly_run_pending``.
+        ``last_anomaly_run_monotonic``, ``anomaly_run_pending`` and
+        ``waits_for_sleep_since``.
     """
     running_since = (
         state.running_since if isinstance(state, MaintenanceRunning) else None
@@ -224,6 +227,9 @@ def _maintenance_asdict(state: MaintenanceState) -> dict[str, _Recordable]:
         "last_anomaly_run_monotonic": state.last_anomaly_run_monotonic,
         "anomaly_run_pending": (
             not isinstance(state, MaintenanceRunning) and state.anomaly_run_pending
+        ),
+        "waits_for_sleep_since": (
+            state.waits_for_sleep_since if isinstance(state, MaintenanceIdle) else None
         ),
     }
 
@@ -278,6 +284,9 @@ def _state_asdict(state: KernelState) -> dict[str, _Recordable]:
         "airing": _airing_asdict(state.airing),
         "anomaly": _anomaly_asdict(state.anomaly),
         "night_setback": asdict(state.night_setback),
+        "quiet_valve": (
+            None if state.quiet_valve is None else asdict(state.quiet_valve)
+        ),
         "window_detection": state.window_detection,
         "anomaly_detection": state.anomaly_detection,
         "anomaly_suppression": state.anomaly_suppression,
@@ -476,6 +485,11 @@ def snapshot_from_dict(data: dict[str, Json]) -> WorldSnapshot:
         # no such key; its devices were never released.
         devices_released=_bool_of(data.get("devices_released", False)),
         tolerance=_float_or_default(data["tolerance"], 0.0),
+        # An export from before Sleep could rest the valve carries no such
+        # key; Sleep was controlled like any other preset.
+        sleep_valve_tolerance_kelvin=_float_or_default(
+            data.get("sleep_valve_tolerance_kelvin"), 0.0
+        ),
         outdoor_temperature=_float_or_none(data["outdoor_temperature"]),
         is_day=_bool_of(data["is_day"]),
         solar_intensity=_float_or_default(data["solar_intensity"], 0.0),
@@ -547,6 +561,10 @@ def _maintenance_of(raw: dict[str, Json]) -> MaintenanceState:
                 next_due=next_due,
                 last_anomaly_run_monotonic=last_anomaly_run_monotonic,
                 anomaly_run_pending=anomaly_run_pending,
+                # An export taken before a run could wait for Sleep has none.
+                waits_for_sleep_since=_datetime_or_none(
+                    raw.get("waits_for_sleep_since")
+                ),
             )
         case "due":
             return MaintenanceDue(
@@ -761,6 +779,27 @@ def _boost_of(raw: Json) -> RunningBoost | None:
     )
 
 
+def _quiet_valve_of(raw: Json) -> QuietValve | None:
+    """Read the quiet valve region from its exported form.
+
+    ``None`` is a valve that does not rest; an export from before the region
+    existed carries none either.
+    """
+    if raw is None:
+        return None
+    quiet = _dict_of(raw)
+    set_at = _datetime_or_none(quiet["set_at"])
+    if set_at is None:
+        raise ValueError("quiet valve export lacks a parseable 'set_at'")
+    correction = _str_or_none(quiet["correction"])
+    return QuietValve(
+        target_temperature=_float_or_default(quiet["target_temperature"], math.nan),
+        set_at=set_at,
+        set_at_monotonic=_float_or_default(quiet["set_at_monotonic"], 0.0),
+        correction=None if correction is None else ValveCorrection(correction),
+    )
+
+
 def state_from_dict(data: dict[str, Json]) -> KernelState:
     """Reconstruct a KernelState from its exported form."""
     window = _dict_of(data["window"])
@@ -816,6 +855,7 @@ def state_from_dict(data: dict[str, Json]) -> KernelState:
         airing=_airing_of(data.get("airing")),
         anomaly=_anomaly_of(data.get("anomaly")),
         night_setback=night_setback_from_mapping(data.get("night_setback")),
+        quiet_valve=_quiet_valve_of(data.get("quiet_valve")),
         # An export without the flag was recorded with window detection on.
         window_detection=_bool_of(data.get("window_detection", True)),
         anomaly_detection=_bool_of(data.get("anomaly_detection", False)),

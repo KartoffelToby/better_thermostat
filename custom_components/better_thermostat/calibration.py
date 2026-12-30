@@ -92,7 +92,6 @@ from custom_components.better_thermostat.utils.helpers import (
     Rounding,
     clamp_valve_percent,
     configured_calibration_mode,
-    configured_calibration_output,
     convert_to_float,
     convert_to_float_celsius,
     device_released,
@@ -101,6 +100,12 @@ from custom_components.better_thermostat.utils.helpers import (
     published_setpoint_grid,
     regulation_target,
     round_by_step,
+    supports_direct_valve_control,
+)
+from custom_components.better_thermostat.utils.quiet_valve import (
+    awaits_setting,
+    mean_resting_percent,
+    resting_command,
 )
 from custom_components.better_thermostat.utils.telemetry import (
     HeatingPowerBalance,
@@ -113,7 +118,7 @@ from custom_components.better_thermostat.utils.watcher import reachable_trv_temp
 
 if TYPE_CHECKING:
     from custom_components.better_thermostat.climate import BetterThermostat
-    from custom_components.better_thermostat.trv import Trv
+    from custom_components.better_thermostat.trv import RestingCommand, Trv
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -364,14 +369,7 @@ def _get_current_solar_intensity(self: BetterThermostat) -> float:
 
 def _supports_direct_valve_control(self: BetterThermostat, entity_id: str) -> bool:
     """Return True if the TRV supports writing a valve percentage."""
-
-    trv = self.real_trvs[entity_id]
-    if (
-        configured_calibration_output(trv.advanced)
-        != CalibrationOutput.DIRECT_VALVE_BASED
-    ):
-        return False
-    return trv.capabilities().supports_valve_write
+    return supports_direct_valve_control(self.real_trvs[entity_id])
 
 
 def _get_trv_max_opening(self: BetterThermostat, entity_id: str) -> float:
@@ -534,7 +532,17 @@ def _compute_mpc_balance(
         else _get_trv_max_opening(self, entity_id)
     )
 
-    params = MpcParams()
+    # An answer the valve is to rest on goes all the way at once: the limits
+    # spread a move over the cycles after it, which are not to come.
+    params = (
+        MpcParams(
+            min_update_interval_s=0.0,
+            mpc_du_max_percent=100.0,
+            min_percent_hold_time_s=0.0,
+        )
+        if awaits_setting(self, entity_id)
+        else MpcParams()
+    )
 
     # Optional: use filtered external temperature for MPC cost evaluation to reduce jitter.
     # `room_temperature_filtered` is maintained by events/temperature.py (EMA) and passed separately.
@@ -778,6 +786,7 @@ def _compute_mpc_v2_balance(
     # group takes the command of that one step. Outside a control cycle each
     # call is a step of its own.
     cycle = self.dispatched_control_cycle if is_multi_trv else None
+    resting = resting_command(self, entity_id)
     # A room switched off pauses the controller as a window does: the TRVs are
     # off and the valve is closed.
     heating_allowed = self.call_for_heat and self.bt_hvac_mode != HVACMode.OFF
@@ -811,6 +820,11 @@ def _compute_mpc_v2_balance(
                         controller_applied_percent and trv_state.last_valve_percent
                     ),
                     learning_paused=self.learning_held,
+                    room_airs=self.airing_holds_learning,
+                    plans_to_rest=awaits_setting(self, entity_id),
+                    resting_valve_percent=(
+                        None if resting is None else mean_resting_percent(self)
+                    ),
                     room_temperature_from_trvs=(
                         self.kernel_state.control_mode.mode
                         == ControlMode.SENSOR_FALLBACK
@@ -876,7 +890,11 @@ def _compute_mpc_v2_balance(
 
     group_valve_percent = float(mpc_output.valve_percent)
 
-    this_trv_percent = _trv_share_percent(self, entity_id, group_valve_percent)
+    this_trv_percent = (
+        _trv_share_percent(self, entity_id, group_valve_percent)
+        if resting is None or resting.valve_percent is None
+        else resting.valve_percent
+    )
 
     supports_valve = _supports_direct_valve_control(self, entity_id)
     diagnostics = mpc_output.diagnostics
@@ -978,6 +996,35 @@ def _compute_tpi_balance(
     return tpi_output, supports_valve
 
 
+def _observe_pid_standby(self: BetterThermostat, entity_id: str) -> None:
+    """Let the PID follow the room without actuating.
+
+    The measurement chain keeps following the room so control resumes
+    bump-free: the first cycle after the standby sees a fresh measurement and
+    a small dt instead of an hours-old timestamp.
+    """
+    state_mgr = self.state_mgr
+    room_temperature = effective_room_temperature(self)
+    loop_key = build_pid_loop_key(self, entity_id)
+    loop = pid_observe_standby(
+        PIDParams(),
+        pid_loop_state(state_mgr.state.pid, loop_key, build_pid_key(self, entity_id)),
+        room_temperature,
+        self.clock.monotonic(),
+        inp_room_temperature_filtered=(
+            self.room_temperature_filtered
+            if room_temperature is self.room_temperature
+            else None
+        ),
+    )
+    loop.auto_tune = False
+    state_mgr.set_pid(loop_key, loop)
+    # The loop entry now holds what the TRV's bucket entries from an
+    # older release carried over.
+    if state_mgr.reset_pid_states(pid_bucket_prefix(loop_key)):
+        self.schedule_save_state()
+
+
 def _compute_pid_balance(
     self: BetterThermostat, entity_id: str
 ) -> tuple[float | None, bool]:
@@ -994,30 +1041,7 @@ def _compute_pid_balance(
         or self.bt_hvac_mode == HVACMode.OFF
         or not self.call_for_heat
     ):
-        # Standby: no actuation, but the measurement chain keeps
-        # following the room so control resumes bump-free (the first
-        # post-standby cycle sees a fresh measurement and a small dt
-        # instead of an hours-old timestamp).
-        loop_key = build_pid_loop_key(self, entity_id)
-        loop = pid_observe_standby(
-            PIDParams(),
-            pid_loop_state(
-                state_mgr.state.pid, loop_key, build_pid_key(self, entity_id)
-            ),
-            _pid_room_temperature,
-            self.clock.monotonic(),
-            inp_room_temperature_filtered=(
-                self.room_temperature_filtered
-                if _pid_room_temperature is self.room_temperature
-                else None
-            ),
-        )
-        loop.auto_tune = False
-        state_mgr.set_pid(loop_key, loop)
-        # The loop entry now holds what the TRV's bucket entries from an
-        # older release carried over.
-        if state_mgr.reset_pid_states(pid_bucket_prefix(loop_key)):
-            self.schedule_save_state()
+        _observe_pid_standby(self, entity_id)
         trv_state.calibration_balance = None
         return None, False
 
@@ -1032,6 +1056,9 @@ def _compute_pid_balance(
     annunciate_health(self, entity_id, _pid_health)
 
     params = pid_cycle_params(loop)
+    if awaits_setting(self, entity_id):
+        # The valve is to rest on this answer, not on the one before it.
+        params = replace(params, min_hold_time_s=0.0)
     cycle = pid_cycle_state(loop, params)
 
     _LOGGER.debug(
@@ -1215,6 +1242,43 @@ def _balance_calibrator(
     return calibrator
 
 
+def _follow_resting_valve(
+    self: BetterThermostat, entity_id: str, strategy: BalanceStrategy
+) -> RestingCommand | None:
+    """Step what goes on while the TRV's valve rests, and return its command.
+
+    A controller whose valve rests has nothing to decide, and an integral it
+    went on forming would answer a room it does not control. MPC v2 observes
+    the room under the resting opening and plans nothing. PID follows the
+    room's reading as it does in standby, so the next setting sees no jump.
+
+    ``None`` when the valve does not rest and the controller has to run.
+    """
+    resting = resting_command(self, entity_id)
+    if resting is None or resting.valve_percent is None:
+        return None
+    if strategy.mode is CalibrationMode.MPC_V2_CALIBRATION:
+        strategy.compute(self, entity_id)
+    elif strategy.mode is CalibrationMode.PID_CALIBRATION:
+        _observe_pid_standby(self, entity_id)
+    return resting
+
+
+def _refresh_balance(
+    self: BetterThermostat, entity_id: str, strategy: BalanceStrategy
+) -> tuple[float | None, bool]:
+    """Return the opening of this cycle, run by the controller or resting.
+
+    Returns ``(percent, use_valve)`` as :meth:`BalanceCalibrator.cached` does.
+    """
+    resting = _follow_resting_valve(self, entity_id, strategy)
+    if resting is not None:
+        return resting.valve_percent, _supports_direct_valve_control(self, entity_id)
+    calibrator = _balance_calibrator(self, entity_id, strategy)
+    calibrator.observe(None, self.clock.monotonic())
+    return calibrator.cached()
+
+
 def calculate_calibration_local(self: BetterThermostat, entity_id: str) -> float | None:
     """Calculate local delta to adjust the setpoint of the TRV based on the air temperature of the external sensor.
 
@@ -1282,7 +1346,8 @@ def calculate_calibration_local(self: BetterThermostat, entity_id: str) -> float
             # Within tolerance the calibration holds, but a controller
             # keeps its valve data fresh.
             if traits.balance is not None:
-                traits.balance.compute(self, entity_id)
+                if _follow_resting_valve(self, entity_id, traits.balance) is None:
+                    traits.balance.compute(self, entity_id)
             else:
                 self.real_trvs[entity_id].calibration_balance = None
             return self.real_trvs[entity_id].last_calibration
@@ -1337,9 +1402,7 @@ def calculate_calibration_local(self: BetterThermostat, entity_id: str) -> float
         # DEFAULT and non-controller modes carry no valve/controller data.
         self.real_trvs[entity_id].calibration_balance = None
     else:
-        _calibrator = _balance_calibrator(self, entity_id, traits.balance)
-        _calibrator.observe(None, self.clock.monotonic())
-        _percent, _use_valve = _calibrator.cached()
+        _percent, _use_valve = _refresh_balance(self, entity_id, traits.balance)
         if _use_valve:
             _new_trv_calibration = _current_trv_calibration
         elif _percent is not None:
@@ -1535,9 +1598,7 @@ def calculate_calibration_setpoint(
         # DEFAULT and non-controller modes carry no valve/controller data.
         self.real_trvs[entity_id].calibration_balance = None
     else:
-        _calibrator = _balance_calibrator(self, entity_id, traits.balance)
-        _calibrator.observe(None, self.clock.monotonic())
-        _percent, _use_valve = _calibrator.cached()
+        _percent, _use_valve = _refresh_balance(self, entity_id, traits.balance)
 
     if _cur_trv_temperature is None:
         if traits.adjust is not None:

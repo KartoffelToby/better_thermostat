@@ -138,6 +138,9 @@ def _populated_snapshot() -> dict[str, object]:
         last_command_u=0.45,
         last_room_reading=20.5,
         room_report_steps=[0.5, 0.4, 0.6],
+        rest_correction_K_per_min=-0.0015,
+        rest_night_began_s=72000.0,
+        rest_rested_s=86400.0,
     ).to_mapping()
 
 

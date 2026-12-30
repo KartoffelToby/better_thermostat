@@ -468,6 +468,26 @@ rejected = []
 note = "Stored in the system unit as `CONF_AIRING_TEMPERATURE_DROP`; `airing_temperature_drop_kelvin` everywhere else."
 
 [[term]]
+name = "quiet_valve"
+zone = "A"
+definition = "The region that lets the valve rest while the Sleep preset heats the room, and the setting it rests on."
+rejected = []
+note = "A setting is one answer of the calibration that every TRV of the room then holds. The binary sensor \"Valve at rest\" shows it."
+
+[[term]]
+name = "resting_command"
+zone = "A"
+definition = "What one TRV holds for the setting in force: the valve opening, or the setpoint and the calibration offset."
+rejected = []
+
+[[term]]
+name = "sleep_valve_tolerance"
+zone = "B"
+definition = "How far the room may drift from its target during Sleep before the valve is set again."
+rejected = []
+note = "Stored in the system unit as `CONF_SLEEP_VALVE_TOLERANCE`; `sleep_valve_tolerance_kelvin` everywhere else. A missing key means 1 K, 0 switches the quiet off, and anything between 0 and 0.5 K counts as 0.5 K."
+
+[[term]]
 name = "normalised_innovation"
 zone = "A"
 definition = "Kalman observation residual divided by the square root of its innovation variance, dimensionless."

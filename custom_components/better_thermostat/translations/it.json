@@ -386,6 +386,10 @@
           "description": "Guadagno derivativo impostato dopo il reset (se non specificato viene usato il valore PID predefinito integrato)."
         }
       }
+    },
+    "reset_sleep_learnings": {
+      "name": "Reimposta l'apprendimento di Notte",
+      "description": "Dimentica ciò che MPC v2 ha appreso dalle notti passate sull'apertura della valvola in modalità Notte."
     }
   },
   "selector": {
@@ -616,6 +620,9 @@
       },
       "valve_stuck_open": {
         "name": "Valvola bloccata aperta"
+      },
+      "valve_at_rest": {
+        "name": "Valvola a riposo"
       }
     },
     "number": {
@@ -720,6 +727,9 @@
       },
       "airing_temperature_drop": {
         "name": "Calo di temperatura durante l'aerazione"
+      },
+      "sleep_valve_tolerance": {
+        "name": "Tolleranza della valvola (Notte)"
       }
     },
     "switch": {
@@ -820,6 +830,9 @@
       },
       "mpc_v2_predicted_disturbance": {
         "name": "MPC v2 Disturbo previsto"
+      },
+      "mpc_v2_sleep_correction": {
+        "name": "MPC v2 Correzione per Notte"
       },
       "mpc_v2_room_time_constant": {
         "name": "Costante di tempo del locale MPC v2"

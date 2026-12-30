@@ -11,12 +11,14 @@ import math
 import numpy as np
 
 from ...stored_values import stored_float
+from ..mpc_v2_internals._types import FloatArray
 from ..mpc_v2_internals.dob import DisturbanceObserver
 from ..mpc_v2_internals.governor import ScalarReferenceGovernor
 from ..mpc_v2_internals.kalman import KalmanObserver
 from ..mpc_v2_internals.plant import PlantModelRC2
 from ..mpc_v2_internals.qp_optimiser import QpOptimiser
 from ..mpc_v2_internals.report_band import ReportBand
+from ..mpc_v2_internals.rest_lessons import RestLessons, RestState
 from ..mpc_v2_internals.smith import SmithPredictor
 from .io import MpcV2Diagnostics
 from .params import MpcV2Params
@@ -48,6 +50,17 @@ PREDICTIVE_SETBACK_MARGIN_K = 1.5
 # return the last command unchanged.
 MIN_STEP_DT_S = 1.0
 
+
+# How long a valve that rests is taken to stay on its opening, and the steps
+# the model is read at. A shorter horizon opens further and overshoots later,
+# a longer one heats a cold room up more slowly.
+REST_HORIZON_S = 3 * 3600.0
+REST_STEP_S = 900.0
+
+
+# Store key of ``ControllerSnapshot.rest_correction_K_per_min``, for a reader
+# that has no controller at hand.
+STORED_REST_CORRECTION = "rest_correction_K_per_min"
 
 # Store key of ``ControllerSnapshot.rg_v``. The stores on disk carry the
 # governor state under this name, so it is the key read and written.
@@ -133,6 +146,13 @@ class ControllerSnapshot:
     # When each command of ``u_history`` was sent, in wall-clock seconds.
     # Empty for a snapshot written before they were stored.
     u_times: list[float] = field(default_factory=list)
+    # What the nights taught about the opening to rest on. Zero for a snapshot
+    # written before anything was learned from them.
+    rest_correction_K_per_min: float = 0.0
+    # When the valve came to rest for the night and when it was last seen
+    # resting, in wall-clock seconds.
+    rest_night_began_s: float | None = None
+    rest_rested_s: float | None = None
 
     def to_mapping(self) -> dict[str, object]:
         """Return the mapping the HA Store persists."""
@@ -201,6 +221,11 @@ class ControllerSnapshot:
                     raw.get("room_report_steps", []), "room_report_steps"
                 ),
                 u_times=_stored_floats(raw.get("u_times", []), "u_times"),
+                rest_correction_K_per_min=stored_float(
+                    raw.get(STORED_REST_CORRECTION, 0.0)
+                ),
+                rest_night_began_s=_optional_float(raw.get("rest_night_began_s")),
+                rest_rested_s=_optional_float(raw.get("rest_rested_s")),
             )
         except TypeError, ValueError, OverflowError:
             _LOGGER.warning("MPC v2 snapshot contains non-numeric data; ignoring")
@@ -214,6 +239,7 @@ class ControllerSnapshot:
             snapshot.D_hat_K_per_min,
             snapshot.last_u,
             snapshot.e_integral_K_min,
+            snapshot.rest_correction_K_per_min,
             *(
                 x
                 for x in (
@@ -223,6 +249,8 @@ class ControllerSnapshot:
                     snapshot.rg_v,
                     snapshot.planning_disturbance,
                     snapshot.last_room_reading,
+                    snapshot.rest_night_began_s,
+                    snapshot.rest_rested_s,
                 )
                 if x is not None
             ),
@@ -280,6 +308,9 @@ class MpcV2Controller:
             disturbance_bound_K_per_min=self.dob.bound_K_per_min,
         )
         self.report_band = ReportBand()
+        self.rest_lessons = RestLessons(
+            self.plant_fine, mpc_params.dob.max_reading_interval_s
+        )
         self.smith = SmithPredictor(self.plant_fine)
         self.optimiser = QpOptimiser(self.plant_coarse, mpc_params.qp)
         self.governor = ScalarReferenceGovernor(self.plant_coarse, mpc_params.governor)
@@ -298,6 +329,8 @@ class MpcV2Controller:
         self._next_mpc_t_s: float | None = None
         self._last_mpc_t_s: float | None = None
         self._initialised: bool = False
+        # The last opening chosen to rest on.
+        self._chosen_rest_u: float = 0.0
         self._planned = False
         self._paused: bool = False
 
@@ -315,6 +348,9 @@ class MpcV2Controller:
         T_rad: float | None = None,
         u_max: float = 1.0,
         learning_paused: bool = False,
+        room_airs: bool = False,
+        plans_to_rest: bool = False,
+        command_rests: bool = False,
         room_reading_from_trvs: bool = False,
         predicted_disturbance_K_per_min: tuple[float, ...] = (),
     ) -> tuple[float, MpcV2Diagnostics]:
@@ -350,6 +386,21 @@ class MpcV2Controller:
             pause. The observer keeps tracking the room and the plan runs on
             the held values; the integral counts at most one re-plan step
             after the pause, so nothing is caught up.
+        room_airs : bool, optional
+            A window or a door is open or the room recovers from it. What the
+            room does then teaches nothing about the opening the valve rests
+            on.
+        plans_to_rest : bool, optional
+            Answer with the one opening that keeps the room closest to the
+            setpoint when the valve stays on it for ``REST_HORIZON_S``,
+            whether or not a plan is due. The first move of a plan is no such
+            answer: the plan limits how far it goes and counts on the moves
+            after it.
+        command_rests : bool, optional
+            Keep the command of the last plan although a new plan is due: the
+            valve is to stay where it is. The observer goes on learning from
+            the room under that command, and the plan that is due is made on
+            the first cycle the command no longer rests.
         room_reading_from_trvs : bool, optional
             ``T_room`` is the TRVs' substitute for a failed room sensor. It
             counts as a fresh reading and teaches the reporting threshold
@@ -435,6 +486,27 @@ class MpcV2Controller:
             D_hat_K_per_min=self.dob.D_hat_K_per_min,
         )
 
+        self._follow_rest(
+            t_s,
+            float(x_hat[0]) - T_target,
+            u_max,
+            command_rests=command_rests and not room_airs,
+            is_set=plans_to_rest and not room_airs,
+            faulty=learning_paused or room_reading_from_trvs,
+        )
+
+        if command_rests:
+            return self._command_u, self._diagnostics()
+        if plans_to_rest:
+            opening = self._opening_to_rest_on(
+                x_hat,
+                sp_for_opt,
+                T_outdoor,
+                u_max,
+                self.dob.planning_rate + self.rest_lessons.correction_at(t_s),
+            )
+            self._chosen_rest_u = opening
+            return self._settle_on(opening, t_s), self._diagnostics()
         if self._next_mpc_t_s is not None and t_s < self._next_mpc_t_s:
             return self._command_u, self._diagnostics()
 
@@ -480,6 +552,10 @@ class MpcV2Controller:
             move_suppression_factor=self.report_band.move_suppression_factor,
             D_profile_K_per_min=predicted_profile,
         )
+        return self._settle_on(u, t_s), self._diagnostics()
+
+    def _settle_on(self, u: float, t_s: float) -> float:
+        """Record ``u`` as the command the plan at ``t_s`` settled on."""
         if not self._u_times:
             # The valve held the previous input until this first command.
             self._u_history.append(self._last_u)
@@ -491,8 +567,81 @@ class MpcV2Controller:
         self._last_mpc_t_s = t_s
         self._next_mpc_t_s = t_s + self.params.qp.step_s
         self._planned = True
+        return u
 
-        return u, self._diagnostics()
+    def _follow_rest(
+        self,
+        t_s: float,
+        miss_K: float,
+        u_max: float,
+        *,
+        command_rests: bool,
+        is_set: bool,
+        faulty: bool,
+    ) -> None:
+        """Let the rest lessons follow this cycle.
+
+        Parameters
+        ----------
+        t_s : float
+            The time of the cycle in seconds.
+        miss_K : float
+            How far the room is above its target.
+        u_max : float
+            The highest valve fraction the caller passes on.
+        command_rests : bool
+            The valve rests on the command it has, and the room answers it.
+        is_set : bool
+            The valve is to rest on the command of this cycle.
+        faulty : bool
+            A fault moves the room or its reading, and may have for a while.
+        """
+        if faulty:
+            self.rest_lessons.discard(t_s)
+        elif command_rests:
+            self.rest_lessons.observe(
+                t_s,
+                miss_K,
+                self._command_u,
+                self._chosen_rest_u,
+                self._widest_opening(u_max),
+            )
+        elif is_set:
+            self.rest_lessons.valve_is_set(t_s)
+        else:
+            self.rest_lessons.end()
+
+    def _opening_to_rest_on(
+        self,
+        x_hat: FloatArray,
+        T_sp: float,
+        T_outdoor: float,
+        u_max: float,
+        disturbance_rate: float,
+    ) -> float:
+        """Return the constant opening that keeps the room closest to ``T_sp``.
+
+        The plant model runs each whole percent over ``REST_HORIZON_S``; the
+        least squared distance wins, and of two alike the smaller opening.
+        """
+
+        def distance(percent: int) -> float:
+            course = self.plant_fine.room_course(
+                x_hat,
+                percent / 100.0,
+                T_outdoor,
+                step_s=REST_STEP_S,
+                steps=int(REST_HORIZON_S / REST_STEP_S),
+                disturbance_rate=disturbance_rate,
+            )
+            return sum((room - T_sp) ** 2 for room in course)
+
+        widest = round(self._widest_opening(u_max) * 100.0)
+        return min(range(widest + 1), key=distance) / 100.0
+
+    def _widest_opening(self, u_max: float) -> float:
+        """Return the widest whole-percent opening within ``u_max``."""
+        return int(round(self.optimiser.upper_bound(u_max) * 100.0, 6)) / 100.0
 
     def _bounded_disturbance(
         self, profile: tuple[float, ...]
@@ -565,7 +714,11 @@ class MpcV2Controller:
         and the first plan after it starts from a closed valve. A valve that
         refused to close is accounted for by :meth:`drop_refused_closure` when
         the pause ends.
+
+        The closed valve ends a rest as well: an opening that returns after
+        the pause has not held the room through it.
         """
+        self.rest_lessons.end()
         if t_s is not None and not self._paused:
             self._last_u = 0.0
             if self._u_times and t_s > self._u_times[-1] and self._u_history[-1] != 0.0:
@@ -638,6 +791,9 @@ class MpcV2Controller:
             last_room_reading=self.report_band.last_reading,
             room_report_steps=self.report_band.steps,
             u_times=[float(t) for t in self._u_times],
+            rest_correction_K_per_min=self.rest_lessons.state.correction_K_per_min,
+            rest_night_began_s=self.rest_lessons.state.night_began_s,
+            rest_rested_s=self.rest_lessons.state.rested_s,
         )
 
     def restore_snapshot(self, snap: ControllerSnapshot) -> None:
@@ -683,6 +839,13 @@ class MpcV2Controller:
                     snap.last_mpc_t_s - (newest - k) * self.params.qp.step_s
                 )
         self.governor.restore(snap.rg_v)
+        self.rest_lessons.restore(
+            RestState(
+                snap.rest_correction_K_per_min,
+                snap.rest_night_began_s,
+                snap.rest_rested_s,
+            )
+        )
         self._last_t_s = snap.last_t_s
         self._next_mpc_t_s = snap.next_mpc_t_s
         self._last_mpc_t_s = snap.last_mpc_t_s

@@ -44,6 +44,7 @@ ENTITY_TRANSLATION_KEYS = {
         "window_door",
         "no_heat_delivery",
         "valve_stuck_open",
+        "valve_at_rest",
     },
     "sensor": {
         "external_temp_ema",
@@ -59,6 +60,7 @@ ENTITY_TRANSLATION_KEYS = {
         "mpc_v2_coupling",
         "mpc_v2_disturbance",
         "mpc_v2_predicted_disturbance",
+        "mpc_v2_sleep_correction",
         "mpc_v2_room_time_constant",
         "sustained_heat_loss_detection",
         "insulation",
@@ -103,6 +105,7 @@ ENTITY_TRANSLATION_KEYS = {
         "valve_max_opening_no_trv",
         "target_offset",
         "airing_temperature_drop",
+        "sleep_valve_tolerance",
     },
     "switch": {
         "release_devices",
