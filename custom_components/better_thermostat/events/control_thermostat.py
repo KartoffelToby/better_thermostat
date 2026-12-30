@@ -72,6 +72,11 @@ ECHO_MEMORY_SECONDS = 30.0
 # would otherwise be written again on every reconciliation tick.
 MAX_UNANSWERED_WRITES = 3
 
+# Two setpoints in °C closer than this are the same grid point. A step such as
+# a tenth of a degree is no exact binary number, so a value rounded onto the
+# grid can differ from the bound it equals.
+GRID_NOISE = 1e-6
+
 
 @dataclass(slots=True)
 class ControlThermostatWrites:
@@ -187,14 +192,18 @@ def _bound_on_grid(
     """Return the device's grid point at ``bound``, or the next one inside it.
 
     A bound is read inward of what the device publishes, which can put it
-    between two grid points.
+    between two grid points. The device's grid can be coarser than the step
+    it publishes, so the search moves inward until the grid point follows.
     """
-    step = device_setpoint_step(self, state, "sync_control_thermostat()")
     value = on_cooler_grid(self, state, bound)
-    if lower and value < bound:
-        return on_cooler_grid(self, state, bound + step)
-    if not lower and bound < value:
-        return on_cooler_grid(self, state, bound - step)
+    if abs(value - bound) < GRID_NOISE:
+        return bound
+    step = device_setpoint_step(self, state, "sync_control_thermostat()")
+    inward = step if lower else -step
+    moved = bound
+    while (value < bound) if lower else (bound < value):
+        moved += inward
+        value = on_cooler_grid(self, state, moved)
     return value
 
 

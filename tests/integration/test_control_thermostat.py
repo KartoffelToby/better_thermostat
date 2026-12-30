@@ -303,6 +303,37 @@ async def test_a_bound_between_two_steps_is_shown_on_the_step_inside_it(
     assert await wait_for(hass, lambda: _shown(control) == shown)
 
 
+@pytest.mark.parametrize("target", [24.7, 28.0])
+async def test_a_bound_on_a_fine_step_is_shown_as_it_is(hass, target):
+    """A tenth of a degree is no exact number, and the bound is still on the step."""
+    fine = replace(
+        CONTROL, name="fine_control", max_temp=24.7, target_temperature_step=0.1
+    )
+    fine_trv = replace(
+        GENERIC_HEAT_TRV, name="fine_trv", configured_target_temperature_step="0.1"
+    )
+    _, _, control = await _room(hass, fine_trv, fine)
+
+    await _set_target(hass, target)
+
+    assert await wait_for(hass, lambda: _shown(control) == 24.7)
+
+
+async def test_a_fahrenheit_device_without_a_step_stays_inside_its_range(hass):
+    """A device with no usable step is written on whole degrees Fahrenheit."""
+    no_step = replace(FAHRENHEIT_CONTROL, min_temp=50.1, target_temperature_step=0.0)
+    fine_trv = replace(
+        FAHRENHEIT_TRV,
+        name="fine_fahrenheit_trv",
+        configured_target_temperature_step="0.1",
+    )
+    _, _, control = await _room(hass, fine_trv, no_step)
+
+    await _set_target(hass, 46.0)
+
+    assert await wait_for(hass, lambda: _shown(control) == 51.0)
+
+
 async def test_a_report_without_a_setpoint_is_not_a_turn(hass):
     bt, _, control = await _room(hass)
     await _set_target(hass, 21.0)
