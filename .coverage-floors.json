@@ -60,6 +60,7 @@
   "custom_components/better_thermostat/events/airing.py": 100.0,
   "custom_components/better_thermostat/events/channel_reports.py": 100.0,
   "custom_components/better_thermostat/events/contact.py": 99.5,
+  "custom_components/better_thermostat/events/control_thermostat.py": 100.0,
   "custom_components/better_thermostat/events/cooler.py": 100.0,
   "custom_components/better_thermostat/events/door.py": 100.0,
   "custom_components/better_thermostat/events/temperature.py": 99.3,

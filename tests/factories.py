@@ -461,6 +461,7 @@ STAND_IN_DEFAULTS: dict[str, Callable[[], object]] = {
     "sleep_valve_tolerance_kelvin": lambda: DEFAULT_TOLERANCE_KELVIN,
     # A thermostat on no preset.
     "sleep_is_quiet": lambda: False,
+    "control_thermostat_entity_id": lambda: None,
     "_unique_id": lambda: None,
 }
 

@@ -73,6 +73,7 @@ from .utils.const import (
     CONF_CALIBRATION,
     CONF_CALIBRATION_MODE,
     CONF_CHILD_LOCK,
+    CONF_CONTROL_THERMOSTAT,
     CONF_COOLER,
     CONF_DISTRIBUTE_VALVE_BY_TRV_TEMPERATURE,
     CONF_DOOR_OFF_DELAY,
@@ -348,6 +349,7 @@ _UserDraft = TypedDict(  # noqa: UP013
         "name": str,
         "thermostat": list[str],
         "cooler": str | None,
+        "control_thermostat": str | None,
         "temperature_sensor": str | None,
         "window_sensors": str | None,
         "door_sensors": str | None,
@@ -562,6 +564,7 @@ def _merged_settings(
     merged[CONF_NAME] = draft[CONF_NAME]
     merged[CONF_THERMOSTAT] = list(draft[CONF_THERMOSTAT])
     merged[CONF_COOLER] = draft[CONF_COOLER]
+    merged[CONF_CONTROL_THERMOSTAT] = draft[CONF_CONTROL_THERMOSTAT]
     merged[CONF_TEMPERATURE_SENSOR] = draft[CONF_TEMPERATURE_SENSOR]
     merged[CONF_WINDOW_SENSORS] = draft[CONF_WINDOW_SENSORS]
     merged[CONF_DOOR_SENSORS] = draft[CONF_DOOR_SENSORS]
@@ -1242,6 +1245,12 @@ def _build_user_fields(
         multiple=False,
         exclude_entities=excluded_climate_ids,
     )
+    add_entity_selector(
+        CONF_CONTROL_THERMOSTAT,
+        domain="climate",
+        multiple=False,
+        exclude_entities=excluded_climate_ids,
+    )
 
     add_entity_selector(
         CONF_TEMPERATURE_SENSOR,
@@ -1657,6 +1666,9 @@ def _normalize_user_submission(
         CONF_NAME: name if isinstance(name, str) else "",
         CONF_THERMOSTAT: _submitted_thermostats(submitted(CONF_THERMOSTAT, [])),
         CONF_COOLER: _entity_or_none(user_input.get(CONF_COOLER)),
+        CONF_CONTROL_THERMOSTAT: _entity_or_none(
+            user_input.get(CONF_CONTROL_THERMOSTAT)
+        ),
         CONF_TEMPERATURE_SENSOR: _entity_or_none(
             user_input.get(CONF_TEMPERATURE_SENSOR)
         ),
@@ -2001,6 +2013,11 @@ _UNUSABLE_CLIMATE_ERRORS: Final = {
         "cooler_is_better_thermostat",
         "cooler_no_target_temperature",
     ),
+    CONF_CONTROL_THERMOSTAT: (
+        "control_thermostat",
+        "control_thermostat_is_better_thermostat",
+        "control_thermostat_no_target_temperature",
+    ),
 }
 
 
@@ -2090,6 +2107,7 @@ def _report_unusable_climates(
     *,
     heaters: Iterable[str],
     cooler: str | None,
+    control_thermostat: str | None,
     kept: Iterable[str] = (),
 ) -> None:
     """Add the errors for thermostats and a cooler Better Thermostat cannot drive.
@@ -2108,6 +2126,17 @@ def _report_unusable_climates(
         if unusable:
             errors[CONF_COOLER] = unusable[0]
             placeholders.update(unusable[1])
+    if control_thermostat:
+        if control_thermostat in [*heaters, cooler]:
+            errors[CONF_CONTROL_THERMOSTAT] = "control_thermostat_is_device"
+            placeholders["control_thermostat"] = control_thermostat
+            return
+        unusable = _unusable_climate_error(
+            hass, CONF_CONTROL_THERMOSTAT, [control_thermostat], kept_ids
+        )
+        if unusable:
+            errors[CONF_CONTROL_THERMOSTAT] = unusable[0]
+            placeholders.update(unusable[1])
 
 
 def _user_submission_errors(
@@ -2116,11 +2145,12 @@ def _user_submission_errors(
     errors: dict[str, str],
     placeholders: dict[str, str],
 ) -> None:
-    """Add the errors a new entry's name, thermostats and cooler give.
+    """Add the errors a new entry's name, thermostats, cooler and control thermostat give.
 
     A missing name, no thermostat, a thermostat Home Assistant does not
-    know, and a thermostat or cooler Better Thermostat cannot drive each
-    add their error, and the placeholders the error text names.
+    know, a thermostat or cooler Better Thermostat cannot drive, and a
+    control thermostat it cannot use each add their error, and the
+    placeholders the error text names.
     """
     if not draft[CONF_NAME]:
         errors["base"] = "no_name"
@@ -2132,7 +2162,12 @@ def _user_submission_errors(
         errors[CONF_THERMOSTAT] = "trv_not_found"
         placeholders.update(unknown)
     _report_unusable_climates(
-        hass, errors, placeholders, heaters=heaters, cooler=draft[CONF_COOLER]
+        hass,
+        errors,
+        placeholders,
+        heaters=heaters,
+        cooler=draft[CONF_COOLER],
+        control_thermostat=draft[CONF_CONTROL_THERMOSTAT],
     )
 
 
@@ -2736,6 +2771,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 in_use_placeholders,
                 heaters=heaters,
                 cooler=normalized[CONF_COOLER],
+                control_thermostat=normalized[CONF_CONTROL_THERMOSTAT],
                 kept=self._kept_climates(),
             )
 
@@ -2789,10 +2825,11 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
 
     def _kept_climates(self) -> list[str]:
         """Return the thermostats and the cooler the entry drives already."""
-        cooler = entry_settings(self._config_entry).get(CONF_COOLER)
+        settings = entry_settings(self._config_entry)
+        others = (settings.get(CONF_COOLER), settings.get(CONF_CONTROL_THERMOSTAT))
         return [
             *trv_entity_ids(self._config_entry),
-            *([cooler] if isinstance(cooler, str) else []),
+            *(entity_id for entity_id in others if isinstance(entity_id, str)),
         ]
 
     def _show_user_form(

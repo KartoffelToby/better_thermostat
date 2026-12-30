@@ -75,6 +75,7 @@ except (FileNotFoundError, KeyError, json.JSONDecodeError) as e:
 
 CONF_THERMOSTAT: Final = "thermostat"
 CONF_COOLER: Final = "cooler"
+CONF_CONTROL_THERMOSTAT: Final = "control_thermostat"
 CONF_TEMPERATURE_SENSOR: Final = "temperature_sensor"
 CONF_HUMIDITY_SENSOR: Final = "humidity_sensor"
 CONF_WINDOW_SENSORS: Final = "window_sensors"

@@ -7,6 +7,8 @@ Better Thermostat controls **radiator valves (and optional room coolers) room by
 
 If your home has **both** room radiator TRVs **and** a central wall thermostat (or boiler demand relay), keep the central unit **outside** every Better Thermostat room and let a small Home Assistant automation fire the boiler whenever *at least one room* actively asks for heat.
 
+A wall thermostat that switches nothing and only shows and sets one room's target is a different case: select it as that room's [control thermostat](/configuration/#control-thermostat-optional).
+
 ```mermaid
 flowchart LR
     R1["Living Room BT (hvac_action: heating, heating_blocked_by: none)"] --> AUTO["Boiler Automation: Any unblocked room heating?"]

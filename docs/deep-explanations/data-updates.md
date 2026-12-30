@@ -18,6 +18,7 @@ Better Thermostat does not poll. It listens for state changes of the configured 
 | Outdoor temperature sensor | A damped outdoor temperature: each reading counts for as long as it was current, until the next one arrives, and older readings fade out exponentially with a time constant of 24 hours instead of dropping out after a day. The first check that finds the sensor available fills it from the last 72 hours of the sensor's recorder history when the recorder holds any; without history it starts at the current reading. See [Summer mode](/deep-explanations/summer-mode/) | Every state change adds the reading. The summer-mode decision is checked at startup, on every state change, once an hour and every day at 5:00. If reading the history fails, it is tried again at the first check that comes at least 15 minutes later; until then the live readings alone are damped |
 | Weather entity | The forecast for roughly the next two days, and the current temperature, damped like the outdoor sensor's readings | At startup and once an hour |
 | Cooler (`climate`) | Its mode and target temperature | Every state change |
+| Control thermostat (`climate`) | Its target temperature and whether it is off | Every state change |
 
 ### The room temperature filter
 
@@ -44,6 +45,14 @@ This holds for a change made right after Better Thermostat wrote to the TRV and 
 
 Three limits remain. A TRV that moves to a setpoint of its own a few seconds after Better Thermostat wrote to it, for example back to a value from its own schedule, looks exactly like a turn at the knob and is taken as your new target. There are two exceptions after Better Thermostat has switched the TRV on from off, for example once a window is closed: the TRV's own maximum in the first 30 seconds, and, on SwitchBot TRVs connected through Matter, also 26 °C (79 °F), give or take 0.15 °C, in the first 60 seconds. Some TRVs report such a value on their own, so Better Thermostat writes its own setpoint back and keeps doing so for as long as the TRV reports that value. If you do want one of these values at that point, set it on the thermostat entity instead of the TRV. And a TRV whose calibration offset Better Thermostat writes gets its mode sent again about three seconds later, because some models leave their mode after an offset write. A TRV switched off by hand within those three seconds is switched on again; switch it off once more and the change holds.
 
+### Changes made on the control thermostat
+
+A new target temperature that the control thermostat reports becomes your new heating target for the room, while a window or door is open too. Better Thermostat ignores a target it reports while it is off or in the same update that changes its mode: many integrations show a placeholder then, Homematic IP for example 4.5 °C. Once it is on again, it is set to the room's target. A report that only refreshes another attribute, such as its measured temperature, changes nothing. A value outside the room's range is moved into it, and the control thermostat is then set to the value the room took.
+
+Every other move of the heating target is written to the control thermostat once, rounded to its own step and held inside its own range. No write goes out while it already shows the target. The write is no part of a control cycle and does not count against the write budget of the TRVs. Nothing is written and no turn is taken while the devices are released.
+
+Better Thermostat tells the answer to such a write from a turn by its value: for 30 seconds after a write, the first report of the written value counts as the answer, and it retires that write and the ones before it. A turn back to a value Better Thermostat wrote within the last 30 seconds, made before the control thermostat reported that value, is therefore not taken. The check every 5 minutes then sets the control thermostat back to the room's target. A control thermostat that keeps showing another value is written the same target three times; after that Better Thermostat logs a warning and waits for the target to move or for the device to come back.
+
 ## Control cycles
 
 Every change that matters, whether from a sensor, from a TRV or from you on the thermostat entity, asks for a control cycle. A cycle reads the current state of all entities, decides what each TRV should do and writes only what differs from what the TRV already has. Requests that arrive while a cycle is waiting are folded into it, so a burst of changes leads to one decision.
@@ -56,7 +65,7 @@ Some work does not wait for a state change:
 | --- | --- |
 | Every minute | The smoothed room temperature and the temperature slope are updated. The thermostat entity writes a new state for them only when one of them changes at the precision it shows them. The thermostat also checks which sensors are unavailable, so a sensor that went away moves it into [degraded mode](/faq/degraded-mode) without waiting for another event. |
 | Every 5 minutes | A control cycle runs, if a TRV uses the External Sensor Offset Only, MPC Predictive, MPC v2, TPI Controller or PID Controller calibration mode. |
-| Every 5 minutes | Each TRV's reported state is compared with what Better Thermostat last sent it, and the cooler's mode with the mode Better Thermostat chose for it. A write that got lost is sent again. |
+| Every 5 minutes | Each TRV's reported state is compared with what Better Thermostat last sent it, and the cooler's mode with the mode Better Thermostat chose for it. A write that got lost is sent again. The control thermostat is set to the heating target if it shows another value. |
 | Every 5 minutes | If valve maintenance is enabled for a TRV, the thermostat checks whether a maintenance run is due. |
 | Every 30 minutes | The room temperature is sent again to TRVs that accept an external temperature, so that a TRV that waits for regular updates gets one even while the room temperature does not change. While the room sensor gives no reading, nothing is sent: a TRV such as the Sonoff TRVZB then falls back to its own sensor, and the next reading is sent as soon as the sensor reports again. |
 | Every hour | The weather entity's forecast and current temperature are read, and the summer-mode decision is checked again. |
