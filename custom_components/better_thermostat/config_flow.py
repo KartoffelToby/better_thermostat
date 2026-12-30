@@ -1973,6 +1973,37 @@ def _in_use_placeholders(
     return None
 
 
+def _other_role_placeholders(
+    hass: HomeAssistant,
+    heaters: Iterable[str],
+    control_thermostat: str | None,
+    entry_id: str | None,
+    kept: Iterable[str] = (),
+) -> tuple[str, dict[str, str]] | None:
+    """Name a climate another entry has in the other role, and its field.
+
+    A control thermostat heats nothing, so a thermostat another entry
+    controls is none, and another entry's control thermostat is no thermostat
+    to control. The climates in ``kept`` are skipped. ``None`` means no
+    climate is taken that way for the entry ``entry_id`` (``None`` for an
+    entry not yet created).
+    """
+    kept_ids = set(kept)
+    if control_thermostat and control_thermostat not in kept_ids:
+        owners = other_entries_controlling(hass, control_thermostat, entry_id)
+        if owners:
+            return CONF_CONTROL_THERMOSTAT, {
+                "trv": control_thermostat,
+                "entry": entry_name(owners[0]),
+            }
+    gained = set(heaters) - kept_ids
+    for other in hass.config_entries.async_entries(DOMAIN):
+        mirrored = entry_settings(other).get(CONF_CONTROL_THERMOSTAT)
+        if other.entry_id != entry_id and mirrored in gained:
+            return CONF_THERMOSTAT, {"trv": mirrored, "entry": entry_name(other)}
+    return None
+
+
 def _entity_known(hass: HomeAssistant, entity_id: str) -> bool:
     """Tell whether Home Assistant has a state or an entity registry entry for it."""
     return (
@@ -2062,7 +2093,9 @@ def _unusable_climate_error(
     A Better Thermostat climate is never a device of a Better Thermostat; the
     entity registry tells it apart, so it is refused whether it reports or
     not. A climate whose state advertises neither a single target temperature
-    nor a range refuses every setpoint Better Thermostat would send. One
+    nor a range refuses every setpoint Better Thermostat would send. A control
+    thermostat is read and written through its single target, so a range
+    alone does not make it usable. One
     without a state or an unavailable one says nothing about its features, as
     on a boot, and is not judged by them; neither are the climates in
     ``kept``, which the entry drives already. ``None`` means every climate is
@@ -2093,7 +2126,7 @@ def _unusable_climate_error(
             or state is None
             or state.state == STATE_UNAVAILABLE
             or supports_single_target_temperature(state)
-            or supports_temperature_range(state)
+            or (field != CONF_CONTROL_THERMOSTAT and supports_temperature_range(state))
         ):
             continue
         return no_setpoint_error, {placeholder: entity_id}
@@ -2252,11 +2285,12 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         # Another flow can have created an entry for one of these
         # thermostats while this one waited on its forms, so the
         # check runs again with nothing awaited before the entry.
-        in_use = _in_use_placeholders(self.hass, entity_ids, None)
-        if in_use:
-            return self.async_abort(
-                reason="trv_in_use", description_placeholders=in_use
-            )
+        control_thermostat = options.get(CONF_CONTROL_THERMOSTAT)
+        if abort := self._in_use_abort(
+            entity_ids,
+            control_thermostat if isinstance(control_thermostat, str) else None,
+        ):
+            return abort
         return self.async_create_entry(title=name, data={}, options=options)
 
     async def async_step_advanced(
@@ -2346,10 +2380,16 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
     def _in_use_abort(
-        self, heaters: Iterable[str]
+        self, heaters: Iterable[str], control_thermostat: str | None = None
     ) -> config_entries.ConfigFlowResult | None:
-        """Return the abort for a thermostat another entry controls, if any."""
+        """Return the abort for a climate another entry has, if any."""
         in_use = _in_use_placeholders(self.hass, heaters, None)
+        if not in_use and (
+            other_role := _other_role_placeholders(
+                self.hass, heaters, control_thermostat, None
+            )
+        ):
+            in_use = other_role[1]
         if in_use:
             return self.async_abort(
                 reason="trv_in_use", description_placeholders=in_use
@@ -2385,7 +2425,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         _user_submission_errors(self.hass, normalized, errors, placeholders)
         if errors:
             return normalized, None
-        if abort := self._in_use_abort(heaters):
+        if abort := self._in_use_abort(heaters, normalized[CONF_CONTROL_THERMOSTAT]):
             return normalized, abort
         self.trv_bundle, settings[CONF_MODEL] = await _new_trv_bundle(self, heaters)
         _LOGGER.debug("ConfigFlow user step built trv bundle: %s", self.trv_bundle)
@@ -2652,15 +2692,16 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 # Another entry can have taken a thermostat this one gains while
                 # the forms were open, so the check runs again with nothing
                 # awaited before the write.
-                in_use = self._in_use_placeholders(
-                    [configured.entity_id for configured in self.trv_bundle]
+                taken = self._taken_elsewhere(
+                    [configured.entity_id for configured in self.trv_bundle],
+                    options.get(CONF_CONTROL_THERMOSTAT),
                 )
-                if in_use:
+                if taken:
                     self.i = 0
                     self.trv_bundle = []
                     self._active_trv = None
                     return self._show_user_form(
-                        options, {CONF_THERMOSTAT: "trv_in_use"}, in_use
+                        options, {taken[0]: "trv_in_use"}, taken[1]
                     )
 
                 # The comparison reads the entry as stored, so it runs before the
@@ -2774,6 +2815,13 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 control_thermostat=normalized[CONF_CONTROL_THERMOSTAT],
                 kept=self._kept_climates(),
             )
+            if not errors and (
+                taken := self._taken_elsewhere(
+                    heaters, normalized[CONF_CONTROL_THERMOSTAT]
+                )
+            ):
+                errors[taken[0]] = "trv_in_use"
+                in_use_placeholders = taken[1]
 
             if not errors:
                 self.trv_bundle = []
@@ -2821,6 +2869,25 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             trv_entity_ids_to_check,
             self._config_entry.entry_id,
             kept=trv_entity_ids(self._config_entry),
+        )
+
+    def _taken_elsewhere(
+        self, heaters: Iterable[str], control_thermostat: object
+    ) -> tuple[str, dict[str, str]] | None:
+        """Name a climate this entry gains that another entry has, and its field.
+
+        That is a thermostat another entry controls, or a climate another
+        entry has in the other role.
+        """
+        in_use = self._in_use_placeholders(heaters)
+        if in_use:
+            return CONF_THERMOSTAT, in_use
+        return _other_role_placeholders(
+            self.hass,
+            heaters,
+            control_thermostat if isinstance(control_thermostat, str) else None,
+            self._config_entry.entry_id,
+            kept=self._kept_climates(),
         )
 
     def _kept_climates(self) -> list[str]:

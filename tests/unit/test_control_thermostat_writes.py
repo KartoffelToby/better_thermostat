@@ -72,3 +72,23 @@ def test_a_write_is_not_answered_after_the_echo_memory():
     writes.remember(21.0, now=100.0)
 
     assert not writes.settle(21.0, WINDOW, now=100.0 + ECHO_MEMORY_SECONDS + 1.0)
+
+
+def test_every_write_within_the_echo_memory_is_remembered():
+    """Many writes in a row do not push out one the device can still answer."""
+    writes = ControlThermostatWrites()
+    for index in range(12):
+        writes.remember(10.0 + index, now=100.0 + index)
+
+    assert writes.settle(10.0, WINDOW, now=113.0)
+
+
+def test_a_new_write_drops_the_writes_past_the_echo_memory():
+    writes = ControlThermostatWrites()
+    old = writes.remember(21.0, now=100.0)
+    later = 100.0 + ECHO_MEMORY_SECONDS + 1.0
+    new = writes.remember(22.0, now=later)
+
+    assert [sent for sent, _ in writes.sent] == [22.0]
+    assert not writes.wrote_under(old, now=later)
+    assert writes.wrote_under(new, now=later)

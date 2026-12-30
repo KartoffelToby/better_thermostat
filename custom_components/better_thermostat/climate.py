@@ -3055,15 +3055,20 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
     async def _trigger_control_thermostat_change(
         self, event: Event[EventStateChangedData]
     ) -> None:
+        if not self.control_thermostat_writes.wrote_under(
+            event.context, self.clock.monotonic()
+        ):
+            # The answer to a write of Better Thermostat's own is no cause of
+            # what the thermostat does next.
+            self.async_set_context(event.context)
+        if event.data.get("new_state") is not None:
+            # Handed over before anything is awaited, so two reports are
+            # taken in the order they arrive.
+            self._spawn_owned(
+                trigger_control_thermostat_change(self, event),
+                name=f"bt_trigger_control_thermostat_{self.device_name}",
+            )
         await check_and_update_degraded_mode(self)
-        self.async_set_context(event.context)
-        if event.data.get("new_state") is None:
-            return
-
-        self._spawn_owned(
-            trigger_control_thermostat_change(self, event),
-            name=f"bt_trigger_control_thermostat_{self.device_name}",
-        )
 
     @callback
     def _on_target_changed(self) -> None:

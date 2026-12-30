@@ -5,6 +5,7 @@ any other path is shown on the control thermostat, and the control thermostat's
 answer to a write is not taken for a turn.
 """
 
+import asyncio
 from dataclasses import replace
 from datetime import timedelta
 from unittest.mock import patch
@@ -13,6 +14,7 @@ from homeassistant.components.climate import (
     DOMAIN as CLIMATE_DOMAIN,
     SERVICE_SET_PRESET_MODE,
     SERVICE_SET_TEMPERATURE,
+    ClimateEntityFeature,
     HVACMode,
 )
 from homeassistant.const import ATTR_ENTITY_ID
@@ -20,17 +22,23 @@ from homeassistant.core import Context
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
+import pytest
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.better_thermostat.core.target_change import ChangeCause
 from custom_components.better_thermostat.events.control_thermostat import (
     MAX_UNANSWERED_WRITES,
+    sync_control_thermostat,
 )
-from custom_components.better_thermostat.utils.const import CONF_CONTROL_THERMOSTAT
+from custom_components.better_thermostat.utils.const import (
+    CONF_CONTROL_THERMOSTAT,
+    CONF_THERMOSTAT,
+)
 from custom_components.better_thermostat.utils.helpers import entry_settings
 
 from .conftest import (
     BT_ENTITY,
+    SENSOR_ID,
     WRITE_BUDGET,
     SimulatedClimate,
     accepted_form,
@@ -43,6 +51,7 @@ from .conftest import (
 )
 from .device_profiles import FAHRENHEIT_TRV, GENERIC_HEAT_TRV, DeviceProfile
 from .presence_room import AWAY_TARGET, COMFORT_TARGET, automation_call, presence_room
+from .setup_mode import open_full_user_form
 
 CONTROL_ID = "climate.fake_control_thermostat"
 
@@ -66,6 +75,17 @@ CONTROL = DeviceProfile(
 # A control thermostat whose range ends inside the room's.
 NARROW_CONTROL = replace(
     CONTROL, name="narrow_control_thermostat", min_temp=10.0, max_temp=25.0
+)
+
+# A wall thermostat that also runs a schedule of its own.
+SCHEDULED_CONTROL = replace(
+    CONTROL,
+    name="scheduled_control_thermostat",
+    hvac_modes=(HVACMode.HEAT, HVACMode.AUTO, HVACMode.OFF),
+)
+
+DEGRADED_CHECK = (
+    "custom_components.better_thermostat.climate.check_and_update_degraded_mode"
 )
 
 # A control thermostat on a Fahrenheit system, on whole degrees like the TRV.
@@ -270,6 +290,19 @@ async def test_a_target_outside_the_device_range_is_shown_at_its_bound(hass):
     assert bt.heat_target_temperature == 8.0
 
 
+@pytest.mark.parametrize(("target", "shown"), [(7.0, 10.5), (28.0, 24.5)])
+async def test_a_bound_between_two_steps_is_shown_on_the_step_inside_it(
+    hass, target, shown
+):
+    """A device whose range ends off its own step is still written on the step."""
+    off_step = replace(CONTROL, name="off_step_control", min_temp=10.2, max_temp=24.8)
+    _, _, control = await _room(hass, control_profile=off_step)
+
+    await _set_target(hass, target)
+
+    assert await wait_for(hass, lambda: _shown(control) == shown)
+
+
 async def test_a_report_without_a_setpoint_is_not_a_turn(hass):
     bt, _, control = await _room(hass)
     await _set_target(hass, 21.0)
@@ -344,6 +377,136 @@ async def test_a_device_switched_on_again_is_given_the_target(hass):
     assert bt.heat_target_temperature == 21.0
 
 
+async def _write_until_the_limit(hass, control: SimulatedClimate) -> None:
+    """Let a device take every write of a new target and show none of them."""
+    with patch.object(control, "async_set_temperature") as write:
+        await _set_target(hass, 22.0)
+        for _ in range(MAX_UNANSWERED_WRITES):
+            async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=6))
+            await hass.async_block_till_done()
+    assert write.await_count == MAX_UNANSWERED_WRITES
+
+
+async def test_a_device_switched_on_again_is_written_past_the_write_limit(hass):
+    """A device that ignored its writes may take them once it is on again."""
+    _, _, control = await _room(hass)
+    await _write_until_the_limit(hass, control)
+    control._attr_hvac_mode = HVACMode.OFF
+    await _turn(hass, control, 4.5)
+
+    control._attr_hvac_mode = HVACMode.HEAT
+    await _turn(hass, control, 12.0)
+
+    assert await wait_for(hass, lambda: _shown(control) == 22.0)
+
+
+async def test_a_change_between_heat_and_auto_keeps_the_write_limit(hass):
+    """Only a device that was off starts over; a schedule switches often."""
+    _, _, control = await _room(hass, control_profile=SCHEDULED_CONTROL)
+    await _write_until_the_limit(hass, control)
+
+    with patch.object(control, "async_set_temperature") as write:
+        control._attr_hvac_mode = HVACMode.AUTO
+        await _turn(hass, control, 12.0)
+
+    assert write.await_count == 0
+
+
+async def test_a_report_under_the_context_of_a_write_is_not_a_turn(hass):
+    """Home Assistant keeps a call's context on the entity for some seconds.
+
+    A turn in that time cannot be told from a device correcting what it was
+    written, so it is left to the reconciliation tick.
+    """
+    bt, _, control = await _room(hass)
+    await _set_target(hass, 21.0)
+    assert await wait_for(hass, lambda: _shown(control) == 21.0)
+    context_of_the_write = hass.states.get(CONTROL_ID).context
+
+    with patch.object(bt, "async_set_context") as answered_calls:
+        await _turn(hass, control, 23.0, context=context_of_the_write)
+
+    assert bt.heat_target_temperature == 21.0
+    # The answer to the write is no call the thermostat answers either.
+    assert context_of_the_write not in [
+        call.args[0] for call in answered_calls.call_args_list
+    ]
+
+
+async def test_an_answer_off_the_written_value_is_not_a_turn(hass):
+    """A device that holds another value than it was written is not turned."""
+    bt, _, control = await _room(hass)
+
+    async def hold_two_degrees_less(**kwargs):
+        control._attr_native_target_temperature = kwargs["temperature"] - 2.0
+        control.async_write_ha_state()
+
+    with patch.object(
+        control, "async_set_temperature", side_effect=hold_two_degrees_less
+    ):
+        await _set_target(hass, 22.0)
+
+    assert _shown(control) == 20.0
+    assert bt.heat_target_temperature == 22.0
+
+
+async def test_a_correction_after_an_optimistic_answer_is_not_a_turn(hass):
+    """An integration may show the written value first and the device's after."""
+    bt, _, control = await _room(hass)
+
+    async def show_it_then_two_degrees_less(**kwargs):
+        for shown in (kwargs["temperature"], kwargs["temperature"] - 2.0):
+            control._attr_native_target_temperature = shown
+            control.async_write_ha_state()
+
+    with patch.object(
+        control, "async_set_temperature", side_effect=show_it_then_two_degrees_less
+    ):
+        await _set_target(hass, 22.0)
+
+    assert _shown(control) == 20.0
+    assert bt.heat_target_temperature == 22.0
+
+
+async def test_a_write_leaves_a_running_cycle_its_cause(hass):
+    """A cycle that runs again names the cause it answers as the parent."""
+    bt, _, control = await _room(hass)
+    with patch.object(control, "async_set_temperature"):
+        await _set_target(hass, 22.0)
+        cause = Context()
+        bt.command_contexts.note_origin(cause)
+        cycle = bt.command_contexts.open()
+
+        await sync_control_thermostat(bt)
+
+    assert bt.command_contexts.cause_of(cycle) is cause
+
+
+async def test_two_turns_are_taken_in_the_order_they_arrive(hass):
+    """The second turn is the one the room keeps, whatever holds the first up."""
+    bt, _, control = await _room(hass)
+    first_check_held = asyncio.Event()
+    checks = 0
+
+    async def hold_the_first_check(*_args, **_kwargs) -> bool:
+        nonlocal checks
+        checks += 1
+        if checks == 1:
+            await first_check_held.wait()
+        return False
+
+    with patch(DEGRADED_CHECK, hold_the_first_check), patch(WRITE_BUDGET, 0.0):
+        for temperature in (24.0, 23.0):
+            control._attr_native_target_temperature = temperature
+            control.async_set_context(Context())
+            control.async_write_ha_state()
+            await asyncio.sleep(0)
+        first_check_held.set()
+        await hass.async_block_till_done()
+
+    assert bt.heat_target_temperature == 23.0
+
+
 async def test_released_devices_leave_the_control_thermostat_alone(hass):
     """Released devices are the user's: nothing is written and no turn is taken."""
     bt, _, control = await _room(hass)
@@ -363,6 +526,30 @@ async def test_a_fahrenheit_device_is_written_on_its_own_grid(hass):
     await _set_target(hass, 70.0)
 
     assert await wait_for(hass, lambda: _shown(control) == 70.0)
+
+
+@pytest.mark.parametrize(
+    ("step", "target", "shown"),
+    [
+        (1.0, 46.0, 51.0),
+        (1.0, 84.0, 79.0),
+        (0.5, 46.0, 50.5),
+        (0.5, 84.0, 79.5),
+        (2.0, 46.0, 52.0),
+    ],
+)
+async def test_a_fahrenheit_device_is_written_on_its_grid_at_its_bound(
+    hass, step, target, shown
+):
+    """A bound is read half a degree inward, which can lie between grid points."""
+    narrow = replace(
+        FAHRENHEIT_CONTROL, min_temp=50.0, max_temp=80.0, target_temperature_step=step
+    )
+    _, _, control = await _room(hass, FAHRENHEIT_TRV, narrow)
+
+    await _set_target(hass, target)
+
+    assert await wait_for(hass, lambda: _shown(control) == shown)
 
 
 async def test_a_turn_at_a_fahrenheit_device_sets_the_room(hass):
@@ -479,3 +666,136 @@ async def test_a_climate_without_a_target_is_refused_as_control_thermostat(hass)
     assert result["errors"] == {
         CONF_CONTROL_THERMOSTAT: "control_thermostat_no_target_temperature"
     }
+
+
+async def test_a_climate_with_a_range_alone_is_refused_as_control_thermostat(hass):
+    """The control thermostat is read and written through its single target."""
+    await build_devices(hass, GENERIC_HEAT_TRV)
+    set_room_sensor(hass, 19.0)
+    entry = make_entry(GENERIC_HEAT_TRV)
+    await setup_entry(hass, entry)
+    await wait_for_startup(hass, entry)
+    hass.states.async_set(
+        "climate.range_only",
+        "heat",
+        {"supported_features": ClimateEntityFeature.TARGET_TEMPERATURE_RANGE},
+    )
+
+    result = await _submit_options(hass, entry, "climate.range_only")
+
+    assert result["errors"] == {
+        CONF_CONTROL_THERMOSTAT: "control_thermostat_no_target_temperature"
+    }
+
+
+OTHER_TRV_ID = "climate.other_room_trv"
+
+
+def _other_room(hass, entity_id: str, **settings) -> MockConfigEntry:
+    """Add a second room heating with ``entity_id``, which is not set up."""
+    template = make_entry(
+        replace(CONTROL, name="other_room", entity_id=entity_id), name="Other Room"
+    )
+    entry = MockConfigEntry(
+        domain=template.domain,
+        title="Other Room",
+        data={**template.data, **settings},
+        options=dict(template.options),
+        version=template.version,
+        minor_version=template.minor_version,
+    )
+    entry.add_to_hass(hass)
+    return entry
+
+
+async def test_a_trv_of_another_room_is_refused_as_control_thermostat(hass):
+    """A thermostat another room heats with is no control thermostat."""
+    await build_devices(hass, GENERIC_HEAT_TRV, CONTROL)
+    set_room_sensor(hass, 19.0)
+    entry = make_entry(GENERIC_HEAT_TRV)
+    await setup_entry(hass, entry)
+    await wait_for_startup(hass, entry)
+    _other_room(hass, CONTROL_ID)
+
+    result = await _submit_options(hass, entry, CONTROL_ID)
+
+    assert result["errors"] == {CONF_CONTROL_THERMOSTAT: "trv_in_use"}
+    assert result["description_placeholders"]["trv"] == CONTROL_ID
+    assert result["description_placeholders"]["entry"] == "Other Room"
+
+
+async def test_the_control_thermostat_of_another_room_is_refused_as_trv(hass):
+    """Another room's control thermostat heats nothing."""
+    await build_devices(hass, GENERIC_HEAT_TRV, CONTROL)
+    set_room_sensor(hass, 19.0)
+    entry = make_entry(GENERIC_HEAT_TRV)
+    await setup_entry(hass, entry)
+    await wait_for_startup(hass, entry)
+    _other_room(hass, OTHER_TRV_ID, **{CONF_CONTROL_THERMOSTAT: CONTROL_ID})
+
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        form["flow_id"],
+        accepted_form(
+            form, **{CONF_THERMOSTAT: [GENERIC_HEAT_TRV.entity_id, CONTROL_ID]}
+        ),
+    )
+
+    assert result["errors"] == {CONF_THERMOSTAT: "trv_in_use"}
+    assert result["description_placeholders"]["trv"] == CONTROL_ID
+    assert result["description_placeholders"]["entry"] == "Other Room"
+
+
+async def test_a_room_keeps_a_control_thermostat_another_room_took_as_trv(hass):
+    """An overlap the entry has already does not block its other settings."""
+    _, _, _ = await _room(hass)
+    entry = hass.config_entries.async_entries(make_entry(GENERIC_HEAT_TRV).domain)[0]
+    _other_room(hass, CONTROL_ID)
+
+    result = await _submit_options(hass, entry, CONTROL_ID)
+
+    assert not result.get("errors")
+
+
+async def test_a_new_room_cannot_take_a_trv_of_another_room_as_control_thermostat(hass):
+    await build_devices(hass, GENERIC_HEAT_TRV, CONTROL)
+    set_room_sensor(hass, 19.0)
+    _other_room(hass, CONTROL_ID)
+
+    form = await open_full_user_form(hass)
+    result = await hass.config_entries.flow.async_configure(
+        form["flow_id"],
+        {
+            "name": "New Room",
+            CONF_THERMOSTAT: [GENERIC_HEAT_TRV.entity_id],
+            "temperature_sensor": SENSOR_ID,
+            CONF_CONTROL_THERMOSTAT: CONTROL_ID,
+        },
+    )
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "trv_in_use"
+    assert result["description_placeholders"] == {
+        "trv": CONTROL_ID,
+        "entry": "Other Room",
+    }
+
+
+async def test_a_new_room_cannot_heat_with_the_control_thermostat_of_another_room(hass):
+    await build_devices(hass, GENERIC_HEAT_TRV, CONTROL)
+    set_room_sensor(hass, 19.0)
+    _other_room(hass, OTHER_TRV_ID, **{CONF_CONTROL_THERMOSTAT: CONTROL_ID})
+
+    form = await open_full_user_form(hass)
+    result = await hass.config_entries.flow.async_configure(
+        form["flow_id"],
+        {
+            "name": "New Room",
+            CONF_THERMOSTAT: [CONTROL_ID],
+            "temperature_sensor": SENSOR_ID,
+        },
+    )
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "trv_in_use"
+    assert result["description_placeholders"]["trv"] == CONTROL_ID

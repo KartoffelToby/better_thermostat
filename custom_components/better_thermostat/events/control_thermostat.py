@@ -28,6 +28,7 @@ from homeassistant.components.climate.const import (
     HVACMode,
 )
 from homeassistant.const import ATTR_ENTITY_ID, ATTR_TEMPERATURE
+from homeassistant.core import Context
 from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.better_thermostat.core.target_change import ChangeCause
@@ -38,7 +39,6 @@ from custom_components.better_thermostat.utils.absence import (
 from custom_components.better_thermostat.utils.helpers import (
     celsius_to_system_temperature,
     device_setpoint_step,
-    is_own_context,
     on_cooler_grid,
     read_bound_celsius,
     read_setpoint_celsius,
@@ -80,8 +80,11 @@ class ControlThermostatWrites:
     Attributes
     ----------
     sent : deque[tuple[float, float]]
-        Each written setpoint in °C with the monotonic time it went out,
-        oldest first.
+        Each written setpoint the device has not answered, in °C, with the
+        monotonic time it went out, oldest first.
+    contexts : dict[str, float]
+        The id of each context a write went out under, answered or not, with
+        the monotonic time of the write.
     lock : asyncio.Lock
         Held around a write, so two moves of the target reach the device in
         their order and the later one decides what it shows.
@@ -91,7 +94,8 @@ class ControlThermostatWrites:
         How many times in a row ``unanswered_value`` was written.
     """
 
-    sent: deque[tuple[float, float]] = field(default_factory=lambda: deque(maxlen=8))
+    sent: deque[tuple[float, float]] = field(default_factory=deque)
+    contexts: dict[str, float] = field(default_factory=dict)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     unanswered_value: float | None = None
     unanswered_count: int = 0
@@ -118,9 +122,33 @@ class ControlThermostatWrites:
         self.unanswered_count += 1
         return True
 
-    def remember(self, setpoint: float, now: float) -> None:
-        """Keep a written setpoint and the moment it went out."""
+    def _forget(self, now: float) -> None:
+        """Drop the writes older than ``ECHO_MEMORY_SECONDS``."""
+        while self.sent and now - self.sent[0][1] > ECHO_MEMORY_SECONDS:
+            self.sent.popleft()
+        for context_id in [
+            context_id
+            for context_id, sent_at in self.contexts.items()
+            if now - sent_at > ECHO_MEMORY_SECONDS
+        ]:
+            del self.contexts[context_id]
+
+    def remember(self, setpoint: float, now: float) -> Context:
+        """Keep a written setpoint and return the context it goes out under.
+
+        The context is one of this write alone. A context of the control
+        cycle would tie the write to a cycle it does not belong to.
+        """
+        self._forget(now)
+        context = Context()
         self.sent.append((setpoint, now))
+        self.contexts[context.id] = now
+        return context
+
+    def wrote_under(self, context: Context, now: float) -> bool:
+        """Return whether ``context`` is one a remembered write went out under."""
+        self._forget(now)
+        return context.id in self.contexts
 
     def settle(self, setpoint: float, window: float, now: float) -> bool:
         """Return whether ``setpoint`` answers a write, and retire that write.
@@ -144,14 +172,30 @@ class ControlThermostatWrites:
         bool
             True when the report answers a write that was still remembered.
         """
-        while self.sent and now - self.sent[0][1] > ECHO_MEMORY_SECONDS:
-            self.sent.popleft()
+        self._forget(now)
         for index, (sent, _) in enumerate(self.sent):
             if abs(setpoint - sent) < window:
                 for _ in range(index + 1):
                     self.sent.popleft()
                 return True
         return False
+
+
+def _bound_on_grid(
+    self: BetterThermostat, state: State, bound: float, *, lower: bool
+) -> float:
+    """Return the device's grid point at ``bound``, or the next one inside it.
+
+    A bound is read inward of what the device publishes, which can put it
+    between two grid points.
+    """
+    step = device_setpoint_step(self, state, "sync_control_thermostat()")
+    value = on_cooler_grid(self, state, bound)
+    if lower and value < bound:
+        return on_cooler_grid(self, state, bound + step)
+    if not lower and bound < value:
+        return on_cooler_grid(self, state, bound - step)
+    return value
 
 
 def _on_device_grid(self: BetterThermostat, state: State, target: float) -> float:
@@ -169,9 +213,9 @@ def _on_device_grid(self: BetterThermostat, state: State, target: float) -> floa
         self, state, ATTR_MAX_TEMP, lower=False, context="sync_control_thermostat()"
     )
     if lowest is not None and value < lowest:
-        value = lowest
+        value = _bound_on_grid(self, state, lowest, lower=True)
     if highest is not None and highest < value:
-        value = highest
+        value = _bound_on_grid(self, state, highest, lower=False)
     return value
 
 
@@ -219,7 +263,7 @@ async def sync_control_thermostat(self: BetterThermostat) -> None:
                 value,
             )
         # The device can report the write back while the call is in flight.
-        writes.remember(value, self.clock.monotonic())
+        context = writes.remember(value, self.clock.monotonic())
         _LOGGER.debug(
             "better_thermostat %s: TO CONTROL THERMOSTAT set_temperature: %s "
             "from: %s to: %s",
@@ -241,7 +285,7 @@ async def sync_control_thermostat(self: BetterThermostat) -> None:
                             ),
                         },
                         blocking=True,
-                        context=self.command_contexts.open_unrelated(),
+                        context=context,
                     )
         except (HomeAssistantError, TimeoutError, ConnectionError) as err:
             # The room's heating does not depend on the control thermostat.
@@ -262,9 +306,9 @@ async def trigger_control_thermostat_change(
     """Take a turn at the control thermostat as the room's heating target.
 
     A report is a turn unless it leaves the setpoint where it was, shows the
-    target in force, answers a write, or comes from a call of Better
-    Thermostat's own. A device that is off, or switches its mode in the same
-    report, names no target.
+    target in force, answers a write, or comes under the context of a write.
+    A device that is off, or switches its mode in the same report, names no
+    target.
     """
     if self.startup_running or self.devices_released:
         return
@@ -282,6 +326,9 @@ async def trigger_control_thermostat_change(
     if new_state.state != old_state.state:
         # Many integrations change the setpoint together with the mode, to a
         # placeholder or to the value of a schedule.
+        if old_state.state == HVACMode.OFF:
+            # Switched on again, the device takes writes it may have ignored.
+            self.control_thermostat_writes.shown()
         await sync_control_thermostat(self)
         return
 
@@ -299,12 +346,14 @@ async def trigger_control_thermostat_change(
     if abs(reported - previous) < window:
         # An attribute refresh, such as a new room temperature.
         return
-    answers_a_write = self.control_thermostat_writes.settle(
-        reported, window, self.clock.monotonic()
-    )
+    writes = self.control_thermostat_writes
+    now = self.clock.monotonic()
     if (
-        answers_a_write
-        or is_own_context(self, event.context)
+        writes.settle(reported, window, now)
+        # Home Assistant keeps the context of a call on the entity for a few
+        # seconds. A device can show the written value first and its own
+        # after, rounded or clamped, so no report under it is a turn.
+        or writes.wrote_under(event.context, now)
         # The target in force, as this device holds it.
         or abs(reported - current_target) < window
     ):
