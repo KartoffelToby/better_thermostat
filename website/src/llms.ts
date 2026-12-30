@@ -1,5 +1,8 @@
 import { getCollection, type CollectionEntry } from 'astro:content';
 import hacs from '../../hacs.json';
+import { loadDevices } from './devices/load';
+import { deviceListMarkdown, testedDevicesMarkdown } from './devices/markdown';
+import { legalPages } from './legal-pages';
 import { sidebar } from './sidebar.mjs';
 
 // Shared by /llms.txt, /llms-full.txt and the per-page Markdown files: the
@@ -33,7 +36,7 @@ export function markdownUrl(doc: Doc): string {
 	return `${site}/${doc.id}.md`;
 }
 
-/** The pages in sidebar order, grouped like the sidebar, with the developer internals last. */
+/** The documentation in sidebar order, grouped like the sidebar, with the developer internals last. */
 export async function sections(): Promise<{ label: string; pages: Doc[] }[]> {
 	const docs = new Map((await getCollection('docs')).map((doc) => [doc.id, doc]));
 	const take = (id: string): Doc[] => {
@@ -47,6 +50,7 @@ export async function sections(): Promise<{ label: string; pages: Doc[] }[]> {
 			.sort((a, b) => (a.data.sidebar.order ?? 0) - (b.data.sidebar.order ?? 0))
 			.flatMap((doc) => take(doc.id));
 
+	legalPages.forEach(({ id }) => take(id));
 	const home = take('index');
 	const optional = takeDirectory(optionalDirectory);
 	const listed = sidebar
@@ -67,9 +71,8 @@ export async function sections(): Promise<{ label: string; pages: Doc[] }[]> {
 	];
 }
 
-/** One page as Markdown: MDX components dropped, links made absolute. */
-export function pageMarkdown(doc: Doc): string {
-	let body = doc.body ?? '';
+function plainMarkdown(doc: Doc, text: string): string {
+	let body = text;
 	if (doc.filePath?.endsWith('.mdx')) {
 		body = body
 			.replace(/^import .+ from .+;\n/gm, '')
@@ -77,13 +80,27 @@ export function pageMarkdown(doc: Doc): string {
 				/^[ \t]*<Card title="([^"]+)"[^>]*>([\s\S]*?)<\/Card>/gm,
 				(_, title: string, text: string) => `- **${title}:** ${text.trim().replace(/\s*\n\s*/g, ' ')}`,
 			)
+			.replace(/<\/?PaidLink\b[^>]*>/g, '')
 			.replace(/<\/?[A-Z][^>]*>\n?/g, '');
 	}
 	// Site-absolute links point at the site, relative ones at the file in the
 	// repository, where the images the pages embed are stored.
 	const source = `${repository}/raw/master/${doc.filePath?.replace('src/content/docs/', 'docs/')}`;
-	body = body.replace(/\]\((\.{0,2}\/[^)\s]*)\)/g, (_, target: string) =>
+	return body.replace(/\]\((\.{0,2}\/[^)\s]*)\)/g, (_, target: string) =>
 		target.startsWith('/') ? `](${site}${target})` : `](${new URL(target, source)})`,
 	);
+}
+
+const deviceComponents: Record<string, typeof deviceListMarkdown> = {
+	DeviceList: deviceListMarkdown,
+	TestedDevices: testedDevicesMarkdown,
+};
+
+/** One page as Markdown: the device lists written out, other MDX components dropped, links made absolute. */
+export function pageMarkdown(doc: Doc): string {
+	const body = (doc.body ?? '')
+		.split(/^<(DeviceList|TestedDevices) \/>$/m)
+		.map((part, index) => (index % 2 ? deviceComponents[part]?.(loadDevices()) : plainMarkdown(doc, part)))
+		.join('');
 	return `# ${doc.data.title}\n\n> ${doc.data.description}\n\nSource: ${pageUrl(doc)}\n\n${body.trim()}\n`;
 }

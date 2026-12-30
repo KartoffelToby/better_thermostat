@@ -27,6 +27,9 @@ from custom_components.better_thermostat.calibration import (
 )
 from custom_components.better_thermostat.core.fsm.control_mode import ControlMode
 from custom_components.better_thermostat.core.target_change import ChangeCause
+from custom_components.better_thermostat.events.channel_reports import (
+    note_offset_on_climate,
+)
 from custom_components.better_thermostat.events.cooler import cooling_writes_as_held
 from custom_components.better_thermostat.model_fixes.model_quirks import (
     is_plausible_trv_temperature,
@@ -999,7 +1002,10 @@ def end_withdrawn_mode_on_cool_report(
 def note_trv_report(
     self: BetterThermostat, event: Event[EventStateChangedData]
 ) -> None:
-    """Hold a TRV's report against the write log of its setpoint and mode.
+    """Hold a TRV's report against the write log of what it shows.
+
+    That is its setpoint and mode, and its offset where the ecosystem shows
+    it on the climate entity.
 
     Every report of the TRV passes here once, as it arrives, also one the
     handler reads later or not at all. A released TRV is the user's, and the
@@ -1017,6 +1023,7 @@ def note_trv_report(
         or device_released(self, entity_id)
     ):
         return
+    note_offset_on_climate(self, trv, new_state)
     written = trv.write_log.last_written("temperature")
     if written is None and trv.write_log.last_written("hvac_mode") is None:
         return

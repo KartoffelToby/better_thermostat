@@ -1,0 +1,22 @@
+{
+  "integrations": {
+    "mqtt": "Zigbee2MQTT",
+    "zha": "ZHA",
+    "zwave_js": "Z-Wave JS",
+    "matter": "Matter",
+    "shelly": "Shelly",
+    "homekit_controller": "HomeKit Device",
+    "deconz": "deCONZ",
+    "tado": "tado°",
+    "homematicip_local": "Homematic(IP) Local for OpenCCU",
+    "homematicip_cloud": "HomematicIP Cloud",
+    "esphome": "ESPHome",
+    "ramses_cc": "RAMSES RF",
+    "termoweb": "TermoWeb"
+  },
+  "calibration_types": {
+    "target_temp_based": "Target Temperature Based",
+    "local_calibration_based": "Offset Based",
+    "direct_valve_based": "Direct Valve Based"
+  }
+}

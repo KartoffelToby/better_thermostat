@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from typing import Final
 
 from . import deconz, esphome, generic, mqtt, ramses_cc, shelly, tado, zha, zwave_js
-from .types import TrvAdapter
+from .types import OffsetOnClimateAdapter, TrvAdapter
 
 ECOSYSTEM_ADAPTERS: Final[Mapping[str, TrvAdapter]] = {
     "deconz": deconz,
@@ -26,4 +26,9 @@ ECOSYSTEM_ADAPTERS: Final[Mapping[str, TrvAdapter]] = {
     "tado": tado,
     "zha": zha,
     "zwave_js": zwave_js,
+}
+
+OFFSET_ON_CLIMATE_ADAPTERS: Final[Mapping[str, OffsetOnClimateAdapter]] = {
+    "deconz": deconz,
+    "tado": tado,
 }

@@ -3,6 +3,9 @@ dist/
 # generated types
 .astro/
 
+# analysis cache
+.fallow/
+
 # dependencies
 node_modules/
 

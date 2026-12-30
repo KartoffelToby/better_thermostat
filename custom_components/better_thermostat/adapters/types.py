@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 from ..model_fixes.types import ModelFixHost
 
 if TYPE_CHECKING:
-    from homeassistant.core import Context, HomeAssistant
+    from homeassistant.core import Context, HomeAssistant, State
 
     from custom_components.better_thermostat.trv import Trv
 
@@ -162,4 +162,13 @@ class TrvAdapter(Protocol):
         ...
 
 
-__all__ = ["AdapterHost", "AdapterProbeHost", "TrvAdapter"]
+@runtime_checkable
+class OffsetOnClimateAdapter(Protocol):
+    """An adapter whose TRVs show their offset on the climate entity itself."""
+
+    def offset_on_climate(self, state: State, /) -> float | None:
+        """Return the offset in Kelvin the state shows, None without one."""
+        ...
+
+
+__all__ = ["AdapterHost", "AdapterProbeHost", "OffsetOnClimateAdapter", "TrvAdapter"]

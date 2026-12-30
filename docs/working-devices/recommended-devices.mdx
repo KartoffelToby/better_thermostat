@@ -3,7 +3,12 @@ title: Recommended TRVs, sensors & Zigbee
 description: Buying and setup guide for the best radiator valves, external room sensors, contact sensors, and Zigbee integrations for Better Thermostat 2.0.
 ---
 
+import PaidLink from '@components/PaidLink.astro';
+import PaidLinkNotice from '@components/PaidLinkNotice.astro';
+
 Hardware quality and how your Home Assistant integration exposes a device make a noticeable difference in comfort, motor noise, and battery life. See **[Supported devices & compatibility](/working-devices/compatibility/)** for the complete quirk matrix.
+
+<PaidLinkNotice />
 
 ## What makes a radiator valve (TRV) shine with Better Thermostat?
 
@@ -44,13 +49,12 @@ Hardware quality and how your Home Assistant integration exposes a device make a
 Better Thermostat **requires** a room temperature sensor entity—setup cannot complete without one. A separate sensor placed away from the radiator gives the most accurate control.
 
 ### What to look for
-- **`0.1 °C`–`0.2 °C` reporting resolution** with prompt updates (every 1–5 minutes on change). Avoid cheap sensors that wait for a `0.5 °C` or `1.0 °C` jump before transmitting, especially if you want to run `PID Controller`.
+- **`0.1 °C`–`0.2 °C` reporting resolution** with prompt updates (every 1–5 minutes on change). A sensor that waits for a `0.5 °C` or `1.0 °C` jump before it transmits gives coarser control and does not suit `PID Controller`.
 - **Smart placement:** `1.2–1.5 m` high on an interior wall or shelf—never above a radiator, in direct sun, on a cold outer window frame, or on top of a warm TV/router.
 
 ### Proven sensors
-- **Aqara Temperature & Humidity Sensor (`WSDCGQ11LM`)**: Compact, long battery life, reliable Zigbee reporting.
-- **Sonoff `SNZB-02D` / `SNZB-02P` or Xiaomi Mijia (BLE / Zigbee firmware)**: Clear e-ink/LCD room display plus crisp `0.1 °C` updates.
-- **Shelly H&T Gen3 / Shelly BLU H&T**: Great Wi-Fi or BLE options if you don't run Zigbee.
+
+The [list of proven sensors](/working-devices/works-with/#proven-sensors) names Zigbee, Bluetooth and Wi-Fi models, and at which change each one reports.
 
 ---
 
@@ -70,25 +74,25 @@ Both work with Better Thermostat, **but Zigbee2MQTT (Z2M) is strongly recommende
 
 Need a reliable Zigbee USB coordinator?
 - **[Home Assistant Connect ZBT-2](https://www.home-assistant.io/connect/zbt-2/)**: Official first-party coordinator maintained by the Home Assistant team.
-- **[SONOFF Zigbee 3.0 USB Dongle Plus](https://amzn.to/4rt9aWt)**: Proven, widely used community coordinator for Zigbee2MQTT.
+- <PaidLink productNumber="B09KXTCMSC">**SONOFF Zigbee 3.0 USB Dongle Plus**</PaidLink>: Proven, widely used community coordinator for Zigbee2MQTT.
 
 ---
 
-## Complete tested starter setups
+## Recommended starter setups
 
-### Tested Setup 1: Budget-friendly & silent (`SEA801` / `SEA802`)
+### Setup 1: Budget-friendly & silent (`SEA801` / `SEA802`)
 - **TRV:** Saswell `SEA801-Zigbee` / `SEA802-Zigbee`
-- **Room Sensor:** Aqara Temperature & Humidity Sensor `WSDCGQ11LM` ([Amazon link](https://amzn.to/40jCClw))
-- **Window Sensor:** Aqara Door & Window Sensor `MCCGQ11LM` ([Amazon link](https://amzn.to/4cB4zwz))
+- **Room Sensor:** <PaidLink productNumber="B07D37FKGY">Aqara Temperature & Humidity Sensor `WSDCGQ11LM`</PaidLink>
+- **Window Sensor:** <PaidLink productNumber="B07D37VDM3">Aqara Door & Window Sensor `MCCGQ11LM`</PaidLink>
 - **Recommended Better Thermostat settings:**
   - **`Calibration type`:** `Offset Based` *(switch to **`Target Temperature Based`** if the radiator sits behind a sofa/curtain or has > `2.5 °C` heat-pocket delta!)*
   - **`Calibration mode`:** **`(AI) Time Based (Default)`** or **`TPI Controller`**
   - **`Tolerance`:** **`0.3 °C`**
 
-### Tested Setup 2: Direct-valve control (`Eurotronic Spirit Zigbee`)
-- **TRV:** Eurotronic Spirit Zigbee `SPZB0001` ([Amazon link](https://amzn.to/40mKByg)) *(or Sonoff `TRVZB`)*
-- **Room Sensor:** Aqara Temperature & Humidity Sensor `WSDCGQ11LM` ([Amazon link](https://amzn.to/40jCClw))
-- **Window Sensor:** Aqara Door & Window Sensor `MCCGQ11LM` ([Amazon link](https://amzn.to/4cB4zwz))
+### Setup 2: Direct-valve control (`Eurotronic Spirit Zigbee`)
+- **TRV:** Eurotronic Spirit Zigbee `SPZB0001` *(or Sonoff `TRVZB`)*
+- **Room Sensor:** <PaidLink productNumber="B07D37FKGY">Aqara Temperature & Humidity Sensor `WSDCGQ11LM`</PaidLink>
+- **Window Sensor:** <PaidLink productNumber="B07D37VDM3">Aqara Door & Window Sensor `MCCGQ11LM`</PaidLink>
 - **Recommended Better Thermostat settings:**
   - **`Calibration type`:** **`Direct Valve Based`**
   - **`Calibration mode`:** **`(AI) MPC v2 (QP + Kalman, experimental)`** or **`TPI Controller`** *(or `(AI) Time Based (Default)`)*

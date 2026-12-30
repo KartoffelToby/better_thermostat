@@ -90,16 +90,17 @@ def test_hacs_gate_is_the_declared_home_assistant_floor() -> None:
 
 
 def test_a_zip_release_has_a_workflow_that_attaches_the_zip() -> None:
-    """HACS installs only the release asset once ``zip_release`` is set.
+    """HACS installs the release asset, because ``zip_release`` is set.
 
     A release without that asset cannot be installed or updated through HACS,
     so the workflow that builds and attaches it must exist and publish under
     the name ``hacs.json`` declares.
     """
     hacs = json.loads(HACS.read_text())
-    if not hacs.get("zip_release"):
-        pytest.skip("hacs.json does not install from a release asset")
 
+    assert hacs.get("zip_release") is True, (
+        "hacs.json no longer sets zip_release, so HACS ignores the attached ZIP"
+    )
     assert hacs.get("filename", "").endswith(".zip"), (
         "hacs.json sets zip_release but names no .zip filename"
     )

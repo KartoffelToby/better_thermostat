@@ -1,0 +1,45 @@
+---
+import chip from "../../assets/badges/chip.svg";
+import icon from "../../assets/badges/icon.svg";
+import seal from "../../assets/badges/seal.svg";
+
+interface Props {
+  variant: "seal" | "row";
+}
+
+const { variant } = Astro.props;
+const text = "Works with Better Thermostat";
+---
+
+{
+  variant === "seal" ? (
+    <img class="badge-seal" src={seal.src} alt={text} width={seal.width} height={seal.height} />
+  ) : (
+    <picture>
+      <source media="(width < 38rem)" srcset={icon.src} width={icon.width} height={icon.height} />
+      <img class="badge-row" src={chip.src} alt={text} width={chip.width} height={chip.height} />
+    </picture>
+  )
+}
+
+<style>
+  .badge-seal {
+    display: block;
+    inline-size: min(10rem, 100%);
+    block-size: auto;
+  }
+
+  .badge-row {
+    display: block;
+    block-size: auto;
+    inline-size: 11.625rem;
+    max-inline-size: 100%;
+    margin-block-start: 0.375rem;
+  }
+
+  @media (width < 38rem) {
+    .badge-row {
+      inline-size: 2.25rem;
+    }
+  }
+</style>

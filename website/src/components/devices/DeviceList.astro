@@ -1,0 +1,42 @@
+---
+import { loadDevices } from "../../devices/load";
+import { deviceName, integrationLabel } from "../../devices/schema";
+import { builtInSupport } from "../../devices/status";
+import CommaList from "./CommaList.astro";
+import "./devices.css";
+
+const devices = builtInSupport(loadDevices());
+---
+
+<div class="device-list not-content">
+  <table class="devices" role="table">
+    <thead role="rowgroup">
+      <tr role="row">
+        <th role="columnheader" scope="col">Device</th>
+        <th role="columnheader" scope="col">Integration</th>
+        <th role="columnheader" scope="col">Also sold as</th>
+        <th role="columnheader" scope="col">Model ID in Home Assistant</th>
+      </tr>
+    </thead>
+    <tbody role="rowgroup">
+      {
+        devices.map((device) => (
+          <tr role="row">
+            <th role="rowheader" scope="row">
+              {deviceName(device)}
+            </th>
+            <td role="cell" data-label="Integration">
+              {device.integrations.map(integrationLabel).join(", ")}
+            </td>
+            <td role="cell" data-label="Also sold as" class:list={{ blank: device.other_names.length === 0 }}>
+              <CommaList texts={device.other_names} />
+            </td>
+            <td role="cell" data-label="Model ID in Home Assistant">
+              <CommaList texts={device.model_ids} code />
+            </td>
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+</div>

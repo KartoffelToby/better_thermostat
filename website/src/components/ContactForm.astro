@@ -1,0 +1,111 @@
+<div class="answers">
+  <p id="sent" class="answer" tabindex="-1">
+    <span lang="de">Danke, deine Nachricht ist verschickt.</span>
+    <span lang="en">Thank you, your message has been sent.</span>
+  </p>
+  <p id="not-sent" class="answer" tabindex="-1">
+    <span lang="de">Deine Nachricht wurde nicht verschickt. Schreib bitte an kontakt@t-haber.de.</span>
+    <span lang="en">Your message was not sent. Please write to kontakt@t-haber.de.</span>
+  </p>
+</div>
+
+<form method="post" action="https://badge.t-haber.de/contact" class="not-content">
+  <p><span lang="de">Beide Felder sind Pflichtfelder.</span> / Both fields are required.</p>
+  <div class="field">
+    <label for="contact-email"><span lang="de">Deine E-Mail-Adresse</span> / Your email address</label>
+    <input
+      id="contact-email"
+      name="email"
+      type="email"
+      autocomplete="email"
+      autocapitalize="none"
+      spellcheck="false"
+      maxlength="254"
+      required
+    />
+  </div>
+  <div class="field">
+    <label for="contact-message"><span lang="de">Deine Nachricht</span> / Your message</label>
+    <textarea id="contact-message" name="message" rows="8" maxlength="5000" required></textarea>
+  </div>
+  <div class="robots">
+    <label for="contact-website">Leave this field empty</label>
+    <input id="contact-website" name="website" type="text" tabindex="-1" autocomplete="off" />
+  </div>
+  <button type="submit"><span lang="de">Nachricht senden</span> / Send message</button>
+</form>
+
+<style>
+  .answer {
+    display: none;
+    border-inline-start: 0.25rem solid var(--sl-color-accent);
+    padding-inline-start: 1rem;
+  }
+
+  .answer:target {
+    display: block;
+  }
+
+  .answer span {
+    display: block;
+  }
+
+  form {
+    display: grid;
+    gap: 1.5rem;
+    margin-block: 1.5rem;
+  }
+
+  .field {
+    display: grid;
+    gap: 0.375rem;
+  }
+
+  .robots {
+    display: none;
+  }
+
+  label {
+    color: var(--sl-color-white);
+    font-weight: 600;
+  }
+
+  input,
+  textarea {
+    inline-size: 100%;
+    padding: 0.625rem 0.75rem;
+    border: 1px solid var(--sl-color-gray-3);
+    border-radius: 0.375rem;
+    background: var(--sl-color-bg);
+    color: var(--sl-color-text);
+    font: inherit;
+    font-size: max(1rem, 1em);
+  }
+
+  textarea {
+    resize: vertical;
+  }
+
+  :is(input, textarea):user-invalid {
+    border-color: var(--sl-color-red);
+    border-width: 2px;
+  }
+
+  button {
+    justify-self: start;
+    min-block-size: 3rem;
+    padding-inline: 1.25rem;
+    border: 0;
+    border-radius: 0.375rem;
+    background: var(--sl-color-text-accent);
+    color: var(--sl-color-text-invert);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  :is(input, textarea, button):focus-visible {
+    outline: 3px solid var(--sl-color-text-accent);
+    outline-offset: 2px;
+  }
+</style>

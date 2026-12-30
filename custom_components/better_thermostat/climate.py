@@ -129,6 +129,7 @@ from .entity import (
     publish_when_availability_changed,
 )
 from .events.airing import is_from_this_airing, step_airing
+from .events.channel_reports import ChannelReports
 from .events.contact import (
     CLOSED_WORDS,
     INACTIVE_WORDS,
@@ -2471,6 +2472,8 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
                 advanced=_advanced.copy(),
                 write_log=self.write_logs.log_of(trv["trv"]),
             )
+            channel_reports = ChannelReports(self, self.real_trvs[trv["trv"]])
+            self.async_on_remove(channel_reports.stop)
             # The child lock the startup sends the TRV is the one its switch
             # restores to, so the device is not set to the option first.
             child_lock = restored_child_lock(

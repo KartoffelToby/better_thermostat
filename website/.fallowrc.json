@@ -1,0 +1,37 @@
+{
+  "$schema": "./node_modules/fallow/schema.json",
+  "minimumVersion": "4.0.1",
+  "entry": [
+    "src/components/Configurator.astro",
+    "src/components/ContactForm.astro",
+    "src/components/PaidLink.astro",
+    "src/components/PaidLinkNotice.astro",
+    "src/components/WhyDiagram.astro",
+    "src/components/devices/DeviceList.astro",
+    "src/components/devices/TestedDevices.astro",
+    "src/routeData.ts"
+  ],
+  "supportEntry": [
+    "tests/setup.ts"
+  ],
+  "rules": {
+    "unused-dev-dependency": "error",
+    "unused-class-member": "error",
+    "unused-enum-member": "error",
+    "unresolved-import": "error",
+    "duplicate-export": "error",
+    "route-collision": "error",
+    "dynamic-segment-name-conflict": "error",
+    "re-export-cycle": "error",
+    "package-cycle": "error",
+    "stale-suppression": "error",
+    "missing-suppression-reason": "error",
+    "code-duplication": "error",
+    "high-cyclomatic-complexity": "error",
+    "high-cognitive-complexity": "error"
+  },
+  "baselines": {
+    "deadCode": "fallow-baselines/dead-code.json",
+    "health": "fallow-baselines/complexity.json"
+  }
+}
