@@ -2,6 +2,8 @@
 
 import pytest
 
+from custom_components.better_thermostat.utils.quiet_valve import mean_resting_percent
+
 from .conftest import WINDOW_ID
 from .device_profiles import VALVE_TRV
 from .sleep_room import sleep_room
@@ -157,3 +159,4 @@ async def test_the_maximum_opening_still_caps_the_resting_valve(hass):
     await room.pass_time(minutes=6)
 
     assert room.opening() == 5
+    assert mean_resting_percent(room.bt) == 5

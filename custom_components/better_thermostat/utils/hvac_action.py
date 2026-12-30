@@ -114,7 +114,8 @@ def compute_hvac_action(
     - Heating uses a hysteresis band ``[target - tolerance, target]``.
     - A valve that rests does not follow the room, so neither does the heating
       decision: ``resting_valve_heats`` says whether one rests open. ``None``
-      leaves the decision to the band.
+      leaves the decision to the band, also for a TRV that follows the room
+      beside valves that rest closed.
     - Cooling when ``heat_cool``, the cooling hysteresis calls for it and the
       room is above the heating target. ``cool_previously_active`` carries the
       band's hold edge, which the caller seeds the way the cooler command does.

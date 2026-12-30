@@ -148,7 +148,8 @@ hour; without any maintenance-enabled TRV the next check moves a week
 out. The Sleep preset postpones a due run by an hour as well while it keeps the valve still, whether or
 not the room is heated: `waits_for_sleep_since` remembers the first hour a
 due run was held back, and after `MAX_WAIT_FOR_SLEEP`, one day, the run
-starts anyway. A tick outside Sleep resets that hour. A run an anomaly asks for waits the
+starts anyway. A tick outside Sleep resets that hour, also while the next
+check is not due yet. A run an anomaly asks for waits the
 same way. The HVAC mode is not a postpone reason: a valve held shut through a
 summer with the heating off is the one that seizes, so the exercise
 runs with the thermostat set to OFF as well.
@@ -285,10 +286,16 @@ fault takes the lesson of its night back.
 What would drift away from a resting valve rests with it:
 
 - `hvac_action` follows the resting commands (`resting_valve_heats()`):
-  heating while one of them is open, idle while all are closed.
+  heating while one of them is open, idle while all are closed. Closed
+  valves do not speak for a TRV that does not rest, such as one on No
+  Calibration: the tolerance band decides then.
 - PID, TPI and MPC v1 are not run. PID follows the room as in standby. MPC
   v2 observes the room under the resting opening without planning.
-- A valve that rests open teaches no heating power.
+- While a valve rests, heating teaches no heating power, whichever TRV heats.
+
+The user's maximum opening applies to a resting valve on every cycle. The
+command keeps the opening it was given, and everything that reads it gets the
+smaller of the two: the write, the shown action and MPC v2.
 
 ## Control mode: the fail-soft ladder
 

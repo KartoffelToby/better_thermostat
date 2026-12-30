@@ -276,6 +276,7 @@ from .utils.const import (
     MAX_BOOST_DURATION_MINUTES,
     MAX_SLEEP_VALVE_TOLERANCE_KELVIN,
     MIN_AIRING_TEMPERATURE_DROP_KELVIN,
+    MIN_SLEEP_VALVE_TOLERANCE_KELVIN,
     SUPPORT_FLAGS,
     VERSION,
     CalibrationMode,
@@ -347,7 +348,7 @@ from .utils.hvac_action import (
 )
 from .utils.migrate_v0_stores import migrate_v0_stores
 from .utils.preset_manager import PresetManager
-from .utils.quiet_valve import resting_valve_heats
+from .utils.quiet_valve import resting_commands, resting_valve_heats
 from .utils.renamed_entities import apply_recorded_moves, stored_state_lock
 from .utils.restore import (
     clamp_heat_loss,
@@ -1312,8 +1313,9 @@ def _configured_sleep_valve_tolerance(
     """Return how far the room may drift while the valve rests, in kelvin.
 
     The number stores it in the system unit. No value and one that does not
-    read as a finite number mean the default; any other is kept to the range
-    the number offers.
+    read as a finite number mean the default. Zero and less switch the rest
+    off; any other value is kept between the smallest and the widest tolerance
+    a valve rests by.
     """
     if value is None:
         return DEFAULT_TOLERANCE_KELVIN
@@ -1324,7 +1326,11 @@ def _configured_sleep_valve_tolerance(
         return DEFAULT_TOLERANCE_KELVIN
     if unit == UnitOfTemperature.FAHRENHEIT:
         tolerance = tolerance * 5.0 / 9.0
-    return _bound_into(tolerance, 0.0, MAX_SLEEP_VALVE_TOLERANCE_KELVIN)
+    if tolerance <= 0.0:
+        return 0.0
+    return _bound_into(
+        tolerance, MIN_SLEEP_VALVE_TOLERANCE_KELVIN, MAX_SLEEP_VALVE_TOLERANCE_KELVIN
+    )
 
 
 def _configured_bt_config(settings: BtSettings, unit: UnitOfTemperature) -> BtConfig:
@@ -5337,10 +5343,11 @@ class BetterThermostat(ClimateEntity, RestoresLastAvailableState):
             self.clock.utcnow(),
             heat_target_temperature=regulation_target(self),
             outdoor_temperature=outdoor_temperature,
-            # A valve that rests open heats the room for hours at an opening
-            # that is to hold it, which is no measure of how fast it warms up.
+            # A valve that rests holds the room for hours, and one that rests
+            # closed gives nothing while another TRV heats: neither is a
+            # measure of how fast the room warms up.
             learning_paused=self.lasting_learning_held
-            or resting_valve_heats(self) is True,
+            or (current_action == HVACAction.HEATING and bool(resting_commands(self))),
         )
 
         if result.action_changed:

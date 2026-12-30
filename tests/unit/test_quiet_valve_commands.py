@@ -264,3 +264,105 @@ def test_a_group_reports_the_mean_of_its_openings():
     bt.real_trvs["climate.other"] = other
 
     assert mean_resting_percent(bt) == 30
+
+
+@pytest.fixture
+def valve_driven():
+    """Let every TRV take an opening written to its valve."""
+    with patch.object(
+        Trv, "capabilities", return_value=TrvCapabilities(supports_valve_write=True)
+    ):
+        yield
+
+
+@pytest.mark.parametrize(
+    ("cap", "mean", "heats"), [(100, 60, True), (20, 20, True), (0, 0, False)]
+)
+@pytest.mark.usefixtures("valve_driven")
+def test_a_cap_lowered_in_the_night_is_what_the_valve_rests_on(cap, mean, heats):
+    """The controller and the shown action read the opening that goes out."""
+    bt = _bt(CalibrationOutput.DIRECT_VALVE_BASED)
+    assert _rest(bt, percent=60, setpoint=20.0)[1] == 60
+
+    bt.real_trvs[TRV].valve_max_opening = cap
+
+    assert _rest(bt, percent=99, setpoint=20.0)[1] == mean
+    assert mean_resting_percent(bt) == mean
+    assert resting_valve_heats(bt) is heats
+
+
+@pytest.mark.usefixtures("valve_driven")
+def test_a_setpoint_that_stays_is_not_reported_as_capped():
+    """The cap goes into the next setpoint; this one still opens the valve."""
+    bt = _bt(CalibrationOutput.TARGET_TEMP_BASED)
+    (before, _), _ = _rest(bt, percent=60, setpoint=20.0)
+
+    bt.real_trvs[TRV].valve_max_opening = 0
+
+    (after, _), _ = _rest(bt, percent=0, setpoint=12.0)
+    assert after == before == 20.0
+    assert mean_resting_percent(bt) == 60
+    assert resting_valve_heats(bt) is True
+
+
+@pytest.mark.usefixtures("valve_driven")
+def test_a_cap_raised_again_gives_the_opening_back():
+    """The setting still stands, and the cap is all that held it down."""
+    bt = _bt(CalibrationOutput.DIRECT_VALVE_BASED)
+    _rest(bt, percent=60, setpoint=20.0)
+    bt.real_trvs[TRV].valve_max_opening = 20
+    _rest(bt, percent=60, setpoint=20.0)
+
+    bt.real_trvs[TRV].valve_max_opening = 80
+
+    assert _rest(bt, percent=60, setpoint=20.0)[1] == 60
+
+
+@pytest.mark.usefixtures("valve_driven")
+def test_a_correction_that_changes_nothing_under_the_cap_is_none():
+    """The valve stands at the cap already, so no new time is shown."""
+    bt = _bt(CalibrationOutput.DIRECT_VALVE_BASED)
+    _rest(bt, percent=60, setpoint=20.0)
+    given_at = resting_commands(bt)[0].given_at
+    bt.real_trvs[TRV].valve_max_opening = 20
+    bt.clock.advance(3600.0)
+    _on(bt, CLOSE)
+
+    assert _rest(bt, percent=40, setpoint=20.0)[1] == 20
+    assert resting_commands(bt)[0].given_at == given_at
+
+
+def _with_a_trv_left_to_itself(bt):
+    other = trv_record(entity_id="climate.other")
+    other.advanced = {
+        "calibration": CalibrationOutput.TARGET_TEMP_BASED,
+        "calibration_mode": CalibrationMode.NO_CALIBRATION,
+    }
+    bt.real_trvs["climate.other"] = other
+
+
+@pytest.mark.parametrize(("percent", "heats"), [(20, True), (0, None)])
+def test_a_closed_valve_does_not_speak_for_a_trv_that_does_not_rest(percent, heats):
+    """That TRV follows the room, and the room says whether it needs heat."""
+    bt = _bt(CalibrationOutput.DIRECT_VALVE_BASED)
+    _with_a_trv_left_to_itself(bt)
+    _rest(bt, percent=percent, setpoint=20.0)
+
+    assert resting_valve_heats(bt) is heats
+
+
+@pytest.mark.parametrize("gone", ["released", "unavailable"])
+def test_a_trv_out_of_reach_asks_for_no_heat(gone):
+    """What Better Thermostat does not drive leaves the closed valves the word."""
+    bt = _bt(CalibrationOutput.DIRECT_VALVE_BASED)
+    _with_a_trv_left_to_itself(bt)
+    _rest(bt, percent=0, setpoint=20.0)
+
+    if gone == "released":
+        bt.released_trvs = {"climate.other"}
+    with patch.object(
+        module,
+        "is_trv_available",
+        side_effect=lambda _, entity_id: gone == "released" or entity_id == TRV,
+    ):
+        assert resting_valve_heats(bt) is False

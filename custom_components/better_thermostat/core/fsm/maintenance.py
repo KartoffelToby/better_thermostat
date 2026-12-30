@@ -110,7 +110,8 @@ def evaluate_tick(
     as well: the exercise writes to them, and they are taken back sooner
     or later. Without any maintenance-enabled TRV
     the next check moves a week out. Sleep pushes a due run out an hour at a
-    time, for ``MAX_WAIT_FOR_SLEEP`` in all. Otherwise a due schedule arms
+    time, for ``MAX_WAIT_FOR_SLEEP`` in all; a tick outside Sleep starts that
+    wait over, whether or not the run is due. Otherwise a due schedule arms
     DUE.
 
     HVAC mode is deliberately not a postpone reason. A valve held shut
@@ -139,6 +140,8 @@ def evaluate_tick(
     """
     if not isinstance(state, MaintenanceIdle):
         return state
+    if not sleep_is_quiet:
+        state = replace(state, waits_for_sleep_since=None)
     if now < state.next_due:
         return state
     since = (state.waits_for_sleep_since or now) if sleep_is_quiet else None

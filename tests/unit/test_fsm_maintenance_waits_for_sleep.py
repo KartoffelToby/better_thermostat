@@ -102,6 +102,23 @@ def test_a_wait_that_sleep_did_not_cause_starts_a_new_day():
     )
 
 
+def test_a_break_between_two_checks_starts_a_new_day():
+    """The night after it is not the end of a day spent asleep."""
+    waiting = MaintenanceIdle(
+        next_due=NOW + timedelta(minutes=45),
+        waits_for_sleep_since=NOW - timedelta(hours=23, minutes=15),
+    )
+
+    awake = _tick(waiting, sleep_is_quiet=False)
+    assert awake == MaintenanceIdle(next_due=waiting.next_due)
+
+    asleep = _tick(awake, NOW + TICK)
+    assert _tick(asleep, waiting.next_due) == MaintenanceIdle(
+        next_due=waiting.next_due + timedelta(hours=1),
+        waits_for_sleep_since=waiting.next_due,
+    )
+
+
 def test_the_wait_ends_with_the_run():
     """The run after this one gets a day of its own."""
     state = MaintenanceIdle(next_due=NOW, waits_for_sleep_since=NOW - timedelta(days=2))

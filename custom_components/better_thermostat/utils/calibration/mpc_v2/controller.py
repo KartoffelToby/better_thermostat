@@ -714,7 +714,11 @@ class MpcV2Controller:
         and the first plan after it starts from a closed valve. A valve that
         refused to close is accounted for by :meth:`drop_refused_closure` when
         the pause ends.
+
+        The closed valve ends a rest as well: an opening that returns after
+        the pause has not held the room through it.
         """
+        self.rest_lessons.end()
         if t_s is not None and not self._paused:
             self._last_u = 0.0
             if self._u_times and t_s > self._u_times[-1] and self._u_history[-1] != 0.0:

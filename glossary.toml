@@ -485,7 +485,7 @@ name = "sleep_valve_tolerance"
 zone = "B"
 definition = "How far the room may drift from its target during Sleep before the valve is set again."
 rejected = []
-note = "Stored in the system unit as `CONF_SLEEP_VALVE_TOLERANCE`; `sleep_valve_tolerance_kelvin` everywhere else. A missing key means 1 K, 0 switches the quiet off."
+note = "Stored in the system unit as `CONF_SLEEP_VALVE_TOLERANCE`; `sleep_valve_tolerance_kelvin` everywhere else. A missing key means 1 K, 0 switches the quiet off, and anything between 0 and 0.5 K counts as 0.5 K."
 
 [[term]]
 name = "normalised_innovation"

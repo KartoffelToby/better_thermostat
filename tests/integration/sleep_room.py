@@ -19,6 +19,7 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.better_thermostat.climate import BetterThermostat
 from custom_components.better_thermostat.core.clock import Clock
+from custom_components.better_thermostat.utils.helpers import normalize_step
 from custom_components.better_thermostat.utils.quiet_valve import resting_setpoint
 
 from .boost_room import TimeMachine, select_preset, setpoint_of
@@ -95,9 +96,12 @@ class SleepRoom:
                 return False
             if resting is not None and trv.commanded_setpoint is not None:
                 setpoint = resting_setpoint(self.bt, device.entity_id, resting)
+                # Rounding onto the step moves a setpoint by half of it at most;
+                # a whole step away is the command before this one.
+                rounding = normalize_step(trv.target_temp_step) / 2 + 1e-6
                 if (
                     setpoint is not None
-                    and abs(trv.commanded_setpoint - setpoint) > 0.5
+                    and abs(trv.commanded_setpoint - setpoint) > rounding
                 ):
                     return False
             if (

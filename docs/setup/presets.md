@@ -62,7 +62,9 @@ The number **Sleep valve tolerance** in the *Configuration* section of the devic
 | Sleep valve tolerance | What Sleep does |
 | --- | --- |
 | `0` | The valve is controlled as in every other preset: closest to the temperature, most movement. |
-| `0.1` to `3` °C | The valve rests until the room is further than this from its target. A higher value means fewer movements and a room that drifts further. |
+| `0.5` to `3` °C | The valve rests until the room is further than this from its target. A higher value means fewer movements and a room that can drift further. |
+
+The number moves in steps of 0.5 °C (0.9 °F). An action can send a value between `0` and the first step; it then counts as that step. In simulated nights a tolerance of 0.1 °C moved the valve 1.3 to 3.4 times as often as 0.5 °C and kept the room at most 0.2 °C closer to its target. If the valve still moves too often for you, set the number higher.
 
 If the room is warmer than that when Sleep starts, the valve closes and stays closed until the room is too cold.
 
@@ -78,7 +80,7 @@ These things still move the valve during Sleep:
 
 **Valve maintenance waits.** A run that falls due during Sleep is put off until Sleep is over, also while the heating is off. After 24 hours it runs anyway, so a room that always sleeps still exercises its valves. The action [`better_thermostat.run_valve_maintenance`](/setup/actions-and-conditions/#better_thermostatrun_valve_maintenance) runs at once.
 
-**The shown action stays with the valve.** `hvac_action` reads *heating* while a valve of the room rests open and *idle* while all of them rest closed, also when the room passes its target. A boiler that follows it runs while a valve lets heat in, and is not asked for heat behind closed valves.
+**The shown action stays with the valve.** `hvac_action` reads *heating* while a valve of the room rests open and *idle* while all of them rest closed, also when the room passes its target. A boiler that follows it runs while a valve lets heat in, and is not asked for heat behind closed valves. In a room that also has a TRV that does not rest, for example one with *No Calibration*, closed valves leave the action to the room temperature, as outside Sleep.
 
 How still the motor gets depends on the calibration type:
 

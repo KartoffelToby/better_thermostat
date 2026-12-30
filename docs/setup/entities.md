@@ -128,7 +128,7 @@ The number keeps the new value for later boosts.
 
 ### Sleep valve tolerance
 
-**Sleep valve tolerance** exists while the Sleep preset is enabled. It sets how far the room may drift from its target during Sleep before the valve is set again, from 0 to 3 °C (5.4 °F). It is a temperature difference in your system's temperature unit and starts at 1 °C. With `0` Sleep controls the valve like any other preset. A change takes effect at once. See [Sleep keeps the valve still](/setup/presets/#sleep-keeps-the-valve-still).
+**Sleep valve tolerance** exists while the Sleep preset is enabled. It sets how far the room may drift from its target during Sleep before the valve is set again, in steps of 0.5 °C (0.9 °F) up to 3 °C (5.4 °F). It is a temperature difference in your system's temperature unit and starts at 1 °C. With `0` Sleep controls the valve like any other preset. A change takes effect at once. See [Sleep keeps the valve still](/setup/presets/#sleep-keeps-the-valve-still).
 
 ### PID gains
 

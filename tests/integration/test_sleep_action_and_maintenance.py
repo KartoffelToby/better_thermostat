@@ -14,11 +14,25 @@ from .device_profiles import (
     GROUP_OF_THREE,
     MQTT_OFFSET_TRV,
     VALVE_TRV,
+    GroupScenario,
 )
 from .sleep_room import sleep_room
 
 EXERCISED_TRV = replace(
     VALVE_TRV, calibration_mode="mpc_v2_calibration", valve_maintenance=True
+)
+
+CLOSED_BESIDE_UNCALIBRATED = GroupScenario(
+    name="closed_beside_uncalibrated",
+    profiles=(
+        replace(VALVE_TRV, calibration_mode="mpc_v2_calibration"),
+        replace(
+            VALVE_TRV,
+            entity_id="climate.left_to_itself",
+            calibration="target_temp_based",
+            calibration_mode="no_calibration",
+        ),
+    ),
 )
 
 
@@ -100,6 +114,24 @@ async def test_a_room_left_to_its_trv_follows_the_room(hass):
     await room.night(18.2)
     assert _action(hass) == "idle"
     assert hass.states.get("binary_sensor.bt_test_valve_at_rest").state == "off"
+
+
+async def test_a_closed_valve_does_not_hide_what_another_trv_heats(hass):
+    """A boiler that follows the action has to run for the TRV left to itself."""
+    room = await sleep_room(
+        hass, CLOSED_BESIDE_UNCALIBRATED, room_celsius=21.0, presets=("eco", "sleep")
+    )
+    await room.select("sleep")
+    learned = room.bt.heating_power
+    assert _action(hass) == "idle"
+
+    await room.night(18.4, 17.5)
+
+    assert room.opening() == 0
+    assert _action(hass) == "heating"
+    await room.night(17.7, 17.9, 18.3, 17.9)
+    assert _action(hass) == "idle"
+    assert room.bt.heating_power == learned
 
 
 async def test_a_night_teaches_no_heating_power(hass):

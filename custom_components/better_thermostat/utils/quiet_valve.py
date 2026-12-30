@@ -47,6 +47,7 @@ from .helpers import (
     round_by_step,
     supports_direct_valve_control,
 )
+from .watcher import is_trv_available
 
 if TYPE_CHECKING:
     from ..climate import BetterThermostat
@@ -73,6 +74,20 @@ def _setting_for(self: BetterThermostat, entity_id: str) -> QuietValve | None:
     return setting
 
 
+def _within_cap(trv: Trv, command: RestingCommand) -> RestingCommand:
+    """Return the command as the cap on the TRV's valve lets it out.
+
+    The user can move the cap while the valve rests. The command itself stays,
+    so a cap raised again gives its opening back.
+    """
+    if command.valve_percent is None or not _drives_valve(trv):
+        return command
+    opening = min(command.valve_percent, trv.valve_max_opening)
+    if opening == command.valve_percent:
+        return command
+    return replace(command, valve_percent=opening, closed=round(opening) == 0)
+
+
 def resting_command(self: BetterThermostat, entity_id: str) -> RestingCommand | None:
     """Return the command the TRV rests on, ``None`` when it takes a new one.
 
@@ -86,12 +101,13 @@ def resting_command(self: BetterThermostat, entity_id: str) -> RestingCommand | 
     Returns
     -------
     RestingCommand | None
-        The command given for the setting in force.
+        The command given for the setting in force, within the valve's cap.
     """
-    command = self.real_trvs[entity_id].resting_command
+    trv = self.real_trvs[entity_id]
+    command = trv.resting_command
     if command is None or command.setting != _setting_for(self, entity_id):
         return None
-    return command
+    return _within_cap(trv, command)
 
 
 def awaits_setting(self: BetterThermostat, entity_id: str) -> bool:
@@ -106,27 +122,46 @@ def awaits_setting(self: BetterThermostat, entity_id: str) -> bool:
     )
 
 
-def resting_commands(self: BetterThermostat) -> Sequence[RestingCommand]:
-    """Return the commands the room's TRVs rest on for the setting in force.
+def _resting_trvs(self: BetterThermostat) -> dict[str, RestingCommand]:
+    """Return the command of each TRV that rests on the setting in force.
 
     A TRV the user has released is theirs, whatever it rested on before.
     """
     setting = self.kernel_state.quiet_valve
     if setting is None:
-        return ()
-    return [
-        trv.resting_command
+        return {}
+    return {
+        entity_id: _within_cap(trv, trv.resting_command)
         for entity_id, trv in self.real_trvs.items()
         if trv.resting_command is not None
         and trv.resting_command.setting == setting
         and not device_released(self, entity_id)
-    ]
+    }
+
+
+def resting_commands(self: BetterThermostat) -> Sequence[RestingCommand]:
+    """Return the commands the room's TRVs rest on, each within its valve's cap."""
+    return list(_resting_trvs(self).values())
 
 
 def resting_valve_heats(self: BetterThermostat) -> bool | None:
-    """Return whether a valve of the room rests open, ``None`` when none rests."""
-    commands = resting_commands(self)
-    return any(not command.closed for command in commands) if commands else None
+    """Return whether the resting valves heat the room.
+
+    ``None`` when they do not settle it: none rests, or those that do are
+    closed and another TRV Better Thermostat drives follows the room.
+    """
+    resting = _resting_trvs(self)
+    if not resting:
+        return None
+    if any(not command.closed for command in resting.values()):
+        return True
+    all_rest = all(
+        entity_id in resting
+        or device_released(self, entity_id)
+        or not is_trv_available(self, entity_id)
+        for entity_id in self.real_trvs
+    )
+    return False if all_rest else None
 
 
 def mean_resting_percent(self: BetterThermostat) -> float | None:
@@ -345,7 +380,9 @@ def rest_on_setting(
         if answer is None:
             return temperature, calibration_offset
         held = trv.resting_command
-        if held is None or _corrects(self, entity_id, setting.correction, held, answer):
+        if held is None or _corrects(
+            self, entity_id, setting.correction, _within_cap(trv, held), answer
+        ):
             command = answer
         else:
             # A TRV that reads colder than the room has opened by itself: the
@@ -354,18 +391,17 @@ def rest_on_setting(
                 answer.closed or setting.correction is not ValveCorrection.OPEN
             )
             command = replace(held, setting=setting, closed=closed)
-        if _drives_valve(trv) and command.valve_percent != _offered_opening(trv):
-            # Computed for the opening that does not go out.
-            temperature = None
         trv.resting_command = command
         if command is answer:
             # An entity shows that the valve rests and since when.
             announce_learned_state(self.hass, resolve_unique_id(self))
+        command = _within_cap(trv, command)
+        if _drives_valve(trv) and command.valve_percent != _offered_opening(trv):
+            # Computed for the opening that does not go out.
+            temperature = None
     if not _drives_valve(trv):
         setpoint = resting_setpoint(self, entity_id, command)
         return setpoint, command.calibration_offset
     if trv.calibration_balance is not None and command.valve_percent is not None:
-        trv.calibration_balance["valve_percent"] = min(
-            command.valve_percent, trv.valve_max_opening
-        )
+        trv.calibration_balance["valve_percent"] = command.valve_percent
     return temperature, calibration_offset

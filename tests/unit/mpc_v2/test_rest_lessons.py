@@ -353,6 +353,40 @@ def test_heating_switched_off_in_the_morning_keeps_the_lesson():
     assert room.learned == learned
 
 
+def test_a_pause_of_the_heating_ends_the_lesson():
+    """The valve was closed meanwhile, whichever opening it returns to."""
+    room = Bedroom(-0.004)
+    room.evening()
+    opening = room.fall_asleep()
+    room.rest(30)
+    learned = room.learned
+    assert learned < 0.0
+
+    # Switching the heating off and on runs cycles between two ticks.
+    room.now -= 0.8 * CYCLE_S
+    room.cycle(room.night_rate, heating_allowed=False)
+    room.now -= 0.8 * CYCLE_S
+    room.fall_asleep()
+    room.opening = opening
+    room.rest(40)
+
+    assert room.learned == learned
+
+
+def test_an_opening_capped_in_the_night_ends_the_lesson():
+    """The colder room answers the cap, not the opening chosen in the evening."""
+    room = Bedroom(-0.004)
+    room.evening()
+    room.fall_asleep()
+    room.rest(30)
+    learned = room.learned
+
+    room.opening /= 2
+    room.rest(40, max_opening_percent=room.opening)
+
+    assert room.learned == learned
+
+
 def test_an_opening_chosen_in_the_night_neither_takes_nor_gives_a_lesson():
     """By then the observer sees what the night is like."""
     learned = _after_a_night(reads=TARGET - 0.8)

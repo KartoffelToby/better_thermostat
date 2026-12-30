@@ -61,11 +61,21 @@ async def test_the_number_starts_at_one_kelvin(hass):
     assert float(state.state) == 1.0
     assert state.attributes["min"] == 0
     assert state.attributes["max"] == 3
-    assert state.attributes["step"] == 0.1
+    assert state.attributes["step"] == 0.5
     assert state.attributes["device_class"] == "temperature_delta"
     registered = er.async_get(hass).async_get(entity_id)
     assert registered is not None
     assert registered.entity_category == "config"
+
+
+async def test_a_tolerance_too_small_to_rest_on_becomes_the_smallest(hass):
+    """An action can send any value; the number shows what the valve rests by."""
+    room = await sleep_room(hass, VALVE_TRV, calibration_mode=MODE)
+
+    await _set(hass, room.entry, 0.2)
+
+    assert room.bt.sleep_valve_tolerance_kelvin == 0.5
+    assert float(hass.states.get(_number(hass, room.entry)).state) == 0.5
 
 
 async def test_both_need_the_sleep_preset(hass):
@@ -170,7 +180,10 @@ async def test_a_system_in_fahrenheit_shows_the_difference_in_its_unit(hass):
     """One kelvin is 1.8 °F, without the offset of an absolute temperature."""
     hass.config.units = US_CUSTOMARY_SYSTEM
     room = await sleep_room(hass, VALVE_TRV, calibration_mode=MODE)
-    assert float(hass.states.get(_number(hass, room.entry)).state) == 1.8
+    state = hass.states.get(_number(hass, room.entry))
+    assert float(state.state) == 1.8
+    assert state.attributes["step"] == pytest.approx(0.9)
+    assert state.attributes["max"] == pytest.approx(5.4)
 
     await _set(hass, room.entry, 0.9)
 
@@ -180,12 +193,12 @@ async def test_a_system_in_fahrenheit_shows_the_difference_in_its_unit(hass):
 async def test_saving_the_options_keeps_the_tolerance(hass):
     """No step of the dialog shows the setting."""
     room = await sleep_room(hass, VALVE_TRV, calibration_mode=MODE)
-    await _set(hass, room.entry, 0.4)
+    await _set(hass, room.entry, 1.5)
 
     await click_through_the_options(hass, room.entry)
     await wait_for_startup(hass, room.entry)
 
-    assert room.entry.options["sleep_valve_tolerance"] == 0.4
+    assert room.entry.options["sleep_valve_tolerance"] == 1.5
 
 
 @pytest.mark.parametrize(
@@ -196,9 +209,12 @@ async def test_saving_the_options_keeps_the_tolerance(hass):
         ("nan", UnitOfTemperature.CELSIUS, 1.0),
         (0, UnitOfTemperature.CELSIUS, 0.0),
         ("0.5", UnitOfTemperature.CELSIUS, 0.5),
+        (0.1, UnitOfTemperature.CELSIUS, 0.5),
+        (0.7, UnitOfTemperature.CELSIUS, 0.7),
         (-2, UnitOfTemperature.CELSIUS, 0.0),
         (12, UnitOfTemperature.CELSIUS, 3.0),
         (1.8, UnitOfTemperature.FAHRENHEIT, 1.0),
+        (0.5, UnitOfTemperature.FAHRENHEIT, 0.5),
         (None, UnitOfTemperature.FAHRENHEIT, 1.0),
     ],
 )
