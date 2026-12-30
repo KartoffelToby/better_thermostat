@@ -82,6 +82,7 @@
           "name": "Názov",
           "thermostat": "Skutočný termostat",
           "cooler": "Chladiace zariadenie (voliteľné)",
+          "control_thermostat": "Ovládací termostat (voliteľné)",
           "temperature_sensor": "Snímač izbovej teploty",
           "humidity_sensor": "Snímač vlhkosti",
           "window_sensors": "Snímač okna",
@@ -111,6 +112,7 @@
           "name": "Názov tohto termostatu a jeho zariadenia v Home Assistant.",
           "thermostat": "Radiátorové termostaty (TRV) tejto miestnosti. Better Thermostat ich ovláda spoločne.",
           "cooler": "Voliteľné. Klimatizácia alebo iná klimatizačná entita, ktorá chladí túto miestnosť spolu s termostatmi.",
+          "control_thermostat": "Voliteľné. Nástenný termostat, ktorý sám nekúri. Jeho otočením sa nastaví cieľová teplota miestnosti a tá sa na ňom zobrazuje.",
           "temperature_sensor": "Snímač teploty v miestnosti, podľa ktorého Better Thermostat reguluje. Umiestnite ho ďalej od radiátora.",
           "humidity_sensor": "Voliteľné. Hodnota sa zobrazuje na termostate a používajú ju spúšťače vlhkosti.",
           "window_sensors": "Voliteľné. Snímač alebo skupina, ktorá hlási otvorené okno; kým to hlási, kúrenie je pozastavené.",
@@ -185,7 +187,10 @@
       "cooler_is_better_thermostat": "{cooler} je Better Thermostat. Vyberte namiesto neho reálne chladiace zariadenie.",
       "cooler_no_target_temperature": "{cooler} neprijíma cieľovú teplotu. Vyberte chladiace zariadenie, ktoré ju prijíma.",
       "valve_only_calibration_mode": "Priame ovládanie ventilu na tomto zariadení vyžaduje regulátor, ktorý vypočíta polohu ventilu. Zvoľte AI podľa času, MPC, MPC v2, PID alebo TPI.",
-      "bound_sensor_calibration_mode": "Tento termostat reguluje podľa teplotného senzora, ktorý je k nemu viazaný (Matter Binding), a miestnosť riadi sám. Zvoľte Bez kalibrácie: každý iný režim pridá druhú regulačnú slučku nad vlastnú slučku termostatu."
+      "bound_sensor_calibration_mode": "Tento termostat reguluje podľa teplotného senzora, ktorý je k nemu viazaný (Matter Binding), a miestnosť riadi sám. Zvoľte Bez kalibrácie: každý iný režim pridá druhú regulačnú slučku nad vlastnú slučku termostatu.",
+      "control_thermostat_is_device": "{control_thermostat} už je termostatom alebo chladiacim zariadením tejto miestnosti.",
+      "control_thermostat_is_better_thermostat": "{control_thermostat} je Better Thermostat a nemôže byť ovládacím termostatom.",
+      "control_thermostat_no_target_temperature": "{control_thermostat} neprijíma cieľovú teplotu."
     },
     "abort": {
       "single_instance_allowed": "Pre každý real je povolený len jeden termostat.",
@@ -225,6 +230,7 @@
           "target_temp_step": "Krok cieľovej teploty",
           "presets": "Povolené predvoľby",
           "cooler": "Chladiace zariadenie (voliteľné)",
+          "control_thermostat": "Ovládací termostat (voliteľné)",
           "distribute_valve_by_trv_temperature": "Rozdeliť otvorenie ventilu podľa vlastnej teploty každého TRV"
         },
         "data_description": {
@@ -254,6 +260,7 @@
           "target_temp_step": "O koľko sa cieľ zmení za jeden krok. Auto preberá najhrubší krok, ktorý hlásia termostaty.",
           "presets": "Vyberte predvoľby, ktoré chcete mať k dispozícii pre tento termostat.",
           "cooler": "Voliteľné. Klimatizácia alebo iná klimatizačná entita, ktorá chladí túto miestnosť spolu s termostatmi.",
+          "control_thermostat": "Voliteľné. Nástenný termostat, ktorý sám nekúri. Jeho otočením sa nastaví cieľová teplota miestnosti a tá sa na ňom zobrazuje.",
           "distribute_valve_by_trv_temperature": "Len pre dva alebo viac TRV v režime kalibrácie MPC alebo MPC v2. Vypnuté: každý TRV dostane rovnaké otvorenie ventilu. Zapnuté: TRV, ktorý nameria nižšiu teplotu ako najteplejší TRV v miestnosti, sa otvorí viac, o 8 % na každý °C (4,4 % na °F) rozdielu. Porovnávajú sa vlastné merania TRV, preto Sonoff TRVZB alebo TRV-ZBT musí mať zvolený vlastný snímač a zapnutú možnosť „Zachovať výber snímača TRV“. TRV kalibrovaný cez offset dostane otvorenie ventilu miestnosti."
         }
       },
@@ -299,7 +306,10 @@
       "cooler_is_better_thermostat": "{cooler} je Better Thermostat. Vyberte namiesto neho reálne chladiace zariadenie.",
       "cooler_no_target_temperature": "{cooler} neprijíma cieľovú teplotu. Vyberte chladiace zariadenie, ktoré ju prijíma.",
       "valve_only_calibration_mode": "Priame ovládanie ventilu na tomto zariadení vyžaduje regulátor, ktorý vypočíta polohu ventilu. Zvoľte AI podľa času, MPC, MPC v2, PID alebo TPI.",
-      "bound_sensor_calibration_mode": "Tento termostat reguluje podľa teplotného senzora, ktorý je k nemu viazaný (Matter Binding), a miestnosť riadi sám. Zvoľte Bez kalibrácie: každý iný režim pridá druhú regulačnú slučku nad vlastnú slučku termostatu."
+      "bound_sensor_calibration_mode": "Tento termostat reguluje podľa teplotného senzora, ktorý je k nemu viazaný (Matter Binding), a miestnosť riadi sám. Zvoľte Bez kalibrácie: každý iný režim pridá druhú regulačnú slučku nad vlastnú slučku termostatu.",
+      "control_thermostat_is_device": "{control_thermostat} už je termostatom alebo chladiacim zariadením tejto miestnosti.",
+      "control_thermostat_is_better_thermostat": "{control_thermostat} je Better Thermostat a nemôže byť ovládacím termostatom.",
+      "control_thermostat_no_target_temperature": "{control_thermostat} neprijíma cieľovú teplotu."
     }
   },
   "issues": {
@@ -891,6 +901,7 @@
           "preset_temperature": "Teplota predvoľby",
           "trv": "Termostatický ventil",
           "cooler": "Chladiace zariadenie",
+          "control_thermostat": "Ovládací termostat",
           "range": "Rozsah zariadenia",
           "other": "Better Thermostat"
         },
@@ -947,6 +958,7 @@
           "preset_temperature": "Teplota predvoľby",
           "trv": "Termostatický ventil",
           "cooler": "Chladiace zariadenie",
+          "control_thermostat": "Ovládací termostat",
           "range": "Rozsah zariadenia",
           "other": "Better Thermostat"
         },

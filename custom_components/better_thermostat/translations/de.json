@@ -82,6 +82,7 @@
           "name": "Name",
           "thermostat": "Das reale Thermostat",
           "cooler": "Klimagerät AC (optional)",
+          "control_thermostat": "Bedien-Thermostat (optional)",
           "temperature_sensor": "Raumtemperatursensor",
           "humidity_sensor": "Luftfeuchtigkeitssensor",
           "window_sensors": "Fenstersensor(en)",
@@ -111,6 +112,7 @@
           "name": "Der Name dieses Thermostats und seines Geräts in Home Assistant.",
           "thermostat": "Die Heizkörperthermostate (TRVs) dieses Raums. Better Thermostat steuert sie gemeinsam.",
           "cooler": "Optional. Eine Klimaanlage oder eine andere Klima-Entität, die diesen Raum zusätzlich zu den Thermostaten kühlt.",
+          "control_thermostat": "Optional. Ein Wandthermostat, das selbst nicht heizt. Drehen setzt die Zieltemperatur des Raums, und die Zieltemperatur wird darauf angezeigt.",
           "temperature_sensor": "Der Raumtemperatursensor, nach dem Better Thermostat regelt. Platziere ihn nicht am Heizkörper.",
           "humidity_sensor": "Optional. Der Wert wird am Thermostat angezeigt und von den Luftfeuchtigkeits-Auslösern verwendet.",
           "window_sensors": "Optional. Ein Sensor oder eine Gruppe, die ein offenes Fenster meldet; solange sie das tut, pausiert die Heizung.",
@@ -185,7 +187,10 @@
       "cooler_is_better_thermostat": "{cooler} ist ein Better Thermostat. Bitte wähle stattdessen ein reales Kühlgerät.",
       "cooler_no_target_temperature": "{cooler} nimmt keine Zieltemperatur an. Bitte wähle ein Kühlgerät, das eine annimmt.",
       "valve_only_calibration_mode": "Die direkte Ventilsteuerung braucht bei diesem Gerät einen Regler, der eine Ventilposition liefert. Wähle KI zeitbasiert, MPC, MPC v2, PID oder TPI.",
-      "bound_sensor_calibration_mode": "Dieses Thermostat regelt den Raum selbst, nach einem an es gebundenen Temperatursensor (Matter Binding). Wähle Keine Kalibrierung: Jeder andere Modus legt einen zweiten Regelkreis über den des Thermostats."
+      "bound_sensor_calibration_mode": "Dieses Thermostat regelt den Raum selbst, nach einem an es gebundenen Temperatursensor (Matter Binding). Wähle Keine Kalibrierung: Jeder andere Modus legt einen zweiten Regelkreis über den des Thermostats.",
+      "control_thermostat_is_device": "{control_thermostat} ist bereits ein Thermostat oder das Kühlgerät dieses Raums.",
+      "control_thermostat_is_better_thermostat": "{control_thermostat} ist ein Better Thermostat und kann nicht das Bedien-Thermostat sein.",
+      "control_thermostat_no_target_temperature": "{control_thermostat} nimmt keine Zieltemperatur an."
     },
     "abort": {
       "single_instance_allowed": "Es ist nur ein einzelnes BT je realem Thermostat erlaubt.",
@@ -225,6 +230,7 @@
           "target_temp_step": "Solltemperatur-Schritt",
           "presets": "Aktivierte Presets",
           "cooler": "Klimagerät AC (optional)",
+          "control_thermostat": "Bedien-Thermostat (optional)",
           "distribute_valve_by_trv_temperature": "Ventilöffnung nach der eigenen Temperatur jedes TRV aufteilen"
         },
         "data_description": {
@@ -254,6 +260,7 @@
           "target_temp_step": "Um wie viel sich das Ziel pro Schritt ändert. Auto übernimmt den gröbsten Schritt, den deine Thermostate melden.",
           "presets": "Wähle die Presets aus, die für dieses Thermostat verfügbar sein sollen.",
           "cooler": "Optional. Eine Klimaanlage oder eine andere Klima-Entität, die diesen Raum zusätzlich zu den Thermostaten kühlt.",
+          "control_thermostat": "Optional. Ein Wandthermostat, das selbst nicht heizt. Drehen setzt die Zieltemperatur des Raums, und die Zieltemperatur wird darauf angezeigt.",
           "distribute_valve_by_trv_temperature": "Nur für zwei oder mehr TRVs im Kalibriermodus MPC oder MPC v2. Aus: Jeder TRV erhält dieselbe Ventilöffnung. Ein: Ein TRV, der kälter misst als der wärmste TRV des Raums, öffnet weiter, um 8 % je °C (4,4 % je °F) Unterschied. Verglichen werden die eigenen Messwerte der TRVs, daher braucht ein Sonoff TRVZB oder TRV-ZBT seinen eigenen Sensor als Auswahl und die Option „Sensorauswahl des TRV beibehalten“. Ein über den Offset kalibrierter TRV erhält die Ventilöffnung des Raums."
         }
       },
@@ -299,7 +306,10 @@
       "cooler_is_better_thermostat": "{cooler} ist ein Better Thermostat. Bitte wähle stattdessen ein reales Kühlgerät.",
       "cooler_no_target_temperature": "{cooler} nimmt keine Zieltemperatur an. Bitte wähle ein Kühlgerät, das eine annimmt.",
       "valve_only_calibration_mode": "Die direkte Ventilsteuerung braucht bei diesem Gerät einen Regler, der eine Ventilposition liefert. Wähle KI zeitbasiert, MPC, MPC v2, PID oder TPI.",
-      "bound_sensor_calibration_mode": "Dieses Thermostat regelt den Raum selbst, nach einem an es gebundenen Temperatursensor (Matter Binding). Wähle Keine Kalibrierung: Jeder andere Modus legt einen zweiten Regelkreis über den des Thermostats."
+      "bound_sensor_calibration_mode": "Dieses Thermostat regelt den Raum selbst, nach einem an es gebundenen Temperatursensor (Matter Binding). Wähle Keine Kalibrierung: Jeder andere Modus legt einen zweiten Regelkreis über den des Thermostats.",
+      "control_thermostat_is_device": "{control_thermostat} ist bereits ein Thermostat oder das Kühlgerät dieses Raums.",
+      "control_thermostat_is_better_thermostat": "{control_thermostat} ist ein Better Thermostat und kann nicht das Bedien-Thermostat sein.",
+      "control_thermostat_no_target_temperature": "{control_thermostat} nimmt keine Zieltemperatur an."
     }
   },
   "issues": {
@@ -891,6 +901,7 @@
           "preset_temperature": "Temperatur der Voreinstellung",
           "trv": "Thermostatventil",
           "cooler": "Kühlgerät",
+          "control_thermostat": "Bedien-Thermostat",
           "range": "Gerätebereich",
           "other": "Better Thermostat"
         },
@@ -947,6 +958,7 @@
           "preset_temperature": "Temperatur der Voreinstellung",
           "trv": "Thermostatventil",
           "cooler": "Kühlgerät",
+          "control_thermostat": "Bedien-Thermostat",
           "range": "Gerätebereich",
           "other": "Better Thermostat"
         },

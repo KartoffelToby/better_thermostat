@@ -82,6 +82,7 @@
           "name": "Naziv",
           "thermostat": "Stvarni termostat",
           "cooler": "Uređaj za hlađenje (opciono)",
+          "control_thermostat": "Kontrolni termostat (opciono)",
           "temperature_sensor": "Senzor sobne temperature",
           "humidity_sensor": "Senzor vlažnosti vazduha",
           "window_sensors": "Senzor prozora",
@@ -111,6 +112,7 @@
           "name": "Naziv ovog termostata i njegovog uređaja u sistemu Home Assistant.",
           "thermostat": "Termostatske radijatorske glave (TRV) u ovoj prostoriji. Better Thermostat upravlja svima zajedno.",
           "cooler": "Opciono. Klima-uređaj ili drugi klimatizacioni entitet koji hladi ovu prostoriju zajedno sa termostatima.",
+          "control_thermostat": "Opciono. Zidni termostat koji sam ništa ne greje. Njegovim okretanjem zadaje se ciljna temperatura prostorije, a ciljna temperatura se prikazuje na njemu.",
           "temperature_sensor": "Senzor sobne temperature na osnovu kog Better Thermostat vrši regulaciju. Postavite ga dalje od radijatora.",
           "humidity_sensor": "Opciono. Njegovo očitavanje se prikazuje na termostatu i koristi se u okidačima uređaja za vlažnost vazduha.",
           "window_sensors": "Opciono. Senzor ili grupa koja prijavljuje otvoren prozor; dok je prozor otvoren, grejanje je pauzirano.",
@@ -185,7 +187,10 @@
       "cooler_is_better_thermostat": "{cooler} je Better Thermostat. Umesto njega izaberite stvarni uređaj za hlađenje.",
       "cooler_no_target_temperature": "{cooler} ne prihvata ciljnu temperaturu. Izaberite uređaj za hlađenje koji je podržava.",
       "valve_only_calibration_mode": "Direktno upravljanje ventilom na ovom uređaju zahteva regulator koji izračunava položaj ventila. Izaberite AI vremenski zasnovano, MPC, MPC v2, PID ili TPI.",
-      "bound_sensor_calibration_mode": "Ovaj termostat vrši regulaciju na osnovu senzora temperature koji je direktno povezan sa njim (Matter Binding) i samostalno upravlja prostorijom. Izaberite „Bez kalibracije“: bilo koji drugi režim dodaje drugu kontrolnu petlju preko sopstvene regulacije termostata."
+      "bound_sensor_calibration_mode": "Ovaj termostat vrši regulaciju na osnovu senzora temperature koji je direktno povezan sa njim (Matter Binding) i samostalno upravlja prostorijom. Izaberite „Bez kalibracije“: bilo koji drugi režim dodaje drugu kontrolnu petlju preko sopstvene regulacije termostata.",
+      "control_thermostat_is_device": "{control_thermostat} je već termostat ili uređaj za hlađenje ove prostorije.",
+      "control_thermostat_is_better_thermostat": "{control_thermostat} je Better Thermostat i ne može biti kontrolni termostat.",
+      "control_thermostat_no_target_temperature": "{control_thermostat} ne prihvata ciljnu temperaturu."
     },
     "abort": {
       "single_instance_allowed": "Dozvoljen je samo jedan Better Thermostat za svaki stvarni termostat.",
@@ -225,6 +230,7 @@
           "target_temp_step": "Korak ciljne temperature",
           "presets": "Omogućena unapred definisana podešavanja",
           "cooler": "Uređaj za hlađenje (opciono)",
+          "control_thermostat": "Kontrolni termostat (opciono)",
           "distribute_valve_by_trv_temperature": "Raspodeli otvaranje ventila prema sopstvenoj temperaturi svake termostatske glave (TRV)"
         },
         "data_description": {
@@ -254,6 +260,7 @@
           "target_temp_step": "Za koliko se menja ciljna temperatura po jednom koraku. Automatski (Auto) preuzima najgrublji korak koji prijavljuju vaši termostati.",
           "presets": "Izaberite unapred definisana podešavanja koja želite da budu dostupna za ovaj termostat.",
           "cooler": "Opciono. Klima-uređaj ili drugi klimatizacioni entitet koji hladi ovu prostoriju zajedno sa termostatima.",
+          "control_thermostat": "Opciono. Zidni termostat koji sam ništa ne greje. Njegovim okretanjem zadaje se ciljna temperatura prostorije, a ciljna temperatura se prikazuje na njemu.",
           "distribute_valve_by_trv_temperature": "Samo za dve ili više termostatskih glava (TRV) u režimu kalibracije MPC ili MPC v2. Isključeno: svaka termostatska glava dobija isto otvaranje ventila. Uključeno: termostatska glava koja očitava nižu temperaturu od najtoplije glave u prostoriji otvara se više, za 8 % po °C (4,4 % po °F) razlike. Porede se sopstvena očitavanja glava, pa Sonoff TRVZB ili TRV-ZBT zahteva da bude izabran sopstveni senzor i uključena opcija „Zadrži izbor senzora termostatske glave“. Termostatska glava kalibrisana putem ofseta dobija otvaranje ventila na nivou prostorije."
         }
       },
@@ -299,7 +306,10 @@
       "cooler_is_better_thermostat": "{cooler} je Better Thermostat. Umesto njega izaberite stvarni uređaj za hlađenje.",
       "cooler_no_target_temperature": "{cooler} ne prihvata ciljnu temperaturu. Izaberite uređaj za hlađenje koji je podržava.",
       "valve_only_calibration_mode": "Direktno upravljanje ventilom na ovom uređaju zahteva regulator koji izračunava položaj ventila. Izaberite AI vremenski zasnovano, MPC, MPC v2, PID ili TPI.",
-      "bound_sensor_calibration_mode": "Ovaj termostat vrši regulaciju na osnovu senzora temperature koji je direktno povezan sa njim (Matter Binding) i samostalno upravlja prostorijom. Izaberite „Bez kalibracije“: bilo koji drugi režim dodaje drugu kontrolnu petlju preko sopstvene regulacije termostata."
+      "bound_sensor_calibration_mode": "Ovaj termostat vrši regulaciju na osnovu senzora temperature koji je direktno povezan sa njim (Matter Binding) i samostalno upravlja prostorijom. Izaberite „Bez kalibracije“: bilo koji drugi režim dodaje drugu kontrolnu petlju preko sopstvene regulacije termostata.",
+      "control_thermostat_is_device": "{control_thermostat} je već termostat ili uređaj za hlađenje ove prostorije.",
+      "control_thermostat_is_better_thermostat": "{control_thermostat} je Better Thermostat i ne može biti kontrolni termostat.",
+      "control_thermostat_no_target_temperature": "{control_thermostat} ne prihvata ciljnu temperaturu."
     }
   },
   "issues": {
@@ -891,6 +901,7 @@
           "preset_temperature": "Temperatura podešavanja",
           "trv": "Termostatska glava",
           "cooler": "Uređaj za hlađenje",
+          "control_thermostat": "Kontrolni termostat",
           "range": "Opseg uređaja",
           "other": "Better Thermostat"
         },
@@ -947,6 +958,7 @@
           "preset_temperature": "Temperatura podešavanja",
           "trv": "Termostatska glava",
           "cooler": "Uređaj za hlađenje",
+          "control_thermostat": "Kontrolni termostat",
           "range": "Opseg uređaja",
           "other": "Better Thermostat"
         },

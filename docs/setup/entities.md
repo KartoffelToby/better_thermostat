@@ -225,6 +225,7 @@ Its attributes are empty while they do not apply:
 | `preset_temperature` | The number of the active preset was changed. |
 | `trv` | A TRV reported a new setpoint and the room took it over. That is a turn at the TRV, the TRV's own schedule, or a call made on the TRV entity rather than on the thermostat. |
 | `cooler` | The cooler reported a new setpoint and the room took it over. |
+| `control_thermostat` | The [control thermostat](/configuration/#control-thermostat-optional) reported a new setpoint and the room took it over. That is a turn at it, its own schedule, or a call made on its entity. |
 | `range` | A TRV reported a narrower range and the target had to move into it. |
 | `other` | Better Thermostat moved the target on a path that names no other cause. |
 
@@ -235,7 +236,7 @@ The attribute `actor` says who stood behind the cause:
 | `user` | A user, from the frontend or with an access token. `user_id` names the user. |
 | `automation` | An automation, a script or anything else Home Assistant traces back to another event. |
 | `service` | A call that names neither a user nor an automation, typically another integration. |
-| `device` | The TRV or cooler on its own: a turn at the device, its own schedule, or its integration. |
+| `device` | The TRV, cooler or control thermostat on its own: a turn at the device, its own schedule, or its integration. |
 | `better_thermostat` | Better Thermostat itself. |
 
 A TRV that reports a setpoint a few seconds after an automation or a user set it on the TRV entity carries that call along, so `trv` together with `automation` points at an automation that targets the TRV instead of the thermostat. The attributes `heat_target_before` and `heat_target_after`, and `cool_target_before` and `cool_target_after` with a cooler, hold both targets around the change, in your system's temperature unit, which `temperature_unit` names. `source_entity_id` names the device whose report caused the change and `changed_at` says when it happened. `context_id` is the Home Assistant context of the call or report, which the logbook and the automation traces show as well. It is empty when no call or report stands behind the change. It is also empty when a TRV reports a turn within a few seconds of a write from Better Thermostat: Home Assistant stamps that report with the context of the write, which says nothing about who turned the TRV, so the logbook cannot trace such a change by its context. The [diagnostics download](https://www.home-assistant.io/docs/configuration/troubleshooting/#download-diagnostics) lists up to 20 changes since Home Assistant started or the entry was reloaded, oldest first, so a report about a target that moved by itself can carry them.

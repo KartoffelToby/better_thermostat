@@ -82,6 +82,7 @@
           "name": "Navn",
           "thermostat": "Den rigtige termostat",
           "cooler": "Køleenhed (valgfri)",
+          "control_thermostat": "Betjeningstermostat (valgfri)",
           "temperature_sensor": "Rumtemperaturføler",
           "humidity_sensor": "Fugtighedssensor",
           "window_sensors": "Vinduessensor",
@@ -111,6 +112,7 @@
           "name": "Navnet på denne termostat og dens enhed i Home Assistant.",
           "thermostat": "Radiatortermostaterne (TRV'er) i dette rum. Better Thermostat styrer dem samlet.",
           "cooler": "Valgfri. Et klimaanlæg eller en anden klimaenhed, der køler rummet sammen med termostaterne.",
+          "control_thermostat": "Valgfri. En vægtermostat, der ikke selv varmer. Drejer du på den, indstilles rummets måltemperatur, og måltemperaturen vises på den.",
           "temperature_sensor": "Rumtemperaturføleren, som Better Thermostat regulerer efter. Placer den væk fra radiatoren.",
           "humidity_sensor": "Valgfri. Værdien vises på termostaten og bruges af fugtighedsudløserne.",
           "window_sensors": "Valgfri. En sensor eller gruppe, der melder et åbent vindue; så længe den gør det, holder varmen pause.",
@@ -185,7 +187,10 @@
       "cooler_is_better_thermostat": "{cooler} er en Better Thermostat. Vælg en rigtig køleenhed i stedet.",
       "cooler_no_target_temperature": "{cooler} accepterer ingen måltemperatur. Vælg en køleenhed, der gør.",
       "valve_only_calibration_mode": "Direkte ventilstyring på denne enhed kræver en regulator, der giver en ventilposition. Vælg AI tidsbaseret, MPC, MPC v2, PID eller TPI.",
-      "bound_sensor_calibration_mode": "Denne termostat regulerer efter en temperatursensor, der er bundet til den (Matter Binding), og styrer selv rummet. Vælg Ingen kalibrering: enhver anden tilstand lægger en ekstra reguleringssløjfe oven på termostatens egen."
+      "bound_sensor_calibration_mode": "Denne termostat regulerer efter en temperatursensor, der er bundet til den (Matter Binding), og styrer selv rummet. Vælg Ingen kalibrering: enhver anden tilstand lægger en ekstra reguleringssløjfe oven på termostatens egen.",
+      "control_thermostat_is_device": "{control_thermostat} er allerede en termostat eller rummets køleenhed.",
+      "control_thermostat_is_better_thermostat": "{control_thermostat} er en Better Thermostat og kan ikke være betjeningstermostat.",
+      "control_thermostat_no_target_temperature": "{control_thermostat} tager ikke imod en måltemperatur."
     },
     "abort": {
       "single_instance_allowed": "Kun en enkelt termostat for hver virkelige er tilladt.",
@@ -225,6 +230,7 @@
           "target_temp_step": "Trin for måltemperatur",
           "presets": "Aktiverede forudindstillinger",
           "cooler": "Køleenhed (valgfri)",
+          "control_thermostat": "Betjeningstermostat (valgfri)",
           "distribute_valve_by_trv_temperature": "Fordel ventilåbningen efter hver TRV's egen temperatur"
         },
         "data_description": {
@@ -254,6 +260,7 @@
           "target_temp_step": "Hvor meget målet ændres pr. trin. Auto bruger det groveste trin, dine termostater melder.",
           "presets": "Vælg de forudindstillinger, der skal være tilgængelige for denne termostat.",
           "cooler": "Valgfri. Et klimaanlæg eller en anden klimaenhed, der køler rummet sammen med termostaterne.",
+          "control_thermostat": "Valgfri. En vægtermostat, der ikke selv varmer. Drejer du på den, indstilles rummets måltemperatur, og måltemperaturen vises på den.",
           "distribute_valve_by_trv_temperature": "Kun for to eller flere TRV'er med kalibreringstilstanden MPC eller MPC v2. Fra: alle TRV'er får samme ventilåbning. Til: en TRV, der måler koldere end den varmeste TRV i rummet, åbner mere, med 8 % pr. °C (4,4 % pr. °F) forskel. TRV'ernes egne målinger sammenlignes, så en Sonoff TRVZB eller TRV-ZBT skal have sin egen sensor valgt og »Behold TRV'ens sensorvalg« slået til. En TRV, der kalibreres via sin offset, får rummets ventilåbning."
         }
       },
@@ -299,7 +306,10 @@
       "cooler_is_better_thermostat": "{cooler} er en Better Thermostat. Vælg en rigtig køleenhed i stedet.",
       "cooler_no_target_temperature": "{cooler} accepterer ingen måltemperatur. Vælg en køleenhed, der gør.",
       "valve_only_calibration_mode": "Direkte ventilstyring på denne enhed kræver en regulator, der giver en ventilposition. Vælg AI tidsbaseret, MPC, MPC v2, PID eller TPI.",
-      "bound_sensor_calibration_mode": "Denne termostat regulerer efter en temperatursensor, der er bundet til den (Matter Binding), og styrer selv rummet. Vælg Ingen kalibrering: enhver anden tilstand lægger en ekstra reguleringssløjfe oven på termostatens egen."
+      "bound_sensor_calibration_mode": "Denne termostat regulerer efter en temperatursensor, der er bundet til den (Matter Binding), og styrer selv rummet. Vælg Ingen kalibrering: enhver anden tilstand lægger en ekstra reguleringssløjfe oven på termostatens egen.",
+      "control_thermostat_is_device": "{control_thermostat} er allerede en termostat eller rummets køleenhed.",
+      "control_thermostat_is_better_thermostat": "{control_thermostat} er en Better Thermostat og kan ikke være betjeningstermostat.",
+      "control_thermostat_no_target_temperature": "{control_thermostat} tager ikke imod en måltemperatur."
     }
   },
   "issues": {
@@ -891,6 +901,7 @@
           "preset_temperature": "Forudindstillet temperatur",
           "trv": "Termostatventil",
           "cooler": "Køleenhed",
+          "control_thermostat": "Betjeningstermostat",
           "range": "Enhedens område",
           "other": "Better Thermostat"
         },
@@ -947,6 +958,7 @@
           "preset_temperature": "Forudindstillet temperatur",
           "trv": "Termostatventil",
           "cooler": "Køleenhed",
+          "control_thermostat": "Betjeningstermostat",
           "range": "Enhedens område",
           "other": "Better Thermostat"
         },

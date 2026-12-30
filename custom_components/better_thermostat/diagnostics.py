@@ -11,6 +11,7 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 from .utils.const import (
     CONF_AVAILABILITY_GUARD,
+    CONF_CONTROL_THERMOSTAT,
     CONF_COOLER,
     CONF_DOOR_SENSORS,
     CONF_FLOW_TEMPERATURE_SENSOR,
@@ -57,6 +58,7 @@ _SENSOR_KEYS = (
     CONF_FLOW_TEMPERATURE_SENSOR,
     CONF_DOOR_SENSORS,
     CONF_COOLER,
+    CONF_CONTROL_THERMOSTAT,
     CONF_WEATHER,
     CONF_AVAILABILITY_GUARD,
 )

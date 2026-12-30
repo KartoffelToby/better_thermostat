@@ -82,6 +82,7 @@
           "name": "名稱",
           "thermostat": "實際溫控器",
           "cooler": "降溫裝置（選填）",
+          "control_thermostat": "控制溫控器（選填）",
           "temperature_sensor": "室溫感測器",
           "humidity_sensor": "濕度感測器",
           "window_sensors": "窗戶感測器",
@@ -111,6 +112,7 @@
           "name": "此溫控器及其在 Home Assistant 中裝置的名稱。",
           "thermostat": "此房間的暖氣溫控器（TRV）。Better Thermostat 會統一驅動它們。",
           "cooler": "選填。與溫控器一同為此房間降溫的冷氣或其他氣候實體。",
+          "control_thermostat": "選填。本身不供暖的壁掛式溫控器。轉動它即可設定房間的目標溫度，目標溫度也會顯示在它上面。",
           "temperature_sensor": "Better Thermostat 用來控制室溫的感測器。請遠離暖氣片放置。",
           "humidity_sensor": "選填。其讀值會顯示在溫控器上，並供濕度裝置觸發器使用。",
           "window_sensors": "選填。回報窗戶開啟的感測器或群組；當它回報開啟時，暖氣會暫停。",
@@ -185,7 +187,10 @@
       "cooler_is_better_thermostat": "{cooler} 是 Better Thermostat。請改選實際降溫裝置。",
       "cooler_no_target_temperature": "{cooler} 不接受目標溫度。請選擇支援目標溫度的降溫裝置。",
       "valve_only_calibration_mode": "在此裝置上直接控制閥門需要能產生閥門位置的控制器。請選擇 AI 基於時間、MPC、MPC v2、PID 或 TPI。",
-      "bound_sensor_calibration_mode": "此溫控器依綁定於它的溫度感測器（Matter Binding）調節，並自行控制房間。請選擇無校準：其他模式會在溫控器自身控制之上再加一層控制迴路。"
+      "bound_sensor_calibration_mode": "此溫控器依綁定於它的溫度感測器（Matter Binding）調節，並自行控制房間。請選擇無校準：其他模式會在溫控器自身控制之上再加一層控制迴路。",
+      "control_thermostat_is_device": "{control_thermostat} 已是此房間的溫控器或降溫裝置。",
+      "control_thermostat_is_better_thermostat": "{control_thermostat} 是 Better Thermostat，無法作為控制溫控器。",
+      "control_thermostat_no_target_temperature": "{control_thermostat} 不接受目標溫度。"
     },
     "abort": {
       "single_instance_allowed": "每個實際溫控器只允許一個 Better Thermostat。",
@@ -225,6 +230,7 @@
           "target_temp_step": "目標溫度級距",
           "presets": "啟用的預置",
           "cooler": "降溫裝置（選填）",
+          "control_thermostat": "控制溫控器（選填）",
           "distribute_valve_by_trv_temperature": "依各 TRV 自身溫度分配閥門開度"
         },
         "data_description": {
@@ -254,6 +260,7 @@
           "target_temp_step": "每次調整目標的幅度。自動會採用溫控器回報的最粗級距。",
           "presets": "選擇要為此溫控器提供的預置。",
           "cooler": "選填。與溫控器一同為此房間降溫的冷氣或其他氣候實體。",
+          "control_thermostat": "選填。本身不供暖的壁掛式溫控器。轉動它即可設定房間的目標溫度，目標溫度也會顯示在它上面。",
           "distribute_valve_by_trv_temperature": "僅適用於 MPC 或 MPC v2 校準模式下有兩個以上 TRV 的情況。關閉：每個 TRV 取得相同的閥門開度。開啟：讀值比房間最暖 TRV 更冷的 TRV 會開得更大，每差 1 °C 多開 8 %（每差 1 °F 多開 4.4 %）。比較的是 TRV 自身的讀值，因此 Sonoff TRVZB 或 TRV-ZBT 需要選擇它自己的感測器，並開啟「保留 TRV 的感測器選擇」。透過偏移校準的 TRV 會取得房間的閥門開度。"
         }
       },
@@ -299,7 +306,10 @@
       "cooler_is_better_thermostat": "{cooler} 是 Better Thermostat。請改選實際降溫裝置。",
       "cooler_no_target_temperature": "{cooler} 不接受目標溫度。請選擇支援目標溫度的降溫裝置。",
       "valve_only_calibration_mode": "在此裝置上直接控制閥門需要能產生閥門位置的控制器。請選擇 AI 基於時間、MPC、MPC v2、PID 或 TPI。",
-      "bound_sensor_calibration_mode": "此溫控器依綁定於它的溫度感測器（Matter Binding）調節，並自行控制房間。請選擇無校準：其他模式會在溫控器自身控制之上再加一層控制迴路。"
+      "bound_sensor_calibration_mode": "此溫控器依綁定於它的溫度感測器（Matter Binding）調節，並自行控制房間。請選擇無校準：其他模式會在溫控器自身控制之上再加一層控制迴路。",
+      "control_thermostat_is_device": "{control_thermostat} 已是此房間的溫控器或降溫裝置。",
+      "control_thermostat_is_better_thermostat": "{control_thermostat} 是 Better Thermostat，無法作為控制溫控器。",
+      "control_thermostat_no_target_temperature": "{control_thermostat} 不接受目標溫度。"
     }
   },
   "issues": {
@@ -891,6 +901,7 @@
           "preset_temperature": "預置溫度",
           "trv": "溫控器閥門",
           "cooler": "降溫裝置",
+          "control_thermostat": "控制溫控器",
           "range": "裝置範圍",
           "other": "Better Thermostat"
         },
@@ -947,6 +958,7 @@
           "preset_temperature": "預置溫度",
           "trv": "溫控器閥門",
           "cooler": "降溫裝置",
+          "control_thermostat": "控制溫控器",
           "range": "裝置範圍",
           "other": "Better Thermostat"
         },

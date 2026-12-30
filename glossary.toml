@@ -235,6 +235,13 @@ definition = "The `dict[str, Trv]` of configured TRVs, keyed by entity id."
 rejected = []
 note = "`real` says nothing and the mapping does not name its key, so the name is weak on both counts. It sits at 930 sites, which is more than the clarity is worth."
 
+[[term]]
+name = "control_thermostat"
+zone = "B"
+definition = "A climate entity the user sets the room's heating target at and that heats nothing itself, typically a wall thermostat: its setpoint mirrors the heating target in both directions."
+rejected = ["wall_thermostat", "wall_unit", "operating_thermostat"]
+note = "Persisted as `CONF_CONTROL_THERMOSTAT`; `control_thermostat_entity_id` on `BtConfig`. As a `ChangeCause` value and in the documentation the name is zone C."
+
 # ---------------------------------------------------------------------------
 # Time, state, calibration
 #

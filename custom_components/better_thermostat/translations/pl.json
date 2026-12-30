@@ -82,6 +82,7 @@
           "name": "Nazwa",
           "thermostat": "Twój termostat",
           "cooler": "Urządzenie chłodzące (opcjonalnie)",
+          "control_thermostat": "Termostat sterujący (opcjonalnie)",
           "temperature_sensor": "Czujnik temperatury pomieszczenia",
           "humidity_sensor": "Sensor wilgotności",
           "window_sensors": "Sensor okna",
@@ -111,6 +112,7 @@
           "name": "Nazwa tego termostatu i jego urządzenia w Home Assistant.",
           "thermostat": "Głowice termostatyczne (TRV) w tym pomieszczeniu. Better Thermostat steruje nimi razem.",
           "cooler": "Opcjonalne. Klimatyzator lub inna encja klimatu, która chłodzi to pomieszczenie razem z termostatami.",
+          "control_thermostat": "Opcjonalnie. Termostat ścienny, który sam nie grzeje. Obrót pokrętłem ustawia temperaturę zadaną pomieszczenia, a ta jest na nim wyświetlana.",
           "temperature_sensor": "Czujnik temperatury pomieszczenia, według którego reguluje Better Thermostat. Umieść go z dala od grzejnika.",
           "humidity_sensor": "Opcjonalne. Odczyt jest pokazywany na termostacie i używany przez wyzwalacze wilgotności.",
           "window_sensors": "Opcjonalne. Czujnik lub grupa zgłaszająca otwarte okno; dopóki to zgłasza, ogrzewanie jest wstrzymane.",
@@ -185,7 +187,10 @@
       "cooler_is_better_thermostat": "{cooler} jest urządzeniem Better Thermostat. Wybierz zamiast niego prawdziwe urządzenie chłodzące.",
       "cooler_no_target_temperature": "{cooler} nie przyjmuje temperatury docelowej. Wybierz urządzenie chłodzące, które ją przyjmuje.",
       "valve_only_calibration_mode": "Bezpośrednie sterowanie zaworem w tym urządzeniu wymaga regulatora, który wyznacza pozycję zaworu. Wybierz AI na podstawie czasu, MPC, MPC v2, PID lub TPI.",
-      "bound_sensor_calibration_mode": "Ten termostat reguluje według powiązanego z nim czujnika temperatury (Matter Binding) i sam steruje pomieszczeniem. Wybierz Bez kalibracji: każdy inny tryb dodaje drugą pętlę regulacji nad pętlą termostatu."
+      "bound_sensor_calibration_mode": "Ten termostat reguluje według powiązanego z nim czujnika temperatury (Matter Binding) i sam steruje pomieszczeniem. Wybierz Bez kalibracji: każdy inny tryb dodaje drugą pętlę regulacji nad pętlą termostatu.",
+      "control_thermostat_is_device": "{control_thermostat} jest już termostatem lub urządzeniem chłodzącym tego pomieszczenia.",
+      "control_thermostat_is_better_thermostat": "{control_thermostat} to Better Thermostat i nie może być termostatem sterującym.",
+      "control_thermostat_no_target_temperature": "{control_thermostat} nie przyjmuje temperatury zadanej."
     },
     "abort": {
       "single_instance_allowed": "Dozwolony jest tylko jeden termostat dla jednego urządzenia.",
@@ -225,6 +230,7 @@
           "target_temp_step": "Krok temperatury docelowej",
           "presets": "Włączone ustawienia predefiniowane",
           "cooler": "Urządzenie chłodzące (opcjonalnie)",
+          "control_thermostat": "Termostat sterujący (opcjonalnie)",
           "distribute_valve_by_trv_temperature": "Rozdzielaj otwarcie zaworu według własnej temperatury każdego TRV"
         },
         "data_description": {
@@ -254,6 +260,7 @@
           "target_temp_step": "O ile zmienia się cel na krok. Auto przyjmuje najgrubszy krok zgłaszany przez termostaty.",
           "presets": "Wybierz ustawienia predefiniowane, które mają być dostępne dla tego termostatu.",
           "cooler": "Opcjonalne. Klimatyzator lub inna encja klimatu, która chłodzi to pomieszczenie razem z termostatami.",
+          "control_thermostat": "Opcjonalnie. Termostat ścienny, który sam nie grzeje. Obrót pokrętłem ustawia temperaturę zadaną pomieszczenia, a ta jest na nim wyświetlana.",
           "distribute_valve_by_trv_temperature": "Tylko dla dwóch lub więcej TRV w trybie kalibracji MPC lub MPC v2. Wyłączone: każdy TRV otrzymuje to samo otwarcie zaworu. Włączone: TRV, który mierzy niższą temperaturę niż najcieplejszy TRV w pomieszczeniu, otwiera się bardziej, o 8 % na każdy °C (4,4 % na °F) różnicy. Porównywane są własne odczyty TRV, dlatego Sonoff TRVZB lub TRV-ZBT musi mieć wybrany własny czujnik i włączoną opcję „Zachowaj wybór czujnika TRV”. TRV kalibrowany przez offset otrzymuje otwarcie zaworu pomieszczenia."
         }
       },
@@ -299,7 +306,10 @@
       "cooler_is_better_thermostat": "{cooler} jest urządzeniem Better Thermostat. Wybierz zamiast niego prawdziwe urządzenie chłodzące.",
       "cooler_no_target_temperature": "{cooler} nie przyjmuje temperatury docelowej. Wybierz urządzenie chłodzące, które ją przyjmuje.",
       "valve_only_calibration_mode": "Bezpośrednie sterowanie zaworem w tym urządzeniu wymaga regulatora, który wyznacza pozycję zaworu. Wybierz AI na podstawie czasu, MPC, MPC v2, PID lub TPI.",
-      "bound_sensor_calibration_mode": "Ten termostat reguluje według powiązanego z nim czujnika temperatury (Matter Binding) i sam steruje pomieszczeniem. Wybierz Bez kalibracji: każdy inny tryb dodaje drugą pętlę regulacji nad pętlą termostatu."
+      "bound_sensor_calibration_mode": "Ten termostat reguluje według powiązanego z nim czujnika temperatury (Matter Binding) i sam steruje pomieszczeniem. Wybierz Bez kalibracji: każdy inny tryb dodaje drugą pętlę regulacji nad pętlą termostatu.",
+      "control_thermostat_is_device": "{control_thermostat} jest już termostatem lub urządzeniem chłodzącym tego pomieszczenia.",
+      "control_thermostat_is_better_thermostat": "{control_thermostat} to Better Thermostat i nie może być termostatem sterującym.",
+      "control_thermostat_no_target_temperature": "{control_thermostat} nie przyjmuje temperatury zadanej."
     }
   },
   "issues": {
@@ -891,6 +901,7 @@
           "preset_temperature": "Temperatura ustawienia predefiniowanego",
           "trv": "Zawór termostatyczny",
           "cooler": "Urządzenie chłodzące",
+          "control_thermostat": "Termostat sterujący",
           "range": "Zakres urządzenia",
           "other": "Better Thermostat"
         },
@@ -947,6 +958,7 @@
           "preset_temperature": "Temperatura ustawienia predefiniowanego",
           "trv": "Zawór termostatyczny",
           "cooler": "Urządzenie chłodzące",
+          "control_thermostat": "Termostat sterujący",
           "range": "Zakres urządzenia",
           "other": "Better Thermostat"
         },

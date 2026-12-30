@@ -82,6 +82,7 @@
           "name": "Izena",
           "thermostat": "Benetako termostatoa",
           "cooler": "Hozte-gailua (aukerakoa)",
+          "control_thermostat": "Kontrol-termostatoa (aukerakoa)",
           "temperature_sensor": "Gelako tenperatura-sentsorea",
           "humidity_sensor": "Hezetasun-sentsorea",
           "window_sensors": "Leihoko sentsorea",
@@ -111,6 +112,7 @@
           "name": "Termostato honen eta bere gailuaren izena Home Assistanten.",
           "thermostat": "Gela honetako erradiadore-termostatoak (TRVak). Better Thermostatek guztiak batera kontrolatzen ditu.",
           "cooler": "Aukerakoa. Gela hau termostatoekin batera hozten duen aire girotua edo beste klimatizazio-entitate bat.",
+          "control_thermostat": "Aukerakoa. Berez ezer berotzen ez duen hormako termostato bat. Hura biratzean gelaren helburua ezartzen da, eta helburua bertan erakusten da.",
           "temperature_sensor": "Better Thermostatek erregulatzeko erabiltzen duen gelako tenperatura-sentsorea. Jarri erradiadoretik urrun.",
           "humidity_sensor": "Aukerakoa. Haren irakurketa termostatoan erakusten da, eta hezetasunaren gailu-abiarazleek erabiltzen dute.",
           "window_sensors": "Aukerakoa. Leiho bat irekita dagoela adierazten duen sentsore edo talde bat; hala adierazten duen bitartean, berotzea pausatu egiten da.",
@@ -185,7 +187,10 @@
       "cooler_is_better_thermostat": "{cooler} Better Thermostat bat da. Hautatu benetako hozte-gailu bat horren ordez.",
       "cooler_no_target_temperature": "{cooler} gailuak ez du helburu-tenperaturarik onartzen. Hautatu onartzen duen hozte-gailu bat.",
       "valve_only_calibration_mode": "Gailu honetan balbula zuzenean kontrolatzeko, balbula-posizio bat sortzen duen kontrolagailu bat behar da. Aukeratu (AA) Denboran oinarritua, MPC, MPC v2, PID edo TPI.",
-      "bound_sensor_calibration_mode": "Termostato honek berari lotutako tenperatura-sentsore batekin erregulatzen du (Matter Binding), eta gela berak kontrolatzen du. Aukeratu Kalibraziorik gabe: beste edozein moduk bigarren kontrol-begizta bat gehitzen dio termostatoaren berezkoari."
+      "bound_sensor_calibration_mode": "Termostato honek berari lotutako tenperatura-sentsore batekin erregulatzen du (Matter Binding), eta gela berak kontrolatzen du. Aukeratu Kalibraziorik gabe: beste edozein moduk bigarren kontrol-begizta bat gehitzen dio termostatoaren berezkoari.",
+      "control_thermostat_is_device": "{control_thermostat} dagoeneko gela honetako termostato bat edo hozte-gailua da.",
+      "control_thermostat_is_better_thermostat": "{control_thermostat} Better Thermostat bat da eta ezin da kontrol-termostatoa izan.",
+      "control_thermostat_no_target_temperature": "{control_thermostat} gailuak ez du helburu-tenperaturarik onartzen."
     },
     "abort": {
       "single_instance_allowed": "Benetako termostato bakoitzeko Better Thermostat bakarra onartzen da.",
@@ -225,6 +230,7 @@
           "target_temp_step": "Helburu-tenperaturaren urratsa",
           "presets": "Gaitutako aurrezarpenak",
           "cooler": "Hozte-gailua (aukerakoa)",
+          "control_thermostat": "Kontrol-termostatoa (aukerakoa)",
           "distribute_valve_by_trv_temperature": "Banatu balbularen irekiera TRV bakoitzaren tenperaturaren arabera"
         },
         "data_description": {
@@ -254,6 +260,7 @@
           "target_temp_step": "Helburua zenbat aldatzen den urrats bakoitzean. Automatikoak zure termostatoek adierazten duten urratsik handiena hartzen du.",
           "presets": "Hautatu termostato honetarako erabilgarri egotea nahi dituzun aurrezarpenak.",
           "cooler": "Aukerakoa. Gela hau termostatoekin batera hozten duen aire girotua edo beste klimatizazio-entitate bat.",
+          "control_thermostat": "Aukerakoa. Berez ezer berotzen ez duen hormako termostato bat. Hura biratzean gelaren helburua ezartzen da, eta helburua bertan erakusten da.",
           "distribute_valve_by_trv_temperature": "Bi TRV edo gehiagorako soilik, MPC edo MPC v2 kalibrazio moduan. Desaktibatuta: TRV guztiek balbula-irekiera bera jasotzen dute. Aktibatuta: gelako TRV beroenak baino tenperatura baxuagoa neurtzen duen TRV bat gehiago irekitzen da, diferentziako °C bakoitzeko % 8 (°F bakoitzeko % 4,4). TRVen beren irakurketak alderatzen dira; beraz, Sonoff TRVZB edo TRV-ZBT batek bere sentsorea hautatuta eta 'Mantendu TRVaren sentsore-hautapena' aktibatuta izan behar ditu. Desplazamenduaren bidez kalibratutako TRV batek gelako balbula-irekiera jasotzen du."
         }
       },
@@ -299,7 +306,10 @@
       "cooler_is_better_thermostat": "{cooler} Better Thermostat bat da. Hautatu benetako hozte-gailu bat horren ordez.",
       "cooler_no_target_temperature": "{cooler} gailuak ez du helburu-tenperaturarik onartzen. Hautatu onartzen duen hozte-gailu bat.",
       "valve_only_calibration_mode": "Gailu honetan balbula zuzenean kontrolatzeko, balbula-posizio bat sortzen duen kontrolagailu bat behar da. Aukeratu (AA) Denboran oinarritua, MPC, MPC v2, PID edo TPI.",
-      "bound_sensor_calibration_mode": "Termostato honek berari lotutako tenperatura-sentsore batekin erregulatzen du (Matter Binding), eta gela berak kontrolatzen du. Aukeratu Kalibraziorik gabe: beste edozein moduk bigarren kontrol-begizta bat gehitzen dio termostatoaren berezkoari."
+      "bound_sensor_calibration_mode": "Termostato honek berari lotutako tenperatura-sentsore batekin erregulatzen du (Matter Binding), eta gela berak kontrolatzen du. Aukeratu Kalibraziorik gabe: beste edozein moduk bigarren kontrol-begizta bat gehitzen dio termostatoaren berezkoari.",
+      "control_thermostat_is_device": "{control_thermostat} dagoeneko gela honetako termostato bat edo hozte-gailua da.",
+      "control_thermostat_is_better_thermostat": "{control_thermostat} Better Thermostat bat da eta ezin da kontrol-termostatoa izan.",
+      "control_thermostat_no_target_temperature": "{control_thermostat} gailuak ez du helburu-tenperaturarik onartzen."
     }
   },
   "issues": {
@@ -891,6 +901,7 @@
           "preset_temperature": "Aurrezarpenaren tenperatura",
           "trv": "Balbula termostatikoa",
           "cooler": "Hozte-gailua",
+          "control_thermostat": "Kontrol-termostatoa",
           "range": "Gailuaren tartea",
           "other": "Better Thermostat"
         },
@@ -947,6 +958,7 @@
           "preset_temperature": "Aurrezarpenaren tenperatura",
           "trv": "Balbula termostatikoa",
           "cooler": "Hozte-gailua",
+          "control_thermostat": "Kontrol-termostatoa",
           "range": "Gailuaren tartea",
           "other": "Better Thermostat"
         },

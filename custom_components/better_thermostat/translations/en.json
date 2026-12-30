@@ -82,6 +82,7 @@
           "name": "Name",
           "thermostat": "The real thermostat",
           "cooler": "The cooling device (optional)",
+          "control_thermostat": "Control thermostat (optional)",
           "temperature_sensor": "Room temperature sensor",
           "humidity_sensor": "Humidity sensor",
           "window_sensors": "Window sensor",
@@ -111,6 +112,7 @@
           "name": "The name of this thermostat and its device in Home Assistant.",
           "thermostat": "The radiator thermostats (TRVs) of this room. Better Thermostat drives all of them together.",
           "cooler": "Optional. An air conditioner or another climate entity that cools this room alongside the thermostats.",
+          "control_thermostat": "Optional. A wall thermostat that heats nothing itself. Turning it sets the room's target, and the target is shown on it.",
           "temperature_sensor": "The room temperature sensor Better Thermostat controls by. Place it away from the radiator.",
           "humidity_sensor": "Optional. Its reading is shown on the thermostat and used by the humidity device triggers.",
           "window_sensors": "Optional. A sensor or group that reports an open window; while it does, the heating pauses.",
@@ -185,7 +187,10 @@
       "cooler_is_better_thermostat": "{cooler} is a Better Thermostat. Select a real cooling device instead.",
       "cooler_no_target_temperature": "{cooler} does not accept a target temperature. Select a cooling device that does.",
       "valve_only_calibration_mode": "Direct valve control on this device requires a controller that produces a valve position. Choose AI Time Based, MPC, MPC v2, PID or TPI.",
-      "bound_sensor_calibration_mode": "This thermostat regulates on a temperature sensor bound to it (Matter Binding) and controls the room itself. Choose No Calibration: any other mode adds a second control loop on top of the thermostat's own."
+      "bound_sensor_calibration_mode": "This thermostat regulates on a temperature sensor bound to it (Matter Binding) and controls the room itself. Choose No Calibration: any other mode adds a second control loop on top of the thermostat's own.",
+      "control_thermostat_is_device": "{control_thermostat} is already a thermostat or the cooler of this room.",
+      "control_thermostat_is_better_thermostat": "{control_thermostat} is a Better Thermostat and cannot be the control thermostat.",
+      "control_thermostat_no_target_temperature": "{control_thermostat} does not take a target temperature."
     },
     "abort": {
       "single_instance_allowed": "Only a single Better Thermostat is allowed for each real thermostat.",
@@ -225,6 +230,7 @@
           "target_temp_step": "Target temperature step",
           "presets": "Enabled Presets",
           "cooler": "The cooling device (optional)",
+          "control_thermostat": "Control thermostat (optional)",
           "distribute_valve_by_trv_temperature": "Split the valve opening by each TRV's own temperature"
         },
         "data_description": {
@@ -254,6 +260,7 @@
           "target_temp_step": "How far the target moves per step. Auto takes the coarsest step your thermostats report.",
           "presets": "Select the presets you want to be available for this thermostat.",
           "cooler": "Optional. An air conditioner or another climate entity that cools this room alongside the thermostats.",
+          "control_thermostat": "Optional. A wall thermostat that heats nothing itself. Turning it sets the room's target, and the target is shown on it.",
           "distribute_valve_by_trv_temperature": "Only for two or more TRVs on the MPC or MPC v2 calibration mode. Off: every TRV gets the same valve opening. On: a TRV that reads colder than the warmest TRV of the room opens further, by 8 % per °C (4.4 % per °F) of difference. The TRVs' own readings are compared, so a Sonoff TRVZB or TRV-ZBT needs its own sensor selected and 'Keep the TRV's sensor selection' on. A TRV calibrated through its offset gets the room's valve opening."
         }
       },
@@ -299,7 +306,10 @@
       "cooler_is_better_thermostat": "{cooler} is a Better Thermostat. Select a real cooling device instead.",
       "cooler_no_target_temperature": "{cooler} does not accept a target temperature. Select a cooling device that does.",
       "valve_only_calibration_mode": "Direct valve control on this device requires a controller that produces a valve position. Choose AI Time Based, MPC, MPC v2, PID or TPI.",
-      "bound_sensor_calibration_mode": "This thermostat regulates on a temperature sensor bound to it (Matter Binding) and controls the room itself. Choose No Calibration: any other mode adds a second control loop on top of the thermostat's own."
+      "bound_sensor_calibration_mode": "This thermostat regulates on a temperature sensor bound to it (Matter Binding) and controls the room itself. Choose No Calibration: any other mode adds a second control loop on top of the thermostat's own.",
+      "control_thermostat_is_device": "{control_thermostat} is already a thermostat or the cooler of this room.",
+      "control_thermostat_is_better_thermostat": "{control_thermostat} is a Better Thermostat and cannot be the control thermostat.",
+      "control_thermostat_no_target_temperature": "{control_thermostat} does not take a target temperature."
     }
   },
   "issues": {
@@ -891,6 +901,7 @@
           "preset_temperature": "Preset temperature",
           "trv": "Thermostat valve",
           "cooler": "Cooler",
+          "control_thermostat": "Control thermostat",
           "range": "Device range",
           "other": "Better Thermostat"
         },
@@ -947,6 +958,7 @@
           "preset_temperature": "Preset temperature",
           "trv": "Thermostat valve",
           "cooler": "Cooler",
+          "control_thermostat": "Control thermostat",
           "range": "Device range",
           "other": "Better Thermostat"
         },

@@ -395,6 +395,10 @@ def get_optional_sensors(self: BetterThermostat) -> list[str]:
     # its loss leaves the thermostat running.
     if self.cooler_entity_id:
         optional.append(self.cooler_entity_id)
+    # The control thermostat heats nothing, so its loss leaves the thermostat
+    # running.
+    if self.control_thermostat_entity_id:
+        optional.append(self.control_thermostat_entity_id)
     return optional
 
 

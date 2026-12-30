@@ -82,6 +82,7 @@
           "name": "Ad",
           "thermostat": "Gerçek termostat",
           "cooler": "Soğutma cihazı (isteğe bağlı)",
+          "control_thermostat": "Kumanda termostatı (isteğe bağlı)",
           "temperature_sensor": "Oda sıcaklığı sensörü",
           "humidity_sensor": "Nem sensörü",
           "window_sensors": "Pencere sensörü",
@@ -111,6 +112,7 @@
           "name": "Bu termostatın ve cihazının Home Assistant'taki adı.",
           "thermostat": "Bu odanın radyatör termostatları (TRV). Better Thermostat hepsini birlikte yönetir.",
           "cooler": "İsteğe bağlı. Termostatlarla birlikte bu odayı soğutan bir klima veya başka bir iklim varlığı.",
+          "control_thermostat": "İsteğe bağlı. Kendisi ısıtmayan bir duvar termostatı. Çevrildiğinde odanın hedef sıcaklığı ayarlanır ve hedef sıcaklık onda gösterilir.",
           "temperature_sensor": "Better Thermostat'ın göre düzenlediği oda sıcaklığı sensörü. Radyatörden uzağa yerleştirin.",
           "humidity_sensor": "İsteğe bağlı. Değeri termostatta gösterilir ve nem tetikleyicileri tarafından kullanılır.",
           "window_sensors": "İsteğe bağlı. Açık bir pencere bildiren sensör veya grup; bildirdiği sürece ısıtma duraklar.",
@@ -185,7 +187,10 @@
       "cooler_is_better_thermostat": "{cooler} bir Better Thermostat. Bunun yerine gerçek bir soğutma cihazı seçin.",
       "cooler_no_target_temperature": "{cooler} hedef sıcaklık kabul etmiyor. Hedef sıcaklık kabul eden bir soğutma cihazı seçin.",
       "valve_only_calibration_mode": "Bu cihazda doğrudan vana kontrolü, vana konumu hesaplayan bir denetleyici gerektirir. Zamana dayalı yapay zekâ, MPC, MPC v2, PID veya TPI seçin.",
-      "bound_sensor_calibration_mode": "Bu termostat kendisine bağlı bir sıcaklık sensörüne göre düzenleme yapar (Matter Binding) ve odayı kendisi kontrol eder. Kalibrasyon yok seçeneğini seçin: diğer her mod, termostatın kendi döngüsünün üzerine ikinci bir kontrol döngüsü ekler."
+      "bound_sensor_calibration_mode": "Bu termostat kendisine bağlı bir sıcaklık sensörüne göre düzenleme yapar (Matter Binding) ve odayı kendisi kontrol eder. Kalibrasyon yok seçeneğini seçin: diğer her mod, termostatın kendi döngüsünün üzerine ikinci bir kontrol döngüsü ekler.",
+      "control_thermostat_is_device": "{control_thermostat} zaten bu odanın termostatı veya soğutma cihazı.",
+      "control_thermostat_is_better_thermostat": "{control_thermostat} bir Better Thermostat ve kumanda termostatı olamaz.",
+      "control_thermostat_no_target_temperature": "{control_thermostat} hedef sıcaklık kabul etmiyor."
     },
     "abort": {
       "single_instance_allowed": "Her gerçek termostat için yalnızca tek bir Termostat'a izin verilir.",
@@ -225,6 +230,7 @@
           "target_temp_step": "Hedef sıcaklık adımı",
           "presets": "Etkin ön ayarlar",
           "cooler": "Soğutma cihazı (isteğe bağlı)",
+          "control_thermostat": "Kumanda termostatı (isteğe bağlı)",
           "distribute_valve_by_trv_temperature": "Vana açıklığını her TRV'nin kendi sıcaklığına göre dağıt"
         },
         "data_description": {
@@ -254,6 +260,7 @@
           "target_temp_step": "Hedefin her adımda ne kadar değiştiği. Auto, termostatlarınızın bildirdiği en kaba adımı kullanır.",
           "presets": "Bu termostat için kullanılabilir olmasını istediğiniz ön ayarları seçin.",
           "cooler": "İsteğe bağlı. Termostatlarla birlikte bu odayı soğutan bir klima veya başka bir iklim varlığı.",
+          "control_thermostat": "İsteğe bağlı. Kendisi ısıtmayan bir duvar termostatı. Çevrildiğinde odanın hedef sıcaklığı ayarlanır ve hedef sıcaklık onda gösterilir.",
           "distribute_valve_by_trv_temperature": "Yalnızca MPC veya MPC v2 kalibrasyon modundaki iki veya daha fazla TRV için. Kapalı: her TRV aynı vana açıklığını alır. Açık: odadaki en sıcak TRV'den daha soğuk ölçen bir TRV, farkın her °C'si için %8 (her °F için %4,4) daha fazla açılır. TRV'lerin kendi ölçümleri karşılaştırılır; bu yüzden bir Sonoff TRVZB veya TRV-ZBT'de kendi sensörü seçili ve \"TRV'nin sensör seçimini koru\" seçeneği açık olmalıdır. Ofset üzerinden kalibre edilen bir TRV odanın vana açıklığını alır."
         }
       },
@@ -299,7 +306,10 @@
       "cooler_is_better_thermostat": "{cooler} bir Better Thermostat. Bunun yerine gerçek bir soğutma cihazı seçin.",
       "cooler_no_target_temperature": "{cooler} hedef sıcaklık kabul etmiyor. Hedef sıcaklık kabul eden bir soğutma cihazı seçin.",
       "valve_only_calibration_mode": "Bu cihazda doğrudan vana kontrolü, vana konumu hesaplayan bir denetleyici gerektirir. Zamana dayalı yapay zekâ, MPC, MPC v2, PID veya TPI seçin.",
-      "bound_sensor_calibration_mode": "Bu termostat kendisine bağlı bir sıcaklık sensörüne göre düzenleme yapar (Matter Binding) ve odayı kendisi kontrol eder. Kalibrasyon yok seçeneğini seçin: diğer her mod, termostatın kendi döngüsünün üzerine ikinci bir kontrol döngüsü ekler."
+      "bound_sensor_calibration_mode": "Bu termostat kendisine bağlı bir sıcaklık sensörüne göre düzenleme yapar (Matter Binding) ve odayı kendisi kontrol eder. Kalibrasyon yok seçeneğini seçin: diğer her mod, termostatın kendi döngüsünün üzerine ikinci bir kontrol döngüsü ekler.",
+      "control_thermostat_is_device": "{control_thermostat} zaten bu odanın termostatı veya soğutma cihazı.",
+      "control_thermostat_is_better_thermostat": "{control_thermostat} bir Better Thermostat ve kumanda termostatı olamaz.",
+      "control_thermostat_no_target_temperature": "{control_thermostat} hedef sıcaklık kabul etmiyor."
     }
   },
   "issues": {
@@ -891,6 +901,7 @@
           "preset_temperature": "Ön ayar sıcaklığı",
           "trv": "Termostatik vana",
           "cooler": "Soğutma cihazı",
+          "control_thermostat": "Kumanda termostatı",
           "range": "Cihaz aralığı",
           "other": "Better Thermostat"
         },
@@ -947,6 +958,7 @@
           "preset_temperature": "Ön ayar sıcaklığı",
           "trv": "Termostatik vana",
           "cooler": "Soğutma cihazı",
+          "control_thermostat": "Kumanda termostatı",
           "range": "Cihaz aralığı",
           "other": "Better Thermostat"
         },

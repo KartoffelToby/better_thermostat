@@ -82,6 +82,7 @@
           "name": "Nom",
           "thermostat": "Le vrai thermostat",
           "cooler": "Le dispositif de refroidissement (optionnel)",
+          "control_thermostat": "Thermostat de commande (facultatif)",
           "temperature_sensor": "Capteur de température ambiante",
           "humidity_sensor": "Capteur d'humidité",
           "window_sensors": "Capteur de fenêtre",
@@ -111,6 +112,7 @@
           "name": "Le nom de ce thermostat et de son appareil dans Home Assistant.",
           "thermostat": "Les têtes thermostatiques (TRV) de cette pièce. Better Thermostat les pilote ensemble.",
           "cooler": "Facultatif. Un climatiseur ou une autre entité climatique qui refroidit cette pièce en plus des thermostats.",
+          "control_thermostat": "Facultatif. Un thermostat mural qui ne chauffe pas lui-même. Le tourner règle la température de consigne de la pièce, et cette consigne s'y affiche.",
           "temperature_sensor": "Le capteur de température de la pièce sur lequel Better Thermostat régule. Placez-le loin du radiateur.",
           "humidity_sensor": "Facultatif. Sa valeur s’affiche sur le thermostat et sert aux déclencheurs d’humidité.",
           "window_sensors": "Facultatif. Un capteur ou un groupe qui signale une fenêtre ouverte ; tant qu’il le fait, le chauffage est en pause.",
@@ -185,7 +187,10 @@
       "cooler_is_better_thermostat": "{cooler} est un Better Thermostat. Sélectionnez plutôt un vrai dispositif de refroidissement.",
       "cooler_no_target_temperature": "{cooler} n’accepte pas de température cible. Sélectionnez un dispositif de refroidissement qui en accepte une.",
       "valve_only_calibration_mode": "La commande directe de la vanne sur cet appareil nécessite un régulateur qui calcule une position de vanne. Choisissez IA basée sur le temps, MPC, MPC v2, PID ou TPI.",
-      "bound_sensor_calibration_mode": "Ce thermostat régule sur un capteur de température qui lui est lié (Matter Binding) et pilote lui-même la pièce. Choisissez Sans étalonnage : tout autre mode ajoute une seconde boucle de régulation par-dessus celle du thermostat."
+      "bound_sensor_calibration_mode": "Ce thermostat régule sur un capteur de température qui lui est lié (Matter Binding) et pilote lui-même la pièce. Choisissez Sans étalonnage : tout autre mode ajoute une seconde boucle de régulation par-dessus celle du thermostat.",
+      "control_thermostat_is_device": "{control_thermostat} est déjà un thermostat ou le refroidisseur de cette pièce.",
+      "control_thermostat_is_better_thermostat": "{control_thermostat} est un Better Thermostat et ne peut pas servir de thermostat de commande.",
+      "control_thermostat_no_target_temperature": "{control_thermostat} n'accepte pas de température de consigne."
     },
     "abort": {
       "single_instance_allowed": "Seule une instance de thermostat pour chaque vrai thermostat est autorisée.",
@@ -225,6 +230,7 @@
           "target_temp_step": "Pas de la température cible",
           "presets": "Préréglages activés",
           "cooler": "Le dispositif de refroidissement (optionnel)",
+          "control_thermostat": "Thermostat de commande (facultatif)",
           "distribute_valve_by_trv_temperature": "Répartir l'ouverture de vanne selon la température propre de chaque TRV"
         },
         "data_description": {
@@ -254,6 +260,7 @@
           "target_temp_step": "De combien la consigne change à chaque pas. Auto reprend le pas le plus grossier de vos thermostats.",
           "presets": "Sélectionnez les préréglages qui doivent être disponibles pour ce thermostat.",
           "cooler": "Facultatif. Un climatiseur ou une autre entité climatique qui refroidit cette pièce en plus des thermostats.",
+          "control_thermostat": "Facultatif. Un thermostat mural qui ne chauffe pas lui-même. Le tourner règle la température de consigne de la pièce, et cette consigne s'y affiche.",
           "distribute_valve_by_trv_temperature": "Uniquement pour deux TRV ou plus avec le mode de calibration MPC ou MPC v2. Désactivé : chaque TRV reçoit la même ouverture de vanne. Activé : un TRV qui mesure plus froid que le TRV le plus chaud de la pièce s'ouvre davantage, de 8 % par °C (4,4 % par °F) d'écart. Les mesures propres des TRV sont comparées ; un Sonoff TRVZB ou TRV-ZBT doit donc avoir son propre capteur sélectionné et l'option « Conserver la sélection du capteur du TRV » activée. Un TRV calibré par son décalage reçoit l'ouverture de vanne de la pièce."
         }
       },
@@ -299,7 +306,10 @@
       "cooler_is_better_thermostat": "{cooler} est un Better Thermostat. Sélectionnez plutôt un vrai dispositif de refroidissement.",
       "cooler_no_target_temperature": "{cooler} n’accepte pas de température cible. Sélectionnez un dispositif de refroidissement qui en accepte une.",
       "valve_only_calibration_mode": "La commande directe de la vanne sur cet appareil nécessite un régulateur qui calcule une position de vanne. Choisissez IA basée sur le temps, MPC, MPC v2, PID ou TPI.",
-      "bound_sensor_calibration_mode": "Ce thermostat régule sur un capteur de température qui lui est lié (Matter Binding) et pilote lui-même la pièce. Choisissez Sans étalonnage : tout autre mode ajoute une seconde boucle de régulation par-dessus celle du thermostat."
+      "bound_sensor_calibration_mode": "Ce thermostat régule sur un capteur de température qui lui est lié (Matter Binding) et pilote lui-même la pièce. Choisissez Sans étalonnage : tout autre mode ajoute une seconde boucle de régulation par-dessus celle du thermostat.",
+      "control_thermostat_is_device": "{control_thermostat} est déjà un thermostat ou le refroidisseur de cette pièce.",
+      "control_thermostat_is_better_thermostat": "{control_thermostat} est un Better Thermostat et ne peut pas servir de thermostat de commande.",
+      "control_thermostat_no_target_temperature": "{control_thermostat} n'accepte pas de température de consigne."
     }
   },
   "issues": {
@@ -891,6 +901,7 @@
           "preset_temperature": "Température du préréglage",
           "trv": "Vanne thermostatique",
           "cooler": "Dispositif de refroidissement",
+          "control_thermostat": "Thermostat de commande",
           "range": "Plage de l'appareil",
           "other": "Better Thermostat"
         },
@@ -947,6 +958,7 @@
           "preset_temperature": "Température du préréglage",
           "trv": "Vanne thermostatique",
           "cooler": "Dispositif de refroidissement",
+          "control_thermostat": "Thermostat de commande",
           "range": "Plage de l'appareil",
           "other": "Better Thermostat"
         },

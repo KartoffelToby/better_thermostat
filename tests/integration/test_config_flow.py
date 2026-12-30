@@ -30,6 +30,7 @@ from custom_components.better_thermostat.utils.const import (
     CONF_CALIBRATION,
     CONF_CALIBRATION_MODE,
     CONF_CHILD_LOCK,
+    CONF_CONTROL_THERMOSTAT,
     CONF_COOLER,
     CONF_MODEL,
     CONF_MPC_V2_PLANT_PRESET,
@@ -865,6 +866,7 @@ async def test_the_climate_selectors_leave_out_every_better_thermostat(hass):
     for form in (create_form, options_form):
         assert _excluded(form, CONF_THERMOSTAT) == [own_climate]
         assert _excluded(form, CONF_COOLER) == [own_climate]
+        assert _excluded(form, CONF_CONTROL_THERMOSTAT) == [own_climate]
     with pytest.raises(InvalidData):
         await hass.config_entries.options.async_configure(
             options_form["flow_id"],
@@ -879,6 +881,11 @@ async def test_the_climate_selectors_leave_out_every_better_thermostat(hass):
     [
         (CONF_THERMOSTAT, "trv_is_better_thermostat", "trv"),
         (CONF_COOLER, "cooler_is_better_thermostat", "cooler"),
+        (
+            CONF_CONTROL_THERMOSTAT,
+            "control_thermostat_is_better_thermostat",
+            "control_thermostat",
+        ),
     ],
 )
 async def test_the_flow_refuses_a_better_thermostat_set_up_while_its_form_was_open(
@@ -897,7 +904,7 @@ async def test_the_flow_refuses_a_better_thermostat_set_up_while_its_form_was_op
     submission = (
         _user_step_input(bt_climate)
         if field == CONF_THERMOSTAT
-        else _user_step_input(SPARE_TRV_ID, **{CONF_COOLER: bt_climate})
+        else _user_step_input(SPARE_TRV_ID, **{field: bt_climate})
     )
 
     result = await hass.config_entries.flow.async_configure(

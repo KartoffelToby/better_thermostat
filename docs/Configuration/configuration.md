@@ -43,6 +43,16 @@ Screen 1 configures the room, its sensors, its comfort deadband (`Tolerance`), a
   - Heating starts once the room falls below the heating target by more than the `Tolerance`. The AC then stays in `heat` until the room is back at the heating target, and with a tolerance under `0.2 °C` until the room is `0.2 °C` minus the tolerance above it: with a `16 °C` heating target and no tolerance, the AC still heats at `16.1 °C` and switches off at `16.2 °C`.
   - An AC that offers no `off` mode, or one with `Use the minimum temperature instead of 'off'` enabled, cannot be switched off between the targets. It stays in `heat` there.
 
+#### `Control thermostat (optional)`
+- **What it does:** Mirrors the room's heating target on a `climate` entity that heats nothing itself, typically a wall thermostat, in both directions.
+- **Turning it** sets the room's target like a change on the Better Thermostat card: it leaves a preset it does not match, and **Last target change** names `control_thermostat` as the cause. Any other change of the target (card, preset, schedule, automation, a turn at a TRV) is written to the control thermostat.
+- **What it does not do:** The control thermostat is never calibrated and its mode is never changed. While it is off, its setpoint is neither read nor written. The target is written on its own step and inside its own range, for example in steps of `0.5 °C`.
+- **Set it up:** Switch the control thermostat to manual mode, because Better Thermostat takes a setpoint from its own schedule for a turn. Remove direct links between it and the TRVs, such as a heating group on a Homematic IP hub: linked devices would copy the calibrated TRV setpoint back to it. Do not select it under the TRVs as well. A thermostat that another Better Thermostat controls is refused, and so is a `climate` entity that takes a temperature range only. Its temperature entity can still be the room temperature sensor.
+- **While nobody is there:** The control thermostat shows the lowered target. A turn at it applies like one at a TRV. A value an automation sets on it is kept for the return, and the device shows the lowered target again.
+- **Where to find it:** The full setup and the options offer the field; the quick setup does not.
+- **Not a boiler thermostat:** A central wall thermostat that fires the boiler stays outside every room, see [Central heating & boiler control](/deep-explanations/central-heating-thermostat/).
+- **Details:** [Changes made on the control thermostat](/deep-explanations/data-updates/#changes-made-on-the-control-thermostat).
+
 #### `Humidity sensor` *(Optional)*
 - **What it does:** Shows current ambient humidity on the Better Thermostat entity and powers the `humidity_high` and `current_humidity_changed` device triggers (used by the [High Humidity Alert blueprint](/setup/automation-blueprints/)). It does not alter target temperatures.
 
