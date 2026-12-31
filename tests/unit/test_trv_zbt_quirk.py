@@ -9,17 +9,26 @@ while idle; Better Thermostat writes its position into both.
 import importlib
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from homeassistant.components.climate.const import HVACAction, HVACMode
 from homeassistant.core import State
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 import pytest
 
+from custom_components.better_thermostat.calibration import (
+    calculate_calibration_setpoint,
+)
+from custom_components.better_thermostat.core.clock import FakeClock
 from custom_components.better_thermostat.model_fixes import model_quirks as quirks
+from custom_components.better_thermostat.model_fixes.types import ModelQuirks
+from custom_components.better_thermostat.utils.const import CalibrationMode
 from custom_components.better_thermostat.utils.helpers import find_valve_entity
+from custom_components.better_thermostat.utils.telemetry import TpiBalance
 from tests.factories import (
     ThermostatStandIn,
     make_entity_registry,
     make_registry_entry,
+    make_state,
     trv_record,
 )
 
@@ -377,3 +386,108 @@ class TestAnIncompletePair:
         mock_self.hass.services.async_call = AsyncMock(side_effect=_refuse_idle)
 
         assert await trv_zbt.override_set_valve(mock_self, ENTITY, 40) is False
+
+
+def _as_model_quirks(module: object) -> ModelQuirks:
+    """Narrow a quirk module to the surface the TRV record takes."""
+    assert isinstance(module, ModelQuirks)
+    return module
+
+
+def _calibrated_setpoint(
+    monkeypatch,
+    *,
+    percent,
+    trv_temperature,
+    apply_valve=True,
+    mode=CalibrationMode.TPI_CALIBRATION,
+    entries=None,
+    target_offset=0.0,
+):
+    """The setpoint of one cycle whose controller commands ``percent``."""
+    bt = _make_self()
+    bt.kernel_state = make_state()
+    bt.clock = FakeClock()
+    bt.tolerance = 0.3
+    bt.hvac_action = HVACAction.HEATING if percent else HVACAction.IDLE
+    bt.bt_hvac_mode = HVACMode.HEAT
+    bt.room_temperature = 17.0 if percent else 19.0
+    bt.heat_target_temperature = 18.0
+    bt.target_offset = target_offset
+    registry = make_entity_registry(*(entries or _trv_zbt_entries()))
+    trv = trv_record(
+        entity_id=ENTITY,
+        model="TRV-ZBT",
+        advanced={"calibration_mode": mode, "protect_overheating": True},
+        current_temperature=trv_temperature,
+        target_temp_step=0.5,
+        min_temp=4.0,
+        max_temp=35.0,
+        model_quirks=_as_model_quirks(trv_zbt),
+    )
+    trv.calibration_balance = TpiBalance(
+        valve_percent=percent,
+        apply_valve=apply_valve,
+        controller=CalibrationMode.TPI_CALIBRATION,
+        debug={},
+    )
+    bt.real_trvs = {ENTITY: trv}
+    monkeypatch.setattr(trvzb.er, "async_get", lambda hass: registry)
+
+    calibrator = MagicMock()
+    calibrator.cached.return_value = (percent, apply_valve)
+    with patch(
+        "custom_components.better_thermostat.calibration._balance_calibrator",
+        return_value=calibrator,
+    ):
+        return calculate_calibration_setpoint(bt, ENTITY)
+
+
+class TestSetpointWhileTheValveIsDriven:
+    """The TRV keeps the room target while Better Thermostat holds its valve."""
+
+    @pytest.mark.parametrize(
+        "mode",
+        [
+            CalibrationMode.MPC_CALIBRATION,
+            CalibrationMode.MPC_V2_CALIBRATION,
+            CalibrationMode.TPI_CALIBRATION,
+            CalibrationMode.PID_CALIBRATION,
+        ],
+    )
+    @pytest.mark.parametrize("percent", [0.0, 40.0], ids=["closed", "open"])
+    @pytest.mark.parametrize("trv_temperature", [15.0, 23.0], ids=["cold", "warm"])
+    def test_the_setpoint_is_the_room_target(
+        self, monkeypatch, mode, percent, trv_temperature
+    ):
+        """Neither the TRV's reading nor the opening moves the setpoint."""
+        assert _calibrated_setpoint(
+            monkeypatch, percent=percent, trv_temperature=trv_temperature, mode=mode
+        ) == pytest.approx(18.0)
+
+    def test_the_target_offset_is_part_of_the_setpoint(self, monkeypatch):
+        """The setpoint is the target the controllers regulate to."""
+        assert _calibrated_setpoint(
+            monkeypatch, percent=40.0, trv_temperature=23.0, target_offset=0.5
+        ) == pytest.approx(18.5)
+
+    def test_a_setpoint_that_steers_the_valve_stays(self, monkeypatch):
+        """Without a valve command the setpoint is what opens the valve."""
+        assert _calibrated_setpoint(
+            monkeypatch, percent=50.0, trv_temperature=23.0, apply_valve=False
+        ) == pytest.approx(29.0)
+
+    def test_an_incomplete_pair_keeps_the_computed_setpoint(self, monkeypatch):
+        """With no valve to hold, the setpoint keeps the TRV heating."""
+        assert _calibrated_setpoint(
+            monkeypatch,
+            percent=40.0,
+            trv_temperature=23.0,
+            entries=[_entry(ENTITY), _entry(HEATING_VALVE)],
+        ) == pytest.approx(24.0)
+
+    def test_no_command_leaves_the_setpoint_alone(self):
+        """A controller that computed nothing has no valve to hold."""
+        bt = _make_self()
+
+        assert trv_zbt.fix_target_temperature_calibration(bt, ENTITY, 21.5) == 21.5

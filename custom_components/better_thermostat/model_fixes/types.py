@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from custom_components.better_thermostat.core.decide import KernelState
     from custom_components.better_thermostat.core.write_log import TrvWriteLog
     from custom_components.better_thermostat.utils.const import CalibrationOutput
+    from custom_components.better_thermostat.utils.telemetry import ValveCommand
 
 
 class QuirkScratchpad(TypedDict, total=False):
@@ -188,6 +189,11 @@ class ModelFixTrv(Protocol):
         Nothing is on record before the first write, nor after a quirk
         forgot a write the device did not take.
         """
+        ...
+
+    @property
+    def calibration_balance(self) -> ValveCommand | None:
+        """Valve command the calibration last computed; None while it has none."""
         ...
 
     @property
