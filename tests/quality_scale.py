@@ -18,6 +18,8 @@ from pathlib import Path
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+DOCS = REPO_ROOT / "docs"
+TRANSLATIONS = DOCS / "de"
 QUALITY_SCALE_FILE = (
     REPO_ROOT / "custom_components" / "better_thermostat" / "quality_scale.yaml"
 )
@@ -115,3 +117,14 @@ def rule_status(rule: str) -> str | None:
     """Return the recorded status of ``rule``, or None for an unknown rule."""
     entry = recorded_rules().get(rule)
     return None if entry is None else entry.get("status")
+
+
+def english_pages() -> list[Path]:
+    """Return the pages the documentation rules read: the English ones.
+
+    The translations name settings and headings in their own language, and a
+    term that only a translation mentions is not documented.
+    `website/checks/translations.ts` holds the translations to these pages.
+    """
+    pages = [*DOCS.rglob("*.md"), *DOCS.rglob("*.mdx")]
+    return sorted(page for page in pages if not page.is_relative_to(TRANSLATIONS))

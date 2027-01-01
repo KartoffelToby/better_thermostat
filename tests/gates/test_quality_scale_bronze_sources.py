@@ -24,10 +24,9 @@ from custom_components.better_thermostat.device_condition import CONDITION_TYPES
 from custom_components.better_thermostat.device_trigger import TRIGGER_TYPES
 from custom_components.better_thermostat.trigger import TRIGGERS
 from custom_components.better_thermostat.utils.const import DOMAIN
-from tests.quality_scale import REPO_ROOT
+from tests.quality_scale import DOCS, REPO_ROOT, english_pages
 
 COMPONENT = REPO_ROOT / "custom_components" / "better_thermostat"
-DOCS = REPO_ROOT / "docs"
 LANDING_PAGE = DOCS / "index.mdx"
 INSTALL_PAGE = DOCS / "setup" / "getting-started.md"
 
@@ -40,12 +39,8 @@ SUBSCRIPTIONS = re.compile(
 HEADING = re.compile(r"^#{1,6}\s+(.*)$", re.MULTILINE)
 
 
-def _docs_pages() -> list[Path]:
-    return sorted([*DOCS.rglob("*.md"), *DOCS.rglob("*.mdx")])
-
-
 def _docs_text() -> str:
-    return "\n".join(page.read_text(encoding="utf-8") for page in _docs_pages())
+    return "\n".join(page.read_text(encoding="utf-8") for page in english_pages())
 
 
 def _body(page: Path) -> str:
@@ -62,7 +57,7 @@ def _sections(page: Path) -> dict[str, str]:
     marks = list(HEADING.finditer(body))
     return {
         mark.group(1).strip(): body[mark.end() : nxt.start() if nxt else len(body)]
-        for mark, nxt in zip(marks, [*marks[1:], None], strict=True)
+        for mark, nxt in zip(marks, [*marks[1:], None], strict=False)
     }
 
 
@@ -193,7 +188,7 @@ def test_the_install_steps_are_documented():
 def test_removing_the_integration_is_documented():
     removal = [
         f"{page.relative_to(DOCS)}: {heading}"
-        for page in _docs_pages()
+        for page in english_pages()
         for heading in _sections(page)
         if re.search(
             r"\b(remov|uninstall)\w* (the integration|Better Thermostat)\b",
@@ -209,7 +204,7 @@ def test_every_action_has_a_section_listing_its_fields():
     services = yaml.safe_load((COMPONENT / "services.yaml").read_text(encoding="utf-8"))
     sections = {
         heading: text
-        for page in _docs_pages()
+        for page in english_pages()
         for heading, text in _sections(page).items()
     }
     undocumented: dict[str, str | list[str]] = {}

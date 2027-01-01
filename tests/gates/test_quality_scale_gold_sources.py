@@ -20,10 +20,9 @@ import pytest
 import yaml
 
 from custom_components.better_thermostat.utils.const import DOMAIN
-from tests.quality_scale import REPO_ROOT
+from tests.quality_scale import DOCS, REPO_ROOT, english_pages
 
 COMPONENT = REPO_ROOT / "custom_components" / "better_thermostat"
-DOCS = REPO_ROOT / "docs"
 DOCS_SITE = "https://better-thermostat.org/"
 
 # Modules that define entities, where an icon could be set in code.
@@ -65,20 +64,16 @@ def _strings() -> _Strings:
     return json.loads((COMPONENT / "strings.json").read_text(encoding="utf-8"))
 
 
-def _docs_pages() -> list[Path]:
-    return sorted([*DOCS.rglob("*.md"), *DOCS.rglob("*.mdx")])
-
-
 def _docs_text() -> str:
     """Return every page as one text, its whitespace collapsed, in one case."""
-    text = "\n".join(page.read_text(encoding="utf-8") for page in _docs_pages())
+    text = "\n".join(page.read_text(encoding="utf-8") for page in english_pages())
     return re.sub(r"\s+", " ", text).casefold()
 
 
 def _headings() -> list[str]:
     return [
         f"{page.relative_to(DOCS)}: {heading}"
-        for page in _docs_pages()
+        for page in english_pages()
         for heading in HEADING.findall(page.read_text(encoding="utf-8"))
     ]
 
@@ -94,7 +89,7 @@ def _slugs() -> set[str]:
     published under its file path.
     """
     slugs = set()
-    for page in _docs_pages():
+    for page in english_pages():
         text = page.read_text(encoding="utf-8")
         declared = re.search(r"^slug:\s*(\S+)\s*$", text, re.MULTILINE)
         slug = declared.group(1) if declared else str(page.relative_to(DOCS))
@@ -162,7 +157,7 @@ def test_how_the_data_updates_is_documented():
 def test_an_automation_example_is_documented():
     """At least one YAML example in the docs is a whole automation."""
     automations = []
-    for page in _docs_pages():
+    for page in english_pages():
         for block in CODE_BLOCK.findall(page.read_text(encoding="utf-8")):
             try:
                 document = yaml.safe_load(block)

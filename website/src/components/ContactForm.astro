@@ -1,18 +1,39 @@
+---
+/** The server answers by leading back to `/contact/#sent` or `/contact/#not-sent`, in English. */
+import { languageOf } from "../language/languages";
+
+const language = languageOf(Astro.locals.starlightRoute.id);
+const words = {
+  en: {
+    sent: "Thank you, your message has been sent.",
+    notSent: "Your message was not sent. Please write to kontakt@t-haber.de.",
+    required: "Both fields are required.",
+    email: "Your email address",
+    message: "Your message",
+    empty: "Leave this field empty",
+    send: "Send message",
+  },
+  de: {
+    sent: "Danke, deine Nachricht ist verschickt.",
+    notSent: "Deine Nachricht wurde nicht verschickt. Schreib bitte an kontakt@t-haber.de.",
+    required: "Beide Felder sind Pflichtfelder.",
+    email: "Deine E-Mail-Adresse",
+    message: "Deine Nachricht",
+    empty: "Lass dieses Feld leer",
+    send: "Nachricht senden",
+  },
+}[language];
+---
+
 <div class="answers">
-  <p id="sent" class="answer" tabindex="-1">
-    <span lang="de">Danke, deine Nachricht ist verschickt.</span>
-    <span lang="en">Thank you, your message has been sent.</span>
-  </p>
-  <p id="not-sent" class="answer" tabindex="-1">
-    <span lang="de">Deine Nachricht wurde nicht verschickt. Schreib bitte an kontakt@t-haber.de.</span>
-    <span lang="en">Your message was not sent. Please write to kontakt@t-haber.de.</span>
-  </p>
+  <p id="sent" class="answer" tabindex="-1">{words.sent}</p>
+  <p id="not-sent" class="answer" tabindex="-1">{words.notSent}</p>
 </div>
 
-<form method="post" action="https://badge.t-haber.de/contact" class="not-content">
-  <p><span lang="de">Beide Felder sind Pflichtfelder.</span> / Both fields are required.</p>
+<form method="post" action="https://badge.t-haber.de/contact" class="not-content" data-answer-in={language}>
+  <p>{words.required}</p>
   <div class="field">
-    <label for="contact-email"><span lang="de">Deine E-Mail-Adresse</span> / Your email address</label>
+    <label for="contact-email">{words.email}</label>
     <input
       id="contact-email"
       name="email"
@@ -25,15 +46,19 @@
     />
   </div>
   <div class="field">
-    <label for="contact-message"><span lang="de">Deine Nachricht</span> / Your message</label>
+    <label for="contact-message">{words.message}</label>
     <textarea id="contact-message" name="message" rows="8" maxlength="5000" required></textarea>
   </div>
   <div class="robots">
-    <label for="contact-website">Leave this field empty</label>
+    <label for="contact-website">{words.empty}</label>
     <input id="contact-website" name="website" type="text" tabindex="-1" autocomplete="off" />
   </div>
-  <button type="submit"><span lang="de">Nachricht senden</span> / Send message</button>
+  <button type="submit">{words.send}</button>
 </form>
+
+<script>
+  import "../language/remember";
+</script>
 
 <style>
   .answer {
@@ -43,10 +68,6 @@
   }
 
   .answer:target {
-    display: block;
-  }
-
-  .answer span {
     display: block;
   }
 

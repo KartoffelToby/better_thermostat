@@ -1,4 +1,6 @@
+import type { Language } from "../language/languages";
 import { calibrationLabel, deviceName, integrationLabel, issueNumber, type Device, type DeviceTest } from "./schema";
+import { deviceWords as words } from "./words";
 import { builtInSupport, deviceEntries, testedHeadings, type DeviceEntry } from "./status";
 
 /** Markdown reads nothing inside a code span, so text from the data file cannot become a link, a tag or a heading. */
@@ -12,44 +14,50 @@ function codeSpan(text: string): string {
 
 const codeSpans = (texts: string[]): string => texts.map(codeSpan).join(", ");
 
-const deviceLine = (device: Device, facts: string[]): string =>
+const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
+
+const deviceLine = (device: Device, language: Language, facts: string[]): string =>
   [
     `- ${codeSpan(deviceName(device))}`,
     ...facts,
-    ...(device.other_names.length > 0 ? [`also sold as: ${codeSpans(device.other_names)}`] : []),
-    `model IDs in Home Assistant: ${codeSpans(device.model_ids)}`,
+    ...(device.other_names.length > 0 ? [`${lowerFirst(words.alsoSoldAs[language])}: ${codeSpans(device.other_names)}`] : []),
+    `${words.modelIds[language]}: ${codeSpans(device.model_ids)}`,
   ].join("; ");
 
-const testFact = (test: DeviceTest): string =>
-  `tested: ${calibrationLabel(test.calibration_type)}, firmware ${codeSpan(test.firmware)}, ${test.date}, ` +
+/** German writes its nouns with a capital letter also inside a line. */
+const nounIn = (language: Language, noun: string): string => (language === "de" ? noun : lowerFirst(noun));
+const firmwareIn = (language: Language): string => nounIn(language, words.firmware[language]);
+
+const testFact = (test: DeviceTest, language: Language): string =>
+  `${lowerFirst(words.tested[language])}: ${calibrationLabel(test.calibration_type, language)}, ${firmwareIn(language)} ${codeSpan(test.firmware)}, ${test.date}, ` +
   `[issue #${issueNumber(test.issue)}](${test.issue})`;
 
 type Tested = Exclude<DeviceEntry, { status: "built_in_support" }>;
 
-function entryLine(entry: Tested): string {
-  const integration = `integration: ${integrationLabel(entry.integration)}`;
-  if (entry.status === "works_with") return deviceLine(entry.device, [integration, ...entry.tests.map(testFact)]);
+function entryLine(entry: Tested, language: Language): string {
+  const integration = `${nounIn(language, words.integration[language])}: ${integrationLabel(entry.integration)}`;
+  if (entry.status === "works_with") return deviceLine(entry.device, language, [integration, ...entry.tests.map((test) => testFact(test, language))]);
   const { date, firmware, reason } = entry.withdrawal;
-  return deviceLine(entry.device, [
+  return deviceLine(entry.device, language, [
     integration,
-    `withdrawn: ${date}, firmware ${codeSpan(firmware)}`,
-    `reason: ${codeSpan(reason)}`,
+    `${lowerFirst(words.withdrawn[language])}: ${date}, ${firmwareIn(language)} ${codeSpan(firmware)}`,
+    `${nounIn(language, words.reason[language])}: ${codeSpan(reason)}`,
   ]);
 }
 
 /** The built-in support for the Markdown copy of a page, which renders no components. */
-export const deviceListMarkdown = (devices: Device[]): string =>
+export const deviceListMarkdown = (devices: Device[], language: Language): string =>
   builtInSupport(devices)
-    .map((device) => deviceLine(device, [`integrations: ${device.integrations.map(integrationLabel).join(", ")}`]))
+    .map((device) => deviceLine(device, language, [`${words.integrations[language]}: ${device.integrations.map(integrationLabel).join(", ")}`]))
     .join("\n");
 
-export function testedDevicesMarkdown(devices: Device[]): string {
+export function testedDevicesMarkdown(devices: Device[], language: Language): string {
   const entries = deviceEntries(devices).filter((entry): entry is Tested => entry.status !== "built_in_support");
-  if (entries.length === 0) return "No device has been tested yet.";
+  if (entries.length === 0) return words.noneTested[language];
   return Object.entries(testedHeadings)
     .flatMap(([status, { title }]) => {
-      const lines = entries.filter((entry) => entry.status === status).map(entryLine);
-      return lines.length > 0 ? [`## ${title}\n\n${lines.join("\n")}`] : [];
+      const lines = entries.filter((entry) => entry.status === status).map((entry) => entryLine(entry, language));
+      return lines.length > 0 ? [`## ${title[language]}\n\n${lines.join("\n")}`] : [];
     })
     .join("\n\n");
 }

@@ -1,8 +1,9 @@
 ---
 // The configurator is a Lit element that renders in the browser only.
+import { languageOf } from '../language/languages';
 ---
 
-<bt-configurator></bt-configurator>
+<bt-configurator language={languageOf(Astro.locals.starlightRoute.id)}></bt-configurator>
 
 <script>
   import "./Configurator.ts";

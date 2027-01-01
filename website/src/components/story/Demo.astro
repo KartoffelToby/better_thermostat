@@ -1,0 +1,47 @@
+---
+/** The original dashboard cards, with a room behind them to play with. See `src/demo/`. */
+import { mdiBed, mdiHomeExportOutline, mdiRocketLaunch, mdiWindowOpenVariant } from '@mdi/js';
+import { evening } from '../../demo/living-room';
+import { languageOf } from '../../language/languages';
+
+const language = languageOf(Astro.locals.starlightRoute.id);
+const words = {
+  en: { demo: 'Try the thermostat card', card: 'Card', normal: 'Normal', outside: 'Outside', time: 'One second is five minutes here.' },
+  de: { demo: 'Probier die Thermostat-Karte aus', card: 'Karte', normal: 'Normal', outside: 'Draußen', time: 'Eine Sekunde ist hier fünf Minuten.' },
+}[language];
+
+const moments = [
+  { text: { en: 'Open the window', de: 'Fenster öffnen' }, icon: mdiWindowOpenVariant, does: { 'data-window': true } },
+  { text: { en: 'Boost', de: 'Boost' }, icon: mdiRocketLaunch, does: { 'data-preset': 'boost' } },
+  { text: { en: 'Leave home', de: 'Weggehen' }, icon: mdiHomeExportOutline, does: { 'data-preset': 'away' } },
+  { text: { en: 'Go to bed', de: 'Schlafen gehen' }, icon: mdiBed, does: { 'data-preset': 'sleep' } },
+];
+---
+
+<bt-demo class="demo" role="group" aria-label={words.demo}>
+  <div class="dashboard" data-part="card"></div>
+  <fieldset class="choice">
+    <legend>{words.card}</legend>
+    <label><input type="radio" name="size" value="normal" checked /><span>{words.normal}</span></label>
+    <label><input type="radio" name="size" value="mini" /><span>Mini</span></label>
+  </fieldset>
+  <div class="world">
+    <div class="moments">
+      {moments.map(({ text, icon, does }) => (
+        <button type="button" aria-pressed="false" {...does}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d={icon} /></svg>
+          {text[language]}
+        </button>
+      ))}
+    </div>
+    <label class="outdoor">
+      <span>{words.outside} <b data-part="outdoor">{evening.outdoor} °C</b></span>
+      <input type="range" name="outdoor" min="-15" max="30" value={evening.outdoor} />
+    </label>
+    <p>{words.time}</p>
+  </div>
+</bt-demo>
+
+<script>
+  import '../../demo/demo';
+</script>

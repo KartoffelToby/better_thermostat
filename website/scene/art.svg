@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-120 0 840 840">
+  <defs>
+    <filter id="paper" x="0" y="0" width="1" height="1">
+      <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="3" seed="7" />
+      <feColorMatrix values="0 0 0 0 0.6  0 0 0 0 0.6  0 0 0 0 0.6  0 0 0 0.12 0" />
+      <feComposite operator="in" in2="SourceGraphic" />
+    </filter>
+  </defs>
+  <rect x="-120" width="840" height="840" fill="#0d1214" />
+  <image x="70" y="130" width="460" height="460" href="data:image/png;base64,LOGO" />
+  <text x="300" y="690" text-anchor="middle" font-family="Inter Variable, Inter, Roboto, sans-serif" font-size="46" font-weight="600" fill="#f3efe6">Better Thermostat</text>
+  <rect x="-120" width="840" height="840" fill="#fff" filter="url(#paper)" />
+</svg>

@@ -1,14 +1,17 @@
 ---
 import Default from '@astrojs/starlight/components/Pagination.astro';
+import { inLanguage, languageOf } from '../../language/languages';
 import { legalPages } from '../../legal-pages';
+
+const language = languageOf(Astro.locals.starlightRoute.id);
 ---
 
 <Default />
-<nav aria-label="Legal">
+<nav aria-label={{ en: 'Legal', de: 'Rechtliches' }[language]}>
   <ul role="list">
-    {legalPages.map(({ id, german, english }) => (
+    {legalPages.map(({ id, name }) => (
       <li>
-        <a href={`/${id}/`}><span lang="de">{german}</span> / {english}</a>
+        <a href={inLanguage(language, `/${id}/`)}>{name[language]}</a>
       </li>
     ))}
   </ul>

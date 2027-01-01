@@ -1,4 +1,6 @@
 ---
+import { languageOf } from "../language/languages";
+import { advertisingMark } from "../paid-links/advertising";
 import { amazonLink, type PaidLinkTarget, type Store } from "../paid-links/amazon";
 
 type Props = Omit<PaidLinkTarget, "store"> & { store?: Store };
@@ -10,7 +12,7 @@ if (!Astro.slots.has("default")) {
 }
 ---
 
-<a href={address} rel="sponsored nofollow noopener"><slot /></a>{" "}<small class="paid-link-mark"><span lang="de">Anzeige</span> / paid link</small>
+<a href={address} rel="sponsored nofollow noopener"><slot /></a>{" "}<small class="paid-link-mark">{advertisingMark[languageOf(Astro.locals.starlightRoute.id)]}</small>
 
 <style>
   .paid-link-mark {

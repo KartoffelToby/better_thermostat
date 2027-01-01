@@ -1,0 +1,52 @@
+---
+/**
+ * The labels of the picture. In the film the player moves them along. Over a
+ * still picture they stand where the film shows them at that moment, and
+ * `data-moves` says how they go along with the clip.
+ */
+import { languageOf } from '../../language/languages';
+import { inSquare } from '../../story/framing';
+import { countMoves, hangsBelowInStill, labelMoves, pins } from '../../story/pins';
+import { chapterNames, tellingFrame, type ChapterName } from '../../story/timeline';
+import { track, wayOf } from '../../story/track';
+
+interface Props {
+  /** Puts the labels of one chapter over its still picture. Without it all of them wait for the player. */
+  of?: ChapterName;
+}
+const { of } = Astro.props;
+const language = languageOf(Astro.locals.starlightRoute.id);
+
+const labels = (of ? [of] : chapterNames).flatMap((chapter) => {
+  const { focus } = track[chapter];
+  const list = pins[chapter] ?? [];
+  return list.map((pin) => {
+    const way = wayOf(chapter, pin.place);
+    const [x, y] = [way.x[tellingFrame]!, way.y[tellingFrame]!];
+    const [lean] = inSquare([x, y], focus);
+    const below = of ? hangsBelowInStill(pin, y) : pin.below;
+    const moves = of && JSON.stringify(labelMoves(pin, way));
+    return { chapter, crowded: list.length > 1, ...pin, below, moves, x, y, lean };
+  });
+});
+---
+
+{labels.map(({ chapter, crowded, place, value, counts, label, tone, after, below, moves, x, y, lean }) => (
+  <div
+    class:list={['pin', tone, { below, crowded }]}
+    data-pin={place}
+    data-of={chapter}
+    data-after={after}
+    data-hangs={below && 'below'}
+    data-moves={moves}
+    style={of && `left: ${x * 100}%; top: ${y * 100}%; --lean: ${lean}`}
+  >
+    <p>
+      <b>
+        {counts && <i class="count" style={`--count: ${counts[tellingFrame]}`} data-moves={of && JSON.stringify(countMoves(counts))} />}
+        {value[language]}
+      </b>
+      <span>{label[language]}</span>
+    </p>
+  </div>
+))}

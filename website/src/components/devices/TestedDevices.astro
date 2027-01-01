@@ -2,6 +2,8 @@
 import { loadDevices } from "../../devices/load";
 import { calibrationLabel, deviceName, integrationLabel, issueNumber } from "../../devices/schema";
 import { deviceEntries, testedHeadings } from "../../devices/status";
+import { deviceWords as words } from "../../devices/words";
+import { languageOf } from "../../language/languages";
 import { paidLinkTargets } from "../../paid-links/amazon";
 import PaidLink from "../PaidLink.astro";
 import Badge from "./Badge.astro";
@@ -9,37 +11,38 @@ import EntryRow from "./EntryRow.astro";
 import EntryTable from "./EntryTable.astro";
 import "./devices.css";
 
+const language = languageOf(Astro.locals.starlightRoute.id);
 const entries = deviceEntries(loadDevices());
 const working = entries.filter((entry) => entry.status === "works_with");
 const withdrawn = entries.filter((entry) => entry.status === "withdrawn");
 const rows = working.map((entry) => ({ ...entry, links: paidLinkTargets(entry.device.product_numbers) }));
 ---
 
-{working.length + withdrawn.length === 0 && <p>No device has been tested yet.</p>}
+{working.length + withdrawn.length === 0 && <p>{words.noneTested[language]}</p>}
 
 {
   working.length > 0 && (
-    <EntryTable {...testedHeadings.works_with} column="Device test">
+    <EntryTable id={testedHeadings.works_with.id} title={testedHeadings.works_with.title[language]} column={words.deviceTest[language]}>
       {rows.map(({ device, integration, tests, links }) => (
         <EntryRow device={device}>
           <Badge slot="badge" variant="row" />
           <dl>
-            <dt>Integration</dt>
+            <dt>{words.integration[language]}</dt>
             <dd>{integrationLabel(integration)}</dd>
           </dl>
           {tests.map((test) => (
             <dl>
-              <dt>Calibration type</dt>
-              <dd>{calibrationLabel(test.calibration_type)}</dd>
-              <dt>Firmware</dt>
+              <dt>{words.calibrationType[language]}</dt>
+              <dd>{calibrationLabel(test.calibration_type, language)}</dd>
+              <dt>{words.firmware[language]}</dt>
               <dd>
                 <code>{test.firmware}</code>
               </dd>
-              <dt>Tested</dt>
+              <dt>{words.tested[language]}</dt>
               <dd>
                 <time datetime={test.date}>{test.date}</time>
               </dd>
-              <dt>Evidence</dt>
+              <dt>{words.evidence[language]}</dt>
               <dd>
                 <a href={test.issue}>Issue #{issueNumber(test.issue)}</a>
               </dd>
@@ -48,7 +51,7 @@ const rows = working.map((entry) => ({ ...entry, links: paidLinkTargets(entry.de
           {links.map(({ store, productNumber, shop }) => (
             <p class="buy">
               <PaidLink store={store} productNumber={productNumber}>
-                {deviceName(device)} on {shop}
+                {`${deviceName(device)} ${words.at[language]} ${shop}`}
               </PaidLink>
             </p>
           ))}
@@ -60,21 +63,21 @@ const rows = working.map((entry) => ({ ...entry, links: paidLinkTargets(entry.de
 
 {
   withdrawn.length > 0 && (
-    <EntryTable {...testedHeadings.withdrawn} column="Withdrawal">
+    <EntryTable id={testedHeadings.withdrawn.id} title={testedHeadings.withdrawn.title[language]} column={words.withdrawal[language]}>
       {withdrawn.map(({ device, integration, withdrawal }) => (
         <EntryRow device={device}>
           <dl>
-            <dt>Integration</dt>
+            <dt>{words.integration[language]}</dt>
             <dd>{integrationLabel(integration)}</dd>
-            <dt>Withdrawn</dt>
+            <dt>{words.withdrawn[language]}</dt>
             <dd>
               <time datetime={withdrawal.date}>{withdrawal.date}</time>
             </dd>
-            <dt>Firmware</dt>
+            <dt>{words.firmware[language]}</dt>
             <dd>
               <code>{withdrawal.firmware}</code>
             </dd>
-            <dt class="wide">Reason</dt>
+            <dt class="wide">{words.reason[language]}</dt>
             <dd class="wide">{withdrawal.reason}</dd>
           </dl>
         </EntryRow>

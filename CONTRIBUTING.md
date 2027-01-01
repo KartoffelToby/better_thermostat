@@ -518,6 +518,169 @@ same three steps.
 - `website/fallow-baselines/` holds the findings from before fallow was added.
   Fix a new finding instead of saving the baselines again.
 
+### English and German
+
+The website speaks English at the root and German below `/de/`. A page in `docs/`
+has its translation at the same path below `docs/de/`. Only the developer pages in
+`docs/internals/` stay in English.
+
+**If you change a page**, its translation has to follow. The tests fail until it
+does, and say which page is behind:
+
+```bash
+cd website
+bun run translations                               # what is missing or outdated
+bun run translations --done faq/window-sensor.md   # this translation is up to date
+```
+
+The second command writes a fingerprint of the English page into the line
+`englishVersion` of the translation. Run it after you have brought the translation
+up to date, also when the change needs none, such as a corrected typing error. If
+you do not speak German, say so in the pull request and a maintainer translates it.
+
+- Both pages have the same headings in the same order. `same-anchors.ts` gives the
+  German headings the anchors of the English ones, so a link keeps its anchor.
+- A link into the website gets `/de` in front, and nothing else changes in it.
+- Call a setting what Home Assistant calls it in German: look it up in
+  `custom_components/better_thermostat/translations/de.json`. Write "du", and keep
+  entity IDs, attributes and the keys in YAML as they are.
+- Texts in the code stand side by side as `{ en: "…", de: "…" }`, typed as `Words`
+  of `website/src/language/languages.ts`. The menu is in `website/src/sidebar.mjs`.
+- `follow-visitor.ts` leads a visitor from an English page to their language: the one
+  they chose in the switch, or else the first one their browser asks for. An address
+  with `/de/` always stays German.
+- A new language is a line in `languages.ts` and a folder in `docs/`. The tests then
+  ask for every page. Your editor shows every text in the code that lacks the new
+  language; no check does. Add it to `website/src/sidebar.mjs` and to `TRANSLATIONS`
+  in `tests/quality_scale.py` as well.
+- A wrong address below `/de/` shows the English page for it, because GitHub Pages
+  serves one `404.html` for the whole website.
+
+### The home page
+
+The home page starts with the original dashboard cards and a model of the room
+they control. Below it a film leads through the functions while the visitor
+scrolls. The texts are in `docs/index.mdx` and `docs/de/index.mdx`, one `<Chapter>` each.
+
+In a wide window with a mouse, scrolling winds the film on (`player.ts` in
+`website/src/story/`). Phones, tablets and small windows scroll past one picture
+for each chapter, and a short clip plays in it when it comes into view
+(`clips.ts`). Look at both after a change: a phone cannot keep up with the film.
+
+**The cards.** `bun cards/build.ts` in `website/` builds the cards of
+[better-thermostat-ui](https://github.com/KartoffelToby/better-thermostat-ui) and
+the dial of the Home Assistant frontend (Apache-2.0) into `website/public/cards/`.
+Both come from the commits named in that script. To update the cards, change the
+commit, run the script and commit the result. `website/src/demo/` stands in for
+Home Assistant: `living-room.ts` holds the rules for presets, windows and the
+outdoor threshold. When the integration changes one of them, change it there too.
+
+**The film.**
+
+- `website/scene/shots.py` directs it: one shot for each chapter, with its camera,
+  its lamps and what happens in the room meanwhile. The left third of every
+  picture stays dark, because the text stands there. `STATES` in the same file
+  are the moods of the model that the cards control.
+- `website/src/story/pins.ts` holds the labels, and `companion.ts` says what the
+  small card beside the film shows. A new chapter needs a shot, a `<Chapter>` and
+  an entry in `chapterNames` of `timeline.ts`, all three with the same name.
+- `website/scene/` builds the room and films it. Furniture and surfaces are scans
+  from [Poly Haven](https://polyhaven.com/license) (CC0). They stay out of the
+  repository, and so does any scan whose licence forbids to pass it on:
+
+  ```bash
+  cd website
+  bun scene/fetch.ts /tmp/room/scans
+  bun scene/display.ts /tmp/room
+  blender -b --factory-startup -P scene/film.py -- /tmp/room build
+  blender -b --factory-startup -P scene/film.py -- /tmp/room film
+  blender -b --factory-startup -P scene/film.py -- /tmp/room states
+  blender -b --factory-startup -P scene/film.py -- /tmp/room details --width 1280 --samples 64
+  blender -b --factory-startup -P scene/film.py -- /tmp/room record
+  bun scene/pack.ts /tmp/room
+  ```
+
+  This needs Blender 5.3, `ffmpeg` and `bun`. `build` takes about two minutes. `film`
+  renders 109 frames for each shot in Full HD, 1635 in all. That takes about three
+  hours on an NVIDIA card with `--card`, and much longer on the processor. It skips the
+  frames that are there, so delete the frames of a shot you changed. If the card runs
+  out of memory, add `--textures 1024`.
+- `video.ts` makes two films of the frames with `ffmpeg`. The wide one is H.264 in a
+  container of our own, because the page unpacks it with `VideoDecoder` and jumps to any
+  frame: every twelfth one stands for itself. The square clips for phones run at 60
+  frames per second, and `ffmpeg` calculates every second frame from its neighbours.
+- The display in the room shows the original cards: `display.ts` puts them on a
+  dashboard and photographs it with Chrome, one picture for each situation in
+  `displays` of `living-room.ts` and for each language. `card` in `shots.py` says which
+  one a shot shows. After an update of the cards, take the pictures anew, build the
+  room, and delete `states/`, `details/` and the frames that show the display, because
+  `film.py` skips what is there. Never draw the cards by hand.
+- The film is the same in both languages: the display is too small to read there. A
+  picture in which it can be read stands in `READABLE` of `shots.py` and is rendered for
+  each language, such as `hub.webp` and `hub.de.webp`.
+- `heat.py` shows that the radiator heats: it glows, and the air over it shimmers. No
+  real radiator does that, so it follows `warm_air` in `shots.py` and nothing else. The
+  lamps of the room have nothing to do with the heating: `lamp` only changes when
+  somebody leaves or goes to bed.
+- `steering.py` calculates the curves of the chapter "It turns every valve just right".
+  It runs the controller that the integration ships in the simulator of
+  `tests/benchmark/`, and the film opens the valve just as far. After a change of MPC v2,
+  run it from the root of the repository, and let `film` render the shot `steers` anew:
+  `uv run python website/scene/steering.py`.
+- `extras.py` holds what only a single picture shows, such as the air conditioner. The
+  pictures of the things a visitor needs and of more functions are `DETAILS` in `shots.py`.
+- `hub.py` builds the Home Assistant Green and the window sensor. `crystal.py` hangs the
+  crystal into the window. Blender's glass splits the light on its own, but its
+  path tracing does not find the small rainbows on the walls. So `crystal.py` traces the
+  sun through the crystal for all colours, and a lamp throws the result into the room.
+- For a quick look, `film --shots away --at 0.5 --width 480 --samples 16` renders
+  the middle of one shot small.
+- `pack.ts` grades the pictures and writes `website/src/story/film/`, `clips/`,
+  `model/` and `stills/`. Commit all four. With the name of a shot behind the folder it
+  leaves the reels, clips and still pictures of the other shots alone.
+- A visitor sees the still pictures instead when the browser has no JavaScript or
+  cannot play the film, or asks for less motion or less data. The cards work there
+  as well, except without JavaScript.
+
+**The live model.** The room beside the cards is drawn by
+[three.js](https://threejs.org/) while the visitor turns it (`website/src/diorama/`).
+It is the same room as in the film, with fewer triangles. Its light is not
+calculated in the browser: Blender has done that for every lamp alone, and the page
+adds the lamps up. So each lamp can be dimmed, and the model still looks like the
+film.
+
+- `mood.ts` says what the model shows for a room of `living-room.ts`. The strength of
+  the lamps comes from `STATES` in `shots.py`.
+- The model runs in a worker, so that it never stops the page from scrolling. It
+  starts when the page is idle. Before that, and in browsers without
+  `OffscreenCanvas` or WebGL, the page shows the pictures from `model/`.
+- `heat.ts` draws the glow and the hot air, like `heat.py` in the film. The air bends what
+  is behind it, so it reads the finished picture and is drawn last.
+- `labels.ts` holds the labels. With a mouse, the two most important ones wait behind small
+  rings (`hint.ts`) and also open with the keyboard. On a touch screen no ring shows. Every
+  sensor and every device gets its ring and its label while a finger holds the model, and
+  `callouts.ts` keeps them apart.
+- `pace.ts` watches how quickly the pictures come. On a slow device the model gets
+  coarser, unless that does not make it faster. So measure the speed on a machine with
+  nothing else to do: a render on a laptop takes the power away from the browser.
+- After a change of the room, make the model again. The commands between `model` and
+  the last one can run at the same time:
+
+  ```bash
+  blender -b --factory-startup -P scene/live.py -- /tmp/room model
+  blender -b --factory-startup -P scene/live.py -- /tmp/room paint
+  blender -b --factory-startup -P scene/live.py -- /tmp/room mirror --samples 128
+  blender -b --factory-startup -P scene/live.py -- /tmp/room light --lamps lamp heat sky evening
+  blender -b --factory-startup -P scene/live.py -- /tmp/room light --lamps studio moon sun rainbow
+  bun scene/live.ts /tmp/room
+  ```
+
+  `mirror` makes a small panorama of the room for each lamp. The glass, the metal and
+  the floor show it. `live.py` needs what `film.py` has built, and `light` takes about two minutes for
+  each lamp on a fast processor. For a quick look, add `--side 1024 --samples 8` to it.
+  Commit `website/src/diorama/model/`. A new thing in the room gets 900 triangles. If
+  it needs more, or fewer, give it a line in `KINDS` of `live.py`.
+
 ### Device list
 
 `website/src/data/devices.yaml` is the only source of the page
@@ -597,11 +760,12 @@ import PaidLinkNotice from '@components/PaidLinkNotice.astro';
 <PaidLinkNotice />
 
 - <PaidLink productNumber="B07D37FKGY">Aqara Temperature & Humidity Sensor</PaidLink>
-- <PaidLink searchTerm="zigbee temperatursensor">Zigbee Temperatursensor</PaidLink>
+- <PaidLink searchTerm="zigbee temperatursensor">Zigbee temperature sensor</PaidLink>
 ```
 
 - `PaidLinkNotice` holds the sentence Amazon requires. It stands above the first
-  paid link of the page.
+  paid link of the page. The sentence and the mark behind each link are in the
+  language of the page: `website/src/paid-links/advertising.ts`.
 - The product number is the ten characters after `/dp/` in the address of the
   product page. Check that the page shows the device you name.
 - `website/src/paid-links/amazon.ts` holds the stores and their tracking IDs, and
@@ -618,8 +782,8 @@ import PaidLinkNotice from '@components/PaidLinkNotice.astro';
 ### Imprint and privacy page
 
 `docs/imprint.mdx` and `docs/privacy.md` are pages of the website and not of the
-documentation: the footer links them, and `llms.txt` leaves them out. Both are
-written in German and in English.
+documentation: the footer links them, and `llms.txt` leaves them out. Their German
+versions are in `docs/de/`.
 
 - What the site owner still has to fill in reads `[[PLACEHOLDER: …]]`. While one
   is left, a build only warns, and the deployment stops before it uploads. A
@@ -630,9 +794,10 @@ written in German and in English.
   it goes to `contact.js` in
   [hacs-statistics-badge](https://github.com/KartoffelToby/hacs-statistics-badge).
   That server reads the field names and limits of the form and leads back to
-  `/contact/#sent` or `/contact/#not-sent`: change both sides together.
-- Name a new foreign host in `docs/privacy.md`, in both languages. The build
-  fails while a page loads from a host that is not named there.
+  `/contact/#sent` or `/contact/#not-sent`: change both sides together. A visitor of
+  the German form goes on to the German page from there, see `remember.ts`.
+- Name a new foreign host in `docs/privacy.md` and in `docs/de/privacy.md`. The build
+  fails while a page loads from a host that one of them does not name.
 
 ## Local setup (uv)
 

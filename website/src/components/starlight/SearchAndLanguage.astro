@@ -1,0 +1,25 @@
+---
+/** The search. On narrow screens the language switch stands beside it, because the home page has no menu there. */
+import Search from '@astrojs/starlight/components/Search.astro';
+import LanguageSwitch from './LanguageSwitch.astro';
+---
+
+<Search />
+<div class="narrow md:sl-hidden"><LanguageSwitch /></div>
+
+<style>
+  .narrow {
+    margin-inline-start: 0.5rem;
+  }
+
+  @media (max-width: 30rem) {
+    /* Beside the menu button there is only room for the language that the page is not in. */
+    :global([data-has-sidebar]) .narrow :global([aria-current]) {
+      display: none;
+    }
+
+    :global(.site-title) {
+      font-size: clamp(1rem, 5.3vw, var(--sl-text-h4));
+    }
+  }
+</style>

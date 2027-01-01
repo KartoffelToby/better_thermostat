@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import { finishedSite } from "./site";
 
 const page = "/contact/";
+const germanPage = "/de/contact/";
+const pages = [page, germanPage];
 const read = (address: string) => finishedSite().read(address);
 
 /** The attributes of each element the selector finds, in the order of the page. */
@@ -21,7 +23,7 @@ function textOf(address: string, selector: string): string {
 
 // The server reads exactly these names and limits: contact.js in
 // https://github.com/KartoffelToby/hacs-statistics-badge.
-test("the form posts the two fields the server reads, within its limits", () => {
+test.each(pages)("the form of %s posts the two fields the server reads, within its limits", (page) => {
   const [form, ...more] = elements(page, "main form");
   expect(more).toEqual([]);
   expect(form).toMatchObject({ method: "post", action: "https://badge.t-haber.de/contact" });
@@ -34,13 +36,13 @@ test("the form posts the two fields the server reads, within its limits", () => 
   expect(elements(page, 'main form button[type="submit"]')).toHaveLength(1);
 });
 
-test("every field has a label", () => {
+test.each(pages)("every field of %s has a label", (page) => {
   const fields = [...elements(page, "main form input"), ...elements(page, "main form textarea")];
   const labels = elements(page, "main form label").map((label) => label["for"]);
   expect(labels.toSorted()).toEqual(fields.map((field) => field["id"]).toSorted());
 });
 
-test("the field for robots is out of the way of people", () => {
+test.each(pages)("the field for robots on %s is out of the way of people", (page) => {
   const [trap] = elements(page, 'main form input[name="website"]');
   expect(trap).toMatchObject({ tabindex: "-1", autocomplete: "off" });
   expect(trap).not.toHaveProperty("required");
@@ -50,34 +52,36 @@ test("the field for robots is out of the way of people", () => {
   expect([read(page), ...styles].join("\n")).toMatch(/\.robots[^{},]*\{display:none\}/);
 });
 
-test("the page holds both answers the server leads back to, in both languages", () => {
-  for (const [id, german, english] of [
-    ["sent", "Danke, deine Nachricht ist verschickt.", "Thank you, your message has been sent."],
-    ["not-sent", "Deine Nachricht wurde nicht verschickt.", "Your message was not sent."],
-  ]) {
-    expect(elements(page, `main #${id}`)).toHaveLength(1);
-    expect(textOf(page, `main #${id}`)).toContain(german ?? "");
-    expect(textOf(page, `main #${id}`)).toContain(english ?? "");
+test.each([
+  [page, "Thank you, your message has been sent.", "Your message was not sent."],
+  [germanPage, "Danke, deine Nachricht ist verschickt.", "Deine Nachricht wurde nicht verschickt."],
+])("%s holds both answers the server leads back to, in its own language only", (address, sent, notSent) => {
+  for (const [id, answer] of [["sent", sent], ["not-sent", notSent]] as const) {
+    expect(elements(address, `main #${id}`)).toHaveLength(1);
+    expect(textOf(address, `main #${id}`)).toStartWith(answer);
   }
-  expect(textOf(page, "main #not-sent")).toContain("kontakt@t-haber.de");
+  expect(textOf(address, "main #not-sent")).toContain("kontakt@t-haber.de");
+});
+
+test("a German form says that its answer is wanted in German, because the server leads back to an English address", () => {
+  expect(elements(germanPage, "main form")[0]).toMatchObject({ "data-answer-in": "de" });
 });
 
 test.each([
-  ["de", "Kontaktformular"],
-  ["en", "Contact form"],
-])("the privacy page says in %s what happens to a message", (language, heading) => {
-  const text = textOf("/privacy/", `main div[lang="${language}"]`);
-  const section = text.slice(text.indexOf(heading));
-  expect(text).toContain(heading);
+  ["/privacy/", "Contact form"],
+  ["/de/privacy/", "Kontaktformular"],
+])("%s says what happens to a message", (address, heading) => {
+  const [, section = ""] = /(<h2 id="contact-form"[\s\S]*?)(?=<h2)/.exec(read(address)) ?? [];
+  expect(section).toContain(heading);
   expect(section).toContain("badge.t-haber.de");
 });
 
-test("the imprint and the footer of every page lead to the form", () => {
-  for (const language of ["de", "en"]) {
-    expect(elements("/imprint/", `main div[lang="${language}"] a[href="${page}"]`)).toHaveLength(1);
-  }
+test("the imprint and the footer of every page lead to the form in the same language", () => {
+  expect(elements("/imprint/", `main .sl-markdown-content a[href="${page}"]`)).toHaveLength(1);
+  expect(elements("/de/imprint/", `main .sl-markdown-content a[href="${germanPage}"]`)).toHaveLength(1);
   for (const address of ["/", "/faq/debugging/", "/imprint/"]) {
     expect(elements(address, `nav[aria-label="Legal"] a[href="${page}"]`)).toHaveLength(1);
+    expect(elements(`/de${address}`, `nav[aria-label="Rechtliches"] a[href="${germanPage}"]`)).toHaveLength(1);
   }
 });
 

@@ -1,0 +1,78 @@
+---
+/**
+ * Leads to the same page in the other languages. Every language is a link, so
+ * the switch works without JavaScript and search engines follow it. The script
+ * remembers the choice and keeps the place on the page.
+ */
+import { inLanguage, languageCodes, languageOf, languages, pageOf } from '../../language/languages';
+
+interface Props {
+  class?: string;
+}
+
+const { id } = Astro.locals.starlightRoute;
+const here = languageOf(id);
+const page = id === '404' ? '' : pageOf(id);
+const address = page ? `/${page}/` : '/';
+---
+
+<nav class:list={['languages', Astro.props.class]} aria-label={Astro.locals.t('languageSelect.accessibleLabel')} data-languages>
+  {languageCodes.map((code) => (
+    <a
+      href={inLanguage(code, address)}
+      lang={code}
+      hreflang={code}
+      aria-label={languages[code]}
+      aria-current={code === here ? 'true' : undefined}
+      data-astro-reload
+    >{code.toUpperCase()}</a>
+  ))}
+</nav>
+
+<script>
+  import '../../language/remember';
+</script>
+
+<style>
+  .languages {
+    display: flex;
+    flex: none;
+    padding: 0.125rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 999px;
+  }
+
+  a {
+    display: grid;
+    place-items: center;
+    min-inline-size: 2.125rem;
+    min-block-size: 1.75rem;
+    border-radius: 999px;
+    color: var(--sl-color-gray-2);
+    font-size: var(--sl-text-xs);
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-decoration: none;
+  }
+
+  a:hover {
+    color: var(--sl-color-white);
+  }
+
+  a[aria-current] {
+    background: var(--sl-color-gray-5);
+    color: var(--sl-color-white);
+  }
+
+  a:focus-visible {
+    outline: 2px solid var(--sl-color-text-accent);
+    outline-offset: 1px;
+  }
+
+  @media (pointer: coarse) {
+    a {
+      min-inline-size: 2.375rem;
+      min-block-size: 2.25rem;
+    }
+  }
+</style>

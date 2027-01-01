@@ -5,6 +5,7 @@ import { passedTest, withdrawal } from "./made-up";
 import { buildSite, siteFrom } from "./site";
 
 const page = "/working-devices/works-with/";
+const germanPage = `/de${page}`;
 
 const valve = (model: string, integrations = ["mqtt"]) => ({
   manufacturer: "Acme",
@@ -54,7 +55,7 @@ const paid = (productNumber: string, text: string, host = "www.amazon.de", track
   href: `https://${host}/dp/${productNumber}?tag=${trackingId}`,
   rel: "sponsored nofollow noopener",
   text,
-  mark: "Anzeige / paid link",
+  mark: "paid link",
 });
 
 // Tested entries and numbers, but no row that could carry a link.
@@ -127,12 +128,22 @@ test("a second product number shows a second paid link that names the store, onc
 const german = "Als Amazon-Partner verdiene ich an qualifizierten Verkäufen.";
 const english = "As an Amazon Associate I earn from qualifying purchases.";
 
-test("the required sentence stands once, in both languages, above the first paid link", () => {
-  const html = built.site.read(page);
+test.each([
+  [page, english, german],
+  [germanPage, german, english],
+])("the required sentence stands once on %s, in its own language, above the first paid link", (address, own, other) => {
+  const html = built.site.read(address);
   const above = textOf(html.slice(html.indexOf("<main"), html.search(/<a\b[^>]*\bsponsored\b/)));
-  expect(above.split(german)).toHaveLength(2);
-  expect(above.split(english)).toHaveLength(2);
-  expect(above.indexOf(german)).toBeGreaterThan(above.indexOf("Works with Better Thermostat"));
+  expect(above.split(own)).toHaveLength(2);
+  expect(above.indexOf(own)).toBeGreaterThan(above.indexOf("Works with Better Thermostat"));
+  expect(html).not.toContain(other);
+});
+
+test("the German page shows the same tested entries in German", () => {
+  const html = built.site.read(germanPage);
+  expect(rows(html).find(({ name }) => name === "Acme Valve One")?.links).toEqual([{ ...paid("B0AAAAAAA1", "Acme Valve One bei Amazon.de"), mark: "Anzeige" }]);
+  for (const word of ["Gerätetest", "Kalibrierungstyp", "Getestet", "Zurückgenommen", "Grund"]) expect(textOf(html)).toContain(word);
+  expect(built.site.read("/de/working-devices/works-with.md")).toContain("`Acme Valve Three`; Integration: Zigbee2MQTT");
 });
 
 const head = (html: string) => textOf(html.slice(html.indexOf("<main"), html.indexOf("<h2", html.indexOf("<main"))));
@@ -149,7 +160,6 @@ test("without a product number no thermostat has a paid link, and the required s
   const html = withoutLinks.site.read(page);
   expect(rows(html).map(({ name }) => name)).toContain("Acme Valve Two");
   expect(sponsoredLinks(html)).toEqual([]);
-  expect(html.split(german)).toHaveLength(2);
   expect(html.split(english)).toHaveLength(2);
 });
 

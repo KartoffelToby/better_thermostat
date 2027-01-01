@@ -7,6 +7,7 @@
     "start": "astro dev",
     "build": "astro build && bun checks/site.ts",
     "test": "bun test --timeout 120000",
+    "translations": "bun checks/translations.ts",
     "fallow": "fallow --format compact --quiet",
     "check": "bun run build && bun run test && bun run fallow",
     "preview": "astro preview",
@@ -15,6 +16,7 @@
   "dependencies": {
     "@astrojs/sitemap": "^3.7.8",
     "@astrojs/starlight": "^0.43.4",
+    "@mdi/js": "7.4.47",
     "astro": "^7.5.3",
     "astro-mermaid": "^2.2.2",
     "astro-vtbot": "^3.1.0",
@@ -23,6 +25,7 @@
     "mermaid": "^12.4.1",
     "starlight-links-validator": "^0.27.2",
     "starlight-theme-flexoki": "^0.3.0",
+    "three": "0.188.0",
     "yaml": "^2.9.1"
   },
   "overrides": {
@@ -30,7 +33,9 @@
     "css-what": "^8.1.0"
   },
   "devDependencies": {
+    "@types/three": "0.188.0",
     "fallow": "4.0.1",
-    "parse5": "8.1.1"
+    "parse5": "8.1.1",
+    "sharp": "0.35.6"
   }
 }

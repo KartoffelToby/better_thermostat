@@ -5,14 +5,15 @@ const read = (address: string) => finishedSite().read(address);
 const footerOf = (address: string) => /<footer[\s\S]*<\/footer>/.exec(read(address))?.[0] ?? "";
 const documentPages = () => finishedSite().pages().filter((address) => !read(address).includes('http-equiv="refresh"'));
 
-const legalNav = /<nav[^>]*aria-label="Legal"[^>]*>[\s\S]*?<\/nav>/;
+const legalNav = /<nav[^>]*aria-label="(?:Legal|Rechtliches)"[^>]*>[\s\S]*?<\/nav>/;
 
 test("every page, the start page and the 404 page included, links the legal pages in its footer", () => {
   const pages = documentPages();
   expect(pages).toEqual(expect.arrayContaining(["/", "/404.html", "/faq/debugging/", "/imprint/", "/privacy/"]));
   const withoutLinks = pages.filter((address) => {
     const nav = legalNav.exec(footerOf(address))?.[0] ?? "";
-    return !(nav.includes('href="/imprint/"') && nav.includes('href="/privacy/"'));
+    const language = address.startsWith("/de/") ? "/de" : "";
+    return !(nav.includes(`href="${language}/imprint/"`) && nav.includes(`href="${language}/privacy/"`));
   });
   expect(withoutLinks).toEqual([]);
 });
@@ -43,16 +44,22 @@ function textOf(address: string, selector: string): string {
 }
 
 test.each([
-  ["/imprint/", "Impressum", "Imprint in English"],
-  ["/privacy/", "Datenschutzerklärung", "Privacy policy in English"],
-])("%s is in German and in English, each part marked with its language", (address, german, english) => {
-  expect(textOf(address, 'main div[lang="de"]')).toContain(german);
-  expect(textOf(address, 'main div[lang="en"]')).toContain(english);
+  ["/imprint/", "Imprint", "Provider"],
+  ["/de/imprint/", "Impressum", "Anbieter"],
+])("%s gives the full name, the postal address and the email on its own", (address, title, heading) => {
+  expect(textOf(address, "h1")).toContain(title);
+  const text = textOf(address, "main");
+  for (const part of [heading, "Tobias Haber", "c/o IP-Management #3476", "Ludwig-Erhard-Str. 18", "20459 Hamburg", "kontakt@t-haber.de"]) {
+    expect(text).toContain(part);
+  }
 });
 
-test.each(["de", "en"])("the privacy page names in %s the hosting, each image host and the paid links", (language) => {
-  const text = textOf("/privacy/", `main div[lang="${language}"]`);
-  for (const name of ["GitHub Pages", "badge.t-haber.de", "img.shields.io", "my.home-assistant.io", "Anzeige / paid link"]) {
+test.each([
+  ["/privacy/", "“paid link”"],
+  ["/de/privacy/", "„Anzeige“"],
+])("%s names the hosting, each image host, the remembered language and the mark of the paid links", (address, mark) => {
+  const text = textOf(address, "main");
+  for (const name of ["GitHub Pages", "badge.t-haber.de", "img.shields.io", "my.home-assistant.io", "bt-language", mark]) {
     expect(text).toContain(name);
   }
 });
@@ -63,13 +70,14 @@ test("the support page loads no foreign image and keeps the coffee link as text"
   expect(html).toMatch(/<a href="https:\/\/www\.buymeacoffee\.com\/kartoffeltoby"[^>]*><strong>buy a coffee here<\/strong><\/a>/);
 });
 
-test.each(["/imprint/", "/privacy/"])("%s is a page of the website and no part of the documentation", (address) => {
+test.each(["/imprint/", "/privacy/", "/de/imprint/", "/de/privacy/"])("%s is a page of the website and no part of the documentation", (address) => {
   expect(read(address)).toContain(`<link rel="canonical" href="https://better-thermostat.org${address}"`);
   expect(read(address.replace(/\/$/, ".md"))).toStartWith("# ");
   expect(read("/sitemap-0.xml")).toContain(`<loc>https://better-thermostat.org${address}</loc>`);
   expect(read(address)).not.toContain("data-pagefind-body");
-  expect(textOf("/", "nav.sidebar a")).not.toMatch(/Imprint|Privacy/);
-  expect(textOf("/faq/debugging/", "nav.sidebar")).not.toMatch(/Imprint|Privacy/);
+  for (const other of ["/", "/faq/debugging/", "/de/", "/de/faq/debugging/"]) {
+    expect(textOf(other, "nav.sidebar")).not.toMatch(/Imprint|Privacy|Impressum|Datenschutz/);
+  }
   for (const file of ["/llms.txt", "/llms-full.txt"]) {
     expect(read(file)).not.toContain(`https://better-thermostat.org${address.replace(/\/$/, "")}`);
   }

@@ -78,7 +78,8 @@ PYPROJECT_FILE = REPO_ROOT / "pyproject.toml"
 BUDGET_FILE = REPO_ROOT / ".naming-budget.json"
 PRODUCTION_ROOT = "custom_components"
 TEST_ROOT = "tests"
-SCANNED = (PRODUCTION_ROOT, TEST_ROOT, "scripts")
+SCANNED = (PRODUCTION_ROOT, TEST_ROOT, "scripts", "website")
+INSTALLED = "node_modules"
 
 
 @dataclass(frozen=True)
@@ -396,7 +397,7 @@ def _sources(paths: list[Path] | None) -> list[Path]:
     seen: set[Path] = set()
     for root in roots:
         for path in sorted(root.rglob("*.py")) if root.is_dir() else [root]:
-            if path not in seen:
+            if path not in seen and INSTALLED not in path.parts:
                 seen.add(path)
                 files.append(path)
     return files

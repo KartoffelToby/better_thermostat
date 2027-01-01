@@ -1,0 +1,59 @@
+---
+/** One thing a visitor needs or gets, with its picture from the 3D room. */
+import { Image } from 'astro:assets';
+import { languageOf } from '../../language/languages';
+
+interface Props {
+  /** The name of a picture in src/story/stills/details/. `hub.de.webp` takes its place on a German page. */
+  picture: string;
+}
+const { picture } = Astro.props;
+
+const details = import.meta.glob<{ default: ImageMetadata }>('../../story/stills/details/*.webp', { eager: true });
+const pictureIn = (name: string) => details[`../../story/stills/details/${name}.webp`];
+const detail = pictureIn(`${picture}.${languageOf(Astro.locals.starlightRoute.id)}`) ?? pictureIn(picture);
+if (!detail) throw new Error(`src/story/stills/details/ has no picture "${picture}".`);
+---
+
+<article class="need">
+  <Image src={detail.default} alt="" width={560} height={420} loading="lazy" />
+  <div class="words"><slot /></div>
+</article>
+
+<style>
+  .need {
+    overflow: clip;
+    border-radius: 1.1rem;
+    background: var(--sl-color-gray-6);
+  }
+  .need > :global(img) {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+    background: #2a6f6e;
+  }
+  .words {
+    display: grid;
+    gap: 0.5rem;
+    padding: 1.1rem 1.25rem 1.4rem;
+    color: var(--sl-color-text);
+    font-size: var(--sl-text-base);
+    line-height: 1.5;
+  }
+  .words :global(:is(h3, p)) {
+    margin: 0;
+  }
+  .words :global(h3) {
+    color: var(--sl-color-white);
+    font-size: 1.15rem;
+    line-height: 1.3;
+  }
+  .words :global(.sl-anchor-link) {
+    display: none;
+  }
+  .words :global(a) {
+    color: var(--sl-color-text-accent);
+  }
+</style>
