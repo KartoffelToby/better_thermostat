@@ -1,0 +1,40 @@
+---
+/** The original dashboard cards, with a room behind them to play with. See `src/demo/`. */
+import { mdiBed, mdiHomeExportOutline, mdiRocketLaunch, mdiWindowOpenVariant } from '@mdi/js';
+import { evening } from '../../demo/living-room';
+
+const moments = [
+  { text: 'Open the window', icon: mdiWindowOpenVariant, does: { 'data-window': true } },
+  { text: 'Boost', icon: mdiRocketLaunch, does: { 'data-preset': 'boost' } },
+  { text: 'Leave home', icon: mdiHomeExportOutline, does: { 'data-preset': 'away' } },
+  { text: 'Go to bed', icon: mdiBed, does: { 'data-preset': 'sleep' } },
+];
+---
+
+<bt-demo class="demo" role="group" aria-label="Try the thermostat card">
+  <div class="dashboard" data-part="card"></div>
+  <fieldset class="choice">
+    <legend>Card</legend>
+    <label><input type="radio" name="size" value="normal" checked /><span>Normal</span></label>
+    <label><input type="radio" name="size" value="mini" /><span>Mini</span></label>
+  </fieldset>
+  <div class="world">
+    <div class="moments">
+      {moments.map(({ text, icon, does }) => (
+        <button type="button" aria-pressed="false" {...does}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d={icon} /></svg>
+          {text}
+        </button>
+      ))}
+    </div>
+    <label class="outdoor">
+      <span>Outside <b data-part="outdoor">{evening.outdoor} °C</b></span>
+      <input type="range" name="outdoor" min="-15" max="30" value={evening.outdoor} />
+    </label>
+    <p>One second is five minutes here.</p>
+  </div>
+</bt-demo>
+
+<script>
+  import '../../demo/demo';
+</script>

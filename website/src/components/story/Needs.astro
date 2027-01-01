@@ -1,0 +1,23 @@
+---
+/** The grid around the things a visitor needs or gets, see Need.astro. */
+interface Props {
+  /** Three in a row instead of four. */
+  three?: boolean;
+}
+const { three = false } = Astro.props;
+---
+
+<div class:list={['needs not-content', { three }]}><slot /></div>
+
+<style>
+  .needs {
+    display: grid;
+    --least: 14.5rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--least)), 1fr));
+    gap: 1.25rem;
+    margin-top: 1.5rem;
+  }
+  .three {
+    --least: 17rem;
+  }
+</style>

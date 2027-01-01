@@ -7,6 +7,7 @@ import starlight from "@astrojs/starlight";
 import mermaid from "astro-mermaid";
 import starlightThemeFlexoki from "starlight-theme-flexoki";
 import starlightLinksValidator from "starlight-links-validator";
+import { freshPictures } from "./src/fresh-pictures.mjs";
 import { sidebar } from "./src/sidebar.mjs";
 
 const outDir = resolve(process.env.BT_WEBSITE_OUT_DIR ?? "dist");
@@ -24,6 +25,7 @@ export default defineConfig({
   // packages installed here.
   vite: {
     resolve: { preserveSymlinks: true },
+    plugins: [freshPictures()],
   },
 
   // Old URLs that are linked from released integration versions and
@@ -112,6 +114,7 @@ export default defineConfig({
       plugins: [starlightThemeFlexoki(), starlightLinksValidator()],
       components: {
         Head: "./src/components/starlight/Head.astro",
+        Hero: "./src/components/starlight/Hero.astro",
         Pagination: "./src/components/starlight/PaginationAndLegalLinks.astro",
       },
     }),

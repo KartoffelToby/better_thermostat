@@ -1,0 +1,37 @@
+{
+  "models": [
+    "modern_wooden_cabinet",
+    "pachira_aquatica_01",
+    "decorative_book_set_01",
+    "ceramic_vase_01",
+    "hanging_picture_frame_01",
+    "coffee_table_round_01",
+    "mid_century_lounge_chair",
+    "dry_branches_medium_01",
+    "fir_sapling",
+    "garden_gnome",
+    "street_lamp_01",
+    "round_wooden_table_01",
+    "dining_chair_02",
+    "concrete_cat_statue",
+    "wicker_basket_01",
+    "wooden_bowl_01"
+  ],
+  "surfaces": [
+    "herringbone_parquet",
+    "painted_plaster_wall",
+    "rough_linen",
+    "curly_teddy_natural",
+    "knitted_fleece",
+    "velour_velvet",
+    "poly_wool_herringbone",
+    "oak_veneer_01",
+    "black_walnut_veneer_01",
+    "snow_02",
+    "leafy_grass",
+    "brick_wall_04"
+  ],
+  "skies": [
+    "snowy_park_01"
+  ]
+}

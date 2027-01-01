@@ -1,0 +1,60 @@
+---
+/**
+ * The model of the room that the demo card controls. The page brings the pictures
+ * of a cold and a warm evening. `src/diorama/diorama.ts` puts the live model over
+ * them, or takes the other pictures out of the template where it cannot run.
+ */
+import { mdiRotateOrbit } from '@mdi/js';
+import { Image } from 'astro:assets';
+import { evening, opacityOf, type ModelPicture } from '../../demo/living-room';
+import { labels } from '../../diorama/labels';
+import { seenAt, type Spot } from '../../diorama/view';
+import { frame } from '../../story/framing';
+
+interface Props {
+  /** Says what the model shows. Without it the picture is decoration. */
+  picture?: string;
+}
+const { picture = '' } = Astro.props;
+
+const files = import.meta.glob<{ default: ImageMetadata }>('../../story/model/*.webp', { eager: true });
+const first: ModelPicture[] = ['cold', 'warm'];
+const others: ModelPicture[] = ['boost', 'away', 'sleep', 'airing', 'summer'];
+const standing = { around: 0, above: 0 };
+const placeOf = (spot: Spot) => {
+  const { x, y } = seenAt(spot, frame, standing);
+  return `left: ${((x / frame.width) * 100).toFixed(2)}%; top: ${((y / frame.height) * 100).toFixed(2)}%`;
+};
+const look = (state: ModelPicture) => ({
+  src: files[`../../story/model/${state}.webp`]!.default,
+  'data-model': state,
+  style: `opacity: ${opacityOf(state, evening)}`,
+  widths: [900, 1600],
+  sizes: '(min-width: 64rem) 100vw, 178vw',
+});
+---
+
+<bt-diorama class="model">
+  {first.map((state) => <Image {...look(state)} alt={state === 'cold' ? picture : ''} loading="eager" fetchpriority="high" />)}
+  <template>
+    {others.map((state) => <Image {...look(state)} alt="" loading="eager" />)}
+  </template>
+  {labels.map(({ spot, tone, says, below, tells, onlyHeld }) => (
+    <div class:list={['pin', tone, { below, tells }]} data-spot={spot} style={placeOf(spot)}>
+      {onlyHeld
+        ? <i class="ring"></i>
+        : <button type="button" class="ring" aria-label={says[0]![0]} aria-expanded="false" tabindex={picture ? undefined : -1}></button>}
+      {says.map(([value, label], index) => (
+        <p class:list={says.length > 1 && (index ? 'while-open' : 'while-shut')}><b>{value}</b><span>{label}</span></p>
+      ))}
+    </div>
+  ))}
+  <p class="hint" aria-hidden="true">
+    <svg viewBox="0 0 24 24"><path d={mdiRotateOrbit} /></svg>
+    Turn it, tap the window
+  </p>
+</bt-diorama>
+
+<script>
+  import '../../diorama/diorama';
+</script>

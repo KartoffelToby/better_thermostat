@@ -5,8 +5,8 @@ import { defineRouteMiddleware, type StarlightRouteData } from '@astrojs/starlig
 import manifest from '../../custom_components/better_thermostat/manifest.json';
 import { loadDevices } from './devices/load';
 import { deviceEntries, testedHeadings } from './devices/status';
+import { repository } from './repository';
 
-const repository = 'https://github.com/KartoffelToby/better_thermostat';
 
 // src/content/docs is a symlink to the repository's docs/ directory. Starlight
 // derives the edit link and the last-updated date from the link's path, which

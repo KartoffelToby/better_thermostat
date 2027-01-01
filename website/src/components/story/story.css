@@ -1,0 +1,1076 @@
+html:has(bt-story) {
+  overflow-x: clip;
+}
+
+/* The bar above the film belongs to it, also in the light theme. */
+html:has(bt-story) header.header {
+  --sl-color-white: #f7f3ea;
+  --sl-color-gray-1: #e5e1d8;
+  --sl-color-gray-2: #c9c5bb;
+  --sl-color-gray-3: #a5a197;
+  --sl-color-gray-4: #55534d;
+  --sl-color-gray-5: #34332f;
+  --sl-color-gray-6: #1a1b1b;
+  --sl-color-black: #0d0f10;
+  --sl-color-bg: #0d0f10;
+  --sl-color-bg-nav: #0d0f10;
+  --sl-color-text: #c9c5bb;
+  --sl-color-text-accent: #f7f3ea;
+  --sl-color-hairline-light: #34332f;
+  --sl-color-hairline-shade: #232422;
+  color-scheme: dark;
+}
+
+.story {
+  --stage-height: calc(100svh - var(--sl-nav-height));
+  --edge: max(1.25rem, 50vw - 41rem);
+  --night: #000;
+  --bright: #f7f3ea;
+  --soft: #c9c5bb;
+  --glow: #ffa24d;
+  --line: rgb(247 243 234 / 0.16);
+  --pane: rgb(13 15 16 / 0.66);
+  display: block;
+  position: relative;
+  margin-inline: calc(50% - 50vw);
+  margin-top: -0.5rem;
+  background: var(--night);
+  color: var(--soft);
+  color-scheme: dark;
+
+  h1,
+  h2 {
+    margin: 0;
+    color: var(--bright);
+    letter-spacing: -0.03em;
+    line-height: 1.06;
+    text-wrap: balance;
+  }
+  h1 {
+    font-size: clamp(1.9rem, 9.1vw, 2.9rem);
+    font-weight: 650;
+  }
+  h2 {
+    font-size: clamp(1.8rem, 8.2vw, 2.6rem);
+    font-weight: 600;
+  }
+  .text {
+    display: grid;
+    gap: 0.8rem;
+    justify-items: start;
+    font-size: clamp(1.08rem, 1rem + 0.3vw, 1.3rem);
+    line-height: 1.5;
+  }
+  .text p {
+    max-width: 32ch;
+    margin: 0;
+    text-wrap: pretty;
+  }
+  .text .sl-heading-wrapper {
+    margin: 0;
+  }
+  .text .sl-heading-wrapper > * {
+    display: block;
+  }
+  .text .sl-anchor-link {
+    display: none;
+  }
+  .text strong {
+    color: var(--bright);
+  }
+  .text p a {
+    color: var(--glow);
+  }
+  .text p.name {
+    max-width: none;
+    color: var(--glow);
+    font-size: 1rem;
+    font-weight: 550;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+  .sl-link-button {
+    display: inline-flex;
+    margin: 0;
+    padding: 0.75rem 1.3rem;
+    border: 1px solid transparent;
+    border-radius: 999rem;
+    font-size: 1.02rem;
+    text-decoration: none;
+  }
+  .sl-link-button.primary,
+  .text p a.primary {
+    background: var(--bright);
+    color: #16130e;
+  }
+  .sl-link-button.secondary {
+    border-color: rgb(247 243 234 / 0.4);
+    color: var(--bright);
+  }
+  .proof {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .proof img {
+    display: block;
+    width: auto;
+    height: 1.35rem;
+  }
+
+  /* Outside the film every picture is a square cut out of the wide one, like its clip. `--from` says where it starts. */
+  .framed {
+    --tall: 1;
+    --wide: calc(16 / 9 * var(--tall) * 100%);
+    display: block;
+    position: relative;
+    justify-self: center;
+    width: min(100%, var(--stage-height));
+    aspect-ratio: 1 / var(--tall);
+    overflow: clip;
+    contain: content;
+  }
+  .picture {
+    position: relative;
+    left: max(100% - var(--wide), var(--from) * -1 * var(--wide));
+    width: var(--wide);
+    container-type: inline-size;
+  }
+  .picture img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .picture video {
+    position: absolute;
+    inset-block: 0;
+    left: calc(var(--from) * 100%);
+    width: calc(9 / 16 * 100%);
+    height: 100%;
+    opacity: 0;
+    transition: opacity 0.3s ease;
+  }
+  .picture video.shown {
+    opacity: 1;
+  }
+  /* The picture grows out of the black page. It is a layer above, because a mask would have to be drawn again for every frame. */
+  .picture::after {
+    content: '';
+    position: absolute;
+    inset: -1px 0;
+    background: linear-gradient(to bottom, var(--night) 2px, transparent 9%, transparent 70%, var(--night) 99%);
+    pointer-events: none;
+  }
+  .picture > [aria-hidden] {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+  }
+
+  /* The model the card controls: the pictures, and the live model over them. */
+  .model {
+    display: grid;
+    position: relative;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .model img {
+    position: relative;
+    grid-area: 1 / 1;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    object-fit: cover;
+    transition: opacity 0.9s ease;
+    pointer-events: none;
+  }
+  .model canvas {
+    position: relative;
+    grid-area: 1 / 1;
+    width: 100%;
+    height: 100%;
+    transition: opacity 0.9s ease;
+    opacity: 0;
+    cursor: grab;
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .model.drawn canvas {
+    opacity: 1;
+  }
+  .model.drawn img {
+    visibility: hidden;
+    transition: visibility 0s 0.9s;
+  }
+  .model canvas.over {
+    cursor: pointer;
+  }
+  .model.held canvas {
+    cursor: grabbing;
+  }
+  .model .pin {
+    --around: 0.7rem;
+    --line: 1.1rem;
+    --edges: 0.35rem 0.65rem 0.4rem;
+    --label: 0.76rem;
+    --value: 1rem;
+    z-index: 1;
+    opacity: var(--seen, 1);
+    transition: opacity 0.3s ease;
+  }
+  /* A ring, so that the small device in it can be seen. The place around it takes a finger. */
+  .model .pin::before {
+    content: none;
+  }
+  .model .ring {
+    position: absolute;
+    width: 2.75rem;
+    height: 2.75rem;
+    translate: -50% -50%;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .model button.ring {
+    cursor: help;
+    pointer-events: auto;
+    touch-action: pan-y;
+  }
+  .model .ring::before {
+    content: '';
+    position: absolute;
+    inset: calc(50% - var(--around));
+    border: 2px solid var(--tone);
+    border-radius: 50%;
+    box-shadow: 0 0 0.7rem rgb(0 0 0 / 0.5), 0 0 0.7rem color-mix(in srgb, var(--tone) 55%, transparent);
+    opacity: 0.75;
+    transition: opacity 0.2s ease, scale 0.2s ease;
+  }
+  .model .ring[aria-expanded='true']::before {
+    opacity: 1;
+    scale: 1.15;
+  }
+  .model:not(.touched) i.ring::before {
+    opacity: 0;
+  }
+  /* A finger would cover the ring it touches. So nothing waits there, and the finger reaches the model. */
+  @media (pointer: coarse) {
+    .model:not(.touched) .ring:not([aria-expanded='true'])::before {
+      opacity: 0;
+    }
+    .model button.ring {
+      pointer-events: none;
+    }
+  }
+  .model .ring:focus-visible {
+    outline: 2px solid var(--bright);
+    outline-offset: -0.35rem;
+  }
+  .model .pin p,
+  .model .pin::after {
+    visibility: hidden;
+    opacity: 0;
+    transition: opacity 0.2s ease, visibility 0.2s;
+  }
+  .model .pin:has([aria-expanded='true'])::after,
+  .model.touched .pin::after,
+  .model:not(.airing) .pin:has([aria-expanded='true']) p:not(.while-open),
+  .model.airing .pin:has([aria-expanded='true']) p:not(.while-shut),
+  .model.touched:not(.airing) .pin p:not(.while-open),
+  .model.touched.airing .pin p:not(.while-shut) {
+    visibility: visible;
+    opacity: 1;
+  }
+  .model .pin:has([aria-expanded='true']) p {
+    pointer-events: auto;
+  }
+
+  /* While a finger holds the model, all labels show. `callouts.ts` puts them in two rows around the devices. */
+  .model.arranged .pin {
+    --percent: calc(1cqw * 9 / 16 / var(--tall, 1));
+    --around: 0.35rem;
+    --value: min(1rem, 3.7 * var(--percent));
+    --label: clamp(9.5px, 3.1 * var(--percent), 0.8rem);
+    --edges: calc(var(--value) * 0.2) calc(var(--value) * 0.5) calc(var(--value) * 0.3);
+  }
+  .model.arranged .pin::after {
+    inset: auto auto 0 0;
+    height: var(--long, 0);
+    background: linear-gradient(to top, transparent var(--around), var(--tone) 0, rgb(247 243 234 / 0.55));
+    transform-origin: bottom left;
+    rotate: var(--tilt, 0rad);
+  }
+  .model.arranged .pin p {
+    inset: 0 auto auto 0;
+    translate: var(--to, 0 0);
+  }
+  .model.arranged .pin:not(.tells) span {
+    display: none;
+  }
+
+  .hint {
+    display: flex;
+    z-index: 1;
+    position: absolute;
+    bottom: 13%;
+    left: 72%;
+    align-items: center;
+    gap: 0.45rem;
+    translate: -50% 0;
+    margin: 0;
+    padding: 0.35rem 0.8rem 0.35rem 0.6rem;
+    border-radius: 2rem;
+    background: rgb(13 15 16 / 0.72);
+    color: var(--bright);
+    font-size: 0.82rem;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.6s ease;
+  }
+  .hint svg {
+    width: 1.15rem;
+    fill: var(--glow);
+  }
+  .model.drawn:not(.turned) .hint {
+    opacity: 1;
+  }
+
+  /* Without the film every chapter is a picture with its text below. */
+  &:not(.live) .stage {
+    display: none;
+  }
+  &:not(.live) .chapter {
+    display: grid;
+    grid-template-columns: 100%;
+    padding-bottom: 4rem;
+    scroll-margin-top: var(--sl-nav-height);
+  }
+  &:not(.live) .text {
+    position: relative;
+    margin-top: -1.6rem;
+    padding-inline: var(--edge);
+  }
+  &:not(.live) .opening {
+    gap: 0.75rem;
+    padding: 1.1rem var(--edge) 3.5rem;
+  }
+  &:not(.live) .opening .text {
+    display: contents;
+  }
+  &:not(.live) .opening .name {
+    display: none;
+  }
+  &:not(.live) .opening .tagline {
+    max-width: none;
+    font-size: 1rem;
+  }
+  &:not(.live) .opening .still {
+    --tall: 0.76;
+    order: 1;
+    width: 100vw;
+    margin: -0.75rem calc(-1 * var(--edge)) -2.6rem;
+  }
+  &:not(.live) .opening .demo {
+    position: relative;
+    order: 2;
+    z-index: 1;
+  }
+  &:not(.live) .opening .actions {
+    order: 3;
+    margin-top: 0.5rem;
+  }
+  &:not(.live) .opening .proof {
+    order: 4;
+  }
+  &:not(.live) .tour {
+    display: none;
+  }
+  /* The text rises while its chapter comes into the window. The browser does this without the page's scripts. */
+  @media (prefers-reduced-motion: no-preference) {
+    @supports (animation-timeline: view()) and (animation-range: entry) {
+      &:not(.live) .chapter:not(.opening) .text > * {
+        animation: story-rise linear both;
+        animation-timeline: view();
+        animation-range: entry 0% entry 220%;
+      }
+    }
+  }
+
+  /* Where there is room for it the text stands beside the picture. */
+  @media (min-width: 48rem), (orientation: landscape) and (max-height: 30rem) {
+    &:not(.live) {
+      --edge: max(2.25rem, 50vw - 40rem);
+    }
+    &:not(.live) .chapter {
+      grid-template-columns: 5fr 7fr;
+      gap: 1.5rem clamp(1.5rem, 5vw, 4rem);
+      align-items: center;
+      padding: 2rem var(--edge);
+    }
+    &:not(.live) .chapter .text {
+      grid-row: 1;
+      display: grid;
+      margin: 0;
+      padding: 0;
+    }
+    &:not(.live) .framed {
+      width: min(100%, var(--stage-height) - 2rem);
+    }
+    .picture::after {
+      --left: calc(var(--from) * 100%);
+      background:
+        linear-gradient(to bottom, var(--night) 2px, transparent 9%, transparent 80%, var(--night) 99%),
+        linear-gradient(to right, var(--night) calc(var(--left) + 1px), transparent calc(var(--left) + 7%), transparent calc(var(--left) + 49%), var(--night) calc(var(--left) + 56%));
+    }
+    &:not(.live) .opening .still {
+      --tall: 1;
+      grid-area: 1 / 2 / span 3;
+      width: min(100%, var(--stage-height) - 2rem);
+      margin: 0;
+    }
+    &:not(.live) .opening :is(.demo, .actions, .proof) {
+      order: 0;
+      margin: 0;
+    }
+    &:not(.live) .opening .name {
+      display: block;
+    }
+  }
+
+  &.live {
+    --edge: clamp(4vw, 50vw - 48rem, 10vw);
+    display: grid;
+    grid-template-columns: 100%;
+  }
+  &.live > * {
+    grid-area: 1 / 1;
+  }
+  &.live .chapter .still {
+    display: none;
+  }
+  &.live .stage {
+    position: sticky;
+    top: var(--sl-nav-height);
+    align-self: start;
+    height: var(--stage-height);
+    overflow: clip;
+    contain: strict;
+    background: var(--night);
+  }
+  .stage > :is(.model, canvas) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .stage > canvas {
+    object-fit: cover;
+    object-position: 90% 50%;
+    opacity: 0;
+  }
+  &.ready .stage > canvas {
+    opacity: var(--film, 0);
+  }
+  .stage .model {
+    grid-template-rows: 100%;
+    opacity: calc((1 - var(--film, 0)) * 1000);
+  }
+  .stage .model img {
+    object-position: 90% 50%;
+  }
+  .stage .hint {
+    top: 7%;
+    bottom: auto;
+  }
+  .stage > :not(.model) {
+    pointer-events: none;
+  }
+  .shade {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to right, rgb(0 0 0 / 0.9), rgb(0 0 0 / 0.74) 24%, rgb(0 0 0 / 0.4) 40%, rgb(0 0 0 / 0) 56%);
+    opacity: var(--film, 0);
+  }
+
+  .chapters {
+    position: relative;
+  }
+  &.live .chapters {
+    pointer-events: none;
+  }
+  &.live :is(.text, .demo, .proof) {
+    pointer-events: auto;
+  }
+  &.live .chapter {
+    display: grid;
+    min-height: 150svh;
+    padding: 0 var(--edge);
+  }
+  &.live .text {
+    position: sticky;
+    top: var(--sl-nav-height);
+    align-self: start;
+    align-content: center;
+    gap: 1rem;
+    width: min(30rem, 34vw);
+    height: var(--stage-height);
+    padding-bottom: 15vh;
+  }
+  &.live .opening {
+    position: relative;
+    align-content: center;
+    gap: 1.1rem;
+    min-height: var(--stage-height);
+    padding-block: 1.1rem 1rem;
+  }
+  &.live .opening .text {
+    position: static;
+    gap: 0.9rem;
+    width: min(38rem, 42vw);
+    height: auto;
+    padding: 0;
+  }
+  &.live .opening .tagline {
+    max-width: 36ch;
+    font-size: clamp(1rem, 0.9rem + 0.3vw, 1.2rem);
+  }
+  &.live .opening .demo {
+    width: 20rem;
+  }
+  &.live .opening :is(.name, .proof) {
+    display: none;
+  }
+  .tour {
+    display: flex;
+    align-items: center;
+    justify-self: start;
+    gap: 0.7rem;
+    color: var(--soft);
+    font-size: 0.95rem;
+    text-decoration: none;
+    pointer-events: auto;
+  }
+  .tour::after {
+    content: '';
+    width: 0.5rem;
+    height: 0.5rem;
+    margin-top: -0.25rem;
+    rotate: 45deg;
+    border: solid var(--glow);
+    border-width: 0 2px 2px 0;
+  }
+
+  .demo {
+    display: grid;
+    gap: 0.75rem;
+    --primary-text-color: var(--bright);
+    --secondary-text-color: #aaa69c;
+    --primary-color: var(--glow);
+    --card-background-color: rgb(20 23 24 / 0.82);
+    --divider-color: var(--line);
+    --ha-card-border-radius: 1.1rem;
+    --disabled-color: #55534d;
+    --info-color: #6fb6ff;
+    --state-unavailable-color: #8a8780;
+    --ha-font-size-s: 12px;
+    --ha-font-size-m: 14px;
+    --ha-font-size-l: 16px;
+    --ha-font-weight-medium: 500;
+    --ha-line-height-normal: 1.4;
+    --ha-line-height-expanded: 1.6;
+    --ha-space-2: 8px;
+    --mdc-icon-size: 24px;
+  }
+  .demo:not(:defined) {
+    display: none;
+  }
+  .demo .dashboard {
+    min-height: 6.9rem;
+  }
+  .demo label {
+    cursor: pointer;
+  }
+  .choice span {
+    padding: 0.4rem 0.85rem;
+    border-radius: 2rem;
+    font-size: 0.88rem;
+  }
+  .choice input {
+    position: absolute;
+    opacity: 0;
+  }
+  .choice {
+    display: none;
+    justify-self: start;
+    margin: 0;
+    padding: 0.2rem;
+    border: 1px solid var(--line);
+    border-radius: 2rem;
+  }
+  .choice legend {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: clip;
+  }
+  .choice span {
+    display: block;
+  }
+  .choice :checked + span {
+    background: var(--bright);
+    color: #16130e;
+  }
+  .choice :focus-visible + span,
+  .moments button:focus-visible {
+    outline: 2px solid var(--glow);
+    outline-offset: 2px;
+  }
+  .world {
+    display: grid;
+    gap: 0.5rem;
+    font-size: 0.88rem;
+  }
+  .world p {
+    display: none;
+    margin: 0;
+    font-size: 0.8rem;
+    opacity: 0.75;
+  }
+  .moments {
+    --rest: rgb(20 23 24);
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0.4rem;
+  }
+  .moments button {
+    --tone: #6fb6ff;
+    display: grid;
+    align-content: start;
+    justify-items: center;
+    gap: 0.25rem;
+    padding: 0.6rem 0.25rem 0.5rem;
+    border: 1px solid var(--line);
+    border-radius: 0.9rem;
+    background: var(--rest);
+    color: inherit;
+    font: inherit;
+    font-size: 0.75rem;
+    line-height: 1.2;
+    text-wrap: balance;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .moments svg {
+    width: 1.4rem;
+    fill: currentcolor;
+  }
+  .moments [data-preset='boost'] {
+    --tone: #ff7a33;
+  }
+  .moments [data-preset='away'] {
+    --tone: #8fdc82;
+  }
+  .moments [data-preset='sleep'] {
+    --tone: #9a8cff;
+  }
+  .moments [aria-pressed='true'] {
+    border-color: var(--tone);
+    background: color-mix(in srgb, var(--tone) 28%, #000);
+    color: var(--bright);
+  }
+  .outdoor {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 0.6rem;
+    min-height: 2.75rem;
+    white-space: nowrap;
+  }
+  .outdoor b {
+    display: inline-block;
+    min-width: 3.4em;
+    color: var(--bright);
+    font-variant-numeric: tabular-nums;
+  }
+  .outdoor input {
+    flex: 1;
+    min-width: 5rem;
+    height: 2.75rem;
+    accent-color: var(--glow);
+  }
+
+  /* The small card that goes along with the film. It is a picture, not a control. */
+  .companion {
+    position: absolute;
+    bottom: 2rem;
+    left: var(--edge);
+    width: 19rem;
+    opacity: 0;
+    transition: opacity 0.4s ease;
+    --primary-text-color: var(--bright);
+    --secondary-text-color: #aaa69c;
+    --primary-color: var(--glow);
+    --card-background-color: rgb(20 23 24 / 0.72);
+    --divider-color: var(--line);
+    --ha-card-border-radius: 1.1rem;
+    --disabled-color: #55534d;
+    --info-color: #6fb6ff;
+  }
+  &.ready .companion.shown {
+    opacity: 1;
+  }
+
+  /* How the room gets warm, in the chapter about the valve. */
+  .curve {
+    --better: #8fdc82;
+    --alone: #b9b4a8;
+    display: grid;
+    gap: 0.5rem;
+    width: 100%;
+    max-width: 27rem;
+    margin: 0;
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: 1.1rem;
+    background: var(--pane);
+    font-size: 0.84rem;
+    line-height: 1.35;
+  }
+  .curve figcaption {
+    color: var(--bright);
+    font-size: 0.95rem;
+    font-weight: 550;
+  }
+  .curve .chart {
+    position: relative;
+    height: 7rem;
+    margin-right: 3.1rem;
+    border-bottom: 1px solid var(--line);
+  }
+  .curve svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+  .curve path {
+    fill: none;
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+  }
+  .curve path.target {
+    stroke: rgb(247 243 234 / 0.35);
+    stroke-width: 1;
+    stroke-dasharray: 3 5;
+  }
+  .curve path.better {
+    stroke: var(--better);
+  }
+  .curve path.alone {
+    stroke: var(--alone);
+  }
+  .curve b {
+    position: absolute;
+    left: calc(100% + 0.5rem);
+    translate: 0 -50%;
+    color: var(--better);
+    font-size: 0.95rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .curve b.alone {
+    color: var(--alone);
+  }
+  .curve ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2rem 1.1rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .curve li {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
+  .curve li::before {
+    content: '';
+    width: 1rem;
+    height: 0.2rem;
+    border-radius: 1rem;
+    background: var(--better);
+  }
+  .curve li.alone::before {
+    background: var(--alone);
+  }
+  .curve p {
+    max-width: none;
+    margin: 0;
+    font-size: 0.76rem;
+  }
+  &.live .chapter .curve {
+    display: none;
+  }
+  .stage > .curve {
+    position: absolute;
+    right: var(--edge);
+    bottom: 2rem;
+    width: 26rem;
+    backdrop-filter: blur(12px);
+    opacity: 0;
+    transition: opacity 0.4s ease;
+  }
+  .stage > .curve .lines {
+    clip-path: inset(0 calc(100% - var(--drawn, 1) * 100%) 0 0);
+  }
+  &.ready .stage > .curve.shown {
+    opacity: 1;
+  }
+
+  .pin {
+    --tone: var(--bright);
+    --around: 0.45rem;
+    --line: 2.4rem;
+    --edges: 0.5rem 0.85rem 0.55rem;
+    --label: 0.84rem;
+    --value: 1.4rem;
+    position: absolute;
+    top: 0;
+    left: 0;
+    color: var(--bright);
+    pointer-events: none;
+  }
+  .stage > .pin {
+    opacity: 0;
+  }
+  .pin::before {
+    content: '';
+    position: absolute;
+    width: 0.55rem;
+    height: 0.55rem;
+    translate: -50% -50%;
+    border-radius: 50%;
+    background: var(--tone);
+    box-shadow: 0 0 1.1rem 0.25rem var(--tone);
+  }
+  .pin::after {
+    content: '';
+    position: absolute;
+    bottom: var(--around);
+    left: 0;
+    width: 1px;
+    height: var(--line);
+    background: linear-gradient(to top, var(--tone), rgb(247 243 234 / 0.55));
+  }
+  .pin p {
+    position: absolute;
+    bottom: calc(var(--line) + var(--around));
+    left: 0;
+    translate: calc(var(--lean, 0.5) * -100%) 0;
+    display: grid;
+    gap: 0.1rem;
+    margin: 0;
+    padding: var(--edges);
+    border: 1px solid var(--line);
+    border-radius: 0.55rem;
+    background: var(--pane);
+    backdrop-filter: blur(12px);
+    font-size: var(--label);
+    line-height: 1.3;
+    text-align: center;
+    white-space: nowrap;
+  }
+  .pin.below::after {
+    top: var(--around);
+    bottom: auto;
+    background: linear-gradient(to bottom, var(--tone), rgb(247 243 234 / 0.55));
+  }
+  .pin.below p {
+    top: calc(var(--line) + var(--around));
+    bottom: auto;
+  }
+  .pin b {
+    font-size: var(--value);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+  }
+  .pin .count {
+    counter-reset: count var(--count);
+    font-style: normal;
+  }
+  .pin .count::before {
+    content: counter(count);
+  }
+  .pin span {
+    color: var(--soft);
+  }
+  .pin.hot {
+    --tone: #ff7a33;
+  }
+  .pin.cold {
+    --tone: #6fb6ff;
+  }
+  .pin.good {
+    --tone: #8fdc82;
+  }
+  .pin.calm {
+    --tone: #ffd59a;
+  }
+  .still .pin {
+    --line: 1.1rem;
+    --edges: 0.3rem 0.6rem 0.35rem;
+    --label: min(0.76rem, 1.9cqw);
+    --value: min(1.1rem, 2.54cqw);
+  }
+  .still .model:not(.arranged) .pin {
+    --around: 0.6rem;
+  }
+  .still .pin p {
+    background: rgb(13 15 16 / 0.82);
+    backdrop-filter: none;
+  }
+  .still .pin.crowded span {
+    display: none;
+  }
+
+  @media (min-width: 64rem) and (min-aspect-ratio: 5/4) {
+    h1 {
+      font-size: clamp(2.2rem, 0.4rem + 3.1vw, 3.7rem);
+    }
+    h2 {
+      font-size: clamp(1.75rem, 1.2rem + 2vw, 3.1rem);
+    }
+    .demo .dashboard {
+      min-height: 25.4rem;
+    }
+    .demo:has([value='mini']:checked) .dashboard {
+      min-height: 6.9rem;
+    }
+    .choice {
+      display: flex;
+    }
+    .world p {
+      display: block;
+    }
+    &.live .world {
+      position: absolute;
+      right: var(--edge);
+      bottom: 1.75rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.6rem 1rem;
+      max-width: 38rem;
+      padding: 0.7rem 1rem;
+      border: 1px solid var(--line);
+      border-radius: 1.1rem;
+      background: var(--pane);
+      backdrop-filter: blur(12px);
+    }
+    &.live .moments {
+      --rest: var(--pane);
+      display: flex;
+      flex-wrap: wrap;
+    }
+    &.live .moments button {
+      display: block;
+      padding: 0.4rem 0.8rem;
+      border-radius: 2rem;
+      font-size: inherit;
+      line-height: inherit;
+    }
+    &.live .moments svg {
+      display: none;
+    }
+    &.live .outdoor {
+      min-width: 20rem;
+      min-height: 0;
+    }
+    &.live .outdoor input {
+      height: auto;
+    }
+  }
+  @media (min-width: 64rem) and (max-width: 90rem) {
+    .opening .sl-link-button {
+      padding: 0.65rem 0.95rem;
+      font-size: 0.94rem;
+    }
+  }
+  @media (min-width: 64rem) and (max-height: 53rem) {
+    .demo .dashboard {
+      zoom: 0.84;
+    }
+    &.live .opening .demo {
+      width: 17.5rem;
+    }
+  }
+  /* On a screen that is not much wider than high the picture ends above the bottom and fades out there. */
+  @media (min-width: 64rem) and (min-aspect-ratio: 5/4) and (max-aspect-ratio: 3/2) {
+    .stage > :is(.model, canvas) {
+      height: min(100%, 58vw);
+      mask-image: linear-gradient(to top, transparent, #000 5rem);
+    }
+  }
+  @media (min-width: 64rem) and (max-height: 47rem) {
+    .demo .dashboard {
+      zoom: 0.74;
+    }
+    &.live .opening .demo {
+      width: 15.5rem;
+    }
+  }
+  @media (min-width: 64rem) and (max-height: 43rem), (min-width: 64rem) and (max-width: 75rem) and (max-height: 50rem) {
+    .demo .dashboard {
+      min-height: 6.9rem;
+      zoom: 1;
+    }
+    &.live .opening .demo {
+      width: 20rem;
+    }
+  }
+
+  @media (orientation: landscape) and (max-height: 30rem) {
+    &:not(.live) .opening .still {
+      position: sticky;
+      top: calc(var(--sl-nav-height) + 1rem);
+      align-self: start;
+    }
+    h1 {
+      font-size: 1.8rem;
+    }
+    h2 {
+      font-size: 1.5rem;
+    }
+    .text {
+      gap: 0.6rem;
+      font-size: 1rem;
+    }
+  }
+}
+
+/* The browser counts with it while a clip plays. */
+@property --count {
+  syntax: '<integer>';
+  inherits: true;
+  initial-value: 0;
+}
+
+@keyframes story-rise {
+  from {
+    opacity: 0;
+    translate: 0 1.6rem;
+  }
+}

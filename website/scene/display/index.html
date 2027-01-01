@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>What the display in the room shows</title>
+    <style>
+      body {
+        --primary-text-color: #e1e1e1;
+        --secondary-text-color: #9b9b9b;
+        --primary-color: #03a9f4;
+        --card-background-color: #1c1c1c;
+        --divider-color: rgb(225 225 225 / 0.12);
+        --ha-card-border-radius: 12px;
+        --disabled-color: #464646;
+        --info-color: #039be5;
+        --state-unavailable-color: #7a7a7a;
+        --ha-font-size-s: 12px;
+        --ha-font-size-m: 14px;
+        --ha-font-size-l: 16px;
+        --ha-font-weight-medium: 500;
+        --ha-line-height-normal: 1.4;
+        --ha-line-height-expanded: 1.6;
+        --ha-space-2: 8px;
+        --mdc-icon-size: 24px;
+        display: grid;
+        grid-template: 100% / 330px 1fr;
+        gap: 14px;
+        align-items: center;
+        box-sizing: border-box;
+        height: 450px;
+        margin: 0;
+        padding: 0 16px;
+        background: #111;
+        color: var(--primary-text-color);
+        font-family: Roboto, sans-serif;
+      }
+      #others {
+        display: grid;
+        gap: 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="living-room"></div>
+    <div id="others"></div>
+    <script type="module" src="./dashboard.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,31 @@
+---
+/** The picture of a chapter with its labels, where no film runs. `src/story/clips.ts` puts the clip over it. */
+import { Image } from 'astro:assets';
+import { track } from '../../story/track';
+import { squareFrom } from '../../story/framing';
+import type { ChapterName } from '../../story/timeline';
+import Labels from './Labels.astro';
+
+interface Props {
+  name: ChapterName;
+  picture: string;
+}
+const { name, picture } = Astro.props;
+
+const stills = import.meta.glob<{ default: ImageMetadata }>('../../story/stills/*.webp', { eager: true });
+const clips = import.meta.glob<string>('../../story/clips/*.mp4', { query: '?url', import: 'default', eager: true });
+const still = stills[`../../story/stills/${name}.webp`];
+const clip = clips[`../../story/clips/${name}.mp4`];
+if (!still || !clip) throw new Error(`src/story/ has no picture or no clip for the chapter "${name}". Run scene/pack.ts.`);
+---
+
+<bt-clip class="still framed" data-clip={clip} style={`--from: ${squareFrom(track[name].focus)}`}>
+  <div class="picture">
+    <Image src={still.default} alt={picture} widths={[800, still.default.width]} sizes="(min-width: 48rem) 80vw, 178vw" loading="lazy" />
+    <div aria-hidden="true" data-pagefind-ignore><Labels of={name} /></div>
+  </div>
+</bt-clip>
+
+<script>
+  import '../../story/clips';
+</script>

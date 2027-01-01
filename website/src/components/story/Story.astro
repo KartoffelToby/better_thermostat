@@ -1,0 +1,68 @@
+---
+/**
+ * The story on the home page. It starts with the original thermostat card and
+ * a model of the room it controls. Then a film leads through the functions
+ * while the visitor scrolls the chapters.
+ *
+ * Scrolling winds the film on in a wide window with a mouse. On phones, tablets
+ * and in small windows every chapter has a picture of its own, and a short clip
+ * plays in it. Both only run when the browser can play them and the visitor has
+ * not asked for less motion or less data. The still pictures always work.
+ */
+import { LinkButton } from '@astrojs/starlight/components';
+import { repository } from '../../repository';
+import { track } from '../../story/track';
+import { filmLayout, squareFrom } from '../../story/framing';
+import { mayMove } from '../../story/may-move';
+import Curve from './Curve.astro';
+import Demo from './Demo.astro';
+import Labels from './Labels.astro';
+import Model from './Model.astro';
+import './story.css';
+
+const { title, tagline, actions = [] } = Astro.locals.starlightRoute.entry.data.hero ?? {};
+---
+
+<bt-story class="story not-content">
+  <script is:inline set:html={`document.currentScript.parentElement.classList.toggle('live', (${mayMove})(window, ${JSON.stringify(filmLayout)}));`} />
+
+  <div class="stage" data-part="stage" aria-hidden="true" data-pagefind-ignore>
+    <Model />
+    <canvas data-part="canvas"></canvas>
+    <div class="shade"></div>
+    <Labels />
+    <div class="companion" data-part="companion" inert></div>
+    <Curve inTheFilm />
+  </div>
+
+  <div class="chapters">
+    <section class="chapter opening" data-chapter="start">
+      <div class="text">
+        <p class="name">Better Thermostat for Home Assistant</p>
+        <h1 id="_top" data-page-title>{title}</h1>
+        <p class="tagline">{tagline}</p>
+        <div class="actions">
+          {actions.map(({ text, link, variant, icon }) => (
+            <LinkButton href={link} variant={variant} icon={icon?.name}>{text}</LinkButton>
+          ))}
+        </div>
+      </div>
+      <Demo />
+      <a class="tour" href="#story-hot-spot">See what it can do</a>
+      <div class="still framed" style={`--from: ${squareFrom(track.start.focus)}`}>
+        <div class="picture">
+          <Model picture="A model of a living room on a wooden base, cut open on two sides. A radiator with a clever valve stands under the window, and a sensor on the frame watches whether it is open. A small Home Assistant box runs Better Thermostat, a display beside it shows the card, and a room sensor stands next to the sofa. A lamp lights the sofa, and snow lies in the garden behind." />
+        </div>
+      </div>
+      <div class="proof">
+        <a href={repository}><img src="https://badge.t-haber.de/badge/better_thermostat?kill_cache=1" alt="Active installations" height="28" /></a>
+        <a href={repository}><img src="https://img.shields.io/github/stars/KartoffelToby/better_thermostat?logo=github&style=for-the-badge&label=stars&color=2ea44f" alt="GitHub stars" height="28" /></a>
+      </div>
+    </section>
+    <slot />
+  </div>
+</bt-story>
+
+<script>
+  import '../../story/player';
+</script>

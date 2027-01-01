@@ -6,6 +6,7 @@ export const sidebar = [
     items: [
       { label: "5-minute quickstart", link: "/setup/getting-started/" },
       { label: "How it works & use cases", link: "/setup/use-cases/" },
+      { label: "All functions", link: "/setup/features/" },
       {
         label: "Setup dialog walkthrough",
         link: "/setup/configuration-walkthrough/",

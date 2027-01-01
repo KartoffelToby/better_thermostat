@@ -3,6 +3,7 @@ import hacs from '../../hacs.json';
 import { loadDevices } from './devices/load';
 import { deviceListMarkdown, testedDevicesMarkdown } from './devices/markdown';
 import { legalPages } from './legal-pages';
+import { repository } from './repository';
 import { sidebar } from './sidebar.mjs';
 
 // Shared by /llms.txt, /llms-full.txt and the per-page Markdown files: the
@@ -12,7 +13,6 @@ import { sidebar } from './sidebar.mjs';
 type Doc = CollectionEntry<'docs'>;
 
 const site = import.meta.env.SITE;
-const repository = 'https://github.com/KartoffelToby/better_thermostat';
 // The directory of the sidebar group llms.txt lists as "Optional": pages a
 // model can skip when it only has room for the user documentation.
 const optionalDirectory = 'internals';

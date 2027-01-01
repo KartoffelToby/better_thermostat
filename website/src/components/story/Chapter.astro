@@ -1,0 +1,21 @@
+---
+/**
+ * One chapter of the story on the home page. Its text is written in
+ * docs/index.mdx; what the picture shows meanwhile is set in
+ * src/story/timeline.ts under the same name.
+ */
+import Still from './Still.astro';
+import type { ChapterName } from '../../story/timeline';
+
+interface Props {
+  name: ChapterName;
+  /** What the still picture shows, for visitors who cannot see it. */
+  picture: string;
+}
+const { name, picture } = Astro.props;
+---
+
+<section class="chapter" id={`story-${name}`} data-chapter={name}>
+  <Still name={name} picture={picture} />
+  <div class="text"><slot /></div>
+</section>
