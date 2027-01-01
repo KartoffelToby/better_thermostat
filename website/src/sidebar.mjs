@@ -1,150 +1,153 @@
+/** @param {string} label @param {string} german */
+const inBoth = (label, german) => ({ label, translations: { de: german } });
+
 // The site navigation. Starlight renders it as the sidebar and llms.txt lists
 // the same groups in the same order, so a page added here shows up in both.
 export const sidebar = [
   {
-    label: "Start Here",
+    ...inBoth("Start Here", "Erste Schritte"),
     items: [
-      { label: "5-minute quickstart", link: "/setup/getting-started/" },
-      { label: "How it works & use cases", link: "/setup/use-cases/" },
-      { label: "All functions", link: "/setup/features/" },
+      { ...inBoth("5-minute quickstart", "Schnellstart in 5 Minuten"), link: "/setup/getting-started/" },
+      { ...inBoth("How it works & use cases", "So funktioniert es & Anwendungsfälle"), link: "/setup/use-cases/" },
+      { ...inBoth("All functions", "Alle Funktionen"), link: "/setup/features/" },
       {
-        label: "Setup dialog walkthrough",
+        ...inBoth("Setup dialog walkthrough", "Der Einrichtungsdialog Schritt für Schritt"),
         link: "/setup/configuration-walkthrough/",
       },
-      { label: "Interactive Configurator", link: "/setup/configurator/" },
+      { ...inBoth("Interactive Configurator", "Interaktiver Konfigurator"), link: "/setup/configurator/" },
       {
-        label: "Recommended settings",
+        ...inBoth("Recommended settings", "Empfohlene Einstellungen"),
         link: "/optimal-settings/recommended-settings/",
       },
     ],
   },
   {
-    label: "Algorithms & Settings",
+    ...inBoth("Algorithms & Settings", "Algorithmen & Einstellungen"),
     items: [
       {
-        label: "Calibration types & algorithms",
+        ...inBoth("Calibration types & algorithms", "Kalibrierungstypen & Algorithmen"),
         link: "/calibration_algorithms/",
       },
       {
-        label: "Quick algorithm selector",
+        ...inBoth("Quick algorithm selector", "Algorithmus schnell wählen"),
         link: "/optimal-settings/algorithm-selection/",
       },
-      { label: "All settings reference", link: "/configuration/" },
-      { label: "Presets", link: "/setup/presets/" },
-      { label: "Presence", link: "/setup/presence/" },
-      { label: "Entities & attributes", link: "/setup/entities/" },
+      { ...inBoth("All settings reference", "Alle Einstellungen"), link: "/configuration/" },
+      { ...inBoth("Presets", "Presets"), link: "/setup/presets/" },
+      { ...inBoth("Presence", "Anwesenheit"), link: "/setup/presence/" },
+      { ...inBoth("Entities & attributes", "Entitäten & Attribute"), link: "/setup/entities/" },
     ],
   },
   {
-    label: "Schedules, Boiler & Automations",
+    ...inBoth("Schedules, Boiler & Automations", "Zeitpläne, Heizkessel & Automationen"),
     items: [
       {
-        label: "Blueprints & schedules",
+        ...inBoth("Blueprints & schedules", "Blueprints & Zeitpläne"),
         link: "/setup/automation-blueprints/",
       },
       {
-        label: "Central heating & boiler control",
+        ...inBoth("Central heating & boiler control", "Zentralheizung & Heizkessel steuern"),
         link: "/deep-explanations/central-heating-thermostat/",
       },
-      { label: "Pausing learning", link: "/setup/pause-learning/" },
+      { ...inBoth("Pausing learning", "Lernen pausieren"), link: "/setup/pause-learning/" },
       {
-        label: "Releasing devices (manual control)",
+        ...inBoth("Releasing devices (manual control)", "Geräte freigeben (manuell steuern)"),
         link: "/setup/releasing-devices/",
       },
-      { label: "Automation recipes", link: "/setup/automation-recipes/" },
+      { ...inBoth("Automation recipes", "Rezepte für Automationen"), link: "/setup/automation-recipes/" },
       {
-        label: "Actions & conditions",
+        ...inBoth("Actions & conditions", "Aktionen & Bedingungen"),
         link: "/setup/actions-and-conditions/",
       },
     ],
   },
   {
-    label: "Hardware & Compatibility",
+    ...inBoth("Hardware & Compatibility", "Geräte & Kompatibilität"),
     items: [
       {
-        label: "Works with Better Thermostat",
+        ...inBoth("Works with Better Thermostat", "Works with Better Thermostat"),
         link: "/working-devices/works-with/",
       },
       {
-        label: "Supported devices & compatibility",
+        ...inBoth("Supported devices & compatibility", "Unterstützte Geräte & Kompatibilität"),
         link: "/working-devices/compatibility/",
       },
       {
-        label: "Recommended TRVs & Zigbee",
+        ...inBoth("Recommended TRVs & Zigbee", "Empfohlene TRVs & Zigbee"),
         link: "/working-devices/recommended-devices/",
       },
-      { label: "Test your thermostat", link: "/working-devices/device-test/" },
+      { ...inBoth("Test your thermostat", "Teste dein Thermostat"), link: "/working-devices/device-test/" },
     ],
   },
   {
-    label: "Troubleshooting & FAQ",
+    ...inBoth("Troubleshooting & FAQ", "Fehlersuche & FAQ"),
     items: [
-      { label: "Troubleshooting & FAQ", link: "/faq/common-questions/" },
+      { ...inBoth("Troubleshooting & FAQ", "Fehlersuche & FAQ"), link: "/faq/common-questions/" },
       {
-        label: "Summer mode explained",
+        ...inBoth("Summer mode explained", "Der Sommermodus"),
         link: "/deep-explanations/summer-mode/",
       },
       {
-        label: "Degraded mode & sensor fallback",
+        ...inBoth("Degraded mode & sensor fallback", "Eingeschränkter Modus & Ersatzsensor"),
         link: "/faq/degraded-mode/",
       },
-      { label: "Window sensor", link: "/faq/window-sensor/" },
-      { label: "Door sensor", link: "/faq/door-sensor/" },
+      { ...inBoth("Window sensor", "Fenstersensor"), link: "/faq/window-sensor/" },
+      { ...inBoth("Door sensor", "Türsensor"), link: "/faq/door-sensor/" },
       {
-        label: "Missing entity & availability guard",
+        ...inBoth("Missing entity & availability guard", "Fehlende Entität & Verfügbarkeitswächter"),
         link: "/faq/missing-entity/",
       },
       {
-        label: "Target temperature not taken",
+        ...inBoth("Target temperature not taken", "Solltemperatur wird nicht übernommen"),
         link: "/faq/setpoint-not-applied/",
       },
       {
-        label: "Thermostat in multiple rooms",
+        ...inBoth("Thermostat in multiple rooms", "Ein Thermostat in mehreren Räumen"),
         link: "/faq/shared-trv/",
       },
       {
-        label: "Invalid external temperature",
+        ...inBoth("Invalid external temperature", "Ungültige externe Temperatur"),
         link: "/faq/invalid-external-temperature/",
       },
       {
-        label: "Calibration offset at its limit",
+        ...inBoth("Calibration offset at its limit", "Kalibrierungsversatz an der Grenze"),
         link: "/faq/calibration-offset-at-limit/",
       },
-      { label: "Debugging & diagnostics", link: "/faq/debugging/" },
+      { ...inBoth("Debugging & diagnostics", "Debugging & Diagnosedaten"), link: "/faq/debugging/" },
     ],
   },
   {
-    label: "Upgrading & Deep Dives",
+    ...inBoth("Upgrading & Deep Dives", "Upgrade & Hintergründe"),
     items: [
       {
-        label: "Upgrading from 1.9 to 2.0",
+        ...inBoth("Upgrading from 1.9 to 2.0", "Upgrade von 1.9 auf 2.0"),
         link: "/setup/upgrading-to-2-0/",
       },
       {
-        label: "Migrating legacy schedule actions",
+        ...inBoth("Migrating legacy schedule actions", "Alte Zeitplan-Aktionen ablösen"),
         link: "/deep-explanations/schedule-and-night-mode/",
       },
       {
-        label: "Virtual hydraulic balancing",
+        ...inBoth("Virtual hydraulic balancing", "Virtueller hydraulischer Abgleich"),
         link: "/deep-explanations/hydraulic-balance/",
       },
       {
-        label: "Data updates & radio limits",
+        ...inBoth("Data updates & radio limits", "Datenabruf & Funkgrenzen"),
         link: "/deep-explanations/data-updates/",
       },
       {
-        label: "Removing Better Thermostat",
+        ...inBoth("Removing Better Thermostat", "Better Thermostat entfernen"),
         link: "/setup/removing/",
       },
     ],
   },
   {
-    label: "Internals (Developers)",
+    ...inBoth("Internals (Developers)", "Interna (für Entwickler, englisch)"),
     collapsed: true,
     items: [{ autogenerate: { directory: "internals" } }],
   },
   {
-    label: "Support",
+    ...inBoth("Support", "Unterstützen"),
     link: "/support/",
   },
 ];

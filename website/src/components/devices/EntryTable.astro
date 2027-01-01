@@ -1,4 +1,7 @@
 ---
+import { deviceWords } from "../../devices/words";
+import { languageOf } from "../../language/languages";
+
 interface Props {
   id: string;
   title: string;
@@ -6,6 +9,7 @@ interface Props {
 }
 
 const { id, title, column } = Astro.props;
+const language = languageOf(Astro.locals.starlightRoute.id);
 ---
 
 <h2 id={id}>{title}</h2>
@@ -13,9 +17,9 @@ const { id, title, column } = Astro.props;
   <table class="entries" role="table">
     <thead role="rowgroup">
       <tr role="row">
-        <th role="columnheader" scope="col">Device</th>
+        <th role="columnheader" scope="col">{deviceWords.device[language]}</th>
         <th role="columnheader" scope="col">{column}</th>
-        <th role="columnheader" scope="col">Names</th>
+        <th role="columnheader" scope="col">{deviceWords.names[language]}</th>
       </tr>
     </thead>
     <tbody role="rowgroup">

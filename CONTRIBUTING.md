@@ -518,11 +518,49 @@ same three steps.
 - `website/fallow-baselines/` holds the findings from before fallow was added.
   Fix a new finding instead of saving the baselines again.
 
+### English and German
+
+The website speaks English at the root and German below `/de/`. A page in `docs/`
+has its translation at the same path below `docs/de/`. Only the developer pages in
+`docs/internals/` stay in English.
+
+**If you change a page**, its translation has to follow. The tests fail until it
+does, and say which page is behind:
+
+```bash
+cd website
+bun run translations                               # what is missing or outdated
+bun run translations --done faq/window-sensor.md   # this translation is up to date
+```
+
+The second command writes a fingerprint of the English page into the line
+`englishVersion` of the translation. Run it after you have brought the translation
+up to date, also when the change needs none, such as a corrected typing error. If
+you do not speak German, say so in the pull request and a maintainer translates it.
+
+- Both pages have the same headings in the same order. `same-anchors.ts` gives the
+  German headings the anchors of the English ones, so a link keeps its anchor.
+- A link into the website gets `/de` in front, and nothing else changes in it.
+- Call a setting what Home Assistant calls it in German: look it up in
+  `custom_components/better_thermostat/translations/de.json`. Write "du", and keep
+  entity IDs, attributes and the keys in YAML as they are.
+- Texts in the code stand side by side as `{ en: "…", de: "…" }`, typed as `Words`
+  of `website/src/language/languages.ts`. The menu is in `website/src/sidebar.mjs`.
+- `follow-visitor.ts` leads a visitor from an English page to their language: the one
+  they chose in the switch, or else the first one their browser asks for. An address
+  with `/de/` always stays German.
+- A new language is a line in `languages.ts` and a folder in `docs/`. The tests then
+  ask for every page. Your editor shows every text in the code that lacks the new
+  language; no check does. Add it to `website/src/sidebar.mjs` and to `TRANSLATIONS`
+  in `tests/quality_scale.py` as well.
+- A wrong address below `/de/` shows the English page for it, because GitHub Pages
+  serves one `404.html` for the whole website.
+
 ### The home page
 
 The home page starts with the original dashboard cards and a model of the room
 they control. Below it a film leads through the functions while the visitor
-scrolls. The texts are in `docs/index.mdx`, one `<Chapter>` each.
+scrolls. The texts are in `docs/index.mdx` and `docs/de/index.mdx`, one `<Chapter>` each.
 
 In a wide window with a mouse, scrolling winds the film on (`player.ts` in
 `website/src/story/`). Phones, tablets and small windows scroll past one picture
@@ -572,10 +610,14 @@ outdoor threshold. When the integration changes one of them, change it there too
   frame: every twelfth one stands for itself. The square clips for phones run at 60
   frames per second, and `ffmpeg` calculates every second frame from its neighbours.
 - The display in the room shows the original cards: `display.ts` puts them on a
-  dashboard and photographs it with Chrome. After an update of the cards, take the
-  pictures again and build the room again. It takes one picture for each situation
-  in `displays` of `living-room.ts`, and `card` in `shots.py` says which one a shot
-  shows. Never draw the cards by hand.
+  dashboard and photographs it with Chrome, one picture for each situation in
+  `displays` of `living-room.ts` and for each language. `card` in `shots.py` says which
+  one a shot shows. After an update of the cards, take the pictures anew, build the
+  room, and delete `states/`, `details/` and the frames that show the display, because
+  `film.py` skips what is there. Never draw the cards by hand.
+- The film is the same in both languages: the display is too small to read there. A
+  picture in which it can be read stands in `READABLE` of `shots.py` and is rendered for
+  each language, such as `hub.webp` and `hub.de.webp`.
 - `heat.py` shows that the radiator heats: it glows, and the air over it shimmers. No
   real radiator does that, so it follows `warm_air` in `shots.py` and nothing else. The
   lamps of the room have nothing to do with the heating: `lamp` only changes when
@@ -583,7 +625,7 @@ outdoor threshold. When the integration changes one of them, change it there too
 - `steering.py` calculates the curves of the chapter "It turns every valve just right".
   It runs the controller that the integration ships in the simulator of
   `tests/benchmark/`, and the film opens the valve just as far. After a change of MPC v2,
-  run it again, and let `film` render the shot `steers` anew:
+  run it from the root of the repository, and let `film` render the shot `steers` anew:
   `uv run python website/scene/steering.py`.
 - `extras.py` holds what only a single picture shows, such as the air conditioner. The
   pictures of the things a visitor needs and of more functions are `DETAILS` in `shots.py`.
@@ -594,7 +636,8 @@ outdoor threshold. When the integration changes one of them, change it there too
 - For a quick look, `film --shots away --at 0.5 --width 480 --samples 16` renders
   the middle of one shot small.
 - `pack.ts` grades the pictures and writes `website/src/story/film/`, `clips/`,
-  `model/` and `stills/`. Commit all four. With `--clips` it only makes the clips.
+  `model/` and `stills/`. Commit all four. With the name of a shot behind the folder it
+  leaves the reels, clips and still pictures of the other shots alone.
 - A visitor sees the still pictures instead when the browser has no JavaScript or
   cannot play the film, or asks for less motion or less data. The cards work there
   as well, except without JavaScript.
@@ -717,11 +760,12 @@ import PaidLinkNotice from '@components/PaidLinkNotice.astro';
 <PaidLinkNotice />
 
 - <PaidLink productNumber="B07D37FKGY">Aqara Temperature & Humidity Sensor</PaidLink>
-- <PaidLink searchTerm="zigbee temperatursensor">Zigbee Temperatursensor</PaidLink>
+- <PaidLink searchTerm="zigbee temperatursensor">Zigbee temperature sensor</PaidLink>
 ```
 
 - `PaidLinkNotice` holds the sentence Amazon requires. It stands above the first
-  paid link of the page.
+  paid link of the page. The sentence and the mark behind each link are in the
+  language of the page: `website/src/paid-links/advertising.ts`.
 - The product number is the ten characters after `/dp/` in the address of the
   product page. Check that the page shows the device you name.
 - `website/src/paid-links/amazon.ts` holds the stores and their tracking IDs, and
@@ -738,8 +782,8 @@ import PaidLinkNotice from '@components/PaidLinkNotice.astro';
 ### Imprint and privacy page
 
 `docs/imprint.mdx` and `docs/privacy.md` are pages of the website and not of the
-documentation: the footer links them, and `llms.txt` leaves them out. Both are
-written in German and in English.
+documentation: the footer links them, and `llms.txt` leaves them out. Their German
+versions are in `docs/de/`.
 
 - What the site owner still has to fill in reads `[[PLACEHOLDER: …]]`. While one
   is left, a build only warns, and the deployment stops before it uploads. A
@@ -750,9 +794,10 @@ written in German and in English.
   it goes to `contact.js` in
   [hacs-statistics-badge](https://github.com/KartoffelToby/hacs-statistics-badge).
   That server reads the field names and limits of the form and leads back to
-  `/contact/#sent` or `/contact/#not-sent`: change both sides together.
-- Name a new foreign host in `docs/privacy.md`, in both languages. The build
-  fails while a page loads from a host that is not named there.
+  `/contact/#sent` or `/contact/#not-sent`: change both sides together. A visitor of
+  the German form goes on to the German page from there, see `remember.ts`.
+- Name a new foreign host in `docs/privacy.md` and in `docs/de/privacy.md`. The build
+  fails while a page loads from a host that one of them does not name.
 
 ## Local setup (uv)
 

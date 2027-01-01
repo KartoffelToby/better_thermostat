@@ -5,8 +5,10 @@ import { defineRouteMiddleware, type StarlightRouteData } from '@astrojs/starlig
 import manifest from '../../custom_components/better_thermostat/manifest.json';
 import { loadDevices } from './devices/load';
 import { deviceEntries, testedHeadings } from './devices/status';
+import { chosenLanguage } from './language/choice';
+import { followVisitor } from './language/follow-visitor';
+import { inLanguage, languageOf, mainLanguage, onlyInEnglish, pageOf, translatedLanguages, type Words } from './language/languages';
 import { repository } from './repository';
-
 
 // src/content/docs is a symlink to the repository's docs/ directory. Starlight
 // derives the edit link and the last-updated date from the link's path, which
@@ -27,16 +29,18 @@ function newestCommitDate(file: string): Date | undefined {
 // What a page is, in schema.org terms, for search engines and language models:
 // the home page describes the site and the integration, every other page is an
 // article about it with its place below the home page.
-function structuredData(route: StarlightRouteData, url: string, home: string): object[] {
+function structuredData(route: StarlightRouteData, url: string): object[] {
 	const { title, description } = route.entry.data;
-	const image = `${home}og.png`;
-	const website = { '@type': 'WebSite', '@id': `${home}#website`, url: home, name: route.siteTitle };
+	const root = new URL('/', url).href;
+	const home = new URL(inLanguage(languageOf(route.id), '/'), url).href;
+	const image = `${root}og.png`;
+	const website = { '@type': 'WebSite', '@id': `${root}#website`, url: home, name: route.siteTitle };
 	if (url === home) {
 		return [
 			{ ...website, description, inLanguage: route.lang },
 			{
 				'@type': 'SoftwareApplication',
-				'@id': `${home}#software`,
+				'@id': `${root}#software`,
 				name: manifest.name,
 				description,
 				url: home,
@@ -64,7 +68,7 @@ function structuredData(route: StarlightRouteData, url: string, home: string): o
 			inLanguage: route.lang,
 			dateModified: route.lastUpdated?.toISOString(),
 			isPartOf: website,
-			about: { '@id': `${home}#software`, '@type': 'SoftwareApplication', name: manifest.name, url: home },
+			about: { '@id': `${root}#software`, '@type': 'SoftwareApplication', name: manifest.name, url: home },
 			author: {
 				'@type': 'Organization',
 				name: `${manifest.name} contributors`,
@@ -74,7 +78,7 @@ function structuredData(route: StarlightRouteData, url: string, home: string): o
 				'@type': 'Organization',
 				name: manifest.name,
 				url: home,
-				logo: { '@type': 'ImageObject', url: `${home}apple-touch-icon.png` },
+				logo: { '@type': 'ImageObject', url: `${root}apple-touch-icon.png` },
 			},
 		},
 		{
@@ -88,17 +92,38 @@ function structuredData(route: StarlightRouteData, url: string, home: string): o
 }
 
 function addComponentHeadingsToContents(route: StarlightRouteData): void {
-	if (route.entry.id !== 'working-devices/works-with') return;
+	if (pageOf(route.entry.id) !== 'working-devices/works-with') return;
 	const shown = new Set<string>(deviceEntries(loadDevices()).map((entry) => entry.status));
 	const items = Object.entries(testedHeadings)
 		.filter(([status]) => shown.has(status))
-		.map(([, { id, title }]) => ({ depth: 2, slug: id, text: title, children: [] }));
+		.map(([, { id, title }]) => ({ depth: 2, slug: id, text: title[languageOf(route.id)], children: [] }));
 	route.toc?.items.splice(1, 0, ...items);
 }
 
+/** A page without a translation shows the English text on every address, so search engines only need the English one. */
+function keepToEnglish(route: StarlightRouteData, canonical: { href?: string | boolean | undefined }): void {
+	canonical.href = new URL(`/${pageOf(route.id)}/`, String(canonical.href)).href;
+	route.head = route.head.filter(({ attrs }) => !attrs?.hreflang);
+}
+
+/** Runs before anything of an English page is drawn, right after the character set of the page is known. */
+function followVisitorFrom(route: StarlightRouteData): void {
+	if (languageOf(route.id) !== mainLanguage) return;
+	const known = route.head.findIndex(({ attrs }) => attrs?.charset);
+	const content = `(${followVisitor})(window, ${JSON.stringify(chosenLanguage)}, ${JSON.stringify(translatedLanguages)})`;
+	route.head.splice(known + 1, 0, { tag: 'script', attrs: {}, content });
+}
+
+const sharedPicture: Words = {
+	en: 'Better Thermostat logo: Smart TRV control for Home Assistant',
+	de: 'Logo von Better Thermostat: kluge Heizkörpersteuerung für Home Assistant',
+};
+
 export const onRequest = defineRouteMiddleware((context) => {
 	const route = context.locals.starlightRoute;
+	route.head.push({ tag: 'meta', attrs: { property: 'og:image:alt', content: sharedPicture[languageOf(route.id)] } });
 	addComponentHeadingsToContents(route);
+	route.siteTitleHref = inLanguage(languageOf(route.id), '/');
 	if (route.editUrl) {
 		route.editUrl = new URL(route.editUrl.href.replace('/src/content/docs/', '/docs/'));
 	}
@@ -110,7 +135,10 @@ export const onRequest = defineRouteMiddleware((context) => {
 	// 404 page is no page of the documentation.
 	const canonical = route.head.find(({ tag, attrs }) => tag === 'link' && attrs?.rel === 'canonical');
 	const url = canonical?.attrs?.href;
-	if (typeof url !== 'string' || route.entry.id === '404') return;
+	if (!canonical?.attrs || typeof url !== 'string' || route.entry.id === '404') return;
+	followVisitorFrom(route);
+	if (onlyInEnglish.test(pageOf(route.id))) keepToEnglish(route, canonical.attrs);
+	if (route.isFallback) return;
 
 	if (route.lastUpdated) {
 		// The sitemap takes each page's <lastmod> from this tag.
@@ -131,7 +159,7 @@ export const onRequest = defineRouteMiddleware((context) => {
 			attrs: { type: 'application/ld+json' },
 			content: JSON.stringify({
 				'@context': 'https://schema.org',
-				'@graph': structuredData(route, url, new URL('/', url).href),
+				'@graph': structuredData(route, url),
 			}).replaceAll('<', '\\u003c'),
 		},
 	);

@@ -1,0 +1,55 @@
+---
+englishVersion: "5d5c187b4c60"
+title: Works with Better Thermostat
+description: Die Heizkörper- und Wandthermostate, die einen Gerätetest mit Better Thermostat bestanden haben, die Raumtemperatursensoren, die das Projekt empfiehlt, und jedes Modell mit eingebauter Unterstützung, mit seinen Integrationen in Home Assistant, Modell-IDs und anderen Namen.
+---
+
+import Badge from '@components/devices/Badge.astro';
+import DeviceList from '@components/devices/DeviceList.astro';
+import TestedDevices from '@components/devices/TestedDevices.astro';
+import PaidLink from '@components/PaidLink.astro';
+import PaidLinkNotice from '@components/PaidLinkNotice.astro';
+
+<Badge variant="seal" />
+
+Ein Gerätetest sind sieben Tage normaler Betrieb eines Thermostats an einer Integration von Home Assistant mit Better Thermostat. Beurteilt wird er anhand der Diagnosedaten und fester Grenzwerte. Ein Thermostat, das ihn bestanden hat, funktioniert an dieser Integration mit Better Thermostat und trägt das Abzeichen des Projekts, bis ihm der Status entzogen wird. Dein Thermostat fehlt? [Teste dein Thermostat](/de/working-devices/device-test/) und reiche das Ergebnis ein.
+
+Das Abzeichen gehört dem Projekt selbst. Better Thermostat ist nicht Teil des Programms „Works with Home Assistant“.
+
+Bei einem Thermostat, das mit Better Thermostat funktioniert, kann ein bezahlter Link stehen, der als Werbung gekennzeichnet ist, ebenso bei einem bewährten Sensor. Das Projekt bekommt eine Provision für das, was du darüber kaufst. Provisionen entscheiden weder über den Status eines Thermostats noch über die Reihenfolge der Liste.
+
+<PaidLinkNotice />
+
+Suche dein Thermostat nach dem Hersteller, nach einem anderen Namen, unter dem es verkauft wird, oder nach der Modell-ID, die Home Assistant auf seiner Geräteseite zeigt.
+
+Dein Modell steht nicht auf der Liste? Better Thermostat steuert jedes Thermostat, das in Home Assistant als `climate`-Entität mit beschreibbarer Solltemperatur erscheint. Was mit welcher Integration möglich ist, steht unter [Unterstützte Geräte & Kompatibilität](/de/working-devices/compatibility/).
+
+<TestedDevices />
+
+## Bewährte Sensoren
+
+Better Thermostat braucht einen Raumtemperatursensor und nimmt jede `sensor`-Entität, die eine Temperatur meldet. Diese hier empfiehlt das Projekt. Einen Gerätetest haben sie nicht durchlaufen, und sie tragen kein Abzeichen.
+
+Sie unterscheiden sich darin, wann sie einen neuen Messwert senden. Je kleiner die Änderung ist, die sie melden, desto feiner kann Better Thermostat den Raum regeln.
+
+- <PaidLink productNumber="B07D37FKGY">Aqara Temperature & Humidity Sensor `WSDCGQ11LM`</PaidLink>: Zigbee, ohne Display. Meldet nach einer Änderung von `0,5 °C`, sonst etwa einmal pro Stunde. Das Intervall lässt sich nicht einstellen. Zu grob für den `PID-Regler`.
+- <PaidLink productNumber="B0CXN27GXZ">Shelly BLU H&T</PaidLink>: Bluetooth, ohne Display. Home Assistant liest ihn über die Integration BTHome.
+- <PaidLink productNumber="B0CY3DLHWR">Shelly H&T Gen3</PaidLink>: WLAN, mit Display. Betreibe ihn über USB, dann meldet er alle 5 Minuten. Mit Batterien wartet er auf eine Änderung von `0,5 °C` oder zwei Stunden.
+- <PaidLink productNumber="B0BYZP8NK2">Sonoff `SNZB-02D`</PaidLink>: Zigbee, mit Display. Meldet ab Firmware 2.3.0 nach einer Änderung von `0,2 °C`.
+- <PaidLink productNumber="B0CLLVHGWN">Sonoff `SNZB-02P`</PaidLink>: Zigbee, ohne Display. Meldet nach einer Änderung von `0,2 °C`, sonst einmal pro Stunde. Das Intervall lässt sich einstellen.
+- Xiaomi Mijia `LYWSD03MMC`: Bluetooth, mit Display. Für Zigbee braucht er eine alternative Firmware.
+
+Wo der Sensor hingehört und worauf du sonst achten solltest, steht unter [Externe Raumtemperatursensoren](/de/working-devices/recommended-devices/#external-room-temperature-sensors-mandatory).
+
+## Eingebaute Unterstützung
+
+Für diese Modelle bringt Better Thermostat eine eigene Behandlung mit und lädt sie von selbst. Das ist eine Aussage über den Code und kein Testergebnis: Es sagt nicht, wie gut ein Modell einen Raum regelt. Was die Behandlung macht, beschreibt die [Tabelle der eingebauten Anpassungen](/de/working-devices/compatibility/#built-in-device-quirks--optimizations).
+
+Auf die Integration kommt es an. Ein Modell, das nur unter Zigbee2MQTT aufgeführt ist, hat über ZHA keine eigene Behandlung.
+
+<DeviceList />
+
+Bei zwei Modell-IDs musst du unter ZHA genauer hinsehen:
+
+- **`TS0601`** zeigt ZHA bei fast jedem Heizkörperthermostat von Tuya. Das Saswell SEA801 / SEA802 und das Nous H1Z erkennt Better Thermostat darunter an der Herstellerkennung. Jedes andere `TS0601` läuft ohne eigene Korrekturen.
+- **`SPZB0001`** zeigt ZHA auch beim Eurotronic Comet Zigbee. Better Thermostat unterscheidet es an der IEEE-Adresse vom Spirit Zigbee.

@@ -2,18 +2,19 @@ import { expect, test } from "bun:test";
 import { paidLinksInPages } from "../checks/paid-links";
 import { siteFrom } from "./site";
 
-const notice =
-  "<p>Als Amazon-Partner verdiene ich an qualifizierten Verkäufen. As an Amazon Associate I earn from qualifying purchases.</p>";
+const notice = "<p>As an Amazon Associate I earn from qualifying purchases.</p>";
+const germanNotice = "<p>Als Amazon-Partner verdiene ich an qualifizierten Verkäufen.</p>";
 const address = "https://www.amazon.de/dp/B07D37FKGY?tag=haber01-21";
-const mark = "<small>Anzeige / paid link</small>";
+const mark = "<small>paid link</small>";
+const germanMark = "<small>Anzeige</small>";
 const rel = "sponsored nofollow noopener";
 const anchor = (href: string, relation = rel) => `<a href="${href}" rel="${relation}">Sensor</a>`;
 const marked = `${anchor(address)} ${mark}`;
 
-const problemsOf = (body: string, head = "") =>
+const problemsOf = (body: string, head = "", language = "en") =>
   paidLinksInPages(
     siteFrom({
-      "/faq/broken/": `<!doctype html><html><head>${head}</head><body><main>${body}</main></body></html>`,
+      "/faq/broken/": `<!doctype html><html lang="${language}"><head>${head}</head><body><main>${body}</main></body></html>`,
       "/faq/sound/": "<p>Amazon Alexa and the shop Amazon.de are only names.</p>",
     }).directory,
   );
@@ -21,7 +22,7 @@ const problemsOf = (body: string, head = "") =>
 test.each([
   ["a product", marked],
   ["a search", `${anchor("https://www.amazon.de/s?k=zigbee+t%C3%BCr&amp;tag=haber01-21")} ${mark}`],
-  ["a mark on the next source line", `${anchor(address)}\n\t<small>Anzeige /\n paid&nbsp;link</small>`],
+  ["a mark on the next source line", `${anchor(address)}\n\t<small>paid\n &nbsp;link</small>`],
   ["two links", `<ul><li>${marked}</li><li>${marked}</li></ul>`],
 ])("%s with mark, rel, tracking ID and sentence passes", (_, body) => {
   expect(problemsOf(notice + body)).toEqual([]);
@@ -32,11 +33,11 @@ test.each([
   ["a mark before the link", `${mark} ${anchor(address)}`, "has no visible mark"],
   ["a mark in the next paragraph", `<p>${anchor(address)}</p><p>${mark}</p>`, "has no visible mark"],
   ["words between link and mark", `${anchor(address)} is great ${mark}`, "has no visible mark"],
-  ["a mark on a line of its own", `${anchor(address)}<div>Anzeige / paid link</div>`, "has no visible mark"],
+  ["a mark on a line of its own", `${anchor(address)}<div>paid link</div>`, "has no visible mark"],
   ["one mark for two links", `${anchor(address)} ${anchor(address)} ${mark}`, "has no visible mark"],
-  ["half a mark", `${anchor(address)} <small>paid link</small>`, "has no visible mark"],
-  ["a mark in a comment", `${anchor(address)} <!-- Anzeige / paid link -->`, "has no visible mark"],
-  ["a mark that is a tooltip", `${anchor(address)} <small title="Anzeige / paid link"></small>`, "has no visible mark"],
+  ["half a mark", `${anchor(address)} <small>link</small>`, "has no visible mark"],
+  ["a mark in a comment", `${anchor(address)} <!-- paid link -->`, "has no visible mark"],
+  ["a mark that is a tooltip", `${anchor(address)} <small title="paid link"></small>`, "has no visible mark"],
   ["no rel", `<a href="${address}">Sensor</a> ${mark}`, 'rel="sponsored nofollow noopener"'],
   ["no sponsored", `${anchor(address, "nofollow noopener")} ${mark}`, 'rel="sponsored nofollow noopener"'],
   ["sponsored inside a word", `${anchor(address, "unsponsored nofollow noopener")} ${mark}`, 'rel="sponsored'],
@@ -106,8 +107,7 @@ test("a redirect page to Amazon is a problem", () => {
 test.each([
   ["without the sentence", marked],
   ["with the sentence below the link", marked + notice],
-  ["with the German sentence only", notice.replace(/As an.+purchases\./, "") + marked],
-  ["with the English sentence only", notice.replace(/Als.+Verkäufen\./, "") + marked],
+  ["with the sentence in another language", germanNotice + marked],
   ["with the sentence in a hidden block", `<div hidden>${notice}</div>${marked}`],
   ["with the sentence in a closed fold", `<details><summary>Info</summary>${notice}</details>${marked}`],
   ["with the sentence for browsers without scripts", `<noscript>${notice}</noscript>${marked}`],
@@ -122,7 +122,15 @@ test.each([
   ["the attribute hidden", "<small hidden>"],
   ["aria-hidden", '<small aria-hidden="true">'],
 ])("a mark hidden through %s does not count", (_, tag) => {
-  const problems = problemsOf(`${notice}${anchor(address)} ${tag}Anzeige / paid link</small>`);
+  const problems = problemsOf(`${notice}${anchor(address)} ${tag}paid link</small>`);
   expect(problems).toHaveLength(1);
   expect(problems[0]).toContain("has no visible mark");
+});
+
+test("a German page marks and explains its links in German", () => {
+  const body = `${anchor(address)} ${germanMark}`;
+  expect(problemsOf(germanNotice + body, "", "de")).toEqual([]);
+  expect(problemsOf(germanNotice + marked, "", "de").join()).toContain('has no visible mark "Anzeige"');
+  expect(problemsOf(notice + body, "", "de").join()).toContain("required sentence");
+  expect(problemsOf(notice + body).join()).toContain('has no visible mark "paid link"');
 });

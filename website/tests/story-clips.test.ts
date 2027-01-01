@@ -86,7 +86,7 @@ test("a label points into the clip as long as it is visible", () => {
     return opacity.flatMap((visible, move) => {
       const frame = move * framesPerMove;
       const [x, y] = inSquare([way.x[frame]!, way.y[frame]!], focus);
-      return visible && Math.min(x, y, 1 - x, 1 - y) < 0 ? [`${chapter}: ${pin.value} in frame ${frame}`] : [];
+      return visible && Math.min(x, y, 1 - x, 1 - y) < 0 ? [`${chapter}: ${pin.value.en} in frame ${frame}`] : [];
     });
   });
   expect(outside).toEqual([]);

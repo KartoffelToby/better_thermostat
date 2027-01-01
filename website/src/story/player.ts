@@ -1,3 +1,4 @@
+import { pageLanguage } from "../language/page-language";
 import { filmLayout, frame as picture, inBox } from "./framing";
 import { mayMove } from "./may-move";
 import { hangsBelow, pins, shownWithin, type PinPlace } from "./pins";
@@ -31,7 +32,7 @@ class StoryPlayer extends HTMLElement {
   private readonly curve = this.piece("curve");
   private readonly pins = [...this.querySelectorAll<HTMLElement>(".stage [data-pin]")];
   private readonly chapters = [...this.querySelectorAll<HTMLElement>("[data-chapter]")];
-  private readonly home = homeAssistant(() => undefined);
+  private readonly home = homeAssistant(() => undefined, pageLanguage());
   private card: Promise<DashboardCard> | undefined;
   private shots: Shot[] = [];
   private running: AbortController | undefined;

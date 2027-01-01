@@ -13,10 +13,9 @@ from pathlib import Path
 import pytest
 
 from custom_components.better_thermostat import PLATFORMS
-from tests.quality_scale import REPO_ROOT
+from tests.quality_scale import REPO_ROOT, english_pages
 
 COMPONENT = REPO_ROOT / "custom_components" / "better_thermostat"
-DOCS = REPO_ROOT / "docs"
 FLOORS_FILE = REPO_ROOT / ".coverage-floors.json"
 
 # The share of a module's branches and lines the tests have to run.
@@ -24,8 +23,7 @@ COVERAGE_TARGET = 95.0
 
 
 def _docs_text() -> str:
-    pages = sorted([*DOCS.rglob("*.md"), *DOCS.rglob("*.mdx")])
-    return "\n".join(page.read_text(encoding="utf-8") for page in pages)
+    return "\n".join(page.read_text(encoding="utf-8") for page in english_pages())
 
 
 def _undocumented_fields(flow: str) -> dict[str, list[str]]:

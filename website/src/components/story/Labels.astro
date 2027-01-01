@@ -4,6 +4,7 @@
  * still picture they stand where the film shows them at that moment, and
  * `data-moves` says how they go along with the clip.
  */
+import { languageOf } from '../../language/languages';
 import { inSquare } from '../../story/framing';
 import { countMoves, hangsBelowInStill, labelMoves, pins } from '../../story/pins';
 import { chapterNames, tellingFrame, type ChapterName } from '../../story/timeline';
@@ -14,6 +15,7 @@ interface Props {
   of?: ChapterName;
 }
 const { of } = Astro.props;
+const language = languageOf(Astro.locals.starlightRoute.id);
 
 const labels = (of ? [of] : chapterNames).flatMap((chapter) => {
   const { focus } = track[chapter];
@@ -42,9 +44,9 @@ const labels = (of ? [of] : chapterNames).flatMap((chapter) => {
     <p>
       <b>
         {counts && <i class="count" style={`--count: ${counts[tellingFrame]}`} data-moves={of && JSON.stringify(countMoves(counts))} />}
-        {value}
+        {value[language]}
       </b>
-      <span>{label}</span>
+      <span>{label[language]}</span>
     </p>
   </div>
 ))}

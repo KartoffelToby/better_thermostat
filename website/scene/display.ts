@@ -4,11 +4,13 @@
  *     bun scene/display.ts <folder>
  *
  * They are photographs of the original cards from `public/cards/`, one for each
- * thing that the living room can do. It needs Chrome.
+ * thing that the living room can do, in every language of the website:
+ * `screen-boost.png` is in English, `screen-boost.de.png` in German. It needs Chrome.
  */
 import { mkdirSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { displays } from "../src/demo/living-room";
+import { languageCodes, mainLanguage } from "../src/language/languages";
 import dashboard from "./display/index.html";
 
 const [folder] = process.argv.slice(2);
@@ -38,14 +40,16 @@ async function untilDrawn(): Promise<void> {
 try {
   await view.navigate("about:blank");
   await view.cdp("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: sharpness, mobile: false });
-  for (const shows of displays) {
-    await view.navigate(`${server.url.href}?shows=${shows}`);
-    await untilDrawn();
-    await Bun.sleep(1000);
-    const { data } = (await view.cdp("Page.captureScreenshot", { format: "png" })) as { data: string };
-    const file = join(folder, `screen-${shows}.png`);
-    await Bun.write(file, Buffer.from(data, "base64"));
-    console.log(file);
+  for (const language of languageCodes) {
+    for (const shows of displays) {
+      await view.navigate(`${server.url.href}?shows=${shows}&language=${language}`);
+      await untilDrawn();
+      await Bun.sleep(1000);
+      const { data } = (await view.cdp("Page.captureScreenshot", { format: "png" })) as { data: string };
+      const file = join(folder, language === mainLanguage ? `screen-${shows}.png` : `screen-${shows}.${language}.png`);
+      await Bun.write(file, Buffer.from(data, "base64"));
+      console.log(file);
+    }
   }
 } finally {
   view.close();

@@ -1,5 +1,7 @@
 import { z } from "astro/zod";
+import german from "../../../custom_components/better_thermostat/translations/de.json";
 import vocabulary from "../data/device-vocabulary.json";
+import type { Language } from "../language/languages";
 import { productNumberForm, storeIds } from "../paid-links/amazon";
 
 export type Integration = keyof typeof vocabulary.integrations;
@@ -104,7 +106,13 @@ export type Device = z.infer<typeof deviceSchema>;
 
 export const integrationLabel = (integration: Integration): string => vocabulary.integrations[integration];
 
-export const calibrationLabel = (type: CalibrationType): string => vocabulary.calibration_types[type];
+const calibrationLabels: Record<Language, Record<CalibrationType, string>> = {
+  en: vocabulary.calibration_types,
+  de: german.selector.calibration_output.options,
+};
+
+/** The name of a calibration type as Home Assistant shows it in this language. */
+export const calibrationLabel = (type: CalibrationType, language: Language): string => calibrationLabels[language][type];
 
 export const issueNumber = (issueLink: string): string => issueLink.slice(issueLink.lastIndexOf("/") + 1);
 

@@ -5,7 +5,7 @@ import { called, homeAssistant, thermostat } from "../src/demo/home-assistant";
 import { evening, openWindow, setPreset } from "../src/demo/living-room";
 import { finishedSite } from "./site";
 
-const home = homeAssistant(() => undefined);
+const home = homeAssistant(() => undefined, "en");
 const attributes = (room = evening) => home(room).states[thermostat]!.attributes;
 
 test("the card sees the room as a Better Thermostat entity", () => {
@@ -24,7 +24,7 @@ test("what the card asks for changes the room", () => {
 
 test("Home Assistant hands the calls of the card on", async () => {
   const calls: unknown[] = [];
-  await homeAssistant((service, data) => calls.push([service, data]))(evening).callService("climate", "set_temperature", { temperature: 20 });
+  await homeAssistant((service, data) => calls.push([service, data]), "en")(evening).callService("climate", "set_temperature", { temperature: 20 });
   expect(calls).toEqual([["set_temperature", { temperature: 20 }]]);
 });
 
@@ -34,6 +34,16 @@ test("numbers and words read as in Home Assistant", () => {
   expect(formatEntityAttributeValue(entity, "current_temperature")).toBe("19.0 °C");
   expect(formatEntityAttributeValue(entity, "hvac_action")).toBe("Heating");
   expect(formatEntityState(entity)).toBe("Heat");
+});
+
+test("the card speaks German on a German page", () => {
+  const { formatEntityAttributeValue, formatEntityState, language, locale, states } = homeAssistant(() => undefined, "de")(evening);
+  const entity = states[thermostat]!;
+  expect([language, locale.language]).toEqual(["de", "de"]);
+  expect(entity.attributes.friendly_name).toBe("Wohnzimmer");
+  expect(formatEntityAttributeValue(entity, "current_temperature")).toBe("19,0 °C");
+  expect(formatEntityAttributeValue(entity, "hvac_action")).toBe("Heizt");
+  expect(formatEntityState(entity)).toBe("Heizen");
 });
 
 test("the site ships the original cards and the original dial", () => {

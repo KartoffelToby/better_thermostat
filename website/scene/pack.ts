@@ -115,7 +115,7 @@ for (const name of ["cold", "warm", "boost", "away", "sleep", "airing", "summer"
   await asStill(await finished(join(folder, "states", `${name}.png`)), wide.width, join(model, `${name}.webp`));
 }
 
-for (const name of ["hub", "valve", "sensor", "window", "several", "cools", "degraded", "cared-for", "locked", "scheduled"]) {
+for (const name of ["hub", "hub.de", "valve", "sensor", "window", "several", "cools", "degraded", "cared-for", "locked", "scheduled"]) {
   const picture = await finished(join(folder, "details", `${name}.png`));
   await asStill(picture, 1120, join(stills, "details", `${name}.webp`));
 }

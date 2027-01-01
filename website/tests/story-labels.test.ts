@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { languageCodes, type Language } from "../src/language/languages";
 import { inBox, inSquare } from "../src/story/framing";
 import { framesPerMove, hangsBelow, hangsBelowInStill, labelMoves, pins } from "../src/story/pins";
 import { chapterNames, framesPerShot, tellingFrame } from "../src/story/timeline";
@@ -34,7 +35,7 @@ const large = { value: 22.4, label: 13.4, line: 45.6, sides: 27, edges: 18.4 };
 const onPicture = (width: number) => ({ value: Math.min(17.6, 0.0452 * width), label: Math.min(12.2, 0.0338 * width), line: 24.8, sides: 19, edges: 11.6 });
 
 /** The labels that show in a frame. Over a still picture they lean and hang as the telling frame says, also while its clip moves them. */
-function labelsOn(chapter: (typeof chapterNames)[number], { width, height, still }: Screen, frame = tellingFrame): Box[] {
+function labelsOn(language: Language, chapter: (typeof chapterNames)[number], { width, height, still }: Screen, frame = tellingFrame): Box[] {
   const { focus } = track[chapter];
   const list = (pins[chapter] ?? []).filter((pin) => labelMoves(pin, wayOf(chapter, pin.place)).opacity[frame / framesPerMove]! > 0);
   const placeOf = ({ x, y }: Way, at: number) => [x[at]!, y[at]!] as const;
@@ -43,15 +44,15 @@ function labelsOn(chapter: (typeof chapterNames)[number], { width, height, still
     const way = wayOf(chapter, pin.place);
     const [inPictureX, inPictureY] = inSquare(placeOf(way, frame), focus);
     const [x, y] = still ? [inPictureX * width, inPictureY * height] : inBox(placeOf(way, frame), { width, height });
-    const label = still && pins[chapter]!.length > 1 ? "" : pin.label;
-    const value = pin.counts ? `100${pin.value}` : pin.value;
+    const label = still && pins[chapter]!.length > 1 ? "" : pin.label[language];
+    const value = pin.counts ? `100${pin.value[language]}` : pin.value[language];
     const wide = Math.max(value.length * size.value, label.length * size.label) * letter + size.sides;
     const high = size.value * 1.15 + (label ? size.label * 1.3 + 1.6 : 0) + size.edges;
     const lean = still ? inSquare(placeOf(way, tellingFrame), focus)[0] : x / width;
     const left = x - lean * wide;
     const below = still ? hangsBelowInStill(pin, way.y[tellingFrame]!) : hangsBelow(pin, y, width);
     const top = below ? y + size.line : y - size.line - high;
-    return { name: pin.value, left, right: left + wide, top, bottom: top + high };
+    return { name: pin.value[language], left, right: left + wide, top, bottom: top + high };
   });
 }
 
@@ -67,7 +68,9 @@ function problemsWith(boxes: Box[], { width, height }: Screen): string[] {
 
 const wrongIn = (frame: number, sizes: [string, Screen][]): string[] =>
   sizes.flatMap(([screen, size]) =>
-    chapterNames.flatMap((chapter) => problemsWith(labelsOn(chapter, size, frame), size).map((problem) => `${screen}, ${chapter}, frame ${frame}: ${problem}`)),
+    languageCodes.flatMap((language) =>
+      chapterNames.flatMap((chapter) => problemsWith(labelsOn(language, chapter, size, frame), size).map((problem) => `${screen}, ${language}, ${chapter}, frame ${frame}: ${problem}`)),
+    ),
   );
 
 test("no label covers another one or is cut off, on any screen", () => {

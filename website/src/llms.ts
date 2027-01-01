@@ -2,6 +2,7 @@ import { getCollection, type CollectionEntry } from 'astro:content';
 import hacs from '../../hacs.json';
 import { loadDevices } from './devices/load';
 import { deviceListMarkdown, testedDevicesMarkdown } from './devices/markdown';
+import { inLanguage, languageOf, mainLanguage, pageOf } from './language/languages';
 import { legalPages } from './legal-pages';
 import { repository } from './repository';
 import { sidebar } from './sidebar.mjs';
@@ -26,19 +27,22 @@ export const facts = [
 	'Controls how a room reaches and holds its temperature, not when: it has no built-in timetable. Schedules come from the bundled automation blueprints or from Home Assistant automations.',
 	'Once a room is set up, dashboards, schedules, automations and voice assistants control only the Better Thermostat entity, never the physical TRVs directly.',
 	`Every page is also served as Markdown: append \`.md\` to its path, as the links below do. The whole documentation in one file: ${site}/llms-full.txt`,
+	`The documentation also exists in German, except for the internals: put \`/de\` in front of a path, such as \`/de/faq/window-sensor.md\`. The home page is \`/de.md\`.`,
 ];
 
 export function pageUrl(doc: Doc): string {
-	return doc.id === 'index' ? `${site}/` : `${site}/${doc.id}/`;
+	const page = pageOf(doc.id);
+	return `${site}${inLanguage(languageOf(doc.id), page === 'index' || page === '' ? '/' : `/${page}/`)}`;
 }
 
 export function markdownUrl(doc: Doc): string {
 	return `${site}/${doc.id}.md`;
 }
 
-/** The documentation in sidebar order, grouped like the sidebar, with the developer internals last. */
+/** The English documentation in sidebar order, grouped like the sidebar, with the developer internals last. */
 export async function sections(): Promise<{ label: string; pages: Doc[] }[]> {
-	const docs = new Map((await getCollection('docs')).map((doc) => [doc.id, doc]));
+	const english = (await getCollection('docs')).filter(({ id }) => languageOf(id) === mainLanguage);
+	const docs = new Map(english.map((doc) => [doc.id, doc]));
 	const take = (id: string): Doc[] => {
 		const doc = docs.get(id);
 		docs.delete(id);
@@ -100,7 +104,7 @@ const deviceComponents: Record<string, typeof deviceListMarkdown> = {
 export function pageMarkdown(doc: Doc): string {
 	const body = (doc.body ?? '')
 		.split(/^<(DeviceList|TestedDevices) \/>$/m)
-		.map((part, index) => (index % 2 ? deviceComponents[part]?.(loadDevices()) : plainMarkdown(doc, part)))
+		.map((part, index) => (index % 2 ? deviceComponents[part]?.(loadDevices(), languageOf(doc.id)) : plainMarkdown(doc, part)))
 		.join('');
 	return `# ${doc.data.title}\n\n> ${doc.data.description}\n\nSource: ${pageUrl(doc)}\n\n${body.trim()}\n`;
 }

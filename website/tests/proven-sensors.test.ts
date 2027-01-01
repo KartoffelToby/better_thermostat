@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { finishedSite } from "./site";
 
 const page = "/working-devices/works-with/";
+const germanPage = "/de/working-devices/works-with/";
 const recommendations = "/working-devices/recommended-devices/";
 const heading = "Proven sensors";
 
@@ -35,8 +36,11 @@ test("the page lists the proven sensors by manufacturer and model", () => {
   for (const [position, [name]] of sensors.entries()) expect(listed[position]).toStartWith(name);
 });
 
-test("a proven sensor with a product number has one marked paid link", () => {
-  const links = items(section(page)).map((item) =>
+test.each([
+  [page, "paid link"],
+  [germanPage, "Anzeige"],
+])("on %s a proven sensor with a product number has one paid link with the mark %s", (address, expected) => {
+  const links = items(section(address)).map((item) =>
     [...item.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*rel="([^"]*)"[^>]*>[\s\S]*?<\/a>\s*<small[^>]*>([\s\S]*?)<\/small>/g)].map(
       ([, href, rel, mark = ""]) => [href, rel, textOf(mark)],
     ),
@@ -48,7 +52,7 @@ test("a proven sensor with a product number has one marked paid link", () => {
             [
               `https://www.amazon.de/dp/${productNumber}?tag=haber01-21`,
               "sponsored nofollow noopener",
-              "Anzeige / paid link",
+              expected,
             ],
           ]
         : [],

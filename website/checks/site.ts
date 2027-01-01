@@ -19,12 +19,12 @@ const paidLinkMessage =
 
 const unnamedHostMessage =
   "The browser of each visitor asks that server and sends it the IP address. A privacy page that does not name the server is wrong. " +
-  "Name the host in docs/privacy.md, in the German and in the English part, and say what is loaded from it. " +
+  "Name the host in docs/privacy.md and in docs/de/privacy.md, and say what is loaded from it. " +
   "Or copy the file into the website and load it from there.";
 
 const placeholderMessage =
   "A placeholder is still in the website. Published like this, the imprint or the privacy page is incomplete, which breaks German law. " +
-  "Replace each [[PLACEHOLDER: …]] in docs/imprint.mdx and docs/privacy.md with what its text describes, " +
+  "Replace each [[PLACEHOLDER: …]] in docs/imprint.mdx, docs/privacy.md and their translations in docs/de/ with what its text describes, " +
   "or delete the section its text says to delete.";
 
 const rules: Rule[] = [

@@ -27,7 +27,9 @@ REPO = Path(__file__).resolve().parents[2]
 COMPONENT = REPO / "custom_components" / "better_thermostat"
 SERVICES_YAML = COMPONENT / "services.yaml"
 TRIGGERS_YAML = COMPONENT / "triggers.yaml"
-MIGRATION_DOC = REPO / "docs" / "deep-explanations" / "schedule-and-night-mode.md"
+MIGRATION_PAGE = Path("deep-explanations") / "schedule-and-night-mode.md"
+MIGRATION_DOC = REPO / "docs" / MIGRATION_PAGE
+MIGRATION_DOCS = (MIGRATION_DOC, REPO / "docs" / "de" / MIGRATION_PAGE)
 SCHEDULE_DOC = REPO / "docs" / "schedule.md"
 ASTRO_CONFIG = REPO / "website" / "astro.config.mjs"
 
@@ -93,7 +95,7 @@ def test_docs_reference_only_declared_names():
 def test_retired_service_names_appear_only_in_the_migration_doc():
     offenders = {}
     for path in _documentation_files():
-        if path == MIGRATION_DOC:
+        if path in MIGRATION_DOCS:
             continue
         text = path.read_text(encoding="utf-8")
         stale = sorted(name for name in RETIRED if name in text)

@@ -7,7 +7,8 @@ import { chapterNames } from "../src/story/timeline";
 import { finishedSite } from "./site";
 
 const site = finishedSite();
-const home = () => parse(site.read("/")).childNodes;
+const home = (address = "/") => parse(site.read(address)).childNodes;
+const homes = ["/", "/de/"];
 
 function elements(nodes: Node[], matches: (element: Element) => boolean): Element[] {
   return nodes.flatMap((node) => [
@@ -17,15 +18,15 @@ function elements(nodes: Node[], matches: (element: Element) => boolean): Elemen
 }
 
 const named = (name: string) => (element: Element) => element.tagName === name;
-const chapters = () => elements(home(), (element) => attribute(element, "data-chapter") !== undefined);
+const chapters = (address = "/") => elements(home(address), (element) => attribute(element, "data-chapter") !== undefined);
 const textOf = (element: Element) => joinSpaces(visibleText(element));
 
-test("the page tells the chapters in the order the pictures follow", () => {
-  expect(chapters().map((chapter) => attribute(chapter, "data-chapter"))).toEqual([...chapterNames]);
+test.each(homes)("%s tells the chapters in the order the pictures follow", (address) => {
+  expect(chapters(address).map((chapter) => attribute(chapter, "data-chapter"))).toEqual([...chapterNames]);
 });
 
-test("every chapter is readable without the moving picture", () => {
-  for (const chapter of chapters()) {
+test.each(homes)("every chapter of %s is readable without the moving picture", (address) => {
+  for (const chapter of chapters(address)) {
     const headings = elements([chapter], ({ tagName }) => tagName === "h1" || tagName === "h2");
     const stills = elements([chapter], (element) => attribute(element, "class")?.split(" ").includes("still") ?? false);
     expect(headings).toHaveLength(1);
@@ -37,18 +38,21 @@ test("every chapter is readable without the moving picture", () => {
   }
 });
 
-test("a chapter says one thing in a few words", () => {
-  const long = chapters()
+test.each(homes)("a chapter of %s says one thing in a few words", (address) => {
+  const long = chapters(address)
     .flatMap((chapter) => elements([chapter], named("p")))
     .map(textOf)
     .filter((text) => text.split(" ").length > 28);
   expect(long).toEqual([]);
 });
 
-test("the visitor can turn the original card and change the world around it", () => {
-  const [demo] = elements(home(), named("bt-demo"));
+test.each([
+  ["/", ["Open the window", "Boost", "Leave home", "Go to bed"]],
+  ["/de/", ["Fenster öffnen", "Boost", "Weggehen", "Schlafen gehen"]],
+])("on %s the visitor can turn the original card and change the world around it", (address, moments) => {
+  const [demo] = elements(home(address), named("bt-demo"));
   const buttons = elements([demo!], named("button"));
-  expect(buttons.map(textOf)).toEqual(["Open the window", "Boost", "Leave home", "Go to bed"]);
+  expect(buttons.map(textOf)).toEqual(moments);
   expect(buttons.every((button) => attribute(button, "aria-pressed") === "false")).toBe(true);
   const names = elements([demo!], named("input")).map((input) => attribute(input, "name"));
   expect(names).toEqual(["size", "size", "outdoor"]);
@@ -61,8 +65,8 @@ test("the tour covers what people ask about first", () => {
   }
 });
 
-test("the page has one main heading", () => {
-  expect(elements(home(), named("h1"))).toHaveLength(1);
+test.each(homes)("%s has one main heading", (address) => {
+  expect(elements(home(address), named("h1"))).toHaveLength(1);
 });
 
 test("the film is loaded after the page and not with it", () => {
@@ -89,4 +93,19 @@ test("the long list of functions has a page of its own", () => {
   for (const name of ["Direct Valve Based", "TPI Controller", "Valve Max Opening", "run_valve_maintenance"]) {
     expect(features).toContain(name);
   }
+});
+
+test("the German home page shows none of the English texts of its components", () => {
+  const english = elements(home(), (element) => ["bt-story", "bt-demo", "bt-diorama"].includes(element.tagName));
+  const textsOf = (nodes: Node[]): string[] => nodes.flatMap((node) => ("value" in node ? [joinSpaces(node.value)] : textsOf(childrenOf(node))));
+  const spoken = (nodes: Node[]): string[] =>
+    elements(nodes, () => true).flatMap((element) => [attribute(element, "aria-label") ?? "", attribute(element, "alt") ?? ""]);
+  const shared = new Set(["Better Thermostat", "Boost", "Normal", "Mini", "Home Assistant"]);
+  const isText = (text: string) => /[A-Za-z]{3}/.test(text) && !text.includes("{") && !shared.has(text);
+  const known = new Set([...textsOf(english), ...spoken(english)].filter(isText));
+  const germanStory = elements(home("/de/"), named("bt-story"));
+  const scripts = new Set(elements(germanStory, ({ tagName }) => tagName === "script" || tagName === "style").flatMap((element) => textsOf([element])));
+  const left = [...textsOf(germanStory), ...spoken(germanStory)].filter((text) => isText(text) && known.has(text) && !scripts.has(text));
+  expect(known.size).toBeGreaterThan(50);
+  expect([...new Set(left)]).toEqual([]);
 });

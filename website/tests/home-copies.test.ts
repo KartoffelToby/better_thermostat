@@ -13,11 +13,14 @@ function elements(nodes: Node[], matches: (element: Element) => boolean): Elemen
 }
 
 const withClass = (name: string) => (element: Element) => (attribute(element, "class") ?? "").split(" ").includes(name);
-const home = () => parse(site.read("/")).childNodes;
+const home = (address = "/") => parse(site.read(address)).childNodes;
 
-test("the Markdown copy of the home page keeps every link into the site", () => {
-  const copy = site.read("/index.md");
-  const links = elements(elements(home(), withClass("sl-markdown-content")), ({ tagName }) => tagName === "a")
+test.each([
+  ["/", "/index.md"],
+  ["/de/", "/de.md"],
+])("the Markdown copy of %s keeps every link into the site", (address, file) => {
+  const copy = site.read(file);
+  const links = elements(elements(home(address), withClass("sl-markdown-content")), ({ tagName }) => tagName === "a")
     .map((link) => attribute(link, "href") ?? "")
     .filter((address) => address.startsWith("/"));
   expect(links.length).toBeGreaterThan(8);

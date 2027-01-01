@@ -1,12 +1,12 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "parse5";
+import { inLanguage, languageCodes } from "../src/language/languages";
 import { addressOf, contentOf, filesOf } from "./files";
 import {
   attribute,
   childrenOf,
   isElement,
-  isHidden,
   stylesIn,
   visibleText,
   type Element,
@@ -14,7 +14,6 @@ import {
 } from "./page";
 
 const website = new URL("https://better-thermostat.org");
-const privacyPage = "privacy/index.html";
 
 const loadingAttributes = new Map([
   ["img", ["src", "srcset"]],
@@ -72,36 +71,23 @@ function addressesIn(directory: string, file: string): string[] {
   return parse(content, { scriptingEnabled: false }).childNodes.flatMap(addressesLoadedBy);
 }
 
-interface Part {
-  language: string;
-  text: string;
-}
-
-function partsIn(node: Node): Part[] {
-  if (!isElement(node) || isHidden(node)) return [];
-  const language = node.tagName === "html" ? undefined : attribute(node, "lang");
-  const own = language === undefined ? [] : [{ language, text: visibleText(node) }];
-  return [...own, ...childrenOf(node).flatMap(partsIn)];
-}
-
 const hostNamesIn = (text: string): string[] =>
   (text.toLowerCase().match(/[a-z0-9_.-]+/g) ?? []).map((word) => word.replace(/^\.+|\.+$/g, ""));
 
-function hostsNamedInBothLanguages(directory: string): Set<string> {
-  if (!existsSync(join(directory, privacyPage))) return new Set();
-  const page = parse(contentOf(directory, privacyPage), { scriptingEnabled: false });
-  const parts = page.childNodes.flatMap((node) => partsIn(node));
-  const namesIn = (language: string) =>
-    hostNamesIn(parts.filter((part) => part.language === language).map((part) => part.text).join(" "));
-  const english = new Set(namesIn("en"));
-  return new Set(namesIn("de").filter((name) => english.has(name)));
+const privacyPages = languageCodes.map((language) => inLanguage(language, "/privacy/"));
+
+function hostsNamedIn(directory: string, address: string): Set<string> {
+  const file = `${address.slice(1)}index.html`;
+  if (!existsSync(join(directory, file))) return new Set();
+  const page = parse(contentOf(directory, file), { scriptingEnabled: false });
+  return new Set(hostNamesIn(page.childNodes.map(visibleText).join(" ")));
 }
 
+/** Every foreign host that a page loads from and that a privacy page, in one of the languages, does not name. */
 export function unnamedHosts(directory: string): string[] {
-  const named = hostsNamedInBothLanguages(directory);
+  const named = privacyPages.map((address) => ({ address, hosts: hostsNamedIn(directory, address) }));
   return filesOf(directory, "**/*.{html,css}").flatMap((file) =>
     [...new Set(addressesIn(directory, file).flatMap(foreignHost))]
-      .filter((host) => !named.has(host))
-      .map((host) => `${addressOf(file)}: loads from ${host}, which /privacy/ does not name`),
+      .flatMap((host) => named.filter(({ hosts }) => !hosts.has(host)).map(({ address }) => `${addressOf(file)}: loads from ${host}, which ${address} does not name`)),
   );
 }

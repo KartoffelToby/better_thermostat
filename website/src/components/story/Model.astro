@@ -8,6 +8,7 @@ import { mdiRotateOrbit } from '@mdi/js';
 import { Image } from 'astro:assets';
 import { evening, opacityOf, type ModelPicture } from '../../demo/living-room';
 import { labels } from '../../diorama/labels';
+import { languageOf } from '../../language/languages';
 import { seenAt, type Spot } from '../../diorama/view';
 import { frame } from '../../story/framing';
 
@@ -16,6 +17,7 @@ interface Props {
   picture?: string;
 }
 const { picture = '' } = Astro.props;
+const language = languageOf(Astro.locals.starlightRoute.id);
 
 const files = import.meta.glob<{ default: ImageMetadata }>('../../story/model/*.webp', { eager: true });
 const first: ModelPicture[] = ['cold', 'warm'];
@@ -43,15 +45,15 @@ const look = (state: ModelPicture) => ({
     <div class:list={['pin', tone, { below, tells }]} data-spot={spot} style={placeOf(spot)}>
       {onlyHeld
         ? <i class="ring"></i>
-        : <button type="button" class="ring" aria-label={says[0]![0]} aria-expanded="false" tabindex={picture ? undefined : -1}></button>}
-      {says.map(([value, label], index) => (
-        <p class:list={says.length > 1 && (index ? 'while-open' : 'while-shut')}><b>{value}</b><span>{label}</span></p>
+        : <button type="button" class="ring" aria-label={says[0]!.value[language]} aria-expanded="false" tabindex={picture ? undefined : -1}></button>}
+      {says.map(({ value, label }, index) => (
+        <p class:list={says.length > 1 && (index ? 'while-open' : 'while-shut')}><b>{value[language]}</b><span>{label[language]}</span></p>
       ))}
     </div>
   ))}
   <p class="hint" aria-hidden="true">
     <svg viewBox="0 0 24 24"><path d={mdiRotateOrbit} /></svg>
-    Turn it, tap the window
+    {{ en: 'Turn it, tap the window', de: 'Dreh es, tipp aufs Fenster' }[language]}
   </p>
 </bt-diorama>
 

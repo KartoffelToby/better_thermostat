@@ -3,8 +3,10 @@ import { finishedSite } from "./site";
 
 const recommendations = "/working-devices/recommended-devices/";
 const support = "/support/";
-const german = "Als Amazon-Partner verdiene ich an qualifizierten Verkäufen.";
-const english = "As an Amazon Associate I earn from qualifying purchases.";
+const germanRecommendations = `/de${recommendations}`;
+const germanSupport = `/de${support}`;
+const english = { mark: "paid link", sentence: "As an Amazon Associate I earn from qualifying purchases." };
+const german = { mark: "Anzeige", sentence: "Als Amazon-Partner verdiene ich an qualifizierten Verkäufen." };
 
 const temperatureSensor = "https://www.amazon.de/dp/B07D37FKGY?tag=haber01-21";
 const contactSensor = "https://www.amazon.de/dp/B07D37VDM3?tag=haber01-21";
@@ -17,14 +19,15 @@ const paidLinks = {
     [contactSensor, "Aqara Door & Window Sensor MCCGQ11LM"],
   ],
   [support]: [
-    ["https://www.amazon.de/s?k=smarter+heizk%C3%B6rperthermostat&tag=haber01-21", "TRV / Smarter Heizkörperthermostat"],
-    ["https://www.amazon.de/s?k=zigbee+hub+koordinator&tag=haber01-21", "Zigbee Hub / Koordinator"],
-    ["https://www.amazon.de/s?k=zigbee+temperatursensor&tag=haber01-21", "Zigbee Temperatursensor"],
-    ["https://www.amazon.de/s?k=zigbee+t%C3%BCr+fenstersensor&tag=haber01-21", "Zigbee Tür-/Fenstersensor"],
-    ["https://www.amazon.de/s?k=wiederaufladbare+aa+batterien&tag=haber01-21", "Wiederaufladbare AA Batterien"],
+    ["https://www.amazon.de/s?k=smarter+heizk%C3%B6rperthermostat&tag=haber01-21", "TRV / smart radiator thermostat"],
+    ["https://www.amazon.de/s?k=zigbee+hub+koordinator&tag=haber01-21", "Zigbee hub / coordinator"],
+    ["https://www.amazon.de/s?k=zigbee+temperatursensor&tag=haber01-21", "Zigbee temperature sensor"],
+    ["https://www.amazon.de/s?k=zigbee+t%C3%BCr+fenstersensor&tag=haber01-21", "Zigbee door/window sensor"],
+    ["https://www.amazon.de/s?k=wiederaufladbare+aa+batterien&tag=haber01-21", "Rechargeable AA batteries"],
   ],
 };
 const pages = Object.keys(paidLinks) as (keyof typeof paidLinks)[];
+const germanNames = ["TRV / smartes Heizkörperthermostat", "Zigbee-Hub / Koordinator", "Zigbee-Temperatursensor", "Zigbee-Tür-/Fenstersensor", "Wiederaufladbare AA-Batterien"];
 
 const main = (address: string) => /<main[\s\S]*<\/main>/.exec(finishedSite().read(address))?.[0] ?? "";
 const decoded = (html: string) => html.replaceAll("&#38;", "&").replaceAll("&amp;", "&").replace(/\s+/g, " ").trim();
@@ -47,7 +50,7 @@ test.each(pages)("%s shows each paid link with its name, its relation and the ma
   expect(links.map(({ href, label }) => [href, label])).toEqual(paidLinks[address]);
   for (const { rel, rest } of links) {
     expect(rel).toBe("sponsored nofollow noopener");
-    expect(rest).toStartWith("Anzeige / paid link");
+    expect(rest).toStartWith(english.mark);
   }
 });
 
@@ -56,11 +59,28 @@ test.each(pages)("%s has no other link to Amazon", (address) => {
   expect(hosts).toEqual(paidLinks[address].map(() => "amazon.de"));
 });
 
-test.each(pages)("%s shows the required sentence once in both languages above the first paid link", (address) => {
+test.each([
+  [germanRecommendations, recommendations],
+  [germanSupport, support],
+] as const)("%s has the same paid links as %s, marked in German", (address, twin) => {
+  const links = sponsored(address);
+  expect(links.map(({ href }) => href)).toEqual(paidLinks[twin].map(([href = ""]) => href));
+  for (const { rel, rest } of links) {
+    expect(rel).toBe("sponsored nofollow noopener");
+    expect(rest).toStartWith(german.mark);
+  }
+  if (twin === support) expect(links.map(({ label }) => label)).toEqual(germanNames);
+});
+
+test.each([
+  [recommendations, english, german],
+  [support, english, german],
+  [germanRecommendations, german, english],
+  [germanSupport, german, english],
+])("%s shows the required sentence once, in its own language, above the first paid link", (address, own, other) => {
   const above = text(main(address).split(/<a\b[^>]*\bsponsored\b/)[0] ?? "");
-  expect(above.split(german)).toHaveLength(2);
-  expect(above.split(english)).toHaveLength(2);
-  expect(main(address)).toMatch(new RegExp(`<span lang="de"[^>]*>${german}</span>`));
+  expect(above.split(own.sentence)).toHaveLength(2);
+  expect(text(main(address))).not.toContain(other.sentence);
 });
 
 test("the Eurotronic Spirit Zigbee has no paid link", () => {
@@ -72,6 +92,7 @@ test("the Eurotronic Spirit Zigbee has no paid link", () => {
 test.each([
   [recommendations, "docs/working-devices/recommended-devices.mdx"],
   [support, "docs/support.mdx"],
+  [germanSupport, "docs/de/support.mdx"],
 ])("the link Edit page of %s opens %s", (address, file) => {
   expect(finishedSite().read(address)).toContain(
     `href="https://github.com/KartoffelToby/better_thermostat/edit/develop/${file}"`,
@@ -82,7 +103,6 @@ test("the headings of both pages keep their anchors", () => {
   const anchors = (address: string) => [...main(address).matchAll(/<h[2-4] id="([^"]+)"/g)].map(([, id]) => id);
   expect(anchors(support)).toEqual([
     "-useful-products-for-better-thermostat",
-    "-nützliche-produkte-für-better-thermostat-amazonde",
   ]);
   expect(anchors(recommendations)).toEqual([
     "what-makes-a-radiator-valve-trv-shine-with-better-thermostat",

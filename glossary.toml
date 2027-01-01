@@ -730,3 +730,18 @@ reason = "Shadows Home Assistant's `min_temp` with the `bt_` collision prefix; C
 alias = "bt_max_temp"
 paths = ["custom_components/", "tests/"]
 reason = "Shadows Home Assistant's `max_temp` with the `bt_` collision prefix; CONTRIBUTING.md lists it."
+
+[[exception]]
+alias = "offset"
+paths = ["website/scene/"]
+reason = "Blender's name: the parameter of `bmesh.ops.bevel` for how far an edge is cut off."
+
+[[exception]]
+alias = "distance_min"
+paths = ["website/scene/"]
+reason = "Blender's name: the cloth setting for the distance kept from other things, a minimum and no minutes."
+
+[[exception]]
+alias = "shrink_min"
+paths = ["website/scene/"]
+reason = "Blender's name: the cloth setting for the least a cloth shrinks, a minimum and no minutes."

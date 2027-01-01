@@ -39,7 +39,7 @@ from lamps import leave_dark, softbox, winter_sky
 from lighting import light_up
 import materials
 import room
-from shots import DETAILS, PINS, STATES, Shot, State, View, shots
+from shots import DETAILS, PINS, READABLE, STATES, Shot, State, View, shots
 import thermal
 
 NUMBERS = ("18", "20", "21", "22", "23", "–")
@@ -375,6 +375,27 @@ def details(folder: Path, wish: argparse.Namespace) -> None:
         file = folder / "details" / f"{name}.png"
         if not file.exists():
             shoot(shot, {file: 0.5})
+    for language, names in READABLE.items():
+        speak(language, folder)
+        for name in names:
+            file = folder / "details" / f"{name}.{language}.png"
+            if not file.exists():
+                shoot(DETAILS[name], {file: 0.5})
+
+
+def speak(language: str, folder: Path) -> None:
+    """Let the display in the room show the cards in another language."""
+    for image in list(bpy.data.images):
+        if image.name.startswith("screen-"):
+            if image.packed_file:
+                image.unpack(method="REMOVE")
+            image.filepath = str(
+                display(
+                    folder,
+                    f"{Path(image.name).stem.removeprefix('screen-')}.{language}",
+                )
+            )
+            image.reload()
 
 
 def shares_of(frames: int) -> list[float]:

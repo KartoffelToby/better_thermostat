@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { evening } from "../src/demo/living-room";
 import shown from "../src/story/film/shown.json";
 import { inBox } from "../src/story/framing";
+import { languageCodes } from "../src/language/languages";
 import { framesPerMove, pins, shownWithin } from "../src/story/pins";
 import { codec, keyBefore, readReel, type Frame } from "../src/story/reel";
 import { chapterNames, framesPerShot, tellingFrame, type ChapterName } from "../src/story/timeline";
@@ -54,12 +55,12 @@ test("the film is what the page tells the browser's decoder", async () => {
 });
 
 test("a label with a temperature says what the film shows at that moment", () => {
-  const measured = allPins.filter(({ value }) => value.endsWith("°C"));
+  const measured = allPins.filter(({ value }) => value.en.endsWith("°C"));
   expect(measured.length).toBeGreaterThan(3);
   for (const pin of measured) {
     const { valve_shows, sofa } = atShare(pin.chapter, tellingFrame / last);
     const degrees = { valve: Number(valve_shows), sofa: Math.round(sofa), outside: evening.outdoor }[pin.place as "valve" | "sofa" | "outside"];
-    expect(`${pin.chapter}: ${pin.value.replace("−", "-")}`).toBe(`${pin.chapter}: ${degrees} °C`);
+    for (const language of languageCodes) expect(`${pin.chapter}: ${pin.value[language].replace("−", "-")}`).toBe(`${pin.chapter}: ${degrees} °C`);
   }
 });
 

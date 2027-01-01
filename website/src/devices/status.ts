@@ -1,3 +1,4 @@
+import type { Words } from "../language/languages";
 import type { CalibrationType, Device, DeviceTest, Integration, Withdrawal } from "./schema";
 
 type DeviceStatus = "works_with" | "withdrawn" | "built_in_support";
@@ -9,9 +10,9 @@ export type DeviceEntry = { device: Device; integration: Integration } & (
 );
 
 export const testedHeadings = {
-  works_with: { id: "works-with-better-thermostat", title: "Works with Better Thermostat" },
-  withdrawn: { id: "withdrawn", title: "Withdrawn" },
-} as const;
+  works_with: { id: "works-with-better-thermostat", title: { en: "Works with Better Thermostat", de: "Works with Better Thermostat" } },
+  withdrawn: { id: "withdrawn", title: { en: "Withdrawn", de: "Zurückgenommen" } },
+} satisfies Record<string, { id: string; title: Words }>;
 
 type DatedRecord = { integration: Integration; date: string };
 

@@ -2,8 +2,10 @@ import { expect, test } from "bun:test";
 import { unnamedHosts } from "../checks/foreign-hosts";
 import { finishedSite, runCheck, siteFrom } from "./site";
 
-const privacy = (german: string, english = german) =>
-  `<main><div lang="de">${german}</div><div lang="en">${english}</div></main>`;
+const privacy = (german: string, english = german) => ({
+  "/privacy/": `<html lang="en"><main>${english}</main></html>`,
+  "/de/privacy/": `<html lang="de"><main>${german}</main></html>`,
+});
 const problemsOf = (contents: Record<string, string>) => unnamedHosts(siteFrom(contents).directory);
 const nothingNamed = privacy("<p>Nothing.</p>");
 
@@ -29,14 +31,16 @@ test.each([
   '<link rel="stylesheet" href="https://other.example/a.css">',
   '<link rel="preconnect" href="https://other.example">',
 ])("a host the privacy page does not name is a problem: %s", (content) => {
-  expect(problemsOf({ "/faq/x/": content, "/privacy/": nothingNamed })).toEqual([
+  expect(problemsOf({ "/faq/x/": content, ...nothingNamed })).toEqual([
     "/faq/x/: loads from other.example, which /privacy/ does not name",
+    "/faq/x/: loads from other.example, which /de/privacy/ does not name",
   ]);
 });
 
 test("a stylesheet counts as well", () => {
-  expect(problemsOf({ "/_astro/a.css": "a{background:url(https://other.example/a.png)}", "/privacy/": nothingNamed })).toEqual([
+  expect(problemsOf({ "/_astro/a.css": "a{background:url(https://other.example/a.png)}", ...nothingNamed })).toEqual([
     "/_astro/a.css: loads from other.example, which /privacy/ does not name",
+    "/_astro/a.css: loads from other.example, which /de/privacy/ does not name",
   ]);
 });
 
@@ -47,36 +51,33 @@ test.each([
   '<a href="https://other.example/">https://other.example/a.png</a>',
   '<link rel="canonical" href="https://other.example/"><meta property="og:image" content="https://other.example/a.png">',
 ])("what a browser loads from no foreign host is no problem: %s", (content) => {
-  expect(problemsOf({ "/": content, "/privacy/": nothingNamed })).toEqual([]);
+  expect(problemsOf({ "/": content, ...nothingNamed })).toEqual([]);
 });
 
 const image = '<img src="https://other.example/a.png">';
 const name = "<code>other.example</code>:";
 
 test("a host named in German and in English is no problem", () => {
-  expect(problemsOf({ "/": image, "/privacy/": privacy(name) })).toEqual([]);
+  expect(problemsOf({ "/": image, ...privacy(name) })).toEqual([]);
 });
 
 test.each([
-  ["only in German", privacy(name, "nothing")],
-  ["only in English", privacy("nothing", name)],
-  ["outside both parts", `<main>${name}<div lang="de"></div><div lang="en"></div></main>`],
-  ["only as part of a longer name", privacy("cdn.other.example, other.example.org, another.example")],
-  ["only hidden", privacy("<span hidden>other.example</span>")],
-])("a host named %s is a problem", (_, page) => {
-  expect(problemsOf({ "/": image, "/privacy/": page })).toHaveLength(1);
-});
-
-test("without a privacy page each foreign host is a problem", () => {
-  expect(problemsOf({ "/": image })).toHaveLength(1);
+  ["only in German", privacy(name, "nothing"), ["/privacy/"]],
+  ["only in English", privacy("nothing", name), ["/de/privacy/"]],
+  ["only as part of a longer name", privacy("cdn.other.example, other.example.org, another.example"), ["/privacy/", "/de/privacy/"]],
+  ["only hidden", privacy("<span hidden>other.example</span>"), ["/privacy/", "/de/privacy/"]],
+  ["nowhere, because there is no privacy page", {}, ["/privacy/", "/de/privacy/"]],
+])("a host named %s is a problem", (_, pages, lacking) => {
+  expect(problemsOf({ "/": image, ...pages })).toEqual(lacking.map((page) => `/: loads from other.example, which ${page} does not name`));
 });
 
 test("the build fails on a page that loads from an unnamed host, and says what to write", () => {
-  const { directory } = siteFrom({ "/": image, "/privacy/": nothingNamed });
+  const { directory } = siteFrom({ "/": image, ...nothingNamed });
   const { status, output } = runCheck(directory);
   expect(status).toBe(1);
   expect(output).toContain("- /: loads from other.example");
   expect(output).toContain("docs/privacy.md");
+  expect(output).toContain("docs/de/privacy.md");
 });
 
 test("the finished website loads only from hosts its privacy page names", () => {

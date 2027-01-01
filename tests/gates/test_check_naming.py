@@ -496,6 +496,15 @@ def test_every_python_source_root_is_scanned():
     assert roots <= set(script.SCANNED), sorted(roots - set(script.SCANNED))
 
 
+def test_installed_packages_are_not_judged(checker, monkeypatch):
+    """A package manager puts foreign Python files below a source root."""
+    monkeypatch.setattr(checker, "SCANNED", ("custom_components", "website"))
+    own = _write(checker, "website/scene/room.py", ONE_IDENTIFIER)
+    _write(checker, "website/node_modules/katex/fonts.py", ONE_IDENTIFIER)
+
+    assert checker._sources(None) == [own]
+
+
 def test_the_scan_refuses_a_file_it_could_not_parse(checker):
     """A file the parser cannot read is a stop, not a count of zero."""
     _write(checker, "custom_components/broken.py", "def load(cfg:\n")

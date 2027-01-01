@@ -1,8 +1,9 @@
 ---
 import StarlightHero from '@astrojs/starlight/components/Hero.astro';
+import { pageOf } from '../../language/languages';
 
 /** The home page shows its hero as the first chapter of components/story/Story.astro. */
-const isHome = Astro.locals.starlightRoute.entry.id === '';
+const isHome = pageOf(Astro.locals.starlightRoute.entry.id) === '';
 ---
 
 {!isHome && <StarlightHero />}

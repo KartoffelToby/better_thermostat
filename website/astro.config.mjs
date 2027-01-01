@@ -8,7 +8,15 @@ import mermaid from "astro-mermaid";
 import starlightThemeFlexoki from "starlight-theme-flexoki";
 import starlightLinksValidator from "starlight-links-validator";
 import { freshPictures } from "./src/fresh-pictures.mjs";
+import { languageOf, languages, mainLanguage, onlyInEnglish, pageOf } from "./src/language/languages.ts";
+import { sameAnchors } from "./src/language/same-anchors.ts";
 import { sidebar } from "./src/sidebar.mjs";
+
+/** @param {string} address */
+const hasNoTranslation = (address) => {
+  const id = new URL(address).pathname.slice(1);
+  return languageOf(id) !== mainLanguage && onlyInEnglish.test(pageOf(id));
+};
 
 const outDir = resolve(process.env.BT_WEBSITE_OUT_DIR ?? "dist");
 
@@ -49,6 +57,9 @@ export default defineConfig({
     // here replaces that one. The sitemap is written after the pages, so
     // each <lastmod> is read from the date src/routeData.ts put in the page.
     sitemap({
+      i18n: { defaultLocale: mainLanguage, locales: Object.fromEntries(Object.keys(languages).map((code) => [code, code])) },
+      // Nobody translates the developer pages. Their other addresses show the English text.
+      filter: (address) => !hasNoTranslation(address),
       serialize(item) {
         const page = join(outDir, new URL(item.url).pathname, "index.html");
         if (!existsSync(page)) return item;
@@ -60,8 +71,12 @@ export default defineConfig({
       },
     }),
     mermaid({ theme: "neutral" }),
+    sameAnchors(),
     starlight({
       title: "Better Thermostat",
+      locales: Object.fromEntries(
+        Object.entries(languages).map(([code, label]) => [code === mainLanguage ? "root" : code, { label, lang: code }]),
+      ),
       favicon: "/favicon.png",
       head: [
         {
@@ -78,14 +93,6 @@ export default defineConfig({
         {
           tag: "meta",
           attrs: { property: "og:image:height", content: "630" },
-        },
-        {
-          tag: "meta",
-          attrs: {
-            property: "og:image:alt",
-            content:
-              "Better Thermostat logo: Smart TRV control for Home Assistant",
-          },
         },
         // Lets search results show the full-size preview image.
         {
@@ -111,11 +118,16 @@ export default defineConfig({
         },
       ],
       sidebar,
-      plugins: [starlightThemeFlexoki(), starlightLinksValidator()],
+      plugins: [
+        starlightThemeFlexoki(),
+        starlightLinksValidator({ errorOnInconsistentLocale: true, errorOnFallbackPages: false }),
+      ],
       components: {
         Head: "./src/components/starlight/Head.astro",
         Hero: "./src/components/starlight/Hero.astro",
+        LanguageSelect: "./src/components/starlight/LanguageSwitch.astro",
         Pagination: "./src/components/starlight/PaginationAndLegalLinks.astro",
+        Search: "./src/components/starlight/SearchAndLanguage.astro",
       },
     }),
   ],

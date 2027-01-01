@@ -4,6 +4,7 @@
  * Better Thermostat. The film or the clip draws the lines from left to right.
  * Without them the whole chart stands there.
  */
+import { languageOf } from '../../language/languages';
 import { chart, heightOf, lineOf, steering } from '../../story/steering';
 
 interface Props {
@@ -11,21 +12,36 @@ interface Props {
   inTheFilm?: boolean;
 }
 const { inTheFilm = false } = Astro.props;
+const language = languageOf(Astro.locals.starlightRoute.id);
 
 const { alone, better, hours, outdoors, target } = steering;
 const ends = [
-  { run: better, name: 'With Better Thermostat', tone: 'better' },
-  { run: alone, name: 'Valve alone', tone: 'alone' },
+  { run: better, name: { en: 'With Better Thermostat', de: 'Mit Better Thermostat' }[language], tone: 'better' },
+  { run: alone, name: { en: 'Valve alone', de: 'Ventil allein' }[language], tone: 'alone' },
 ].map(({ run, name, tone }) => {
   const degrees = Math.round(run.room.at(-1)!);
   return { name, tone, degrees, line: lineOf(run), top: `${(heightOf(run.room.at(-1)!) * 100).toFixed(1)}%` };
 });
 const drawing = JSON.stringify({ clipPath: ['inset(0 100% 0 0)', 'inset(0 0% 0 0)'] });
-const says = `A chart of ${hours} hours. ${ends.map(({ name, degrees }) => `${name} the room ends at ${degrees} °C`).join('. ')}.`;
+const words = {
+  en: {
+    title: 'The room, hour by hour',
+    chart: `A chart of ${hours} hours.`,
+    endsAt: 'the room ends at',
+    source: `Calculated with our test bench, in a room measured in a real home, at ${outdoors}\u00a0°C outside.`,
+  },
+  de: {
+    title: 'Der Raum, Stunde für Stunde',
+    chart: `Ein Diagramm über ${hours} Stunden.`,
+    endsAt: 'endet der Raum bei',
+    source: `Berechnet mit unserem Prüfstand, in einem Raum, der in einer echten Wohnung vermessen wurde, bei ${outdoors}\u00a0°C draußen.`,
+  },
+}[language];
+const says = `${words.chart} ${ends.map(({ name, degrees }) => `${name} ${words.endsAt} ${degrees} °C`).join('. ')}.`;
 ---
 
 <figure class="curve" data-part={inTheFilm ? 'curve' : undefined}>
-  <figcaption>The room, hour by hour</figcaption>
+  <figcaption>{words.title}</figcaption>
   <div class="chart" role="img" aria-label={says}>
     <svg viewBox={`0 0 ${chart.width} ${chart.height}`} preserveAspectRatio="none" aria-hidden="true">
       <path class="target" d={`M0 ${heightOf(target) * chart.height}H${chart.width}`} />
@@ -38,5 +54,5 @@ const says = `A chart of ${hours} hours. ${ends.map(({ name, degrees }) => `${na
   <ul>
     {ends.map(({ name, tone }) => <li class={tone}>{name}</li>)}
   </ul>
-  <p>Calculated with our test bench, in a room measured in a real home, at {outdoors}&nbsp;°C outside.</p>
+  <p>{words.source}</p>
 </figure>

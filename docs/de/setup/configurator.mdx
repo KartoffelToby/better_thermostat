@@ -1,0 +1,25 @@
+---
+englishVersion: "3ff1259669a4"
+title: Interaktiver Konfigurator
+sidebar:
+  order: 4
+description: Einrichtungsassistent für Better Thermostat 2.0 in 6 Schritten. Er liefert genaue Empfehlungen für Seite 1, Seite 2 und die Geräteseite, gestützt auf den Benchmark der Regler.
+---
+
+import Configurator from '@components/Configurator.astro';
+
+Ein gut gedämmtes Schlafzimmer mit einem **Sonoff TRVZB** oder **Shelly BLU TRV** und direkter Ventilsteuerung braucht ganz andere Einstellungen als ein Heizkörper hinter Vorhängen, ein **HomematicIP**-Ventil auf **868 MHz** oder ein Raum mit Fußbodenheizung.
+
+Beantworte unten **sechs kurze Fragen** zu deinen Ventilen, zur Lage der Heizkörper, zum Raumsensor und zu den optionalen Funktionen von **Better Thermostat 2.0** (eigene Türkontakte, Kühlen mit Klimagerät, Presets oder Lernpausen bei Kaminfeuer und Heizkessel). Du bekommst genaue Werte für **Seite 1** und **Seite 2**, passend zum Einrichtungsdialog in Home Assistant. Danach kannst du jedes Stichwort der Zusammenfassung anklicken und direkt vergleichen, was sich bei einer anderen Antwort ändert.
+
+<Configurator />
+
+## So überträgst du dein Profil nach Home Assistant
+
+1. Öffne **Einstellungen → Geräte & Dienste → Better Thermostat**.
+2. Klicke neben einem vorhandenen Raum auf **Konfigurieren** (oder für einen neuen Raum auf **+ Integration hinzufügen → Better Thermostat**).
+3. **Seite 1 (Raum, Sensoren und Presets)**: Wähle, falls vorhanden, **`Fenstersensor(en)`** und **`Türsensor(en)`** mit den empfohlenen **Wartezeiten im Format `hh:mm:ss`** aus, dazu einen **`Außentemperatursensor`** oder eine **`Wetter-Entität`** mit der Schwelle für die Abschaltung nach Außentemperatur. Gib die empfohlene **`Toleranz`** und die Schwelle in der Temperatureinheit ein, die in Home Assistant eingestellt ist. Die Empfehlungen sind in Celsius angegeben. Verwendet dein System Fahrenheit, rechne sie vorher um (eine Toleranz von `0,2` / `0,3` / `0,5 °C` entspricht `~0,4` / `~0,5` / `~0,9 °F`, eine Schwelle von `15–17 °C` entspricht `~59–63 °F`). Wähle bei Bedarf ein **Klimagerät** aus, dazu deine Presets unter **`Aktivierte Presets`**, und klicke auf **OK**.
+4. **Seite 2 (Hardware und Regelung je Heizkörperthermostat, kurz TRV)**: Wähle den empfohlenen **`Kalibrierungstyp`** und **`Kalibrierungsmodus`** (bei MPC v2 auch **`MPC v2 Raumgröße`**) und setze die Hardware-Optionen. Hast du zwei oder mehr Heizkörper in einem Raum zusammengefasst, erscheint Seite 2 einmal für jedes TRV. Bei verschiedenen TRV-Modellen erstellst du für jedes Modell ein eigenes Profil und überträgst dessen Empfehlungen für Seite 2 auf das passende TRV.
+5. **Geräteseite (nach der Einrichtung)**: Öffne in Home Assistant das neu angelegte Gerät von Better Thermostat. Dort stellst du die Temperaturen der Presets ein, die du auf Seite 1 aktiviert hast, begrenzt zu große Heizkörper über **`Maximale Ventilöffnung`** (nur bei `Direkte Ventilsteuerung`) oder automatisierst **`Lernen pausieren`**.
+
+Willst du die Formeln und Benchmark-Werte hinter jeder Option sehen? Lies **[Kalibrierungstypen & Algorithmen](/de/calibration_algorithms/)**, **[Unterstützte Geräte & Kompatibilität](/de/working-devices/compatibility/)** und die **[Referenz aller Einstellungen](/de/configuration/)**.

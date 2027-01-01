@@ -539,6 +539,9 @@ STATES: dict[str, State] = {
 }
 """What the model at the top of the page can show. The visitor switches between them. Only somebody who leaves or goes to bed turns the lamp off."""
 
+READABLE = {"de": ("hub",)}
+"""The details in which a visitor can read the display, for every other language."""
+
 DETAILS: dict[str, Shot] = {
     "hub": Shot(
         View(

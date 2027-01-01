@@ -24,6 +24,7 @@ import {
 } from "@mdi/js";
 import { css, html, LitElement, svg, type CSSResultGroup } from "lit";
 import { property } from "lit/decorators.js";
+import { pageLanguage } from "../language/page-language";
 
 const icons: Record<string, string> = {
   "mdi:account-arrow-right": mdiAccountArrowRight,
@@ -139,7 +140,7 @@ class IconButton extends LitElement {
   }
 
   protected get usualLabel(): string {
-    return "More";
+    return { en: "More", de: "Mehr" }[pageLanguage()];
   }
 }
 
@@ -150,7 +151,7 @@ class OutlinedIconButton extends IconButton {
   static override styles = [IconButton.styles, css`:host { --outline: 1px solid var(--secondary-text-color); }`];
 
   protected override get usualLabel(): string {
-    return this.step < 0 ? "Colder" : "Warmer";
+    return (this.step < 0 ? { en: "Colder", de: "Kälter" } : { en: "Warmer", de: "Wärmer" })[pageLanguage()];
   }
 }
 
@@ -187,9 +188,9 @@ class BigNumber extends LitElement {
   `;
 
   protected override render() {
-    const [whole, tenths] = new Intl.NumberFormat("en", this.formatOptions).format(this.value).split(".");
+    const [whole, point = "", tenths = ""] = new Intl.NumberFormat(pageLanguage(), this.formatOptions).format(this.value).split(/([.,])/);
     return html`<p>
-      <span>${whole}</span><span class="addon"><span class="decimal">${tenths ? `.${tenths}` : ""}</span><span class="unit">${this.unit}</span></span>
+      <span>${whole}</span><span class="addon"><span class="decimal">${point}${tenths}</span><span class="unit">${this.unit}</span></span>
     </p>`;
   }
 }

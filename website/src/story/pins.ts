@@ -1,3 +1,4 @@
+import type { Words } from "../language/languages";
 import { steering } from "./steering";
 import { framesPerShot, tellingFrame, type ChapterName } from "./timeline";
 import type { Way } from "./track";
@@ -11,10 +12,10 @@ const shownAfter = 0.2;
 
 interface Pin {
   place: PinPlace;
-  value: string;
+  value: Words;
   /** A number in front of the value that changes with every frame. */
   counts?: readonly number[];
-  label: string;
+  label: Words;
   tone: "hot" | "cold" | "good" | "calm";
   /** The share of the chapter after which the label shows. */
   after?: number;
@@ -23,33 +24,33 @@ interface Pin {
 }
 
 export const pins: Partial<Record<ChapterName, readonly Pin[]>> = {
-  "hot-spot": [{ place: "valve", value: "23 °C", label: "at the radiator", tone: "hot", after: 0.42 }],
-  "valve-shuts": [{ place: "plate", value: "Shut", label: "no more hot water", tone: "hot", after: 0.6 }],
+  "hot-spot": [{ place: "valve", value: { en: "23 °C", de: "23 °C" }, label: { en: "at the radiator", de: "am Heizkörper" }, tone: "hot", after: 0.42 }],
+  "valve-shuts": [{ place: "plate", value: { en: "Shut", de: "Zu" }, label: { en: "no more hot water", de: "kein heißes Wasser mehr" }, tone: "hot", after: 0.6 }],
   brands: [
-    { place: "hub", value: "Better Thermostat", label: "runs on your Home Assistant", tone: "calm", after: 0.03, below: true },
-    { place: "sensor", value: "Any sensor", label: "Zigbee, Z-Wave, Matter, Wi-Fi", tone: "cold", after: 0.62 },
-    { place: "contact", value: "Window sensor", label: "tells when you air", tone: "cold", after: 0.66 },
-    { place: "valve", value: "Most valves", label: "and any mix of them", tone: "good", after: 0.72 },
+    { place: "hub", value: { en: "Better Thermostat", de: "Better Thermostat" }, label: { en: "runs on your Home Assistant", de: "läuft auf deinem Home Assistant" }, tone: "calm", after: 0.03, below: true },
+    { place: "sensor", value: { en: "Any sensor", de: "Dein Sensor" }, label: { en: "Zigbee, Z-Wave, Matter, Wi-Fi", de: "Zigbee, Z-Wave, Matter, WLAN" }, tone: "cold", after: 0.62 },
+    { place: "contact", value: { en: "Window sensor", de: "Fenstersensor" }, label: { en: "tells when you air", de: "meldet, wenn du lüftest" }, tone: "cold", after: 0.66 },
+    { place: "valve", value: { en: "Most valves", de: "Dein Ventil" }, label: { en: "and any mix of them", de: "fast jede Marke" }, tone: "good", after: 0.72 },
   ],
-  learns: [{ place: "sofa", value: "21 °C", label: "and no warmer", tone: "good", after: 0.6 }],
-  steers: [{ place: "plate", value: "\u00a0% open", counts: steering.better.valve, label: "as far as the room needs", tone: "good", after: 0.04 }],
-  winter: [{ place: "outside", value: "−2 °C", label: "outside", tone: "cold" }],
-  summer: [{ place: "radiator", value: "Off", label: "24 °C outside", tone: "calm" }],
+  learns: [{ place: "sofa", value: { en: "21 °C", de: "21 °C" }, label: { en: "and no warmer", de: "und nicht wärmer" }, tone: "good", after: 0.6 }],
+  steers: [{ place: "plate", value: { en: "\u00a0% open", de: "\u00a0% offen" }, counts: steering.better.valve, label: { en: "as far as the room needs", de: "so weit, wie der Raum es braucht" }, tone: "good", after: 0.04 }],
+  winter: [{ place: "outside", value: { en: "−2 °C", de: "−2 °C" }, label: { en: "outside", de: "draußen" }, tone: "cold" }],
+  summer: [{ place: "radiator", value: { en: "Off", de: "Aus" }, label: { en: "24 °C outside", de: "24 °C draußen" }, tone: "calm" }],
   airing: [
-    { place: "contact", value: "Window sensor", label: "sees that you air the room", tone: "calm", after: 0.06 },
-    { place: "window", value: "Open", label: "the heating pauses", tone: "cold", after: 0.5, below: true },
+    { place: "contact", value: { en: "Window sensor", de: "Fenstersensor" }, label: { en: "sees that you air the room", de: "merkt, dass du lüftest" }, tone: "calm", after: 0.06 },
+    { place: "window", value: { en: "Open", de: "Offen" }, label: { en: "the heating pauses", de: "die Heizung pausiert" }, tone: "cold", after: 0.5, below: true },
   ],
-  away: [{ place: "sofa", value: "16 °C", label: "while nobody is there", tone: "calm", after: 0.62 }],
-  boost: [{ place: "radiator", value: "Boost", label: "ends by itself", tone: "hot", after: 0.3 }],
-  night: [{ place: "valve", value: "Resting", label: "set once, then left alone", tone: "calm", after: 0.12 }],
+  away: [{ place: "sofa", value: { en: "16 °C", de: "16 °C" }, label: { en: "while nobody is there", de: "solange niemand da ist" }, tone: "calm", after: 0.62 }],
+  boost: [{ place: "radiator", value: { en: "Boost", de: "Boost" }, label: { en: "ends by itself", de: "endet von selbst" }, tone: "hot", after: 0.3 }],
+  night: [{ place: "valve", value: { en: "Resting", de: "Ruht" }, label: { en: "set once, then left alone", de: "einmal gestellt, dann Ruhe" }, tone: "calm", after: 0.12 }],
   faults: [
-    { place: "radiator", value: "Heat arrives", label: "all good here", tone: "good", after: 0.12, below: true },
-    { place: "leak", value: "Heat escapes", label: "a window that leaks", tone: "cold", after: 0.42 },
+    { place: "radiator", value: { en: "Heat arrives", de: "Wärme kommt an" }, label: { en: "all good here", de: "hier ist alles gut" }, tone: "good", after: 0.12, below: true },
+    { place: "leak", value: { en: "Heat escapes", de: "Wärme entweicht" }, label: { en: "a window that leaks", de: "ein undichtes Fenster" }, tone: "cold", after: 0.42 },
   ],
   saves: [
-    { place: "window", value: "Airing", label: "pause", tone: "cold", after: 0.12 },
-    { place: "sofa", value: "Warm enough", label: "pause", tone: "good", after: 0.3, below: true },
-    { place: "table", value: "Nobody home", label: "less heat", tone: "calm", after: 0.48 },
+    { place: "window", value: { en: "Airing", de: "Lüften" }, label: { en: "pause", de: "Pause" }, tone: "cold", after: 0.12 },
+    { place: "sofa", value: { en: "Warm enough", de: "Warm genug" }, label: { en: "pause", de: "Pause" }, tone: "good", after: 0.3, below: true },
+    { place: "table", value: { en: "Nobody home", de: "Niemand da" }, label: { en: "less heat", de: "weniger Wärme" }, tone: "calm", after: 0.48 },
   ],
 };
 

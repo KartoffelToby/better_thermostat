@@ -1,17 +1,23 @@
+import type { Language } from "../language/languages";
 import { presetNames, setMode, setPreset, setTarget, type LivingRoom, type Preset } from "./living-room";
 
 /** The name of the one thermostat in the demo's Home Assistant. */
 export const thermostat = "climate.living_room";
 
 const targetPresetOffOn = 1 | 16 | 128 | 256;
-const words: Record<string, string> = { heating: "Heating", idle: "Idle", off: "Off", heat: "Heat" };
+const words: Record<Language, Record<string, string>> = {
+  en: { heating: "Heating", idle: "Idle", off: "Off", heat: "Heat" },
+  de: { heating: "Heizt", idle: "Untätig", off: "Aus", heat: "Heizen" },
+};
+const more: Record<Language, string> = { en: "More", de: "Mehr" };
+const roomName: Record<Language, string> = { en: "Living room", de: "Wohnzimmer" };
 
-function entityOf(room: LivingRoom) {
+function entityOf(room: LivingRoom, language: Language) {
   return {
     entity_id: thermostat,
     state: room.mode,
     attributes: {
-      friendly_name: "Living room",
+      friendly_name: roomName[language],
       hvac_modes: ["heat", "off"],
       hvac_action: room.action,
       preset_modes: ["none", ...presetNames],
@@ -48,18 +54,20 @@ export function called(room: LivingRoom, service: string, { temperature, hvac_mo
   return room;
 }
 
-function formatted(entity: Entity, attribute: keyof Entity["attributes"], value: unknown = entity.attributes[attribute]): string {
-  if (attribute === "current_temperature") return `${Number(value).toFixed(1)} °C`;
+const oneDecimal = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
+
+function formatted(language: Language, entity: Entity, attribute: keyof Entity["attributes"], value: unknown = entity.attributes[attribute]): string {
+  if (attribute === "current_temperature") return `${new Intl.NumberFormat(language, oneDecimal).format(Number(value))} °C`;
   if (attribute === "current_humidity") return `${String(value)} %`;
-  return words[String(value)] ?? String(value);
+  return words[language][String(value)] ?? String(value);
 }
 
 /** Everything the cards read from Home Assistant, for one thermostat. It stays the same between two states. */
-export function homeAssistant(onCall: (service: string, data: Call) => void) {
+export function homeAssistant(onCall: (service: string, data: Call) => void, language: Language) {
   const unchanging = {
     config: { unit_system: { temperature: "°C" }, version: "2026.1.0" },
-    locale: { language: "en", number_format: "language", time_format: "language" },
-    language: "en",
+    locale: { language, number_format: "language", time_format: "language" },
+    language,
     themes: { darkMode: true, themes: {}, default_theme: "default" },
     translationMetadata: { translations: {} },
     entities: {},
@@ -67,14 +75,14 @@ export function homeAssistant(onCall: (service: string, data: Call) => void) {
     areas: {},
     floors: {},
     connected: true,
-    localize: (key: string) => (key.endsWith("show_more_info") ? "More" : ""),
+    localize: (key: string) => (key.endsWith("show_more_info") ? more[language] : ""),
     hassUrl: (path: string) => path,
-    formatEntityState: ({ state }: Entity) => words[state] ?? state,
-    formatEntityAttributeValue: formatted,
+    formatEntityState: ({ state }: Entity) => words[language][state] ?? state,
+    formatEntityAttributeValue: (entity: Entity, attribute: keyof Entity["attributes"], value?: unknown) => formatted(language, entity, attribute, value),
     callService: (_domain: string, service: string, data: Call) => {
       onCall(service, data);
       return Promise.resolve();
     },
   };
-  return (room: LivingRoom) => ({ ...unchanging, states: { [thermostat]: entityOf(room) } });
+  return (room: LivingRoom) => ({ ...unchanging, states: { [thermostat]: entityOf(room, language) } });
 }

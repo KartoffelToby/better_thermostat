@@ -1,0 +1,245 @@
+---
+englishVersion: "07f18b9971c6"
+title: Better Thermostat für Home Assistant
+description: Freie, quelloffene Integration für Home Assistant. Sie macht aus deinen Heizkörperthermostaten (TRVs) und einem eigenen Raumsensor ein genaues Raumthermostat.
+template: splash
+head:
+  - tag: title
+    content: Better Thermostat – kluge Heizkörpersteuerung für Home Assistant
+  - tag: meta
+    attrs:
+      property: og:type
+      content: website
+hero:
+  title: Warm, wo du sitzt.
+  tagline: Better Thermostat macht einfache Heizkörperventile klug. Dreh an der Karte und sieh dem Raum zu.
+  actions:
+    - text: In 5 Minuten einrichten
+      link: /de/setup/getting-started/
+      icon: right-arrow
+    - text: Geht es mit meinem?
+      link: /de/working-devices/works-with/
+      variant: secondary
+---
+
+import { Steps } from '@astrojs/starlight/components';
+import Chapter from '@components/story/Chapter.astro';
+import Curve from '@components/story/Curve.astro';
+import Need from '@components/story/Need.astro';
+import Needs from '@components/story/Needs.astro';
+import Story from '@components/story/Story.astro';
+
+<Story>
+<Chapter name="hot-spot" picture="Nahaufnahme des Thermostats am Heizkörper. Der Heizkörper glüht orange, und das Display des Thermostats zeigt 23 Grad.">
+
+## Dein Ventil spürt nur den Heizkörper
+
+Es misst **23 °C** neben dem heißen Rohr. Auf dem Sofa sind es 19.
+
+</Chapter>
+<Chapter name="valve-shuts" picture="Das Thermostat und das Ventil im Schnitt. Ein Stift hat eine Gummischeibe auf die Öffnung gedrückt. Dort stoppt das heiße Wasser, und dahinter wird das Wasser kalt.">
+
+## Darum macht es zu früh zu
+
+Das heiße Wasser stoppt, und dir ist immer noch kalt.
+
+</Chapter>
+<Chapter name="brands" picture="Ein kleiner weißer Kasten, ein Home Assistant Green, steht auf dem Sideboard. Vom Raumsensor und vom Sensor am Fenster laufen Lichtlinien zu ihm, und eine läuft weiter zum Heizkörperventil. Auf den Schildern steht: Better Thermostat läuft auf deinem Home Assistant, dein Sensor, Fenstersensor meldet, wenn du lüftest, dein Ventil, fast jede Marke.">
+
+## Jetzt übernimmt Better Thermostat
+
+Es läuft in Home Assistant, hier auf einem Home Assistant Green. Es hört auf jeden Raumsensor und Fenstersensor und steuert fast jedes Ventil, auch günstige.
+
+</Chapter>
+<Chapter name="learns" picture="Das ganze Wohnzimmer im Licht der Lampe. Der Heizkörper heizt nicht mehr. Ein Schild am Sofa sagt 21 Grad, und nicht wärmer.">
+
+## Es lernt deinen Raum kennen
+
+Wie schnell er warm wird und wie schnell er auskühlt. So endet das Heizen rechtzeitig, bei **21 °C auf dem Sofa**.
+
+</Chapter>
+<Chapter name="steers" picture="Das Ventil im Schnitt, von oben gesehen. Ein kleiner Motor bewegt einen Stift, und der Stift hält eine Gummischeibe ein Stück von der Öffnung weg, sodass nur etwas heißes Wasser hindurchläuft. Ein Schild sagt, wie viel Prozent das Ventil offen ist.">
+
+## Es dreht jedes Ventil genau richtig
+
+Weit auf, solange der Raum kalt ist, dann immer weniger. Dein Ventil allein würde bei 19 °C aufhören.
+
+<Curve />
+
+Jedes Modell bekommt, was es versteht: eine genaue Öffnung, eine Korrektur oder eine andere Solltemperatur. [So steuert es](/de/calibration_algorithms/).
+
+</Chapter>
+<Chapter name="winter" picture="Das Haus von außen an einem verschneiten Abend. Ein Gartenzwerg steht im Schnee unter einem warm erleuchteten Fenster. Ein Schild sagt minus 2 Grad draußen.">
+
+## Winter: Es schaut nach draußen
+
+Mit einem Außensensor oder dem Wetterbericht weiß es, wie viel Wärme der Raum braucht.
+
+</Chapter>
+<Chapter name="summer" picture="Das Modell des Raums im Sommer. Die Sonne scheint durchs Fenster, ein Kristall darin wirft kleine Regenbogen, und der Garten ist grün. Ein Schild am Heizkörper sagt: aus, 24 Grad draußen.">
+
+## Sommer: Heizung aus
+
+Bleibt es draußen warm, schaltet sich die Heizung von selbst ab. Du hast eine Klimaanlage? Die steuert es gleich mit.
+
+</Chapter>
+<Chapter name="airing" picture="Ein Flügel des Fensters steht offen, und Schnee weht ins Zimmer. Ein kleiner Sensor am Fensterrahmen leuchtet auf. Auf den Schildern steht: Fenstersensor, merkt, dass du lüftest. Offen, die Heizung pausiert.">
+
+## Fenster auf, Heizung macht Pause
+
+Ein kleiner Sensor am Fenster sagt es ihm. Es wartet, während du lüftest, und kann dir sagen, wann du das Fenster wieder zumachen solltest.
+
+</Chapter>
+<Chapter name="away" picture="Das Modell des Raums wird dunkel. Niemand ist da, und die Lampe ist aus. Ein Schild sagt 16 Grad, solange niemand da ist.">
+
+## Niemand zu Hause? Es dreht runter
+
+Es kann auch lernen, wann du meist zurückkommst, und den Raum rechtzeitig aufwärmen.
+
+</Chapter>
+<Chapter name="boost" picture="Der Heizkörper glüht orange, die Luft darüber flimmert, und Wärme füllt das Modell des Raums. Ein Schild sagt, dass der Boost von selbst endet.">
+
+## Dir ist kalt? Drück auf Boost
+
+Volle Wärme mit einem Fingertipp. Sobald der Raum warm ist, hört es von selbst auf.
+
+</Chapter>
+<Chapter name="night" picture="Das Wohnzimmer nachts im Mondlicht. Vor dem Fenster fällt Schnee. Ein Schild am Heizkörper sagt: einmal gestellt, dann Ruhe.">
+
+## Nachts hält es still
+
+Im Preset Schlafen stellt es das Ventil einmal ein und lässt es dann in Ruhe. [Wie leise das wird](/de/setup/presets/#sleep-keeps-the-valve-still), hängt von deinem Thermostat ab.
+
+</Chapter>
+<Chapter name="faults" picture="Das Modell des Raums, wie eine Wärmebildkamera es sieht. Der Heizkörper leuchtet gelb, und neben dem Fenster zieht sich eine dunkelblaue Spur nach unten. Auf den Schildern steht: Wärme kommt an, und Wärme entweicht.">
+
+## Es merkt, wenn etwas nicht stimmt
+
+Keine Wärme, ein klemmendes Ventil, Wärme, die davonzieht: [Better Thermostat sagt dir Bescheid](/de/faq/anomaly-detection/).
+
+</Chapter>
+<Chapter name="saves" picture="Das Modell des Raums von oben. Auf drei Schildern steht: Lüften, Pause. Warm genug, Pause. Niemand da, weniger Wärme.">
+
+## Es heizt nur, wenn es muss
+
+Jede Pause ist Wärme, die du nicht bezahlst.
+
+</Chapter>
+<Chapter name="free" picture="Das ganze Modell des Raums auf seinem Holzsockel, warm und beleuchtet.">
+
+## Kostenlos. Ohne Abo, ohne Cloud
+
+Der Code ist offen, es läuft in deinem eigenen Home Assistant, und keine Marke bindet dich an sich.
+
+<a class="sl-link-button not-content primary" href="/de/setup/getting-started/">In 5 Minuten einrichten</a>
+
+</Chapter>
+</Story>
+
+## Was du brauchst
+
+<Needs>
+<Need picture="hub">
+
+### Home Assistant
+
+Better Thermostat ist eine kostenlose Integration für [Home Assistant](https://www.home-assistant.io/). Du installierst sie über HACS.
+
+</Need>
+<Need picture="valve">
+
+### Ein Heizkörperthermostat
+
+Eins oder mehrere pro Raum, von fast jeder Marke. [Sieh nach, welche funktionieren](/de/working-devices/works-with/).
+
+</Need>
+<Need picture="sensor">
+
+### Ein Raumthermometer
+
+Es steht dort, wo du sitzt oder schläfst, weg vom Heizkörper. [Bewährte Sensoren ansehen](/de/working-devices/works-with/#proven-sensors).
+
+</Need>
+<Need picture="window">
+
+### Einen Fenstersensor, wenn du magst
+
+Er pausiert die Heizung, während du lüftest. [So funktioniert das](/de/faq/window-sensor/).
+
+</Need>
+</Needs>
+
+## Dein erster Raum in drei Schritten
+
+<Steps>
+
+1. **Installiere es.** Öffne HACS in Home Assistant, suche nach Better Thermostat und lade es herunter. Starte danach Home Assistant neu.
+
+   <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=KartoffelToby&amp;repository=better_thermostat&amp;category=integration"><img alt="In HACS öffnen" src="https://my.home-assistant.io/badges/hacs_repository.svg" /></a>
+
+2. **Füge deinen Raum hinzu.** Füge die Integration Better Thermostat hinzu und wähle `Einfach`. Gib dein Heizkörperthermostat und dein Raumthermometer an, den Rest füllt Better Thermostat aus.
+
+   <a href="https://my.home-assistant.io/redirect/config_flow_start/?domain=better_thermostat"><img alt="Integration hinzufügen" src="https://my.home-assistant.io/badges/config_flow_start.svg" /></a>
+
+3. **Stell die Temperatur ein.** Ab jetzt benutzt du nur noch das neue Thermostat in Home Assistant. Um die Heizkörper kümmert es sich.
+
+</Steps>
+
+Jeder Schritt mit Bildern und Tipps: [der Schnellstart in 5 Minuten](/de/setup/getting-started/).
+
+## Und es kann noch mehr
+
+<Needs three>
+<Need picture="several">
+
+### Mehrere Heizkörper, ein Thermostat
+
+Heizkörper in einem Raum arbeiten zusammen, auch von verschiedenen Marken. Du kannst sie gegeneinander [abgleichen](/de/deep-explanations/hydraulic-balance/).
+
+</Need>
+<Need picture="cools">
+
+### Heizt und kühlt
+
+Nimm deine Klimaanlage dazu. Die beiden arbeiten nie gegeneinander.
+
+</Need>
+<Need picture="degraded">
+
+### Macht weiter
+
+Ein Sensor mit leerer Batterie lässt dich nicht im Kalten sitzen. [Was dann passiert](/de/faq/degraded-mode/).
+
+</Need>
+<Need picture="cared-for">
+
+### Pflegt deine Ventile
+
+Es bewegt sie ab und zu, damit sie nicht festsitzen, und schont ihre Batterien.
+
+</Need>
+<Need picture="locked">
+
+### Finger weg
+
+Jemand hat am Knopf gedreht? Better Thermostat zieht mit, oder es ignoriert das mit der Kindersicherung.
+
+</Need>
+<Need picture="scheduled">
+
+### Gemacht für Automationen
+
+Ein [Wochenplan](/de/setup/automation-blueprints/) liegt fertig bereit, und [Auslöser](/de/setup/actions-and-conditions/) sagen deinen Automationen, was passiert.
+
+</Need>
+</Needs>
+
+[Sieh dir alles an, was Better Thermostat kann](/de/setup/features/), auch im Vergleich mit den Systemen einzelner Hersteller.
+
+## Gut zu wissen
+
+- **Es hat keinen eigenen Zeitplan.** Nimm den fertigen [Wochenplan](/de/setup/automation-blueprints/) oder deine eigene Automation.
+- **Es schaltet deinen Heizkessel nicht.** Das kann eine kleine Automation übernehmen: [Heizkessel steuern](/de/deep-explanations/central-heating-thermostat/).
+- **Es braucht das Raumthermometer.** Ohne das kann es nicht wissen, wie warm es bei dir ist.
+
+Du kommst nicht weiter? Die [Seite zur Fehlersuche](/de/faq/common-questions/) führt vom Symptom zur Lösung, und der [Konfigurator](/de/setup/configurator/) findet die Einstellungen für deinen Raum. Du kannst auch [unterstützte Geräte](/de/working-devices/compatibility/) und [empfohlene Thermostate](/de/working-devices/recommended-devices/) nachschlagen oder [das Projekt unterstützen](/de/support/).

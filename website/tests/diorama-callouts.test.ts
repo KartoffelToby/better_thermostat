@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { arranged, type Callout } from "../src/diorama/callouts";
 import { openWhileTouched } from "../src/diorama/hint";
 import { labels } from "../src/diorama/labels";
+import { languageCodes, type Language } from "../src/language/languages";
 import { seenAt } from "../src/diorama/view";
 import { squareFrom } from "../src/story/framing";
 import { track } from "../src/story/track";
@@ -22,7 +23,7 @@ const sizesOn = (width: number) => ({ value: Math.min(16, 0.037 * width), label:
 
 const turns = Array.from({ length: 126 }, (_, step) => (step / 125 - 0.5) * 2 * Math.PI);
 
-function labelsOn(screen: string, around: number, open = false) {
+function labelsOn(screen: string, around: number, open = false, language: Language = "en") {
   const { width, tall } = screens[screen]!;
   const size = sizesOn(width);
   const box = { width: (16 / 9) * tall * width, height: tall * width };
@@ -30,7 +31,8 @@ function labelsOn(screen: string, around: number, open = false) {
   const room = { left, right: left + width };
   const seen = labels.map(({ spot }) => seenAt(spot, box, { around, above: 0 }));
   const callouts: Callout[] = labels.map(({ says, below = false, tells }, index) => {
-    const [value, label] = says[open ? says.length - 1 : 0]!;
+    const shown = says[open ? says.length - 1 : 0]!;
+    const [value, label] = [shown.value[language], shown.label[language]];
     const wide = Math.max(value.length * size.value, tells ? label.length * size.label : 0) * letter + size.value + 2;
     const high = size.value * 1.65 + 2 + (tells ? size.label * 1.3 + 1.6 : 0);
     return { device: seen[index]!, width: wide, height: high, below };
@@ -39,12 +41,16 @@ function labelsOn(screen: string, around: number, open = false) {
 }
 
 const everywhere = Object.keys(screens).flatMap((screen) =>
-  turns.flatMap((around) => [false, true].map((open) => ({ where: `${screen}, turned by ${around.toFixed(2)}, ${open ? "open" : "shut"}`, ...labelsOn(screen, around, open) }))),
+  turns.flatMap((around) =>
+    languageCodes.flatMap((language) =>
+      [false, true].map((open) => ({ where: `${screen}, ${language}, turned by ${around.toFixed(2)}, ${open ? "open" : "shut"}`, ...labelsOn(screen, around, open, language) })),
+    ),
+  ),
 ).filter(({ visible }) => visible);
 
 describe("while a finger holds the model", () => {
   test("every sensor and every device has a label", () => {
-    expect(labels.map(({ says }) => says[0]![0])).toEqual(["Window sensor", "Smart display", "Room sensor", "Radiator valve", "Better Thermostat"]);
+    expect(labels.map(({ says }) => says[0]!.value.en)).toEqual(["Window sensor", "Smart display", "Room sensor", "Radiator valve", "Better Thermostat"]);
   });
 
   test("no label covers another one or a device, however the model is turned", () => {
@@ -53,7 +59,7 @@ describe("while a finger holds the model", () => {
         const [right, bottom] = [left + callouts[index]!.width, top + callouts[index]!.height];
         const covered = placed.filter((other, place) => place > index && left < other.left + callouts[place]!.width && other.left < right && top < other.top + callouts[place]!.height && other.top < bottom);
         const hidden = callouts.filter(({ device: { x, y } }) => x > left && x < right && y > top && y < bottom);
-        return covered.length + hidden.length > 0 ? [`${where}: ${labels[index]!.says[0]![0]}`] : [];
+        return covered.length + hidden.length > 0 ? [`${where}: ${labels[index]!.says[0]!.value.en}`] : [];
       }),
     );
     expect(wrong).toEqual([]);
@@ -64,7 +70,7 @@ describe("while a finger holds the model", () => {
       placed.flatMap(({ left, top }, index) => {
         const { width, height: high } = callouts[index]!;
         const inside = left >= room.left && left + width <= room.right && top >= 0 && top + high <= height;
-        return inside ? [] : [`${where}: ${labels[index]!.says[0]![0]}`];
+        return inside ? [] : [`${where}: ${labels[index]!.says[0]!.value.en}`];
       }),
     );
     expect(wrong).toEqual([]);
@@ -82,10 +88,10 @@ describe("while a finger holds the model", () => {
     }
   });
 
-  test("the labels glide along while the model turns, and never jump", () => {
+  test.each(languageCodes)("the labels in %s glide along while the model turns, and never jump", (language) => {
     for (const screen of Object.keys(screens)) {
       const small = 0.01;
-      const steps = Array.from({ length: 628 }, (_, step) => labelsOn(screen, step * small - Math.PI)).filter(({ visible }) => visible);
+      const steps = Array.from({ length: 628 }, (_, step) => labelsOn(screen, step * small - Math.PI, false, language)).filter(({ visible }) => visible);
       const way = steps.slice(1).flatMap(({ placed }, step) => placed.map(({ left }, index) => Math.abs(left - steps[step]!.placed[index]!.left)));
       expect(Math.max(...way)).toBeLessThan(screens[screen]!.width / 40);
     }

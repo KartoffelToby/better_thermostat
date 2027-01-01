@@ -1,0 +1,101 @@
+---
+englishVersion: "1718fc2093ab"
+title: Empfohlene TRVs, Sensoren & Zigbee
+description: Ratgeber zu Kauf und Einrichtung, mit den besten Heizkörperthermostaten, externen Raumsensoren, Kontaktsensoren und Zigbee-Integrationen für Better Thermostat 2.0.
+---
+
+import PaidLink from '@components/PaidLink.astro';
+import PaidLinkNotice from '@components/PaidLinkNotice.astro';
+
+Wie gut die Hardware ist und wie deine Integration in Home Assistant ein Gerät einbindet, merkst du deutlich: am Komfort, am Motorgeräusch und an der Batterielaufzeit. Die vollständige Tabelle aller Anpassungen steht unter **[Unterstützte Geräte & Kompatibilität](/de/working-devices/compatibility/)**.
+
+<PaidLinkNotice />
+
+## Was macht ein gutes Heizkörperthermostat (TRV) für Better Thermostat aus?
+
+1. **Direkte Ventilsteuerung (`0–100 %`)**: Die beste Lösung. Better Thermostat stellt den Ventilstift direkt (`Direkte Ventilsteuerung`) und muss nicht erraten, wie die Firmware des TRV regelt.
+2. **Großer lokaler Offset oder Eingang für einen externen Sensor**: So gibt Better Thermostat deine echte Raumtemperatur an das TRV weiter (`Versatzbasiert`), und das Display am Heizkörper zeigt weiter deine echte Solltemperatur.
+3. **Leiser Motor und verlässliches Aufwachen**: Sanfte Schritte ohne lautes Getriebejaulen im Schlafzimmer und zuverlässige Meldungen über Zigbee oder Bluetooth.
+
+---
+
+## Empfohlene TRVs
+
+### 1. Sonoff `TRVZB` *(Bestes Zigbee-TRV für sein Geld, mit direkter Ventilsteuerung!)*
+- **Warum wir es empfehlen:** Schnelle Unterstützung in Zigbee2MQTT, leiser Motor, **direkte Ventilsteuerung (`0–100 %`)**, ein großer Bereich für **`Versatzbasiert`** (bis hinunter zu `-12,7 °C`) *und* ein eigenes Register für die externe Temperatur, in das Better Thermostat deinen Raumsensor automatisch überträgt.
+- **Empfohlene Einstellung auf Seite 2:** `Direkte Ventilsteuerung` + **`(KI) MPC v2 (QP + Kalman, experimentell)`** oder **`TPI-Regler`** (oder `KI zeitbasiert (Standard)`).
+- *(Zum neueren **Sonoff `TRV-ZBT` Gen2**: Better Thermostat überträgt deinen externen Raumsensor auch dorthin automatisch. `Versatzbasiert` und die Regelung nach dem externen Sensor funktionieren also sehr gut, und `Direkte Ventilsteuerung` unterstützt es ebenfalls.)*
+
+### 2. Shelly BLU TRV *(Beste Wahl mit direkter Ventilsteuerung ohne Zigbee)*
+- **Warum wir es empfehlen:** Es nutzt Bluetooth Low Energy über ein **Shelly BLU Gateway Gen3** und die Shelly-Integration, die Home Assistant mitbringt. Sobald die interne Temperaturautomatik von Shelly abgeschaltet ist, steuert Better Thermostat den Ventilmotor mit `0–100 %` direkt und mit eigenen Sicherheitsregeln ([Regeln zur Einrichtung des Shelly BLU](/de/working-devices/compatibility/#shelly-blu-trv-direct-valve-control--repair-warning)).
+- **Empfohlene Einstellung auf Seite 2:** `Direkte Ventilsteuerung` + **`(KI) MPC v2 (QP + Kalman, experimentell)`** oder **`TPI-Regler`**.
+
+### 3. Eurotronic Spirit Zigbee (`SPZB0001`) / Spirit Z-Wave (`ZWA021`)
+- **Warum wir es empfehlen:** Kräftiger Motor, und **`Direkte Ventilsteuerung`** wird sowohl über Zigbee2MQTT (`SPZB0001`) als auch über Z-Wave JS (`ZWA021`) direkt unterstützt. *(Der Motor ist etwas lauter als bei Sonoff und tado°. Das TRV passt deshalb besser ins Wohnzimmer als ins Schlafzimmer von Menschen mit leichtem Schlaf.)*
+- **Empfohlene Einstellung auf Seite 2:** `Direkte Ventilsteuerung` + **`TPI-Regler`**, **`(KI) MPC v2`** oder **`PID-Regler`**.
+
+### 4. HomematicIP (Serie `HmIP-eTRV`) & tado°
+- **Warum wir sie empfehlen:** Sehr solide gebaut und mit sehr leisen Motoren.
+  - Bei **tado°** nutze `Versatzbasiert` oder `Zieltemperaturbasiert` mit **`KI zeitbasiert (Standard)`**, **`TPI-Regler`** oder **`Nur externer Sensorversatz`**.
+  - Bei **HomematicIP / OpenCCU** hebe das Ignorieren von `TEMPERATURE_OFFSET` auf ([Anleitung](/de/configuration/#homematicip--openccu-enabling-offset-based-calibration)) und lass die Option **HomematicIP** eingeschaltet, die 10 Minuten Abstand zwischen den Funkbefehlen hält!
+
+### 5. Günstige Tuya / Saswell (`SEA801` / `SEA802` / `TS0601` / Avatto `ME167`)
+- **Warum man zu ihnen greift:** Günstig und leise. Better Thermostat bringt Korrekturen für ihre Rundung und ihre Eigenheiten mit.
+- **Wichtig bei der Einrichtung:** Viele günstige OEM-Ventile lassen nur einen sehr kleinen lokalen Offset zu (zum Beispiel `±2,5 °C` beim `SEA801`/`SEA802`). Ist der Unterschied zwischen dem heißen Rohr und deinem Raum größer als `2,5 °C`, stelle den `Kalibrierungstyp` auf **`Zieltemperaturbasiert`** + **`KI zeitbasiert (Standard)`** oder **`TPI-Regler`**.
+
+---
+
+## Externe Raumtemperatursensoren *(Pflicht!)*
+
+Better Thermostat **braucht** die Entität eines Raumtemperatursensors. Ohne sie lässt sich die Einrichtung nicht abschließen. Am genauesten regelt es mit einem eigenen Sensor, der nicht am Heizkörper steht.
+
+### Worauf du achten solltest
+- **Meldungen in Schritten von `0,1 °C`–`0,2 °C`** und zügige Aktualisierung (bei Änderungen alle 1–5 Minuten). Ein Sensor, der erst nach einem Sprung von `0,5 °C` oder `1,0 °C` sendet, führt zu einer gröberen Regelung und passt nicht zum `PID-Regler`.
+- **Der richtige Platz:** in `1,2–1,5 m` Höhe an einer Innenwand oder in einem Regal. Nie über einem Heizkörper, in direkter Sonne, an einem kalten Fensterrahmen in der Außenwand oder auf einem warmen Fernseher oder Router.
+
+### Bewährte Sensoren
+
+Die [Liste der bewährten Sensoren](/de/working-devices/works-with/#proven-sensors) nennt Modelle mit Zigbee, Bluetooth und WLAN und gibt an, ab welcher Änderung jedes davon meldet.
+
+---
+
+## Kontaktsensoren für Fenster & Türen *(Optional, spart viel Energie)*
+
+- **Aqara Door & Window Sensor (`MCCGQ11LM`)**: Winzig, meldet Öffnen und Schließen sofort über Zigbee.
+- **Sonoff `SNZB-04` / `SNZB-04P`**: Günstiger Standard-Kontaktsensor mit Zigbee 3.0.
+- **Shelly BLU Door/Window**: Schneller Bluetooth-Kontaktsensor, dessen Knopfzelle lange hält.
+
+---
+
+## Zigbee2MQTT oder ZHA: Welche Zigbee-Integration soll ich nehmen?
+
+Beide funktionieren mit Better Thermostat, **für Zigbee-TRVs empfehlen wir aber klar Zigbee2MQTT (Z2M)**:
+- **Zigbee2MQTT** stellt für Dutzende TRV-Modelle `number.<trv>_local_temperature_calibration` (`Versatzbasiert`), `number.<trv>_valve_opening_degree` (`Direkte Ventilsteuerung` bei TRVZB/Spirit), Kindersicherungen und Register für externe Sensoren bereit. *(Tipp: Schalte in den Einstellungen von Z2M die **Verfügbarkeit** ein. Fällt ein Raumsensor aus, wechselt Better Thermostat dann in den [eingeschränkten Modus](/de/faq/degraded-mode/)!)*
+- **ZHA** stellt oft nur die einfache `climate`-Entität bereit, ohne Zahlen für Offset oder Ventilstellung. Better Thermostat regelt TRVs an ZHA trotzdem genau, weil es **`Zieltemperaturbasiert`** vorauswählt.
+
+Brauchst du einen zuverlässigen Zigbee-Koordinator für USB?
+- **[Home Assistant Connect ZBT-2](https://www.home-assistant.io/connect/zbt-2/)**: Der offizielle Koordinator, gepflegt vom Team von Home Assistant.
+- <PaidLink productNumber="B09KXTCMSC">**SONOFF Zigbee 3.0 USB Dongle Plus**</PaidLink>: Bewährter und in der Community weit verbreiteter Koordinator für Zigbee2MQTT.
+
+---
+
+## Empfohlene Kombinationen für den Einstieg
+
+### Kombination 1: Günstig & leise (`SEA801` / `SEA802`)
+- **TRV:** Saswell `SEA801-Zigbee` / `SEA802-Zigbee`
+- **Raumsensor:** <PaidLink productNumber="B07D37FKGY">Aqara Temperature & Humidity Sensor `WSDCGQ11LM`</PaidLink>
+- **Fenstersensor:** <PaidLink productNumber="B07D37VDM3">Aqara Door & Window Sensor `MCCGQ11LM`</PaidLink>
+- **Empfohlene Einstellungen in Better Thermostat:**
+  - **`Kalibrierungstyp`:** `Versatzbasiert` *(wechsle zu **`Zieltemperaturbasiert`**, wenn der Heizkörper hinter einem Sofa oder Vorhang sitzt oder der Wärmestau mehr als `2,5 °C` ausmacht!)*
+  - **`Kalibrierungsmodus`:** **`KI zeitbasiert (Standard)`** oder **`TPI-Regler`**
+  - **`Toleranz`:** **`0,3 °C`**
+
+### Kombination 2: Direkte Ventilsteuerung (`Eurotronic Spirit Zigbee`)
+- **TRV:** Eurotronic Spirit Zigbee `SPZB0001` *(oder Sonoff `TRVZB`)*
+- **Raumsensor:** <PaidLink productNumber="B07D37FKGY">Aqara Temperature & Humidity Sensor `WSDCGQ11LM`</PaidLink>
+- **Fenstersensor:** <PaidLink productNumber="B07D37VDM3">Aqara Door & Window Sensor `MCCGQ11LM`</PaidLink>
+- **Empfohlene Einstellungen in Better Thermostat:**
+  - **`Kalibrierungstyp`:** **`Direkte Ventilsteuerung`**
+  - **`Kalibrierungsmodus`:** **`(KI) MPC v2 (QP + Kalman, experimentell)`** oder **`TPI-Regler`** *(oder `KI zeitbasiert (Standard)`)*
+  - **`Toleranz`:** **`0,2–0,3 °C`**
+  - *(Hinweis: Bei `Direkte Ventilsteuerung` änderst du die Solltemperatur immer an der Entität von Better Thermostat in Home Assistant, nicht mit den Tasten am TRV.)*

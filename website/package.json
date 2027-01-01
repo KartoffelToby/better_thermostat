@@ -7,6 +7,7 @@
     "start": "astro dev",
     "build": "astro build && bun checks/site.ts",
     "test": "bun test --timeout 120000",
+    "translations": "bun checks/translations.ts",
     "fallow": "fallow --format compact --quiet",
     "check": "bun run build && bun run test && bun run fallow",
     "preview": "astro preview",

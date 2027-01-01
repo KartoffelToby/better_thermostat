@@ -4,6 +4,7 @@ import { after, evening, openWindow, setOutdoor, setPreset, type LivingRoom, typ
 import type { RoomModel } from "../diorama/diorama";
 import "../diorama/diorama";
 import type { Touchable } from "../diorama/view";
+import { pageLanguage } from "../language/page-language";
 
 const minutesPerSecond = 5;
 const ticksPerSecond = 4;
@@ -29,7 +30,7 @@ class CardDemo extends HTMLElement {
   private readonly degrees = this.querySelector<HTMLElement>("[data-part=outdoor]")!;
   private readonly moments = [...this.querySelectorAll<HTMLButtonElement>(".moments button")];
   private readonly models = document.querySelectorAll<RoomModel>("bt-diorama");
-  private readonly home = homeAssistant((service, data) => this.change((room) => called(room, service, data)));
+  private readonly home = homeAssistant((service, data) => this.change((room) => called(room, service, data)), pageLanguage());
   private room = evening;
   private card: DashboardCard | undefined;
   private clock = 0;

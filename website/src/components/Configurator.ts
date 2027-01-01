@@ -1,353 +1,13 @@
 import { LitElement, html, css, nothing, type TemplateResult } from 'lit';
-import { customElement, state } from 'lit/decorators.js';
+import { customElement, property, state } from 'lit/decorators.js';
 import { classMap } from 'lit/directives/class-map.js';
+import { languageOf, type Language, type Words } from '../language/languages';
+import { settings } from './configurator/names';
+import { copiedChecklist, recommend, type SettingRow } from './configurator/recommendation';
+import { WIZARD_STEPS, type Answers, type Extra, type IconId, type WizardStep } from './configurator/steps';
+import { interfaceTexts as texts, selectedExtras, stepOf } from './configurator/texts';
 
-type IconId =
-  | 'valve'
-  | 'bluetooth'
-  | 'sliders'
-  | 'radio'
-  | 'thermometer'
-  | 'cpu'
-  | 'radiator'
-  | 'curtain'
-  | 'grid'
-  | 'flame'
-  | 'layers'
-  | 'home'
-  | 'moon'
-  | 'shield'
-  | 'sun'
-  | 'wind'
-  | 'droplet'
-  | 'zap'
-  | 'activity'
-  | 'clock'
-  | 'scale'
-  | 'target'
-  | 'battery'
-  | 'trending'
-  | 'window'
-  | 'door'
-  | 'cloud'
-  | 'snowflake'
-  | 'calendar'
-  | 'pause'
-  | 'lock'
-  | 'plug'
-  | 'check'
-  | 'copy'
-  | 'refresh'
-  | 'arrowLeft'
-  | 'arrowRight'
-  | 'info';
-
-interface StepOption {
-  value: string;
-  label: string;
-  badge?: string;
-  desc: string;
-  icon: IconId;
-}
-
-interface WizardStep {
-  id: string;
-  shortLabel: string;
-  title: string;
-  subtitle: string;
-  multiSelect?: boolean;
-  options: StepOption[];
-}
-
-interface SettingRow {
-  field: string;
-  value: string;
-  hint: string;
-  highlight?: boolean;
-}
-
-interface BenchmarkBars {
-  comfort: number;
-  actuator: number;
-  energy: number;
-}
-
-interface BenchmarkScores {
-  label: string;
-  bars?: BenchmarkBars;
-  summary: string;
-}
-
-interface RecommendationResult {
-  calType: string;
-  calMode: string;
-  altMode: string | null;
-  mpcPreset: string | null;
-  whySummary: string;
-  benchmark: BenchmarkScores;
-  screen1: SettingRow[];
-  screen2: SettingRow[];
-  checklist: TemplateResult[];
-  plainTextChecklist: string;
-}
-
-const WIZARD_STEPS: WizardStep[] = [
-  {
-    id: 'trvSetup',
-    shortLabel: 'TRV & Integration',
-    title: 'Which radiator valve (TRV) and integration do you use?',
-    subtitle:
-      'Determines which hardware channel (Calibration type) and radio or firmware safeguards Better Thermostat enables.',
-    options: [
-      {
-        value: 'z2m_direct',
-        label: 'Direct-Valve TRV (0–100 % opening)',
-        badge: 'Best Precision',
-        desc: 'Sonoff TRVZB (Z2M, FW 1.3+), Eurotronic Spirit (SPZB0001 / Z-Wave), Aeotec ZWA021, or Danfoss/Popp with writable valve position.',
-        icon: 'valve'
-      },
-      {
-        value: 'shelly_blu',
-        label: 'Shelly BLU TRV (via BLU Gateway)',
-        badge: 'Direct Valve',
-        desc: 'Valve-only actuator controlled directly in 0–100 % steps after enabling external-sensor mode in the Shelly app.',
-        icon: 'bluetooth'
-      },
-      {
-        value: 'z2m_offset',
-        label: 'Zigbee2MQTT — Standard Offset TRV',
-        desc: 'Sonoff TRV-ZBT (Gen 2), Bosch BTH-RM / BTH-RA, Aqara E1, Avatto ME167, Moes BHT-002, or Tuya TS0601 exposing local temperature calibration.',
-        icon: 'sliders'
-      },
-      {
-        value: 'homematic',
-        label: 'HomematicIP / OpenCCU (868 MHz)',
-        desc: 'HmIP-eTRV or HM-CC-RT-DN via OpenCCU / HomematicIP Local or Cloud Access Point with strict 1 % radio duty-cycle limit.',
-        icon: 'radio'
-      },
-      {
-        value: 'setpoint_only',
-        label: 'ZHA, Matter, Z-Wave Standard, or Narrow-Offset TRV',
-        desc: 'Any TRV via ZHA or Matter, Shelly Wi-Fi TRV (SHTRV-01), or models with narrow ±2.5–5 °C firmware offset caps (e.g. Saswell SEA801/802).',
-        icon: 'thermometer'
-      },
-      {
-        value: 'smart_internal',
-        label: 'Keep Native TRV Modulation (e.g. tado°)',
-        desc: 'Keep the TRV’s own internal motor control loop and use Better Thermostat purely for external room-sensor correction, windows, and presets.',
-        icon: 'cpu'
-      }
-    ]
-  },
-  {
-    id: 'emitterLayout',
-    shortLabel: 'Radiator Layout',
-    title: 'How is this room heated and mounted?',
-    subtitle:
-      'Covered radiators trap heat around the TRV, while multi-radiator rooms and underfloor slabs require smooth, non-oscillating outputs.',
-    options: [
-      {
-        value: 'single_open',
-        label: 'Single Open Radiator',
-        desc: 'One wall radiator with free room airflow around the valve head.',
-        icon: 'radiator'
-      },
-      {
-        value: 'single_covered',
-        label: 'Covered or Recessed Radiator',
-        desc: 'Behind heavy curtains, a sofa, a deep windowsill, or a decorative cover where a +5 to +10 °C heat pocket forms.',
-        icon: 'curtain'
-      },
-      {
-        value: 'multi_trv',
-        label: 'Multiple Radiators (2+ TRVs Grouped)',
-        desc: 'Two or more radiator valves grouped inside a single Better Thermostat room entity.',
-        icon: 'grid'
-      },
-      {
-        value: 'oversized',
-        label: 'Oversized / Very Fast Radiator',
-        desc: 'Heats the room rapidly and easily overshoots the target temperature by 1–2 °C.',
-        icon: 'flame'
-      },
-      {
-        value: 'underfloor',
-        label: 'Underfloor Heating or Heavy Cast-Iron',
-        desc: 'High thermal mass with slow 1–3 hour heat-up and cool-down response.',
-        icon: 'layers'
-      }
-    ]
-  },
-  {
-    id: 'roomProfile',
-    shortLabel: 'Room Profile',
-    title: 'What kind of room and building envelope is this?',
-    subtitle:
-      'Insulation quality and sudden heat gains (cooking, sunshine, open doors) determine how aggressively Better Thermostat should brake or boost.',
-    options: [
-      {
-        value: 'living_standard',
-        label: 'Living Room / Home Office (Average Insulation)',
-        desc: 'Everyday 15–25 m² living or working space needing steady daytime comfort.',
-        icon: 'home'
-      },
-      {
-        value: 'bedroom_quiet',
-        label: 'Bedroom / Nursery',
-        desc: 'Minimal valve motor noise at night and zero temperature overshoot.',
-        icon: 'moon'
-      },
-      {
-        value: 'well_insulated',
-        label: 'Modern / Well-Insulated Room',
-        desc: 'Triple glazing or low-energy building — holds heat for hours and overshoots if the valve closes late.',
-        icon: 'shield'
-      },
-      {
-        value: 'disturbance',
-        label: 'Kitchen, Sunny South Room, or Hallway',
-        desc: 'Frequent sudden heat or cold disturbances from ovens, direct afternoon sun, or hallway drafts.',
-        icon: 'sun'
-      },
-      {
-        value: 'cold_drafty',
-        label: 'Cold / Poorly Insulated Room',
-        desc: 'Older building envelope that loses heat fast and struggles to reach target temperature.',
-        icon: 'wind'
-      },
-      {
-        value: 'compact_bath',
-        label: 'Compact Room / Bathroom (< 12 m²)',
-        desc: 'Small air volume with rapid temperature response and optional humidity triggers.',
-        icon: 'droplet'
-      }
-    ]
-  },
-  {
-    id: 'sensorQuality',
-    shortLabel: 'Room Sensor',
-    title: 'How does your external room thermometer report updates?',
-    subtitle:
-      'In Better Thermostat 2.0’s thermal benchmark, coarse 0.5 °C sensors degrade derivative controllers (PID) while MPC v2 and TPI stay accurate.',
-    options: [
-      {
-        value: 'fine',
-        label: 'Fast & Fine (0.1–0.2 °C steps, every 1–5 min)',
-        badge: 'Ideal',
-        desc: 'ESPHome / BLE thermometers, Shelly H&T, Sonoff SNZB-02D, or Zigbee2MQTT sensor configured for 0.1 °C reporting.',
-        icon: 'zap'
-      },
-      {
-        value: 'standard',
-        label: 'Standard Battery Zigbee / Thread Sensor',
-        desc: 'Default wireless room sensor reporting around 0.2–0.3 °C changes or every 10–30 minutes.',
-        icon: 'activity'
-      },
-      {
-        value: 'coarse',
-        label: 'Coarse or Slow (0.5 °C steps or ~hourly updates)',
-        desc: 'Stock Aqara Zigbee sensors without custom reporting intervals, 433 MHz sensors, or wall stats with 0.5 °C steps.',
-        icon: 'clock'
-      }
-    ]
-  },
-  {
-    id: 'priority',
-    shortLabel: 'Priority',
-    title: 'What matters most to you in this room?',
-    subtitle:
-      'Matches the user priority weights from Better Thermostat 2.0’s 38-scenario controller benchmark.',
-    options: [
-      {
-        value: 'balanced',
-        label: 'Balanced Comfort, Battery & Energy',
-        badge: 'Recommended',
-        desc: 'Steady room temperature with calm valve modulation (50 % comfort · 30 % valve longevity · 20 % energy).',
-        icon: 'scale'
-      },
-      {
-        value: 'comfort_first',
-        label: 'Tightest Setpoint Precision (±0.2 °C)',
-        desc: 'Closest temperature tracking and fastest recovery after disturbances, accepting more motor movement.',
-        icon: 'target'
-      },
-      {
-        value: 'longevity_first',
-        label: 'Maximum Battery Life & Quietest Valve',
-        desc: 'Minimizes valve travel and radio commands — best for bedrooms, coin/AA batteries, and 868 MHz radios.',
-        icon: 'battery'
-      },
-      {
-        value: 'fast_heatup',
-        label: 'Fastest Warm-Up After Setbacks',
-        desc: 'Prioritizes reaching comfort temperature briskly after night or away setbacks.',
-        icon: 'trending'
-      }
-    ]
-  },
-  {
-    id: 'extras',
-    shortLabel: 'Extras & v2',
-    title: 'Which optional sensors or v2.0 features do you use here?',
-    subtitle:
-      'Toggle everything that applies to this room (or leave empty), then open your tailored Screen 1 & Screen 2 configuration.',
-    multiSelect: true,
-    options: [
-      {
-        value: 'window',
-        label: 'Window Contact Sensor(s)',
-        desc: 'Pauses heating automatically while airing the room, with debounce delays.',
-        icon: 'window'
-      },
-      {
-        value: 'door',
-        label: 'Door Contact Sensor(s)',
-        badge: 'New in v2',
-        desc: 'Dedicated door input with separate open/close delays so normal walk-throughs never cut heating.',
-        icon: 'door'
-      },
-      {
-        value: 'outdoor',
-        label: 'Outdoor Sensor or Weather Entity',
-        desc: 'Automatic 24h-smoothed Summer Mode shutoff with 1 °C hysteresis.',
-        icon: 'cloud'
-      },
-      {
-        value: 'cooler',
-        label: 'Air Conditioner / Cooling Device',
-        badge: 'New in v2',
-        desc: 'Combines radiator heating and AC cooling in one entity with Min/Max preset temperature pairs.',
-        icon: 'snowflake'
-      },
-      {
-        value: 'schedules',
-        label: 'Weekly Schedules or Presence Setbacks',
-        desc: 'Automate Comfort, Eco, Sleep, and Away temperatures via Better Thermostat presets and blueprints.',
-        icon: 'calendar'
-      },
-      {
-        value: 'secondary_heat',
-        label: 'Wood Stove / Fireplace, or Boiler DHW Pauses',
-        desc: 'Prevents AI self-learning drift while a stove heats the room or the boiler pauses for hot tap water.',
-        icon: 'pause'
-      },
-      {
-        value: 'child_lock',
-        label: 'Physical TRV Child Lock',
-        desc: 'Locks or ignores manual button presses and knob turns on the radiator valve.',
-        icon: 'lock'
-      },
-      {
-        value: 'power_cut',
-        label: 'Seasonal Power Cut (Availability Guard)',
-        desc: 'Suppresses unavailable warnings and repairs while a heating circuit or relay is switched off.',
-        icon: 'plug'
-      }
-    ]
-  }
-];
-
-const REQUIRED_STEP_IDS = WIZARD_STEPS.filter(s => !s.multiSelect).map(s => s.id);
+const REQUIRED_STEP_IDS = WIZARD_STEPS.flatMap(s => (s.multiSelect ? [] : [s.id]));
 
 @customElement('bt-configurator')
 export class BtConfigurator extends LitElement {
@@ -577,7 +237,7 @@ export class BtConfigurator extends LitElement {
 
     .options-grid {
       display: grid;
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
       gap: 0.75rem;
     }
 
@@ -657,6 +317,9 @@ export class BtConfigurator extends LitElement {
     }
 
     .option-title {
+      min-width: 0;
+      overflow-wrap: break-word;
+      hyphens: auto;
       font-weight: 650;
       font-size: 0.96rem;
       line-height: 1.3;
@@ -979,7 +642,7 @@ export class BtConfigurator extends LitElement {
 
     @container (min-width: 34rem) {
       .setting-row {
-        grid-template-columns: minmax(0, 1.35fr) auto;
+        grid-template-columns: minmax(0, 1fr) fit-content(60%);
         align-items: start;
         gap: 1rem;
       }
@@ -1060,20 +723,28 @@ export class BtConfigurator extends LitElement {
     }
   `;
 
+  /** The language of the page that the element stands on. */
+  @property({ converter: code => languageOf(code ?? '') })
+  language: Language = languageOf('');
+
   @state()
   private currentStep = 0;
 
   @state()
-  private answers: Record<string, string> = {};
+  private answers: Partial<Answers> = {};
 
   @state()
-  private extras: string[] = [];
+  private extras: Extra[] = [];
 
   @state()
-  private copyFeedback = '';
+  private copyFeedback?: Words;
 
   private get allRequiredAnswered(): boolean {
     return REQUIRED_STEP_IDS.every(id => Boolean(this.answers[id]));
+  }
+
+  private isAnswered(step: WizardStep): boolean {
+    return step.multiSelect ? this.allRequiredAnswered : Boolean(this.answers[step.id]);
   }
 
   private get answeredStepCount(): number {
@@ -1096,17 +767,17 @@ export class BtConfigurator extends LitElement {
 
   private goToStep(stepIndex: number) {
     this.currentStep = stepIndex;
-    this.copyFeedback = '';
+    this.copyFeedback = undefined;
     this.focusHeadingOnNextFrame();
   }
 
-  private selectSingleOption(stepId: string, value: string) {
+  private selectSingleOption(stepId: keyof Answers, value: string) {
     this.answers = { ...this.answers, [stepId]: value };
     const nextIndex = this.currentStep + 1;
     this.goToStep(nextIndex);
   }
 
-  private toggleExtra(value: string) {
+  private toggleExtra(value: Extra) {
     if (this.extras.includes(value)) {
       this.extras = this.extras.filter(item => item !== value);
     } else {
@@ -1124,610 +795,29 @@ export class BtConfigurator extends LitElement {
     if (typeof navigator === 'undefined' || !navigator.clipboard) return;
     try {
       await navigator.clipboard.writeText(text);
-      this.copyFeedback = 'Checklist copied to clipboard.';
+      this.copyFeedback = texts.copied;
       setTimeout(() => {
-        this.copyFeedback = '';
+        this.copyFeedback = undefined;
       }, 3500);
     } catch {
-      this.copyFeedback = 'Could not access clipboard.';
+      this.copyFeedback = texts.copyFailed;
     }
   }
 
-  private shortChoiceLabel(stepId: string): string {
-    const step = WIZARD_STEPS.find(s => s.id === stepId);
-    if (!step) return '';
+  private say(words: Words): string {
+    return words[this.language];
+  }
+
+  private isSelected(step: WizardStep, value: string): boolean {
+    return step.multiSelect ? this.extras.includes(value as Extra) : this.answers[step.id] === value;
+  }
+
+  private shortChoiceLabel(step: WizardStep): string {
     if (step.multiSelect) {
-      return this.extras.length === 0 ? 'None' : `${this.extras.length} selected`;
+      return this.say(this.extras.length === 0 ? texts.none : selectedExtras(this.extras.length));
     }
-    const chosen = step.options.find(o => o.value === this.answers[stepId]);
-    return chosen ? chosen.label.split(' (')[0] : '';
-  }
-
-  private computeRecommendation(): RecommendationResult {
-    const { trvSetup, emitterLayout, roomProfile, sensorQuality, priority } = this.answers;
-    const hasExtra = (key: string) => this.extras.includes(key);
-
-    const isDirectValve = trvSetup === 'z2m_direct' || trvSetup === 'shelly_blu';
-    const isCovered = emitterLayout === 'single_covered';
-    const isMultiTrv = emitterLayout === 'multi_trv';
-    const isOversized = emitterLayout === 'oversized';
-    const isUnderfloor = emitterLayout === 'underfloor';
-    const isHomematic = trvSetup === 'homematic';
-    const isSmartInternal = trvSetup === 'smart_internal';
-    const isCoarseSensor = sensorQuality === 'coarse';
-
-    // 1. Calibration type (Hardware channel — exact strings.json option)
-    let calType = 'Offset Based';
-    let calTypeHint =
-      'Shifts the TRV’s internal thermometer bias while keeping your real room setpoint visible on the TRV display.';
-
-    if (isDirectValve) {
-      calType = 'Direct Valve Based';
-      calTypeHint =
-        'Positions the physical valve stem directly from 0–100 %, bypassing the TRV’s internal thermostat loop.';
-    } else if (trvSetup === 'setpoint_only' || isSmartInternal) {
-      calType = 'Target Temperature Based';
-      calTypeHint =
-        'Drives heating via adjusted target setpoints so missing or narrow firmware offset caps (±2.5–5 °C) never stall heating.';
-    } else if (isCovered) {
-      calType = 'Target Temperature Based';
-      calTypeHint =
-        'Switched from Offset Based because covered radiators trap +5 to +10 °C of heat and hit firmware offset limits.';
-    } else if (isHomematic) {
-      calType = 'Offset Based';
-      calTypeHint =
-        'Requires un-ignoring TEMPERATURE_OFFSET in OpenCCU / HomematicIP Local; otherwise pick Target Temperature Based.';
-    }
-
-    // 2. Calibration mode (Control brain — exact strings.json option)
-    let calMode = '(AI) Time Based (Default)';
-    let altMode: string | null = 'TPI Controller';
-    let mpcPreset: string | null = null;
-    let whySummary = '';
-    let benchmark: BenchmarkScores = {
-      label: '(AI) Time Based — Adaptive Heating-Power Learning',
-      bars: {
-        comfort: 63,
-        actuator: 38,
-        energy: 99
-      },
-      summary: 'Event-driven (no 5-minute timer polling), low radio traffic, learns room heat-up rate from each heating cycle.'
-    };
-
-    const pickMpcPreset = (): string => {
-      if (roomProfile === 'compact_bath' || isOversized) {
-        return 'Small room (~10 m², fast response)';
-      }
-      if (isUnderfloor) {
-        return 'Large room (~40 m², slow envelope)';
-      }
-      if (priority === 'fast_heatup') {
-        return 'Medium room (~20 m², standard)';
-      }
-      return 'Auto (medium room model, adapts to disturbances)';
-    };
-
-    const setMpcV2 = (reason: string, alternative: string | null = 'TPI Controller') => {
-      calMode = '(AI) MPC v2 (QP + Kalman, experimental)';
-      altMode = alternative;
-      mpcPreset = pickMpcPreset();
-      whySummary = reason;
-      benchmark = {
-        label: isCoarseSensor
-          ? 'MPC v2 on 0.5 °C Coarse Sensor: Thermal Benchmark'
-          : 'MPC v2 Direct-Valve: Thermal Benchmark',
-        summary:
-          'Highest setpoint comfort across 38 thermal scenarios; Kalman filter learns sensor step size automatically.'
-      };
-    };
-
-    const setTpi = (reason: string, alternative: string | null = '(AI) Time Based (Default)') => {
-      calMode = 'TPI Controller';
-      altMode = alternative;
-      mpcPreset = null;
-      whySummary = reason;
-      benchmark = {
-        label: 'TPI Controller: Thermal Benchmark',
-        bars: {
-          comfort: isCoarseSensor ? 63 : 67,
-          actuator: isCoarseSensor ? 78 : 53,
-          energy: isCoarseSensor ? 90 : 92
-        },
-        summary:
-          'No learning wait on Day 1; on 0.5 °C sensors it moves the valve less than PID and MPC Predictive, on a typical 0.1 °C sensor more than PID.'
-      };
-    };
-
-    const setPid = (reason: string, alternative: string | null = 'TPI Controller') => {
-      calMode = 'PID Controller';
-      altMode = alternative;
-      mpcPreset = null;
-      whySummary = reason;
-      benchmark = {
-        label: 'PID Controller: Thermal Benchmark',
-        bars: {
-          comfort: isCoarseSensor ? 60 : 73,
-          actuator: isCoarseSensor ? 38 : 68,
-          energy: isCoarseSensor ? 73 : 86
-        },
-        summary:
-          'Ahead of (AI) Time Based overall on fast 0.1 °C sensors, and ahead of TPI too, though not clearly; derivative braking counters disturbances. On 0.5 °C sensors it moves the valve much more.'
-      };
-    };
-
-    if (isSmartInternal) {
-      calMode = 'External Sensor Offset Only';
-      altMode = 'TPI Controller';
-      whySummary =
-        'Applies a pure 1:1 thermometer bias correction from your external room sensor while leaving your TRV’s own internal motor control algorithm in charge—plus Better Thermostat’s window/door, Summer Mode, and preset features.';
-      benchmark = {
-        label: 'External Sensor Offset Only — Native TRV Motor Loop',
-        bars: {
-          comfort: 44,
-          actuator: 77,
-          energy: 100
-        },
-        summary: 'Zero extra control loop on top; modulation smoothness depends on your TRV’s built-in firmware.'
-      };
-    } else if (isUnderfloor) {
-      if (isDirectValve && priority === 'comfort_first') {
-        setMpcV2(
-          'Your actuator supports direct 0–100 % valve positioning on a high-inertia slab. MPC v2 with the Large room envelope predicts multi-hour thermal momentum so it shuts down early before the floor slab overshoots.',
-          '(AI) Time Based (Default)'
-        );
-      } else {
-        calMode = '(AI) Time Based (Default)';
-        altMode = 'TPI Controller';
-        whySummary =
-          'Underfloor slabs and cast-iron radiators carry 1–3 hours of thermal inertia. Pairing (AI) Time Based with a wider 0.5 °C tolerance prevents short-cycling while adapting automatically to the slow warm-up slope.';
-      }
-    } else if (isMultiTrv) {
-      if (isDirectValve && priority !== 'longevity_first' && roomProfile !== 'bedroom_quiet') {
-        setMpcV2(
-          'With 2+ direct-valve radiators sharing one room, MPC v2 produces a smooth model-predictive valve demand that distributes cleanly across grouped TRVs without two loops fighting each other.',
-          'TPI Controller'
-        );
-      } else {
-        setTpi(
-          'In Better Thermostat 2.0’s multi-TRV benchmark, smooth proportional outputs (TPI) distribute cleanly across grouped radiators, whereas aggressive or derivative modes can amplify differences between valves.',
-          isDirectValve ? '(AI) MPC v2 (QP + Kalman, experimental)' : '(AI) Time Based (Default)'
-        );
-      }
-    } else if (isDirectValve) {
-      if (priority === 'longevity_first' || roomProfile === 'bedroom_quiet') {
-        setTpi(
-          'Even on a Direct Valve TRV, you prioritized quiet motor behavior and maximum battery longevity. TPI Controller holds calm proportional steps with no learning wait, and on coarse 0.5 °C sensors it moves the valve less than PID or MPC Predictive.',
-          '(AI) MPC v2 (QP + Kalman, experimental)'
-        );
-      } else if (roomProfile === 'disturbance' && sensorQuality === 'fine' && priority === 'comfort_first') {
-        setMpcV2(
-          'Your TRV exposes direct 0–100 % valve control and your room sensor reports fine 0.1 °C steps. MPC v2’s Kalman disturbance observer absorbs cooking, solar, or hallway heat spikes while leading the benchmark in comfort.',
-          'PID Controller'
-        );
-      } else {
-        setMpcV2(
-          isCoarseSensor
-            ? 'Built for Direct Valve TRVs: MPC v2 automatically learns your coarse 0.5 °C room sensor’s step threshold and weighs valve moves accordingly, without derivative spikes.'
-            : 'Built specifically for Direct Valve TRVs: MPC v2 models radiator and room thermal momentum ahead of time so it brakes softly before overshooting. Prefer a non-experimental Day-1 controller? Choose TPI Controller.',
-          'TPI Controller'
-        );
-      }
-    } else if (isHomematic) {
-      if (
-        roomProfile === 'bedroom_quiet' ||
-        roomProfile === 'well_insulated' ||
-        roomProfile === 'disturbance' ||
-        isOversized ||
-        priority === 'longevity_first' ||
-        isCoarseSensor
-      ) {
-        setTpi(
-          'HomematicIP’s 868 MHz 1 % duty cycle demands calm, low-frequency commands. TPI Controller prevents overshoot without motor hunting while Better Thermostat’s HomematicIP rate-limiter spaces background updates to 10 minutes.',
-          '(AI) Time Based (Default)'
-        );
-      } else {
-        calMode = '(AI) Time Based (Default)';
-        altMode = 'TPI Controller';
-        whySummary =
-          'Ideal for HomematicIP living spaces: (AI) Time Based only recalculates on real temperature changes (no 5-minute timer polling), keeping 868 MHz radio traffic well within the 1 % duty-cycle limit.';
-      }
-    } else if (
-      (roomProfile === 'cold_drafty' || priority === 'fast_heatup') &&
-      !isOversized &&
-      roomProfile !== 'bedroom_quiet' &&
-      roomProfile !== 'well_insulated' &&
-      priority !== 'longevity_first'
-    ) {
-      calMode = 'Aggressive';
-      altMode = '(AI) Time Based (Default)';
-      whySummary =
-        'Poorly insulated rooms or brisk morning warm-ups can stall near setpoint on gentle controllers. Aggressive skips the initial tolerance delay and adds a +2.5 °C heating push while active, paired with Overheating protection to trim residual heat.';
-      benchmark = {
-        label: 'Aggressive Mode — Immediate Start + 2.5 °C Heating Boost',
-        bars: {
-          comfort: 76,
-          actuator: 14,
-          energy: 86
-        },
-        summary: 'Eliminates sluggish warm-up below target; switch to (AI) Time Based or TPI if the room overshoots.'
-      };
-    } else if (
-      roomProfile === 'disturbance' &&
-      sensorQuality === 'fine' &&
-      priority === 'comfort_first'
-    ) {
-      setPid(
-        'Your room sees sudden external heat or cold spikes (cooking, sun, or door drafts) and has a fast 0.1–0.2 °C thermometer. PID answers every change of the room temperature within one control cycle and runs with fixed gains you can adjust.',
-        'TPI Controller'
-      );
-    } else if (
-      roomProfile === 'bedroom_quiet' ||
-      roomProfile === 'well_insulated' ||
-      roomProfile === 'disturbance' ||
-      isOversized ||
-      priority === 'longevity_first' ||
-      isCoarseSensor
-    ) {
-      setTpi(
-        isCoarseSensor
-          ? 'Because your room sensor reports in coarse 0.5 °C steps, PID’s derivative term would spike on step jumps. On 0.5 °C sensors TPI Controller scores ahead of PID, MPC Predictive and (AI) Time Based in the benchmark and throttles smoothly near target without valve chatter.'
-          : 'TPI Controller throttles heating proportionally inside a ±1.0 °C window around your setpoint—preventing overshoot in well-insulated, bedroom, or disturbance-prone rooms while keeping battery wear minimal.',
-        '(AI) Time Based (Default)'
-      );
-    } else {
-      calMode = '(AI) Time Based (Default)';
-      altMode = 'TPI Controller';
-      whySummary =
-        'Measures your room’s actual warming and cooling rate in every heating cycle and scales heating demand automatically—giving reliable, hands-off everyday comfort with low battery wear.';
-    }
-
-    // 3. Tolerance (Screen 1 — entered in Home Assistant's system unit: °C or °F)
-    let tolerance = '0.3 °C (~0.5 °F)';
-    let toleranceHint =
-      'Entered in your Home Assistant system unit: replaces the 0.0 default so heating waits until 0.3 °C (~0.5 °F) below target before restarting—stopping valve chatter and battery drain.';
-    if (isUnderfloor) {
-      tolerance = '0.5 °C (~0.9 °F)';
-      toleranceHint =
-        'Entered in your Home Assistant system unit: wider 0.5 °C (~0.9 °F) band avoids fighting multi-hour slab or cast-iron thermal inertia.';
-    } else if (isDirectValve && priority === 'comfort_first') {
-      tolerance = '0.2 °C (~0.4 °F)';
-      toleranceHint =
-        'Entered in your Home Assistant system unit: tighter 0.2 °C (~0.4 °F) hysteresis band suited to fast sensors and direct 0–100 % valve modulation.';
-    } else if (priority === 'longevity_first' || isHomematic) {
-      tolerance = '0.3 °C (~0.5 °F)';
-      toleranceHint =
-        'Entered in your Home Assistant system unit: 0.3 °C (~0.5 °F; up to 0.4 °C / ~0.7 °F in noisy rooms) cuts micro-cycles and preserves battery & radio budget.';
-    } else if (isSmartInternal) {
-      tolerance = '0.3 °C (~0.5 °F)';
-      toleranceHint =
-        'Inactive in External Sensor Offset Only, but safe to store at 0.3 °C (~0.5 °F) in case you switch controllers later.';
-    }
-
-    // 4. Screen 1 settings (exact verbatim strings.json field labels)
-    const screen1: SettingRow[] = [];
-
-    if (hasExtra('cooler')) {
-      screen1.push({
-        field: 'The cooling device (optional)',
-        value: 'Select your AC climate.* entity',
-        hint: 'Enables Heat/Cool mode; each enabled preset splits automatically into Min (heating) and Max (cooling) sliders.',
-        highlight: true
-      });
-    }
-
-    screen1.push({
-      field: 'Tolerance, to prevent the thermostat from turning on and off too often',
-      value: tolerance,
-      hint: toleranceHint,
-      highlight: true
-    });
-
-    if (hasExtra('window')) {
-      screen1.push(
-        {
-          field: 'Window sensor',
-          value: 'Select your window sensor or group',
-          hint: 'Pauses heating when a window is open after the configured delay.'
-        },
-        {
-          field: 'Delay before the thermostat should turn off when the window is opened',
-          value: '00:02:00 (2 min)',
-          hint: 'Ignores brief openings (letting a pet out or grabbing mail) before closing the valve.'
-        },
-        {
-          field: 'Delay before the thermostat should turn on when the window is closed',
-          value: '00:03:00 (3 min)',
-          hint: 'Lets cold air mix with warm walls first so self-learning modes do not misread a fake cold spike.'
-        }
-      );
-    }
-
-    if (hasExtra('door')) {
-      screen1.push(
-        {
-          field: 'Door sensor',
-          value: 'Select your door sensor or group',
-          hint: 'Pauses heating when a door is open after the configured delay.'
-        },
-        {
-          field: 'Delay before the thermostat should turn off when the door is opened',
-          value: '00:02:30 (2 min 30 s)',
-          hint: 'Prevents everyday room walk-throughs from pausing the radiator; triggers only when propped open.'
-        },
-        {
-          field: 'Delay before the thermostat should turn on when the door is closed',
-          value: '00:01:30 (1 min 30 s)',
-          hint: 'Resumes heating smoothly once hallway or balcony air settles.'
-        }
-      );
-    }
-
-    if (hasExtra('outdoor')) {
-      const threshold =
-        roomProfile === 'well_insulated'
-          ? '15 °C (~59 °F)'
-          : roomProfile === 'cold_drafty' || roomProfile === 'compact_bath'
-            ? '17 °C (~63 °F)'
-            : '16 °C (~61 °F)';
-      const resumeTemp =
-        roomProfile === 'well_insulated'
-          ? '14 °C (~57 °F)'
-          : roomProfile === 'cold_drafty' || roomProfile === 'compact_bath'
-            ? '16 °C (~61 °F)'
-            : '15 °C (~59 °F)';
-      screen1.push(
-        {
-          field: 'Outdoor temperature sensor / Weather entity to get the outdoor temperature',
-          value: 'Select your outdoor sensor or weather entity',
-          hint: 'The outdoor sensor takes priority if both are selected.'
-        },
-        {
-          field: 'The outdoor temperature when the thermostat should turn off',
-          value: threshold,
-          hint: `Entered in your Home Assistant system unit (lowered from 20 °C / 68 °F default). Uses 24h exponential outdoor damping and resumes heating below ${resumeTemp} (1 °C / 1.8 °F hysteresis).`,
-          highlight: true
-        }
-      );
-    }
-
-    if (hasExtra('power_cut')) {
-      screen1.push(
-        {
-          field: 'Availability guard',
-          value: 'Select circuit power switch / binary_sensor',
-          hint: 'Suppresses unavailable warnings and repair issues while the heating circuit is intentionally powered off.'
-        },
-        {
-          field: 'Grace period after the availability guard turns on',
-          value: '00:02:00 (2 min)',
-          hint: 'Gives TRVs time to boot and rejoin Zigbee/Wi-Fi after power returns (default is 00:01:00).'
-        }
-      );
-    }
-
-    const recommendedPresets = hasExtra('schedules')
-      ? roomProfile === 'compact_bath'
-        ? 'Eco, Comfort, Sleep, Away, Boost'
-        : 'Eco, Comfort, Sleep, Away'
-      : 'Eco, Comfort';
-
-    screen1.push(
-      {
-        field: 'Enabled Presets',
-        value: recommendedPresets,
-        hint: hasExtra('cooler')
-          ? 'Exposes <Preset> Min and <Preset> Max number entities on the device page (keep ≥ 2.0 °C deadband between Min & Max).'
-          : 'Creates adjustable preset temperature sliders on the Better Thermostat device page for schedules & automations.'
-      },
-      {
-        field: 'Target temperature step',
-        value: isHomematic ? '0.5 °C (or Auto)' : 'Auto',
-        hint: isHomematic
-          ? '0.5 °C steps avoid accidental 0.1 °C UI nudges burning 868 MHz duty-cycle budget.'
-          : 'Inherits the natural step size reported by your thermostats.'
-      }
-    );
-
-    // 5. Screen 2 settings (exact verbatim strings.json field labels)
-    const screen2: SettingRow[] = [
-      {
-        field: 'Calibration type',
-        value: calType,
-        hint: calTypeHint,
-        highlight: true
-      },
-      {
-        field: 'Calibration mode',
-        value: calMode,
-        hint: altMode ? `Alternative if you want to compare: ${altMode}.` : 'Selected control algorithm.',
-        highlight: true
-      }
-    ];
-
-    if (mpcPreset) {
-      screen2.push({
-        field: 'MPC v2 room size',
-        value: mpcPreset,
-        hint: 'Starting thermal room model for MPC v2 (only active when MPC v2 is selected).',
-        highlight: true
-      });
-    }
-
-    const overheatingActive = calMode === '(AI) Time Based (Default)' || calMode === 'Aggressive';
-    screen2.push({
-      field: 'Overheating protection?',
-      value: 'On',
-      hint: overheatingActive
-        ? 'Actively trims setpoints when residual radiator heat threatens to push the room past target.'
-        : 'Safe to keep On (MPC v2, TPI, and PID already brake valve demand natively before target).'
-    });
-
-    if (isHomematic) {
-      screen2.push({
-        field:
-          'If you use HomematicIP, you should enable this to slow down the requests to prevent the duty cycle',
-        value: 'On',
-        hint: 'Mandatory on 868 MHz HomematicIP / OpenCCU: spaces non-urgent background writes to 10-minute intervals.',
-        highlight: true
-      });
-    }
-
-    if (hasExtra('child_lock')) {
-      screen2.push({
-        field: 'Ignore all inputs on the TRV like a child lock',
-        value: 'On',
-        hint: 'Locks the TRV’s physical buttons where supported and ignores manual knob changes.'
-      });
-    }
-
-    const recommendMaintenance = hasExtra('outdoor') && !isHomematic && !isSmartInternal;
-    screen2.push({
-      field: 'If your thermostat has no own maintenance mode, you can use this one',
-      value: recommendMaintenance ? 'On' : 'Off',
-      hint: recommendMaintenance
-        ? 'Exercises the valve pin periodically during long Summer Mode shutdowns so lime scale cannot seize it.'
-        : isHomematic || isSmartInternal
-          ? 'Keep Off: HomematicIP and tado° already run their own weekly hardware decalcification cycle.'
-          : 'Enable only if your TRV firmware lacks a built-in weekly anti-seize valve exercise.'
-    });
-
-    // 6. Tailored post-setup checklist & links
-    const checklist: TemplateResult[] = [];
-    const textBullets: string[] = [];
-
-    if (trvSetup === 'shelly_blu') {
-      checklist.push(
-        html`<strong>Shelly BLU TRV pre-flight (mandatory):</strong> In the Shelly app, enable <em>External temperature / Disable internal control</em> and run the physical <strong>Valve Calibration</strong> routine before adding it—otherwise the valve rejects commands with <code>invalid_valve_calibration</code>. (<a href="/working-devices/compatibility/">Compatibility guide</a>)`
-      );
-      textBullets.push(
-        'Shelly BLU TRV: Enable External temperature / Disable internal control and run physical Valve Calibration in the Shelly app first.'
-      );
-    }
-
-    if (trvSetup === 'z2m_direct') {
-      checklist.push(
-        html`<strong>Sonoff TRVZB firmware check:</strong> If using a Sonoff <code>TRVZB</code> (Gen 1), ensure firmware is updated to <strong>v1.3.0+</strong> in Zigbee2MQTT so direct <code>0–100 %</code> valve opening modulates linearly without wide deadbands. (<a href="/working-devices/compatibility/">Compatibility guide</a>)`
-      );
-      textBullets.push('Direct-Valve TRV: Ensure Sonoff TRVZB is on firmware v1.3.0+ in Zigbee2MQTT.');
-    }
-
-    if (isHomematic) {
-      checklist.push(
-        html`<strong>OpenCCU offset channel:</strong> To use <code>Offset Based</code>, un-ignore the hidden <code>select.&lt;trv&gt;_temperature_offset</code> entity in Home Assistant. If using the HomematicIP Cloud Access Point without an offset entity, pick <code>Target Temperature Based</code> instead.`
-      );
-      textBullets.push(
-        'HomematicIP / OpenCCU: Un-ignore select.<trv>_temperature_offset for Offset Based, or use Target Temperature Based.'
-      );
-    }
-
-    if (trvSetup === 'z2m_offset') {
-      checklist.push(
-        html`<strong>Tuya / Moes mode quirk check:</strong> If your TRV’s heating mode in Zigbee2MQTT is named <code>auto</code> instead of <code>heat</code> (common on <code>BHT-002</code> / some <code>TS0601</code> units), turn <strong>On</strong> <em>"If 'auto' means 'heat' for your TRV and you want to swap it"</em> on Screen 2.`
-      );
-      textBullets.push(
-        "Zigbee2MQTT Offset TRV: Enable \"If 'auto' means 'heat'...\" on Screen 2 only if your TRV uses 'auto' as its normal heating mode."
-      );
-    }
-
-    if (calType === 'Target Temperature Based') {
-      checklist.push(
-        html`<strong>Normal TRV display behavior:</strong> Seeing <code>26 °C</code> or <code>30 °C</code> temporarily on the radiator’s physical LCD while heating is completely expected in <code>Target Temperature Based</code>—Better Thermostat lowers it automatically as your room reaches target.`
-      );
-      textBullets.push(
-        'Target Temperature Based: Temporary high numbers (26–30 °C) on the TRV LCD during active heating are normal.'
-      );
-    }
-
-    if (isOversized && isDirectValve) {
-      checklist.push(
-        html`<strong>Cap oversized radiator power:</strong> Open the Better Thermostat device page in Home Assistant and lower <code>Valve Max Opening</code> to <strong>60–75 %</strong> for virtual hydraulic balancing. (<a href="/deep-explanations/hydraulic-balance/">Hydraulic balancing guide</a>)`
-      );
-      textBullets.push('Device Page: Lower Valve Max Opening to 60–75 % to tame the oversized radiator.');
-    }
-
-    if (isMultiTrv) {
-      checklist.push(
-        html`<strong>Multi-TRV room tip:</strong> On Screen 1, select all radiators of this room in <code>The real thermostat</code>. Screen 2 will appear once per TRV—apply the same <code>Calibration mode</code> to each valve${isDirectValve ? html`, and cap any oversized radiator via its per-TRV <code>Valve Max Opening</code> slider` : ''}.`
-      );
-      textBullets.push(
-        'Multi-TRV Room: Select all TRVs in "The real thermostat" on Screen 1; Screen 2 repeats once per TRV.'
-      );
-    }
-
-    if (isUnderfloor) {
-      checklist.push(
-        html`<strong>Keep setbacks gentle on slabs:</strong> Limit night or Eco setbacks to <strong>1.0–1.5 °C</strong> below Comfort so reheating the high-mass slab does not overshoot in the morning.`
-      );
-      textBullets.push('Underfloor / Cast-Iron: Keep night setbacks within 1.0–1.5 °C of daytime Comfort.');
-    }
-
-    if (isCoarseSensor && isUnderfloor) {
-      checklist.push(
-        html`<strong>Coarse sensor + slab warning:</strong> A <code>0.5–1.0 °C</code> room sensor updates too slowly for small <code>1 °C</code> setpoint steps on underfloor heating—consider upgrading to a <code>0.1 °C</code> room thermometer.`
-      );
-      textBullets.push('Sensor upgrade recommended: Use a 0.1 °C sensor for small setpoint steps on underfloor heating.');
-    }
-
-    if (hasExtra('secondary_heat')) {
-      checklist.push(
-        html`<strong>Freeze AI learning during stove / DHW windows:</strong> Toggle <code>switch.&lt;room&gt;_pause_learning</code> (or import the ready-made <strong>Pause Learning</strong> blueprints) whenever a wood stove is lit or your boiler diverts to hot tap water. (<a href="/setup/pause-learning/">Pausing learning guide</a>)`
-      );
-      textBullets.push(
-        'Pause Learning: Automate switch.<room>_pause_learning during wood-stove heat or boiler DHW pauses.'
-      );
-    }
-
-    if (hasExtra('schedules')) {
-      checklist.push(
-        html`<strong>Automate your presets:</strong> Set your desired temperatures on the device page’s <code>Eco</code>, <code>Comfort</code>, <code>Sleep</code>, and <code>Away</code> number entities, then import the official <a href="/setup/automation-blueprints/">Weekly Schedule &amp; Presence Blueprints</a> (never let an external schedule overwrite calibration offsets).`
-      );
-      textBullets.push(
-        'Schedules: Configure preset temperatures on the device page and drive them via Weekly Schedule / Presence blueprints.'
-      );
-    }
-
-    if (hasExtra('window') || hasExtra('door')) {
-      checklist.push(
-        html`<strong>Multiple contacts on one input?</strong> Combine 2+ window contacts (or 2+ door contacts) in <strong>Settings → Devices &amp; Services → Helpers → + Create Helper → Group → Binary sensor group</strong> with <code>All entities</code> turned <strong>Off</strong>.`
-      );
-      textBullets.push(
-        'Multiple window/door sensors: Combine via a Home Assistant Binary sensor group Helper (All entities = Off).'
-      );
-    }
-
-    if (checklist.length === 0) {
-      checklist.push(
-        html`<strong>Give learning a few cycles:</strong> Place your external room sensor at chest height away from direct radiator draft or sunlight, and avoid manual tweaks during the first few heating cycles.`
-      );
-      textBullets.push('Place room sensor away from radiator draft/sunlight and allow a few heating cycles to settle.');
-    }
-
-    const plainLines = [
-      'Better Thermostat 2.0 — Recommended Room Configuration',
-      '======================================================',
-      '',
-      'Screen 1 (Room, Sensors & Presets):',
-      ...screen1.map(r => `- ${r.field}: ${r.value}`),
-      '',
-      'Screen 2 (Per-TRV Hardware & Algorithm):',
-      ...screen2.map(r => `- ${r.field}: ${r.value}`),
-      '',
-      'Post-Setup Checklist:',
-      ...textBullets.map(b => `- ${b}`)
-    ];
-
-    return {
-      calType,
-      calMode,
-      altMode,
-      mpcPreset,
-      whySummary,
-      benchmark,
-      screen1,
-      screen2,
-      checklist,
-      plainTextChecklist: plainLines.join('\n')
-    };
+    const chosen = step.options.find(option => this.isSelected(step, option.value));
+    return chosen ? this.say(chosen.label).split(' (')[0] : '';
   }
 
   private renderIcon(icon: IconId): TemplateResult {
@@ -1812,15 +902,13 @@ export class BtConfigurator extends LitElement {
   }
 
   private renderStepper(): TemplateResult {
-    const progressLabel = this.isResultsView
-      ? 'Configuration ready'
-      : `Step ${this.currentStep + 1} of ${WIZARD_STEPS.length}`;
+    const progress = this.isResultsView ? texts.ready : stepOf(this.currentStep + 1, WIZARD_STEPS.length);
 
     return html`
       <div class="wizard-top">
         <div class="progress-row">
-          <span id="bt-progress-label">Better Thermostat 2.0 Setup Assistant</span>
-          <span class="progress-status">${progressLabel}</span>
+          <span id="bt-progress-label">${this.say(texts.assistant)}</span>
+          <span class="progress-status">${this.say(progress)}</span>
         </div>
         <progress
           class="wizard-progress"
@@ -1829,16 +917,11 @@ export class BtConfigurator extends LitElement {
           value=${this.answeredStepCount}
           aria-labelledby="bt-progress-label"
         ></progress>
-        <div class="stepper" role="group" aria-label="Configuration steps">
+        <div class="stepper" role="group" aria-label=${this.say(texts.steps)}>
           ${WIZARD_STEPS.map((step, index) => {
             const isCurrent = this.currentStep === index;
-            const isAnswered = step.multiSelect
-              ? this.allRequiredAnswered
-              : Boolean(this.answers[step.id]);
-            const isReachable =
-              index === 0 ||
-              isAnswered ||
-              Boolean(this.answers[WIZARD_STEPS[index - 1]?.id]);
+            const isAnswered = this.isAnswered(step);
+            const isReachable = index === 0 || isAnswered || this.isAnswered(WIZARD_STEPS[index - 1]);
             return html`
               <button
                 type="button"
@@ -1850,7 +933,7 @@ export class BtConfigurator extends LitElement {
                 <span class="step-num" aria-hidden="true">
                   ${isAnswered && !isCurrent ? '✓' : index + 1}
                 </span>
-                ${step.shortLabel}
+                ${this.say(step.shortLabel)}
               </button>
             `;
           })}
@@ -1862,7 +945,7 @@ export class BtConfigurator extends LitElement {
             @click=${() => this.goToStep(WIZARD_STEPS.length)}
           >
             <span class="step-num" aria-hidden="true">★</span>
-            Results
+            ${this.say(texts.results)}
           </button>
         </div>
       </div>
@@ -1872,39 +955,38 @@ export class BtConfigurator extends LitElement {
   private renderStep(): TemplateResult {
     const step = WIZARD_STEPS[this.currentStep];
     const isMulti = Boolean(step.multiSelect);
-    const currentSingle = this.answers[step.id];
 
     return html`
       <div class="step-panel">
-        <h2 class="step-heading" tabindex="-1">${step.title}</h2>
-        <p class="step-subtitle">${step.subtitle}</p>
+        <h2 class="step-heading" tabindex="-1">${this.say(step.title)}</h2>
+        <p class="step-subtitle">${this.say(step.subtitle)}</p>
 
-        <div class="options-grid" role="group" aria-label=${step.title}>
+        <div class="options-grid" role="group" aria-label=${this.say(step.title)}>
           ${step.options.map(opt => {
-            const isSelected = isMulti
-              ? this.extras.includes(opt.value)
-              : currentSingle === opt.value;
+            const isSelected = this.isSelected(step, opt.value);
             return html`
               <button
                 type="button"
                 class="option-card ${classMap({ selected: isSelected })}"
                 aria-pressed=${isSelected ? 'true' : 'false'}
                 @click=${() =>
-                  isMulti ? this.toggleExtra(opt.value) : this.selectSingleOption(step.id, opt.value)}
+                  step.multiSelect
+                    ? this.toggleExtra(opt.value as Extra)
+                    : this.selectSingleOption(step.id, opt.value)}
               >
                 <div class="option-top">
                   <div class="option-title-wrap">
                     <span class="option-icon">${this.renderIcon(opt.icon)}</span>
-                    <span class="option-title">${opt.label}</span>
+                    <span class="option-title">${this.say(opt.label)}</span>
                   </div>
                   <div class="option-meta">
-                    ${opt.badge ? html`<span class="badge">${opt.badge}</span>` : nothing}
+                    ${opt.badge ? html`<span class="badge">${this.say(opt.badge)}</span>` : nothing}
                     <span class="check-indicator ${classMap({ radio: !isMulti })}" aria-hidden="true">
                       ${this.renderIcon('check')}
                     </span>
                   </div>
                 </div>
-                <span class="option-desc">${opt.desc}</span>
+                <span class="option-desc">${this.say(opt.desc)}</span>
               </button>
             `;
           })}
@@ -1918,7 +1000,7 @@ export class BtConfigurator extends LitElement {
             @click=${() => this.goToStep(this.currentStep - 1)}
           >
             ${this.renderIcon('arrowLeft')}
-            Previous
+            ${this.say(texts.previous)}
           </button>
 
           <div class="nav-actions">
@@ -1929,7 +1011,7 @@ export class BtConfigurator extends LitElement {
                     class="btn"
                     @click=${() => this.goToStep(WIZARD_STEPS.length)}
                   >
-                    Jump to Results
+                    ${this.say(texts.jumpToResults)}
                   </button>
                 `
               : nothing}
@@ -1940,7 +1022,7 @@ export class BtConfigurator extends LitElement {
                     class="btn btn-primary"
                     @click=${() => this.goToStep(WIZARD_STEPS.length)}
                   >
-                    View My v2 Configuration
+                    ${this.say(texts.viewResults)}
                     ${this.renderIcon('arrowRight')}
                   </button>
                 `
@@ -1948,10 +1030,10 @@ export class BtConfigurator extends LitElement {
                   <button
                     type="button"
                     class="btn btn-primary"
-                    ?disabled=${!currentSingle}
+                    ?disabled=${!this.isAnswered(step)}
                     @click=${() => this.goToStep(this.currentStep + 1)}
                   >
-                    Next
+                    ${this.say(texts.next)}
                     ${this.renderIcon('arrowRight')}
                   </button>
                 `}
@@ -1961,17 +1043,35 @@ export class BtConfigurator extends LitElement {
     `;
   }
 
+  private renderSettings(rows: readonly SettingRow[]): TemplateResult {
+    return html`
+      <div class="setting-list">
+        ${rows.map(
+          row => html`
+            <div class="setting-row">
+              <div>
+                <div class="setting-field">${this.say(row.field)}</div>
+                <div class="setting-hint">${this.say(row.hint)}</div>
+              </div>
+              <span class="setting-pill ${classMap({ highlight: row.highlight })}">
+                ${this.say(row.value)}
+              </span>
+            </div>
+          `
+        )}
+      </div>
+    `;
+  }
+
   private renderResults(): TemplateResult {
-    const rec = this.computeRecommendation();
+    const rec = recommend(this.answers as Answers, this.extras);
 
     return html`
       <div class="step-panel">
-        <h2 class="step-heading" tabindex="-1">Your Better Thermostat 2.0 Profile</h2>
-        <p class="step-subtitle">
-          Click any summary tag below to tweak an answer and recalculate live, or copy the checklist while configuring Home Assistant.
-        </p>
+        <h2 class="step-heading" tabindex="-1">${this.say(texts.profile)}</h2>
+        <p class="step-subtitle">${this.say(texts.profileIntro)}</p>
 
-        <div class="summary-chips" role="group" aria-label="Edit chosen room parameters">
+        <div class="summary-chips" role="group" aria-label=${this.say(texts.editAnswers)}>
           ${WIZARD_STEPS.map(
             (step, idx) => html`
               <button
@@ -1979,8 +1079,8 @@ export class BtConfigurator extends LitElement {
                 class="summary-chip"
                 @click=${() => this.goToStep(idx)}
               >
-                <span>${step.shortLabel}:</span>
-                <strong>${this.shortChoiceLabel(step.id)}</strong>
+                <span>${this.say(step.shortLabel)}:</span>
+                <strong>${this.shortChoiceLabel(step)}</strong>
               </button>
             `
           )}
@@ -1989,34 +1089,33 @@ export class BtConfigurator extends LitElement {
         <div class="verdict-card">
           <div class="verdict-grid">
             <div class="verdict-box">
-              <div class="verdict-eyebrow">Screen 2 · Calibration type</div>
-              <div class="verdict-value">${rec.calType}</div>
-              <div class="verdict-alt">Hardware channel to your TRV</div>
+              <div class="verdict-eyebrow">${this.say(texts.calibrationTypeOnScreen2)}</div>
+              <div class="verdict-value">${this.say(rec.calibrationType)}</div>
+              <div class="verdict-alt">${this.say(texts.hardwareChannel)}</div>
             </div>
             <div class="verdict-box">
-              <div class="verdict-eyebrow">Screen 2 · Calibration mode</div>
-              <div class="verdict-value">${rec.calMode}</div>
-              ${rec.mpcPreset
-                ? html`<div class="verdict-alt">MPC v2 room size: <strong>${rec.mpcPreset}</strong></div>`
-                : rec.altMode
-                  ? html`<div class="verdict-alt">Runner-up alternative: <strong>${rec.altMode}</strong></div>`
-                  : nothing}
+              <div class="verdict-eyebrow">${this.say(texts.calibrationModeOnScreen2)}</div>
+              <div class="verdict-value">${this.say(rec.calibrationMode)}</div>
+              <div class="verdict-alt">
+                ${this.say(rec.roomSize ? settings.mpc_v2_plant_preset : texts.runnerUp)}:
+                <strong>${this.say(rec.roomSize ?? rec.alternative)}</strong>
+              </div>
             </div>
           </div>
 
-          <p class="why-text">${rec.whySummary}</p>
+          <p class="why-text">${this.say(rec.reason)}</p>
 
           <div class="bench-box">
             <div class="bench-header">
-              <span class="bench-title">${rec.benchmark.label}</span>
-              <span class="bench-caption">${rec.benchmark.summary}</span>
+              <span class="bench-title">${this.say(rec.benchmark.label)}</span>
+              <span class="bench-caption">${this.say(rec.benchmark.summary)}</span>
             </div>
             ${rec.benchmark.bars
               ? html`
               <div class="bench-bars">
                 <div class="bench-metric">
                   <div class="bench-metric-label">
-                    <span id="bm-comfort">Setpoint Comfort</span>
+                    <span id="bm-comfort">${this.say(texts.comfort)}</span>
                     <strong>${rec.benchmark.bars.comfort} %</strong>
                   </div>
                   <progress
@@ -2029,7 +1128,7 @@ export class BtConfigurator extends LitElement {
                 </div>
                 <div class="bench-metric">
                   <div class="bench-metric-label">
-                    <span id="bm-actuator">Valve &amp; Battery Life</span>
+                    <span id="bm-actuator">${this.say(texts.actuator)}</span>
                     <strong>${rec.benchmark.bars.actuator} %</strong>
                   </div>
                   <progress
@@ -2042,7 +1141,7 @@ export class BtConfigurator extends LitElement {
                 </div>
                 <div class="bench-metric">
                   <div class="bench-metric-label">
-                    <span id="bm-energy">Energy Discipline</span>
+                    <span id="bm-energy">${this.say(texts.energy)}</span>
                     <strong>${rec.benchmark.bars.energy} %</strong>
                   </div>
                   <progress
@@ -2062,60 +1161,28 @@ export class BtConfigurator extends LitElement {
         <div class="settings-card">
           <h3 class="card-heading">
             ${this.renderIcon('sliders')}
-            Screen 1 — Room, Sensors &amp; Presets
+            ${this.say(texts.screen1)}
           </h3>
-          <p class="card-subheading">
-            Exact field labels shown on the first dialog screen in Home Assistant.
-          </p>
-          <div class="setting-list">
-            ${rec.screen1.map(
-              row => html`
-                <div class="setting-row">
-                  <div>
-                    <div class="setting-field">${row.field}</div>
-                    <div class="setting-hint">${row.hint}</div>
-                  </div>
-                  <span class="setting-pill ${classMap({ highlight: Boolean(row.highlight) })}">
-                    ${row.value}
-                  </span>
-                </div>
-              `
-            )}
-          </div>
+          <p class="card-subheading">${this.say(texts.screen1Intro)}</p>
+          ${this.renderSettings(rec.screen1)}
         </div>
 
         <div class="settings-card">
           <h3 class="card-heading">
             ${this.renderIcon('valve')}
-            Screen 2 — Per-TRV Hardware &amp; Control Settings
+            ${this.say(texts.screen2)}
           </h3>
-          <p class="card-subheading">
-            Exact dropdown values and toggles shown after clicking Submit on Screen 1.
-          </p>
-          <div class="setting-list">
-            ${rec.screen2.map(
-              row => html`
-                <div class="setting-row">
-                  <div>
-                    <div class="setting-field">${row.field}</div>
-                    <div class="setting-hint">${row.hint}</div>
-                  </div>
-                  <span class="setting-pill ${classMap({ highlight: Boolean(row.highlight) })}">
-                    ${row.value}
-                  </span>
-                </div>
-              `
-            )}
-          </div>
+          <p class="card-subheading">${this.say(texts.screen2Intro)}</p>
+          ${this.renderSettings(rec.screen2)}
         </div>
 
         <div class="settings-card">
           <h3 class="card-heading">
             ${this.renderIcon('info')}
-            Hardware Prep, Device Page Helpers &amp; Blueprints
+            ${this.say(texts.tips)}
           </h3>
           <ul class="checklist">
-            ${rec.checklist.map(item => html`<li>${item}</li>`)}
+            ${rec.tips.map(({ shown }) => html`<li>${shown[this.language]}</li>`)}
           </ul>
         </div>
 
@@ -2126,12 +1193,12 @@ export class BtConfigurator extends LitElement {
             @click=${() => this.goToStep(WIZARD_STEPS.length - 1)}
           >
             ${this.renderIcon('arrowLeft')}
-            Edit Extras
+            ${this.say(texts.editExtras)}
           </button>
 
           <div class="nav-actions">
             <span class="copy-status" role="status" aria-live="polite">
-              ${this.copyFeedback}
+              ${this.copyFeedback ? this.say(this.copyFeedback) : nothing}
             </span>
             <button
               type="button"
@@ -2139,15 +1206,15 @@ export class BtConfigurator extends LitElement {
               @click=${this.restart}
             >
               ${this.renderIcon('refresh')}
-              Configure Another Room
+              ${this.say(texts.anotherRoom)}
             </button>
             <button
               type="button"
               class="btn btn-primary"
-              @click=${() => this.copyChecklist(rec.plainTextChecklist)}
+              @click=${() => this.copyChecklist(copiedChecklist(rec, this.language))}
             >
               ${this.renderIcon('copy')}
-              Copy Setup Checklist
+              ${this.say(texts.copy)}
             </button>
           </div>
         </div>

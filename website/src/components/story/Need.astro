@@ -1,15 +1,17 @@
 ---
 /** One thing a visitor needs or gets, with its picture from the 3D room. */
 import { Image } from 'astro:assets';
+import { languageOf } from '../../language/languages';
 
 interface Props {
-  /** The name of a picture in src/story/stills/details/. */
+  /** The name of a picture in src/story/stills/details/. `hub.de.webp` takes its place on a German page. */
   picture: string;
 }
 const { picture } = Astro.props;
 
 const details = import.meta.glob<{ default: ImageMetadata }>('../../story/stills/details/*.webp', { eager: true });
-const detail = details[`../../story/stills/details/${picture}.webp`];
+const pictureIn = (name: string) => details[`../../story/stills/details/${name}.webp`];
+const detail = pictureIn(`${picture}.${languageOf(Astro.locals.starlightRoute.id)}`) ?? pictureIn(picture);
 if (!detail) throw new Error(`src/story/stills/details/ has no picture "${picture}".`);
 ---
 

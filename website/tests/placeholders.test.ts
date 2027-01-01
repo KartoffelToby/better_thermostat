@@ -117,7 +117,7 @@ describe("the build with a placeholder left", () => {
 
 test("each placeholder left in the website lies on a legal page and says what belongs there", () => {
   for (const problem of placeholdersIn(finishedSite().directory)) {
-    expect(problem).toMatch(/^\/(imprint|privacy)(\/|\.md): \[\[PLACEHOLDER: \S.{5,}\]\]$/);
+    expect(problem).toMatch(/^\/(?:de\/)?(imprint|privacy)(\/|\.md): \[\[PLACEHOLDER: \S.{5,}\]\]$/);
   }
 });
 

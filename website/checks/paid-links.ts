@@ -1,4 +1,6 @@
 import { parse } from "parse5";
+import { languageOf, type Language } from "../src/language/languages";
+import { advertisingMark, requiredSentence } from "../src/paid-links/advertising";
 import { amazonLink, stores, type Store } from "../src/paid-links/amazon";
 import { amazonHostsIn, isAmazonHost } from "./amazon-hosts";
 import { addressOf, contentOf, filesOf, textFilesBesidePages } from "./files";
@@ -16,12 +18,7 @@ import {
 } from "./page";
 
 const website = "https://better-thermostat.org";
-const mark = "Anzeige / paid link";
 const requiredRel = ["sponsored", "nofollow", "noopener"];
-const requiredSentences = [
-  "Als Amazon-Partner verdiene ich an qualifizierten Verkäufen.",
-  "As an Amazon Associate I earn from qualifying purchases.",
-];
 
 function addressFault(address: URL): string | undefined {
   const entry = Object.entries(stores).find(([, { host }]) => host === address.host);
@@ -45,7 +42,7 @@ function builtAddress(store: Store, address: URL): string | undefined {
   }
 }
 
-function hasMarkBeside(link: Element): boolean {
+function hasMarkBeside(link: Element, language: Language): boolean {
   const siblings = link.parentNode ? childrenOf(link.parentNode) : [];
   const next = siblings
     .slice(siblings.indexOf(link) + 1)
@@ -54,20 +51,20 @@ function hasMarkBeside(link: Element): boolean {
     next !== undefined &&
     isElement(next) &&
     ["small", "span"].includes(next.tagName) &&
-    joinSpaces(visibleText(next)) === mark
+    joinSpaces(visibleText(next)) === advertisingMark[language]
   );
 }
 
-function linkFaults(link: Element, address: URL, textAbove: string): string[] {
+function linkFaults(link: Element, address: URL, textAbove: string, language: Language): string[] {
   const rel = words(attribute(link, "rel")?.toLowerCase());
   const fault = addressFault(address);
   return [
     ...(fault ? [fault] : []),
     ...(requiredRel.every((word) => rel.includes(word)) ? [] : [`has no rel="${requiredRel.join(" ")}"`]),
-    ...(hasMarkBeside(link) ? [] : [`has no visible mark "${mark}" right after it`]),
-    ...(requiredSentences.every((sentence) => textAbove.includes(sentence))
+    ...(hasMarkBeside(link, language) ? [] : [`has no visible mark "${advertisingMark[language]}" right after it`]),
+    ...(textAbove.includes(requiredSentence[language])
       ? []
-      : ["has no required sentence in German and English above it on the page"]),
+      : [`has no required sentence "${requiredSentence[language]}" above it on the page`]),
   ].map((text) => `the link ${address.href} ${text}`);
 }
 
@@ -99,13 +96,15 @@ function paidAddress(element: Element): URL | undefined {
 
 function pageProblems(content: string): string[] {
   const page = parse(content, { scriptingEnabled: false });
+  const html = page.childNodes.find(isElement);
+  const language = languageOf((html && attribute(html, "lang")) ?? "");
   const problems: string[] = [];
   let textAbove = "";
   const visit = (node: Node, shown: boolean): void => {
     if ("value" in node && shown) textAbove += node.value;
     if (!isElement(node)) return;
     const address = paidAddress(node);
-    if (address) problems.push(...linkFaults(node, address, joinSpaces(textAbove)));
+    if (address) problems.push(...linkFaults(node, address, joinSpaces(textAbove), language));
     problems.push(...addressesOf(node, address));
     const childrenShown = shown && !isHidden(node);
     for (const child of childrenOf(node)) visit(child, childrenShown);

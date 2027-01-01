@@ -1,13 +1,19 @@
 /**
  * The dashboard on the display in the room: the original cards of Better
  * Thermostat, one large and three small ones. `?shows=boost` says what the
- * living room does. `scene/display.ts` takes the picture.
+ * living room does, `&language=de` what the cards speak. `scene/display.ts`
+ * takes the picture.
  */
 import { placeCard, type CardSize } from "../../src/demo/card";
 import { homeAssistant, thermostat } from "../../src/demo/home-assistant";
 import { evening, openWindow, setMode, setOutdoor, setPreset, type Display, type LivingRoom } from "../../src/demo/living-room";
+import { languageOf, type Words } from "../../src/language/languages";
 
-const home = homeAssistant(() => undefined);
+const wanted = new URLSearchParams(location.search);
+const language = languageOf(wanted.get("language") ?? "");
+document.documentElement.lang = language;
+
+const home = homeAssistant(() => undefined, language);
 const summer = 24;
 
 const warm: LivingRoom = { ...evening, room: 21, action: "idle" };
@@ -22,11 +28,11 @@ const livingRoom: Record<Display, LivingRoom> = {
   summer: setOutdoor({ ...warm, room: summer }, summer),
 };
 
-type Others = [name: string, room: LivingRoom][];
+type Others = [name: Words, room: LivingRoom][];
 const usual: Others = [
-  ["Bedroom", setPreset({ ...warm, room: 18 }, "sleep")],
-  ["Bathroom", { ...evening, room: 21.6, target: 23 }],
-  ["Kitchen", { ...warm, room: 20, target: 20 }],
+  [{ en: "Bedroom", de: "Schlafzimmer" }, setPreset({ ...warm, room: 18 }, "sleep")],
+  [{ en: "Bathroom", de: "Badezimmer" }, { ...evening, room: 21.6, target: 23 }],
+  [{ en: "Kitchen", de: "Küche" }, { ...warm, room: 20, target: 20 }],
 ];
 const elsewhere: Partial<Record<Display, Others>> = {
   away: usual.map(([name, room]) => [name, setPreset({ ...room, room: 18 }, "away")]),
@@ -41,14 +47,14 @@ function homeWith(name: string, room: LivingRoom): ReturnType<typeof home> {
   return { ...known, states: { [thermostat]: { ...entity, attributes: { ...entity.attributes, friendly_name: name } } } };
 }
 
-async function show(size: CardSize, into: HTMLElement, name: string, room: LivingRoom): Promise<void> {
-  const card = await placeCard(size, into, homeWith(name, room));
+async function show(size: CardSize, into: HTMLElement, name: Words, room: LivingRoom): Promise<void> {
+  const card = await placeCard(size, into, homeWith(name[language], room));
   await (card as unknown as { updateComplete: Promise<unknown> }).updateComplete;
 }
 
-const shows = (new URLSearchParams(location.search).get("shows") ?? "heating") as Display;
+const shows = (wanted.get("shows") ?? "heating") as Display;
 
-await show("normal", document.querySelector<HTMLElement>("#living-room")!, "Living room", livingRoom[shows]);
+await show("normal", document.querySelector<HTMLElement>("#living-room")!, { en: "Living room", de: "Wohnzimmer" }, livingRoom[shows]);
 for (const [name, room] of elsewhere[shows] ?? usual) {
   const place = document.createElement("div");
   document.querySelector("#others")!.append(place);

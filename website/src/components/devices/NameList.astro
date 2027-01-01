@@ -1,5 +1,7 @@
 ---
 import type { Device } from "../../devices/schema";
+import { deviceWords } from "../../devices/words";
+import { languageOf } from "../../language/languages";
 import CommaList from "./CommaList.astro";
 
 interface Props {
@@ -7,20 +9,21 @@ interface Props {
 }
 
 const { device } = Astro.props;
+const language = languageOf(Astro.locals.starlightRoute.id);
 ---
 
 <dl class="names">
   {
     device.other_names.length > 0 && (
       <>
-        <dt>Also sold as</dt>
+        <dt>{deviceWords.alsoSoldAs[language]}</dt>
         <dd>
           <CommaList texts={device.other_names} />
         </dd>
       </>
     )
   }
-  <dt>Model ID in Home Assistant</dt>
+  <dt>{deviceWords.modelId[language]}</dt>
   <dd>
     <CommaList texts={device.model_ids} code />
   </dd>
